@@ -39,7 +39,11 @@ criterion that needs them says so. Rerun the commands to reproduce a result.
 | NFR-SEC: OWASP ASVS level 1 | Met except one item, with a reason | [security-asvs-l1.md](security-asvs-l1.md) |
 | NFR-USE: WCAG 2.1 AA | No axe violations on 12 screens, light and dark | [accessibility.md](accessibility.md) |
 
-The sandbox is a 2-vCPU cloud workspace with PostgreSQL but without TimescaleDB, so it is
+Measured again on 30 December 2026 with time series in IoTDB 1.3.2 (4-vCPU cloud workspace):
+scoring 6.3 s, ingestion 52,000 samples/s, 30-day trend 0.6 to 0.9 s, 1,000 alerts 0.2 to 0.4 s,
+fleet overview reads 0.8 to 1.0 s (budget 1.0 s, of which IoTDB takes about 0.1 s).
+
+The sandbox is a 2-vCPU cloud workspace with PostgreSQL. It is
 slower than the reference host (8 vCPU, 32 GB, NFR-PERF-01). All figures are to be
 re-confirmed on the client's host with plant data volumes.
 

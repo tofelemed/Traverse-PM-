@@ -6,14 +6,11 @@ samples. The models' artefacts are written directly from synthetic training data
 check measures scoring, not training. Then one scheduler tick scores the latest cycle.
 
     make perf-scoring            (AAKR, the default detector; `median` as an argument)
-
-With PMP_IOTDB_URL set, samples and scores are kept there, in the database root.pmp_perf.
 """
 
 from __future__ import annotations
 
 import math
-import os
 import sys
 import tempfile
 import time
@@ -22,18 +19,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from pydantic import SecretStr
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from perf_database import new_database  # tools/ is the script directory
+from sqlalchemy import text
 
 from pmp.alerting import AlertRuleSpec, RuleKind, set_alert_rules
 from pmp.core import (
     Actor,
     Database,
-    Settings,
     open_database,
-    run_migrations,
-    time_series_store,
 )
 from pmp.ingestion import Quality, SampleRow, write_samples
 from pmp.modelling import (
@@ -52,30 +45,6 @@ from pmp.scoring import Scheduler
 
 MODELS, TAGS_PER_MODEL, MINUTES, BUDGET_S = 100, 50, 40, 30.0
 ACTOR = Actor.system()
-
-
-def _database() -> Database:
-    admin_url = os.environ.get(
-        "PMP_DATABASE_URL", "postgresql+psycopg://pmp:pmp@localhost:5433/pmp"
-    )
-    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as connection:
-        connection.execute(text("DROP DATABASE IF EXISTS pmp_perf WITH (FORCE)"))
-        connection.execute(text("CREATE DATABASE pmp_perf"))
-    admin.dispose()
-    url = make_url(admin_url).set(database="pmp_perf").render_as_string(hide_password=False)
-    run_migrations(url)
-    settings = Settings(
-        database_url=SecretStr(url),
-        secret_key=SecretStr("perf"),
-        iotdb_database="root.pmp_perf",
-    )
-    store = time_series_store(settings)
-    if store is not None:
-        store.prepare()
-        store.execute(f"delete database {store.database}")
-        store.prepare()
-    return open_database(settings)
 
 
 def _setup(db: Database, artefacts: Path, now: datetime, algorithm: str) -> None:
@@ -166,7 +135,7 @@ def _setup(db: Database, artefacts: Path, now: datetime, algorithm: str) -> None
 def main() -> int:
     algorithm = sys.argv[1] if len(sys.argv) > 1 else "aakr"  # the default detector (7.4)
     now = datetime.now(UTC).replace(second=0, microsecond=0)
-    db = _database()
+    db = open_database(new_database("pmp_perf"))
     with tempfile.TemporaryDirectory() as tmp:
         print(f"Setting up {MODELS} {algorithm} models x {TAGS_PER_MODEL} tags ...", flush=True)
         _setup(db, Path(tmp), now, algorithm)

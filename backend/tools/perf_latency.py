@@ -27,7 +27,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from perf_ingest import _url, free_port, start_web  # tools/ is the script directory
+from perf_database import new_database  # tools/ is the script directory
+from perf_ingest import free_port, start_web
 from sqlalchemy import text
 
 from pmp.alerting import AlertRuleSpec, RuleKind, set_alert_rules
@@ -40,6 +41,7 @@ from pmp.core import (
     Settings,
     create_user,
     issue_api_key,
+    open_database,
 )
 from pmp.ingestion import Quality, SampleRow, write_samples
 from pmp.modelling import (
@@ -158,8 +160,8 @@ def _post(url: str, body: Mapping[str, object], headers: dict[str, str]) -> dict
 
 
 def main() -> int:
-    url = _url("pmp_perf_latency")
-    db = Database(url)
+    settings = new_database("pmp_perf_latency")
+    url, db = settings.database_url.get_secret_value(), open_database(settings)
     stop = threading.Event()
     accepted: list[float] = []  # wall-clock times the gateway's batches were accepted
     events: list[tuple[float, datetime]] = []  # (arrival, cycle) of score.updated

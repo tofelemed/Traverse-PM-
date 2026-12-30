@@ -2,14 +2,13 @@
 
 `pmp backup` writes, under one time stamp, a pg_dump of the database in custom format and
 a gzip tar of the model artefacts, then keeps the newest copy of each of the last 14 days
-and of each of the last 8 ISO weeks and deletes the rest. Time series kept in IoTDB are
+and of each of the last 8 ISO weeks and deletes the rest. The time series in IoTDB are
 copied with them, by the period and only where they changed (`seriesbackup.py`). Files are
 written under a temporary name and renamed when complete, so a half-written copy never
 counts, and one backup runs at a time in a folder. Every run is recorded in `backup_run`
 (its failure is an operational alert, ARC §10.3).
 
-`pmp restore` loads a dump into an empty database (TimescaleDB's pre- and post-restore
-steps when the extension is available), unpacks the artefacts and loads the time series
+`pmp restore` loads a dump into an empty database, unpacks the artefacts and loads the time series
 that were copied with it. It refuses a database that already has tables or time series, so
 a live system is never overwritten by mistake.
 """
@@ -74,7 +73,7 @@ class BackupResult:
     name: str  # "pmp-20261030T023000Z"
     dump: Path
     artefacts: Path
-    series: Path | None  # the list of the time series, when they are in IoTDB
+    series: Path  # the list of the time series
     removed: list[str]
 
 
@@ -162,11 +161,11 @@ def run_backup(
     artefact_dir: Path,
     target_dir: Path,
     *,
+    store: TimeSeriesStore,
+    tables: Sequence[RetainedTable],
     keep_daily: int = 14,
     keep_weekly: int = 8,
     now: datetime | None = None,
-    store: TimeSeriesStore | None = None,
-    tables: Sequence[RetainedTable] = (),
 ) -> BackupResult:
     """One backup (see the module docstring). Raises BackupError on failure, after
     recording it."""
@@ -206,7 +205,7 @@ def _backup(
     target_dir: Path,
     keep: tuple[int, int],
     now: datetime,
-    store: TimeSeriesStore | None,
+    store: TimeSeriesStore,
     tables: Sequence[RetainedTable],
 ) -> BackupResult:
     name = f"pmp-{now.strftime(STAMP_FORMAT)}"
@@ -228,7 +227,7 @@ def _backup(
         partial_archive.rename(archive)
         # After the dump: a score without its cycle's status is scored again, a status
         # without its score would be a hole.
-        series = None if store is None else save_series(store, tables, target_dir, name)
+        series = save_series(store, tables, target_dir, name)
         removed = prune(target_dir, now, *keep)
         removed += collect_unused(target_dir)
     except Exception as error:
@@ -307,33 +306,9 @@ def _table_count(database_url: str) -> int:
         probe.dispose()
 
 
-def _timescale(database_url: str, statement: str) -> bool:
-    """Run a TimescaleDB restore step if the extension is installed on the server."""
-    probe = Database(database_url)
-    try:
-        with probe.session() as session:
-            available = session.execute(
-                text("SELECT count(*) FROM pg_available_extensions WHERE name = 'timescaledb'")
-            ).scalar_one()
-            if not available:
-                return False
-            session.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb"))
-            function = statement.removeprefix("SELECT ").removesuffix("()")
-            found = session.execute(
-                text("SELECT count(*) FROM pg_proc WHERE proname = :f"), {"f": function}
-            ).scalar_one()
-            if not found:  # a build without the restore functions
-                return False
-            session.execute(text(statement))
-            return True
-    finally:
-        probe.dispose()
-
-
-def series_beside(dump: Path) -> Path | None:
-    """The list of the time series copied with this dump, if there is one."""
-    beside = dump.with_name(dump.name.removesuffix(".dump") + SUFFIX)
-    return beside if beside.is_file() else None
+def series_beside(dump: Path) -> Path:
+    """The list of the time series copied with this dump."""
+    return dump.with_name(dump.name.removesuffix(".dump") + SUFFIX)
 
 
 def restore_series(store: TimeSeriesStore, series: Path) -> int:
@@ -349,7 +324,7 @@ def restore(
     dump: Path,
     artefacts: Path | None,
     artefact_dir: Path,
-    store: TimeSeriesStore | None = None,
+    store: TimeSeriesStore,
 ) -> Mapping[str, object]:
     """Load `dump` into the (empty) database and unpack `artefacts` into `artefact_dir`,
     then load the time series copied with it into `store`."""
@@ -363,29 +338,21 @@ def restore(
             "(create one, point PMP_DATABASE_URL at it, then restore)"
         )
     series = series_beside(dump)
-    if series is not None:  # found out before anything is written
-        if store is None:
-            raise BackupError(f"{series.name} holds time series: set PMP_IOTDB_URL")
-        try:
-            check_copy(store, series)
-        except (SeriesBackupError, TimeSeriesError) as error:
-            raise BackupError(str(error)) from error
-    timescale = _timescale(database_url, "SELECT timescaledb_pre_restore()")
     try:
-        _run(
-            [
-                "pg_restore",
-                "--no-owner",
-                "--no-privileges",
-                "--dbname",
-                libpq_env(database_url)["PGDATABASE"],
-                str(dump),
-            ],
-            database_url,
-        )
-    finally:
-        if timescale:
-            _timescale(database_url, "SELECT timescaledb_post_restore()")
+        check_copy(store, series)  # before anything is written
+    except (SeriesBackupError, TimeSeriesError) as error:
+        raise BackupError(str(error)) from error
+    _run(
+        [
+            "pg_restore",
+            "--no-owner",
+            "--no-privileges",
+            "--dbname",
+            libpq_env(database_url)["PGDATABASE"],
+            str(dump),
+        ],
+        database_url,
+    )
     unpacked = 0
     if artefacts is not None:
         artefact_dir.mkdir(parents=True, exist_ok=True)
@@ -397,6 +364,6 @@ def restore(
                     continue
                 tar.extract(member, artefact_dir, filter="data")
                 unpacked += 1
-    rows = 0 if series is None or store is None else restore_series(store, series)
+    rows = restore_series(store, series)
     tables = _table_count(database_url)
     return {"tables": tables, "artefact_files": unpacked, "series_rows": rows}

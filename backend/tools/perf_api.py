@@ -13,6 +13,7 @@ the endpoints through the real application.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import tempfile
@@ -22,11 +23,13 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from perf_database import new_database  # tools/ is the script directory
+from sqlalchemy import text
 
 from pmp.api import create_app
-from pmp.core import Actor, Database, Role, RoleAssignment, Settings, create_user, run_migrations
+from pmp.core import Actor, Database, Role, RoleAssignment, create_user, open_database
+from pmp.scoring.series import score_store
+from pmp.scoring.store import OutputRecord, ScoreRecord
 
 TREND_BUDGET_S, ALERT_BUDGET_S, SENSORS, DAYS = 1.5, 1.0, 20, 30
 FLEET_BUDGET_S, SITES, UNITS_PER_SITE, ASSETS_PER_UNIT = 1.0, 5, 10, 10
@@ -39,23 +42,9 @@ FLEET_READS: list[tuple[str, dict[str, Any]]] = [  # what the fleet overview rea
 PASSWORD = "check-the-api-speed"
 
 
-def _url() -> str:
-    admin_url = os.environ.get(
-        "PMP_DATABASE_URL", "postgresql+psycopg://pmp:pmp@localhost:5433/pmp"
-    )
-    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as connection:
-        connection.execute(text("DROP DATABASE IF EXISTS pmp_perf_api WITH (FORCE)"))
-        connection.execute(text("CREATE DATABASE pmp_perf_api"))
-    admin.dispose()
-    url = make_url(admin_url).set(database="pmp_perf_api").render_as_string(hide_password=False)
-    run_migrations(url)
-    return url
-
-
 def _setup(db: Database, end: datetime) -> int:
-    """Rows are written with SQL directly: this checks reading, not writing."""
     with db.session() as s:
+        s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
         s.execute(
             text(
                 "INSERT INTO asset (id, code, name, level, path, criticality) "
@@ -65,7 +54,7 @@ def _setup(db: Database, end: datetime) -> int:
         s.execute(
             text(
                 "INSERT INTO tag (source, source_name, asset_id, description, unit, range_lo, "
-                "range_hi, interval_s) SELECT 'gw', 'K1.T' || i, 1, '', 'u', 0, 100, 60 "
+                "range_hi, interval_s) SELECT 'gw', 'K1.T' || i, 1, '', '°C', 0, 100, 60 "
                 "FROM generate_series(1, :n) i"
             ),
             {"n": SENSORS},
@@ -87,17 +76,17 @@ def _setup(db: Database, end: datetime) -> int:
             ),
             {"v": version_id},
         )
-        s.execute(
-            text(
-                "INSERT INTO sensor_output (version_id, tag_id, ts, actual, predicted, residual, "
-                "q, z, contribution, dq_status, dq_rule, used) "
-                "SELECT :v, t.id, ts, 50 + sin(m / 60.0), 50, sin(m / 60.0), 0.01, 0.5, 0.05, "
-                "'Good', 'none', true FROM tag t, "
-                "generate_series(0, :minutes - 1) m, "
-                "LATERAL (SELECT :end - m * interval '1 minute' AS ts) x"
-            ),
-            {"v": version_id, "minutes": DAYS * 1440, "end": end},
-        )
+        tags = list(s.scalars(text("SELECT id FROM tag ORDER BY id")))
+        minutes = [end - timedelta(minutes=m) for m in range(DAYS * 1440)]
+        for day in range(DAYS):  # one request holds a day
+            cycles = minutes[day * 1440 : (day + 1) * 1440]
+            score_store(s).replace(
+                model_id,
+                version_id,
+                cycles[-1],
+                cycles[0] + timedelta(minutes=1),
+                [_cycle(model_id, version_id, ts, tags) for ts in cycles],
+            )
         s.execute(
             text(
                 "INSERT INTO alert (model_id, kind, state, severity, priority, condition_active, "
@@ -118,6 +107,16 @@ def _setup(db: Database, end: datetime) -> int:
             assignments=[RoleAssignment(Role.VIEWER)],
         )
     return int(model_id)
+
+
+def _cycle(model_id: int, version_id: int, ts: datetime, tags: list[int]) -> ScoreRecord:
+    off = math.sin(ts.timestamp() / 3600)
+    outputs = tuple(
+        OutputRecord(t, 50 + off, 50.0, off, 0.01, 0.5, 0.05, "Good", None, True) for t in tags
+    )
+    return ScoreRecord(
+        model_id, version_id, ts, "Running", "Healthy", 5.0, 95.0, 1.0, None, None, outputs
+    )
 
 
 def _fleet(s: Any, end: datetime) -> None:
@@ -180,15 +179,12 @@ def _fleet(s: Any, end: datetime) -> None:
             "(SELECT 1 FROM model_version v WHERE v.model_id = m.id)"
         )
     )
-    s.execute(
-        text(
-            "INSERT INTO score (version_id, ts, model_id, status, band, di, health, coverage) "
-            "SELECT v.id, :end, v.model_id, 'Running', (ARRAY['Healthy','Healthy','Watch',"
-            "'Alert'])[1 + v.id % 4], 5 + v.id % 30, 95 - v.id % 60, 1 FROM model_version v "
-            "WHERE NOT EXISTS (SELECT 1 FROM score x WHERE x.version_id = v.id)"
-        ),
-        {"end": end},
-    )
+    for version, model in s.execute(text("SELECT id, model_id FROM model_version")).all():
+        band = ("Healthy", "Healthy", "Watch", "Alert")[version % 4]
+        di, health = 5.0 + version % 30, 95.0 - version % 60
+        score_store(s).add(
+            ScoreRecord(model, version, end, "Running", band, di, health, 1.0, None, None)
+        )
     s.execute(
         text(
             "INSERT INTO runtime_status (model_id, version_id, status, last_cycle, since) "
@@ -200,8 +196,8 @@ def _fleet(s: Any, end: datetime) -> None:
 
 
 def main() -> int:
-    url = _url()
-    db = Database(url)
+    settings = new_database("pmp_perf_api")
+    db = open_database(settings)
     end = datetime.now(UTC).replace(second=0, microsecond=0)
     print(
         f"Writing {DAYS} days x {SENSORS} sensors of outputs, 1,000 alerts and a 500-asset "
@@ -209,12 +205,7 @@ def main() -> int:
         flush=True,
     )
     model_id = _setup(db, end)
-    settings = Settings(
-        database_url=url,
-        secret_key="perf",
-        artefact_dir=Path(tempfile.mkdtemp()),
-        _env_file=None,
-    )
+    settings = settings.model_copy(update={"artefact_dir": Path(tempfile.mkdtemp())})
     failed = False
     with TestClient(create_app(settings=settings, database=db), base_url="https://perf") as client:
         token = client.post(

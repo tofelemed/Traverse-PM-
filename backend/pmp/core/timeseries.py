@@ -1,7 +1,6 @@
 """The time-series store: Apache IoTDB 1.x (tree model) over its REST service (ADR-0001).
 
-Every session of a Database opened with a store carries it (`series_of`), so a module picks
-its storage per session. Without one, time series stay in PostgreSQL with TimescaleDB.
+Every session of a Database from `open_database` carries it (`series_of`).
 
 A write is not part of the PostgreSQL transaction. Writing the same series and time again
 replaces the value, so callers write here first and commit afterwards: when the commit
@@ -144,15 +143,12 @@ class TimeSeriesStore:
 
 
 def open_database(settings: Settings) -> Database:
-    """The database of these settings, with the time-series store if one is configured."""
+    """The database of these settings, with its time-series store."""
     url = settings.database_url.get_secret_value()
-    store = time_series_store(settings)
-    return Database(url) if store is None else Database(url, info={_KEY: store})
+    return Database(url, info={_KEY: time_series_store(settings)})
 
 
-def time_series_store(settings: Settings) -> TimeSeriesStore | None:
-    if not settings.iotdb_url:
-        return None
+def time_series_store(settings: Settings) -> TimeSeriesStore:
     password = settings.iotdb_password
     client = JsonClient(
         "IoTDB",
@@ -165,7 +161,7 @@ def time_series_store(settings: Settings) -> TimeSeriesStore | None:
     return TimeSeriesStore(client, settings.iotdb_database)
 
 
-def series_of(session: Session) -> TimeSeriesStore | None:
-    store = session.info.get(_KEY)
-    assert store is None or isinstance(store, TimeSeriesStore)
+def series_of(session: Session) -> TimeSeriesStore:
+    store = session.info[_KEY]  # missing: opened with Database(), not open_database()
+    assert isinstance(store, TimeSeriesStore)
     return store

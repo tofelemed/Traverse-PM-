@@ -1,4 +1,4 @@
-"""Ingestion service against PostgreSQL/TimescaleDB (UC-01, FR-ING-04, -05, -06)."""
+"""Ingestion service against PostgreSQL and IoTDB (UC-01, FR-ING-04, -05, -06)."""
 
 from __future__ import annotations
 

@@ -273,9 +273,7 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         try:
             with database_of(request).session() as session:
                 session.execute(text("SELECT 1"))
-                store = series_of(session)
-                if store is not None:
-                    store.query("show version")
+                series_of(session).query("show version")
         except Exception:
             raise ProblemError(503, "not_ready", "Storage unreachable") from None
         return {"status": "ready"}

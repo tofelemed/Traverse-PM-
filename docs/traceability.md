@@ -245,8 +245,8 @@ ticks, alert bar, forecast cone, synchronised cursor, server-side downsampling):
 ## PMP-ARC-001: architecture
 
 Modular monolith with import contracts (0.1, CI), one image with web, worker and backup
-roles (0.3, 9.1), PostgreSQL with TimescaleDB, hypertables, aggregates and retention
-(0.2, 5.4), scoring leader with advisory locks (4.1), events through LISTEN/NOTIFY and SSE
+roles (0.3, 9.1), PostgreSQL, with time series, hourly roll-ups and retention in Apache
+IoTDB in place of TimescaleDB (0.2, 5.4, ADR-0001), scoring leader with advisory locks (4.1), events through LISTEN/NOTIFY and SSE
 (5.3), interfaces §7.1–7.2 (1.2, 1.3, 8.7; MQTT added since), REST API §7.3 (5.2), security
 §9 with the role matrix (5.1, contract test), deployment, configuration, observability and
 upgrade §10 (9.1). Met, with the deviations listed above.

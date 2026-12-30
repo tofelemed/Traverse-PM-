@@ -56,9 +56,9 @@ class Settings(BaseSettings):
     # Direct history retrieval: a TOML file of connections (docs/gateway-icd.md §4.1). None:
     # no historian, history arrives as uploaded files and from the live feed.
     history_file: Path | None = None
-    # Time series in Apache IoTDB (ADR-0001) through its REST service, e.g.
-    # https://iotdb.example:18080. None: they stay in PostgreSQL with TimescaleDB.
-    iotdb_url: str | None = None
+    # Time series are kept in Apache IoTDB (ADR-0001), reached through its REST service, e.g.
+    # https://iotdb.example:18080.
+    iotdb_url: str
     iotdb_username: str = "root"
     iotdb_password: SecretStr | None = None
     iotdb_database: str = "root.pmp"  # PMP's own; never a database another system writes

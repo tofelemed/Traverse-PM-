@@ -4,8 +4,7 @@ Raw time series (samples, scores, sensor outputs) are kept for `raw_months` (def
 PMP_RETENTION_MONTHS) and the hourly aggregates for `aggregate_months` (default 60). An
 administrator can change both (ARC §9.2: retention); the worker applies them once a day.
 
-With TimescaleDB, whole chunks older than the cutoff are dropped, which is cheap and
-leaves no dead rows; without it (the development sandbox) old rows are deleted.
+Time series are deleted in IoTDB, everything else in PostgreSQL.
 """
 
 from __future__ import annotations
@@ -20,12 +19,11 @@ from typing import Any
 
 from sqlalchemy import BigInteger, DateTime, Integer, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core.access import Permission, authorize
 from pmp.core.audit import Actor, audit_change
-from pmp.core.db import Base, Database
+from pmp.core.db import Base
 from pmp.core.timeseries import series_of
 
 logger = logging.getLogger(__name__)
@@ -36,14 +34,13 @@ RUN_EVERY = timedelta(days=1)
 
 @dataclass(frozen=True)
 class RetainedTable:
-    """A raw hypertable and its hourly aggregate, named by the module that owns them
-    (ARC §4: core never names another module's tables; plan 6.7)."""
+    """A raw time series and its hourly roll-up: branches under PMP's database in IoTDB,
+    named by the module that owns them (ARC §4: core never names another module's storage;
+    plan 6.7)."""
 
     raw: str
     hourly: str
-    # Set when the module can keep this series in the time-series store: the two names are
-    # then branches under PMP's database there, and this is a measurement every row has.
-    counted: str | None = None
+    counted: str  # a measurement every raw row has
 
 
 @dataclass(frozen=True)
@@ -215,8 +212,7 @@ def retention_sizes(
     files: Sequence[RetainedFiles],
 ) -> tuple[dict[str, int | None], int, int | None]:
     """Bytes stored per kind, the database size and the approximate number of raw samples.
-    A size is None when it cannot be measured (an aggregate kept as a plain view)."""
-    timescale = _timescale(session)
+    A size is None when it cannot be measured: IoTDB does not tell the size of a branch."""
 
     def size(name: str) -> int | None:
         found = session.execute(
@@ -228,38 +224,11 @@ def retention_sizes(
         ).scalar_one()
         return None if found is None else int(found)
 
-    def hyper(name: str) -> int | None:
-        """A hypertable or continuous aggregate by its stored chunks; a plain table or view
-        otherwise. Never raises: a size that cannot be read is None."""
-        if not timescale:
-            return size(name)
-        try:
-            with session.begin_nested():
-                found = session.execute(
-                    text(
-                        "SELECT hypertable_size(format('%I.%I', s, n)::regclass) FROM ("
-                        " SELECT hypertable_schema AS s, hypertable_name AS n"
-                        " FROM timescaledb_information.hypertables WHERE hypertable_name = :t"
-                        " UNION ALL"
-                        " SELECT materialization_hypertable_schema, materialization_hypertable_name"
-                        " FROM timescaledb_information.continuous_aggregates WHERE view_name = :t"
-                        ") AS h LIMIT 1"
-                    ),
-                    {"t": name},
-                ).scalar()
-        except SQLAlchemyError:
-            found = None
-        return int(found) if found is not None else size(name)
-
     def total(values: Sequence[int | None]) -> int | None:
         known = [v for v in values if v is not None]
         return sum(known) if known else None
 
-    out: dict[str, int | None] = {
-        "raw": total([hyper(t.raw) for t in tables]),
-        "hourly": total([hyper(t.hourly) for t in (*tables, *scores)]),
-        "scores": total([hyper(t.raw) for t in scores]),
-    }
+    out: dict[str, int | None] = {"raw": None, "hourly": None, "scores": None}
     for kind in {r.kind for r in records}:
         out[kind] = total([size(r.table) for r in records if r.kind == kind])
     for f in files:
@@ -271,27 +240,13 @@ def retention_sizes(
     database = int(
         session.execute(text("SELECT pg_database_size(current_database())")).scalar_one()
     )
-    raw_rows = None
+    store = series_of(session)
+    raw_rows = 0
     for t in tables:
-        estimate = session.execute(
-            text("SELECT reltuples::bigint FROM pg_class WHERE oid = to_regclass(:t)"), {"t": t.raw}
-        ).scalar()
-        if timescale:
-            try:
-                with session.begin_nested():
-                    estimate = session.execute(
-                        text("SELECT approximate_row_count(to_regclass(:t))"), {"t": t.raw}
-                    ).scalar()
-            except SQLAlchemyError:
-                pass
-        if estimate is not None and estimate >= 0:
-            raw_rows = (raw_rows or 0) + int(estimate)
-        store = series_of(session)
-        if store is not None and t.counted is not None:
-            counts = store.query(
-                f"select count({t.counted}) from {store.database}.{t.raw}.** align by device"
-            ).columns.get(f"count({t.counted})", [])
-            raw_rows = (raw_rows or 0) + sum(int(n) for n in counts)
+        counts = store.query(
+            f"select count({t.counted}) from {store.database}.{t.raw}.** align by device"
+        ).columns.get(f"count({t.counted})", [])
+        raw_rows += sum(int(n) for n in counts)
     return out, database, raw_rows
 
 
@@ -334,13 +289,6 @@ def months_before(now: datetime, months: int) -> datetime:
     return now.replace(year=year, month=month0 + 1, day=day)
 
 
-def _timescale(session: Session) -> bool:
-    found = session.execute(
-        text("SELECT count(*) FROM pg_proc WHERE proname = 'drop_chunks'")
-    ).scalar_one()
-    return bool(found)
-
-
 def apply_retention(
     session: Session,
     now: datetime,
@@ -359,44 +307,14 @@ def apply_retention(
     cutoff = {kind: now - timedelta(days=d) for kind, d in days.items()}
     removed: list[str] = []
     count = 0
-    timescale = _timescale(session)
-
-    def series(name: str, when: datetime, raw: bool) -> None:
-        nonlocal count
-        if timescale:
-            dropped = session.execute(
-                text("SELECT count(*) FROM drop_chunks(:t, older_than => :cutoff)"),
-                {"t": name, "cutoff": when},
-            ).scalar_one()
-            removed.append(f"{name}: {dropped} chunks")
-        elif raw:  # without TimescaleDB the roll-ups are plain views with nothing to remove
-            result = session.execute(
-                text(f"DELETE FROM {name} WHERE ts < :cutoff"), {"cutoff": when}
-            )
-            n = int(result.rowcount)  # type: ignore[attr-defined]
-            count += n
-            removed.append(f"{name}: {n} rows")
-
     store = series_of(session)
-
-    def stored(table: RetainedTable, raw: str) -> None:
-        if store is None or table.counted is None:
-            return
+    for table, raw in [*((t, "raw") for t in tables), *((t, "scores") for t in scores)]:
         for name, kind in ((table.raw, raw), (table.hourly, "hourly")):
             store.execute(
                 f"delete from {store.database}.{name}.** "
                 f"where time < {store.tick_after(cutoff[kind])}"
             )
-        removed.append(f"{table.raw} in the time-series store")
-
-    for table in tables:
-        stored(table, "raw")
-        series(table.raw, cutoff["raw"], True)
-        series(table.hourly, cutoff["hourly"], False)
-    for table in scores:
-        stored(table, "scores")
-        series(table.raw, cutoff["scores"], True)
-        series(table.hourly, cutoff["hourly"], False)
+        removed.append(table.raw)
     # Lets the audit log's append-only trigger accept deletes of rows past their minimum.
     session.execute(text("SELECT set_config('pmp.retention', 'on', true)"))
     for rec in records:
@@ -431,23 +349,3 @@ def apply_retention(
 def retention_due(session: Session, now: datetime) -> bool:
     row = session.get(RetentionPolicyRow, 1)
     return row is None or row.last_run_at is None or now - row.last_run_at >= RUN_EVERY
-
-
-def refresh_hourly(database: Database, aggregate: str, start: datetime, end: datetime) -> None:
-    """Bring the hourly aggregate of `table` up to date for [start, end) after data was
-    written there out of time order (a history import). Live data needs no call: the
-    aggregates' refresh policy and real-time aggregation cover it. Without TimescaleDB the
-    aggregates are plain views and nothing needs refreshing."""
-    begin = start.replace(minute=0, second=0, microsecond=0)
-    finish = end.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-    with database.engine.connect() as connection:
-        connection = connection.execution_options(isolation_level="AUTOCOMMIT")
-        found = connection.execute(
-            text("SELECT count(*) FROM pg_proc WHERE proname = 'refresh_continuous_aggregate'")
-        ).scalar_one()
-        if not found:
-            return
-        connection.execute(
-            text("CALL refresh_continuous_aggregate(:view, :start, :end)"),
-            {"view": aggregate, "start": begin, "end": finish},
-        )

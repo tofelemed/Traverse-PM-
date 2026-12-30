@@ -8,7 +8,8 @@
 
 ## Context
 
-The platform stores samples, scores and sensor outputs in TimescaleDB hypertables. The other
+When this was proposed, the platform stored samples, scores and sensor outputs in TimescaleDB
+hypertables. The other
 Traverse applications store time series in Apache IoTDB and application data in PostgreSQL.
 The product owner stated on 30 December 2026 that this platform is to follow the same
 arrangement and that all live data arrives through MQTT. Revision B of PMP-ARC-001 also
@@ -47,10 +48,10 @@ the separate database in decision 5.
 
 | Part | Content | State |
 | ---- | ------- | ----- |
-| 1 | Raw samples and their hourly roll-up in IoTDB, chosen with `PMP_IOTDB_URL` | Built |
-| 2 | Scores, sensor outputs and their roll-ups, with the same setting | Built |
+| 1 | Raw samples and their hourly roll-up in IoTDB, at `PMP_IOTDB_URL` | Built |
+| 2 | Scores, sensor outputs and their roll-ups | Built |
 | 3 | IoTDB in the production stack; backup and restore of both databases | Built |
-| 4 | Removal of TimescaleDB | Open |
+| 4 | Removal of TimescaleDB | Built |
 
 Part 1 settled these points, each checked on IoTDB 1.3.2:
 
@@ -89,6 +90,13 @@ Part 3 settled these:
   without its score would leave a gap.
 - **Existing data is not copied** from TimescaleDB to IoTDB: no installation with field data
   is recorded in this repository.
+
+Part 4 settled these:
+
+- **An upgrade never deletes history.** The migration that removes the old tables stops while they
+  hold samples or scores.
+- **PostgreSQL is the standard image,** pinned by digest. Nothing in PMP needs an extension that is
+  not part of it.
 
 ## Responsibilities outside this repository
 

@@ -44,6 +44,7 @@ from pmp.registry import (
     upsert_asset,
     upsert_tag,
 )
+from tests.integration.conftest import clear_samples
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -61,7 +62,7 @@ DEFINITION = ModelDefinition(
 @pytest.fixture
 def plant(clean_models: Database) -> Database:
     with clean_models.session() as s:
-        s.execute(text("TRUNCATE sample"))
+        clear_samples(s)
         upsert_asset(s, ACTOR, AssetSpec("SITE-A", "Site A", AssetLevel.SITE))
         upsert_asset(
             s, ACTOR, AssetSpec("EQ-1", "Pump", AssetLevel.EQUIPMENT, "SITE-A", Criticality.A)

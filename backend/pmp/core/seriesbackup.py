@@ -76,8 +76,7 @@ def branches_of(tables: Sequence[RetainedTable]) -> list[Branch]:
     """The branches of the modules' time series: raw rows by the day, roll-ups by 30."""
     out = []
     for table in tables:
-        if table.counted is not None:
-            out += [Branch(table.raw, table.counted, 1), Branch(table.hourly, "n", 30)]
+        out += [Branch(table.raw, table.counted, 1), Branch(table.hourly, "n", 30)]
     return out
 
 

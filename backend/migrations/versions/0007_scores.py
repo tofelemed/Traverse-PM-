@@ -33,7 +33,10 @@ def upgrade() -> None:
         sa.Column("reason", sa.Text()),
         sa.PrimaryKeyConstraint("version_id", "ts"),
     )
-    op.execute("SELECT create_hypertable('score', by_range('ts', INTERVAL '1 day'))")
+    if op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_proc WHERE proname = 'create_hypertable'")
+    ):
+        op.execute("SELECT create_hypertable('score', by_range('ts', INTERVAL '1 day'))")
     op.create_index("ix_score_model_id_ts", "score", ["model_id", sa.text("ts DESC")])
 
     op.create_table(
@@ -50,7 +53,10 @@ def upgrade() -> None:
         sa.Column("dq_status", sa.String(30), nullable=False),
         sa.PrimaryKeyConstraint("version_id", "tag_id", "ts"),
     )
-    op.execute("SELECT create_hypertable('sensor_output', by_range('ts', INTERVAL '1 day'))")
+    if op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_proc WHERE proname = 'create_hypertable'")
+    ):
+        op.execute("SELECT create_hypertable('sensor_output', by_range('ts', INTERVAL '1 day'))")
 
     # The current runtime status per model (FR-RUN-04)
     op.create_table(

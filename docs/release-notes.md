@@ -2,15 +2,17 @@
 
 ## Unreleased: maintenance
 
-- **Time series in Apache IoTDB in the production stack.** A new `deploy/.env` starts IoTDB 1.3.2
-  beside PostgreSQL and keeps time series there; an existing one keeps TimescaleDB until its
-  settings are changed. History already in TimescaleDB is not copied over.
+- **Time series in Apache IoTDB in the production stack.** IoTDB 1.3.2 runs beside a
+  plain PostgreSQL 16; TimescaleDB is no longer used, and `PMP_IOTDB_URL` is a required setting.
+  Migration 0034 removes the old tables and stops if they still hold samples or scores, because
+  history is not copied. See "From TimescaleDB to IoTDB" in
+  [deploy/README.md](../deploy/README.md). On a development machine run `make db-reset`.
 - **Backups include the time series in IoTDB**, by the day and only where they changed, and
   `pmp restore` loads them again. New command: `pmp restore-series`.
 - Dependencies with published vulnerabilities upgraded: `filelock` 4.7.0,
   `react-router-dom` 7.18.8, and the build tools `vite` 8.3.8 and `typescript-eslint` 8.79.0.
-- [ADR-0001](decisions/0001-storage-and-architecture.md) proposes the move of time series to
-  Apache IoTDB. TimescaleDB remains in use until that work is complete.
+- [ADR-0001](decisions/0001-storage-and-architecture.md) records the move of time series to
+  Apache IoTDB.
 
 ## Unreleased: PHI-001 compliance
 

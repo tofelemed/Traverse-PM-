@@ -707,9 +707,8 @@ def _migrate(settings: Settings) -> None:
     run_migrations(url)
     _sync_library(url)
     store = time_series_store(settings)
-    if store is not None:
-        store.prepare()
-        logger.info("Time series: %s", store.check())
+    store.prepare()
+    logger.info("Time series: %s", store.check())
 
 
 def _sync_library(url: str) -> None:
@@ -768,7 +767,7 @@ def _backup_once(settings: Settings, target: Path) -> int:
         return 1
     finally:
         database.dispose()
-    files = [str(f) for f in (result.dump, result.artefacts, result.series) if f is not None]
+    files = [str(f) for f in (result.dump, result.artefacts, result.series)]
     print(f"Backed up to {', '.join(files)}; {len(result.removed)} removed")
     return 0
 
@@ -817,12 +816,8 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_restore_series(settings: Settings, args: argparse.Namespace) -> int:
-    store = time_series_store(settings)
-    if store is None:
-        print("Error: no time-series store (PMP_IOTDB_URL)", file=sys.stderr)
-        return 1
     try:
-        rows = restore_series(store, args.list)
+        rows = restore_series(time_series_store(settings), args.list)
     except BackupError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

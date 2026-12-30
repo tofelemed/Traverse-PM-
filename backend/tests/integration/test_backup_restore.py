@@ -15,7 +15,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from pmp.core import Actor, BackupError, Database, last_backup, restore, run_backup
+from pmp.core.timeseries import TimeSeriesStore
 from pmp.registry import AssetLevel, AssetSpec, upsert_asset
+from pmp.scoring import RETAINED_TABLES
 from tests.integration.conftest import ADMIN_URL
 
 pytestmark = [
@@ -23,7 +25,7 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("pg_dump") is None, reason="no PostgreSQL client tools"),
 ]
 RESTORED = "pmp_restore_test"
-COUNTED = ("asset", "tag", "sample", "app_user", "backup_run")
+COUNTED = ("asset", "tag", "app_user", "backup_run")
 
 
 def _admin(statement: str) -> None:
@@ -53,7 +55,12 @@ def _counts(url: str) -> dict[str, int]:
 
 
 def test_a_backup_restores_into_an_empty_database(
-    database: Database, database_url: str, empty_url: str, tmp_path: Path
+    database: Database,
+    database_url: str,
+    empty_url: str,
+    series: TimeSeriesStore,
+    other: TimeSeriesStore,
+    tmp_path: Path,
 ) -> None:
     with database.session() as s:
         s.execute(text("TRUNCATE backup_run"))
@@ -62,7 +69,14 @@ def test_a_backup_restores_into_an_empty_database(
     (artefacts / "models" / "7").mkdir(parents=True)
     (artefacts / "models" / "7" / "model.joblib").write_bytes(b"trained")
 
-    result = run_backup(database, database_url, artefacts, tmp_path / "backups")
+    result = run_backup(
+        database,
+        database_url,
+        artefacts,
+        tmp_path / "backups",
+        store=series,
+        tables=RETAINED_TABLES,
+    )
 
     assert result.dump.stat().st_size > 0
     with database.session() as s:
@@ -72,7 +86,7 @@ def test_a_backup_restores_into_an_empty_database(
     before = _counts(database_url)
 
     target = tmp_path / "restored-artefacts"
-    summary = restore(empty_url, result.dump, result.artefacts, target)
+    summary = restore(empty_url, result.dump, result.artefacts, target, other)
 
     after = _counts(empty_url)
     assert after == before
@@ -87,13 +101,15 @@ def test_a_backup_restores_into_an_empty_database(
         restored.dispose()
 
     with pytest.raises(BackupError, match="not empty"):
-        restore(empty_url, result.dump, None, target)
+        restore(empty_url, result.dump, None, target, other)
 
 
-def test_a_failed_backup_is_recorded(database: Database, tmp_path: Path) -> None:
+def test_a_failed_backup_is_recorded(
+    database: Database, series: TimeSeriesStore, tmp_path: Path
+) -> None:
     wrong = make_url(ADMIN_URL).set(database="no_such_database").render_as_string(False)
     with pytest.raises(BackupError, match="pg_dump failed"):
-        run_backup(database, wrong, tmp_path, tmp_path / "backups")
+        run_backup(database, wrong, tmp_path, tmp_path / "backups", store=series, tables=())
     with database.session() as s:
         run = last_backup(s)
     assert run is not None

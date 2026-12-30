@@ -1,4 +1,4 @@
-"""Scores and sensor outputs in Apache IoTDB (ADR-0001). See `store.py` for the interface.
+"""Scores and sensor outputs in Apache IoTDB (ADR-0001).
 
 Under PMP's database, one aligned device per series:
 
@@ -25,7 +25,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pmp.core import Database, SeriesRows, TimeSeriesStore, refresh_hourly, series_of
+from pmp.core import Database, SeriesRows, TimeSeriesStore, series_of
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.store import (
     OUTPUT_SERIES,
@@ -33,10 +33,8 @@ from pmp.scoring.store import (
     SCORE_SERIES,
     LatestScore,
     OutputRecord,
-    PostgresScores,
     Row,
     ScoreRecord,
-    ScoreStore,
     StatusRun,
     UnusedRun,
 )
@@ -71,12 +69,13 @@ _HOUR_S = 3600
 _QUARTER_S = 900
 
 
-def score_store(session: Session) -> ScoreStore:
-    series = series_of(session)
-    return PostgresScores(session) if series is None else SeriesScores(session, series)
+def score_store(session: Session) -> SeriesScores:
+    return SeriesScores(session, series_of(session))
 
 
 class SeriesScores:
+    """Cycles of one version are added oldest first, by one worker at a time."""
+
     def __init__(self, session: Session, series: TimeSeriesStore) -> None:
         self.session = session
         self.series = series
@@ -86,6 +85,7 @@ class SeriesScores:
     # -------------------------------------------------------------- writing
 
     def is_new(self, model_id: int, version_id: int, ts: datetime) -> bool:
+        """Whether the live cycle at `ts` has not been completed yet."""
         row = self.session.get(RuntimeStatusRow, model_id)
         return (
             row is None
@@ -95,6 +95,7 @@ class SeriesScores:
         )
 
     def add(self, record: ScoreRecord) -> bool:
+        """Store a live cycle, once. False if it was completed before."""
         if not self.is_new(record.model_id, record.version_id, record.ts):
             return False
         device = self._score(record.model_id, record.version_id)
@@ -114,6 +115,8 @@ class SeriesScores:
         end: datetime,
         records: Sequence[ScoreRecord],
     ) -> int:
+        """Put `records` in place of all the version has in [start, end); returns how many
+        cycles were there."""
         period = self._period(start, end)
         found = self._records(
             f"select count(status) from {self._score(model_id, version_id)} "
@@ -204,6 +207,7 @@ class SeriesScores:
     # -------------------------------------------------------------- reading
 
     def last_cycles(self) -> dict[int, datetime]:
+        """The latest cycle per version."""
         rows = self.session.execute(
             select(RuntimeStatusRow.version_id, RuntimeStatusRow.last_cycle)
         )
@@ -212,6 +216,7 @@ class SeriesScores:
     def scores_at(
         self, cycles: Sequence[tuple[int, int, datetime]]
     ) -> dict[tuple[int, datetime], LatestScore]:
+        """The scores of (model, version, time), by version and time."""
         wanted = {(v, self.series.tick(ts)): (v, ts) for _, v, ts in cycles}
         out: dict[tuple[int, datetime], LatestScore] = {}
         for some in _chunks(list(cycles), _NAMES):
@@ -236,6 +241,9 @@ class SeriesScores:
         bucket_s: float | None,
         hourly: bool,
     ) -> list[Row]:
+        """DI and Health in [start, end), oldest first: `ts` and the values, or with
+        `bucket_s` the bucket's start and `<name>_min` and `<name>_max`, from the hourly
+        roll-up if `hourly`. Buckets without a cycle are left out."""
         branch = f"{self.scores}_1h" if hourly else self.scores
         version = "*" if version_id is None else f"v{int(version_id)}"
         source = f"{branch}.m{int(model_id)}.{version}"
@@ -251,6 +259,7 @@ class SeriesScores:
         bucket_s: float | None,
         hourly: bool,
     ) -> dict[int, list[Row]]:
+        """The same for OUTPUT_SERIES per tag."""
         found: dict[int, list[Row]] = {t: [] for t in tag_ids}
         branch = f"{self.outputs}_1h" if hourly else self.outputs
         for devices in _chunks(self._outputs(version_ids, tag_ids, branch), _NAMES):
@@ -301,6 +310,8 @@ class SeriesScores:
         gap_s: int,
         limit: int,
     ) -> list[StatusRun]:
+        """Runs that were not Running, and Running ones outside the envelope. More than
+        `gap_s` between two cycles ends a run. At most `limit` of each, oldest first."""
         version = "*" if version_id is None else f"v{int(version_id)}"
         source = f"{self.scores}.m{int(model_id)}.{version}"
         period = self._period(start, end)
@@ -338,6 +349,7 @@ class SeriesScores:
         start: datetime,
         end: datetime,
     ) -> dict[int, list[UnusedRun]]:
+        """Per tag, the runs of cycles whose value was not used, oldest first."""
         found: dict[int, list[tuple[int, int, str]]] = {t: [] for t in tag_ids}
         for devices in _chunks(self._outputs(version_ids, tag_ids, self.outputs), _NAMES):
             for names, first, last, state in self._runs(
@@ -374,6 +386,7 @@ class SeriesScores:
     def z_history(
         self, version_id: int, start: datetime, end: datetime, step_s: int
     ) -> list[tuple[datetime, int, float | None, bool]]:
+        """(cycle, tag, z, used) at whole multiples of `step_s` in [start, end]."""
         step = step_s * self.series.ticks
         low, high = -(-self.series.tick_after(start) // step) * step, self.series.tick(end) + 1
         if low >= high:
@@ -392,6 +405,8 @@ class SeriesScores:
     def quarter_hours(
         self, version_id: int, column: str, tag_id: int | None, start: datetime, end: datetime
     ) -> list[tuple[datetime, float]]:
+        """15-minute means over (start, end] of the DI, or of a sensor's actual or residual
+        where the sensor was used."""
         if tag_id is None:
             source, used = f"{self.scores}.*.v{int(version_id)}", ""
         else:
@@ -407,6 +422,7 @@ class SeriesScores:
         return [(self.series.moment(t), float(r[f"avg({column})"])) for t, _, r in rows]
 
     def latest_cycle(self, version_id: int, at: datetime | None, with_di: bool) -> datetime | None:
+        """The newest cycle, at or before `at`, and with a DI if `with_di`."""
         name = f"max_time({'di' if with_di else 'status'})"
         until = "" if at is None else f" where time <= {self.series.tick(at)}"
         rows = self._records(
@@ -416,6 +432,7 @@ class SeriesScores:
         return self.series.moment(max(found)) if found else None
 
     def running_cycles(self, start: datetime, end: datetime) -> dict[int, int]:
+        """Running cycles in [start, end) per version."""
         rows = self._records(
             f"select count(status) from {self.scores}.*.* "
             f"where {self._period(start, end)} and status = '{RUNNING}' align by device"
@@ -424,6 +441,7 @@ class SeriesScores:
         return {v: n for v, n in counts.items() if n}
 
     def outside_share(self, version_id: int, start: datetime, end: datetime) -> float | None:
+        """The share of cycles in [start, end] outside the envelope, of those judged."""
         source = f"{self.scores}.*.v{int(version_id)}"
         period = f"time >= {self.series.tick_after(start)} and time <= {self.series.tick(end)}"
 
@@ -476,20 +494,15 @@ def refresh_scores(
     database: Database, start: datetime, end: datetime, version: tuple[int, int] | None = None
 ) -> None:
     """Bring the hourly roll-ups up to date for the hours from `start` to `end`: the
-    worker's regular update in IoTDB, or after the cycles of `version` (model, version)
+    worker's regular update, or after the cycles of `version` (model, version)
     were replaced."""
     with database.session() as session:
-        series = series_of(session)
-        store = SeriesScores(session, series) if series is not None else None
-        if store is not None:
-            if version is not None:
-                store.forget_hours(*version, start, end)
-            while start <= end:
-                store.refresh(start, min(end, start + _SPAN), version)
-                start += _SPAN
-    if store is None:
-        for aggregate in ("score_1h", "sensor_output_1h"):
-            refresh_hourly(database, aggregate, start, end)
+        store = score_store(session)
+        if version is not None:
+            store.forget_hours(*version, start, end)
+        while start <= end:
+            store.refresh(start, min(end, start + _SPAN), version)
+            start += _SPAN
 
 
 def _state(record: ScoreRecord) -> str:
