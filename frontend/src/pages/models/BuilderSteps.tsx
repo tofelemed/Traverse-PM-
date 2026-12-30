@@ -10,6 +10,7 @@ import {
   fetchJob,
   fetchModels,
   previewTrainingData,
+  requestApproval,
   saveAlertRules,
   saveModel,
   startTraining,
@@ -47,6 +48,7 @@ import {
   withRules,
 } from "./builderModel";
 import { FalseAlertPanel } from "./FalseAlerts";
+import { sameLimits } from "./modelsModel";
 import { ValidationReportTable } from "./ValidationReport";
 import { timeZoneLabel } from "../../app/timeRange";
 
@@ -1577,13 +1579,25 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
   const client = useQueryClient();
   const announce = useAnnounce();
   const [confirming, setConfirming] = useState(false);
+  const [requesting, setRequesting] = useState(false);
   const latest = model?.versions[model.versions.length - 1];
   const live = inService(model);
   if (!model || !latest) return null;
   const metrics = latest.metrics;
 
+  const approval = model.approval_required ? (latest.approval ?? null) : null;
+  const asked = approval !== null && sameLimits(approval.rules, alertRules(draft));
+  const mayDeploy = !model.approval_required || (asked && approval?.approved_at != null);
+
+  async function request(note: string) {
+    await requestApproval(latest!.id, alertRules(draft), note);
+    announce(`Approval of ${model!.asset_code} / ${model!.name} version ${latest!.version} asked`);
+    await client.invalidateQueries({ queryKey: ["models"] });
+  }
+
   async function deploy() {
-    if (live) await saveAlertRules(model!.id, alertRules(draft));
+    // The approved limits are set by the deployment itself.
+    if (live && !model!.approval_required) await saveAlertRules(model!.id, alertRules(draft));
     await changeVersion(latest!.id, "deploy");
     announce(`${model!.asset_code} / ${model!.name} version ${latest!.version} deployed`);
     await client.invalidateQueries({
@@ -1659,11 +1673,43 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
           <button type="button" className="btn btn-s" onClick={() => go(5)}>
             ← Back
           </button>
-          <button type="button" className="btn btn-p" onClick={() => setConfirming(true)}>
-            Deploy version {latest.version}
-          </button>
+          {mayDeploy ? (
+            <button type="button" className="btn btn-p" onClick={() => setConfirming(true)}>
+              Deploy version {latest.version}
+            </button>
+          ) : (
+            !asked && (
+              <button type="button" className="btn btn-p" onClick={() => setRequesting(true)}>
+                Request approval
+              </button>
+            )
+          )}
         </div>
       )}
+      {latest.status === "Validated" && model.approval_required && (
+        <p className="s13" role="status">
+          {approval === null
+            ? "A second model engineer approves the version and these limits before it is deployed."
+            : !asked
+              ? `The limits differ from those ${approval.approved_at ? "approved" : "submitted for approval"}. A new request replaces the earlier one.`
+              : approval.approved_at
+                ? `Approved by ${approval.approved_by ?? "a second engineer"} on ${formatDateTime(new Date(approval.approved_at))}.`
+                : `Awaiting approval by a second model engineer since ${formatDateTime(new Date(approval.requested_at))}.`}{" "}
+          {approval !== null && (
+            <Link to={`/models/${model.id}/versions/${latest.version}`}>Open the request</Link>
+          )}
+        </p>
+      )}
+      <ConfirmDialog
+        open={requesting}
+        onOpenChange={setRequesting}
+        title={`Request approval of ${model.asset_code} / ${model.name} version ${latest.version}?`}
+        consequence="A second model engineer reviews the version with the limits above. Nothing changes in service until it is approved and deployed."
+        confirmLabel="Request approval"
+        reasonLabel="Note for the approver"
+        reasonOptional
+        onConfirm={request}
+      />
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

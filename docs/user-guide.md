@@ -166,6 +166,13 @@ come together in one summary. Shelved alerts are not e-mailed.
    noisy rules, just far enough, and lists each change before you apply it. A sensor that
    needs a warning above |z| 5 is fitted poorly by the model; it is named so you can
    improve the model rather than rely on a rule that will rarely fire.
+   A **second model engineer approves** a version before it is deployed. In step 6 choose
+   **Request approval**; the version and its limits then show **Awaiting approval** on
+   **Models**. The second engineer opens the version, reviews its training periods,
+   validation report and limits, and chooses **Approve**. It cannot be someone who saved the
+   version, confirmed its training periods or made the request. Deploying sets exactly the
+   approved limits; if you change a limit first, request approval again. An administrator
+   can switch the step off for a plant with one model engineer (`PMP_MODEL_APPROVAL=false`).
 
 **Importing the registry again** updates records by code. A blank optional cell, or an
 optional column left out, keeps what is stored; `-` clears it. The check lists every field

@@ -38,6 +38,7 @@ from pmp.alerting import (
     Severity,
     acknowledge,
     alert_history,
+    apply_approval,
     get_alert,
     get_priority_matrix,
     list_alert_rules,
@@ -68,6 +69,7 @@ from pmp.core import (
     UserError,
     Worker,
     apply_retention,
+    audit_change,
     audit_csv,
     configure_logging,
     create_user,
@@ -444,6 +446,12 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("asset")
         command.add_argument("name")
         command.add_argument("--version", type=int, help="a specific version number")
+        if action == "deploy":
+            command.add_argument(
+                "--without-approval",
+                action="store_true",
+                help="deploy without a second engineer's approval; the audit log records it",
+            )
     model_list = model_commands.add_parser("list", help="list models")
     model_list.add_argument("--asset", help="only this asset's models")
 
@@ -1395,6 +1403,24 @@ def _print_model(session: Session, model: ModelView) -> None:
         )
 
 
+def _approval_for_deploy(session: Session, actor: Actor, args: argparse.Namespace) -> None:
+    """The approval step of `pmp model deploy`: set the approved limits, or with
+    --without-approval keep the model's own and record that nobody approved."""
+    model = get_model(session, args.asset, args.name)
+    version = next((v for v in model.versions if v.version == args.version), model.latest)
+    if not args.without_approval:
+        apply_approval(session, actor, version.id)
+        return
+    audit_change(
+        session,
+        actor,
+        entity="model_version",
+        entity_id=version.id,
+        action="deploy_without_approval",
+        after={"version": version.version},
+    )
+
+
 def _run_model(settings: Settings, args: argparse.Namespace) -> int:
     database = open_database(settings)
     actor = Actor.system()
@@ -1436,6 +1462,8 @@ def _run_model(settings: Settings, args: argparse.Namespace) -> int:
                         "The worker runs it (`make worker`)."
                     )
             elif args.model_command in {a.value for a in Action}:
+                if args.model_command == Action.DEPLOY.value and settings.model_approval:
+                    _approval_for_deploy(session, actor, args)
                 model = change_status(
                     session,
                     actor,

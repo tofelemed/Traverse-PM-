@@ -176,6 +176,14 @@ export function ModelsPage() {
                       ) : (
                         <span className="sec">—</span>
                       )}
+                      {m.approval === "requested" && (
+                        <div style={{ marginTop: 4 }}>
+                          <span className="pill p-warning">
+                            <span className="d" />
+                            Awaiting approval
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td>
                       <LifecycleActions model={m} compact />

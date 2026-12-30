@@ -83,6 +83,30 @@ export function changeVersion(versionId: number, action: LifecycleAction): Promi
   return api<ModelDetail>(`/versions/${versionId}/${action}`, { method: "POST" });
 }
 
+/** Ask a second engineer to approve deploying a Validated version with these limits. */
+export function requestApproval(
+  versionId: number,
+  rules: AlertRulesIn,
+  note: string,
+): Promise<ModelDetail> {
+  return api<ModelDetail>(`/versions/${versionId}/approval-request`, {
+    method: "POST",
+    body: { rules, note },
+  });
+}
+
+/** Approve the request made at `requestedAt`: the one that was read. */
+export function approveVersion(
+  versionId: number,
+  requestedAt: string,
+  note: string,
+): Promise<ModelDetail> {
+  return api<ModelDetail>(`/versions/${versionId}/approval`, {
+    method: "POST",
+    body: { requested_at: requestedAt, note },
+  });
+}
+
 /** The audit trail of one entity (administrators only: others get 403). */
 export function fetchAudit(
   entity: string,

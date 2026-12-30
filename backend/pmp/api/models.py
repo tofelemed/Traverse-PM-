@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -18,19 +19,25 @@ from pmp.alerting import (
     AlertRuleError,
     AlertRuleSpec,
     AlertState,
+    ApprovalView,
     RuleKind,
     alerts_raised_since,
+    apply_approval,
+    approve_version,
+    cannot_approve,
     estimate_rules,
     list_alert_rules,
+    request_approval,
     rule_states,
     rules_from_dict,
     set_alert_rules,
     suggest_rules,
+    version_approvals,
 )
 from pmp.api.common import can_see, not_found, utc
-from pmp.api.deps import SignedIn, database_of, signed_in
+from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
-from pmp.core import audit_change
+from pmp.core import Permission, audit_change, user_names
 from pmp.modelling import (
     MAX_FALSE_PER_WEEK,
     MIN_SENSORS,
@@ -96,6 +103,14 @@ class VersionSummary(BaseModel):
     )
 
 
+class Approval(StrEnum):
+    """A Validated version's approval by a second engineer."""
+
+    NONE = "none"  # not requested yet
+    REQUESTED = "requested"
+    APPROVED = "approved"
+
+
 class ModelOut(BaseModel):
     id: int
     asset_code: str
@@ -107,6 +122,11 @@ class ModelOut(BaseModel):
     alerts_30d: int = Field(default=0, description="alerts raised in the last 30 days")
     open_reviews: int = Field(
         default=0, description="open requests to review the limits or retrain (UC-13 2a)"
+    )
+    approval: Approval | None = Field(
+        default=None,
+        description="the latest version's approval; null when it is not Validated or this "
+        "installation deploys without approval",
     )
     too_few_sensors: bool = Field(
         default=False,
@@ -127,6 +147,28 @@ class PeriodOut(BaseModel):
     end: datetime
 
 
+class AlertRulesIn(BaseModel):
+    """{"di": {"warning": 15, "alert": 25, ...}, "sensors": [{"tag": ..., ...}]}"""
+
+    di: dict[str, Any] | None = None
+    sensors: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ApprovalOut(BaseModel):
+    """The request to deploy a version with these limits, and its approval."""
+
+    rules: AlertRulesIn
+    note: str
+    requested_by: str | None
+    requested_at: datetime
+    approved_by: str | None
+    approved_at: datetime | None
+    approval_note: str
+    cannot_approve: str | None = Field(
+        description="why the signed-in user may not approve it; null: they may"
+    )
+
+
 class VersionOut(VersionSummary):
     sensors: list[SensorOut]
     training_periods: list[PeriodOut]
@@ -137,6 +179,7 @@ class VersionOut(VersionSummary):
     metrics: dict[str, Any] | None
     error: str | None
     artefact_sha256: str | None
+    approval: ApprovalOut | None = None
 
 
 class AlertRuleOut(BaseModel):
@@ -155,6 +198,9 @@ class AlertRuleOut(BaseModel):
 
 
 class ModelDetailOut(ModelOut):
+    approval_required: bool = Field(
+        description="a second engineer approves a version before it is deployed"
+    )
     versions: list[VersionOut]
     alert_rules: list[AlertRuleOut]
 
@@ -189,11 +235,25 @@ def _in_service(m: ModelView) -> VersionView | None:
     return next((v for v in m.versions if v.status.value in ("Deployed", "Paused")), None)
 
 
+def _approval_state(m: ModelView, approvals: dict[int, ApprovalView]) -> Approval | None:
+    if m.latest.status.value != "Validated":
+        return None
+    found = approvals.get(m.latest.id)
+    if found is None:
+        return Approval.NONE
+    return Approval.APPROVED if found.approved else Approval.REQUESTED
+
+
 def _model_out(
-    m: ModelView, runtime: RuntimeStatusView | None, alerts: int = 0, reviews: int = 0
+    m: ModelView,
+    runtime: RuntimeStatusView | None,
+    alerts: int = 0,
+    reviews: int = 0,
+    approvals: dict[int, ApprovalView] | None = None,  # None: this installation needs none
 ) -> ModelOut:
     current = _in_service(m)
     return ModelOut(
+        approval=None if approvals is None else _approval_state(m, approvals),
         alerts_30d=alerts,
         open_reviews=reviews,
         id=m.id,
@@ -232,8 +292,13 @@ def get_models(
         paths = {a.code: a.path for a in list_subtree(session)}
         rates = alerts_raised_since(session, datetime.now(UTC) - timedelta(days=30))
         reviews = open_review_counts(session)
+        approvals = (
+            version_approvals(session, [m.latest.id for m in models])
+            if settings_of(request).model_approval
+            else None
+        )
     return [
-        _model_out(m, runtimes.get(m.id), rates.get(m.id, 0), reviews.get(m.id, 0))
+        _model_out(m, runtimes.get(m.id), rates.get(m.id, 0), reviews.get(m.id, 0), approvals)
         for m in models
         if can_see(user, paths[m.asset_code])
     ]
@@ -246,6 +311,30 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
         runtime = next((r for r in get_runtime_statuses(session) if r.model_id == model_id), None)
         rules = list_alert_rules(session, model_id)
         states = rule_states(session, model_id)
+        required = settings_of(request).model_approval
+        approvals = version_approvals(session, [v.id for v in model.versions])
+        people = {u for a in approvals.values() for u in (a.requested_by, a.approved_by)}
+        names = user_names(session, {u for u in people if u is not None})
+        path = asset_path(session, model.asset_code)
+    may_approve = user.session.principal.grant(Permission.MODELS, path)
+
+    def approval_out(v: VersionView) -> ApprovalOut | None:
+        found = approvals.get(v.id)
+        if found is None:
+            return None
+        return ApprovalOut(
+            rules=_rules_body(list(found.rules), {s.tag_id: s.source_name for s in v.sensors}),
+            note=found.note,
+            requested_by=names.get(found.requested_by or 0),
+            requested_at=found.requested_at,
+            approved_by=names.get(found.approved_by or 0),
+            approved_at=found.approved_at,
+            approval_note=found.approval_note,
+            cannot_approve=cannot_approve(user.actor, v, found)
+            if may_approve
+            else "Your role cannot approve models",
+        )
+
     versions = [
         VersionOut(
             **_summary(v).model_dump(),
@@ -270,11 +359,13 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
             metrics=dict(v.metrics) if v.metrics else None,
             error=v.error,
             artefact_sha256=v.artefact_sha256,
+            approval=approval_out(v),
         )
         for v in model.versions
     ]
     return ModelDetailOut(
-        **_model_out(model, runtime).model_dump(),
+        **_model_out(model, runtime, approvals=approvals if required else None).model_dump(),
+        approval_required=required,
         versions=versions,
         alert_rules=[
             AlertRuleOut(
@@ -592,13 +683,6 @@ class ModelIn(BaseModel):
 
     asset: str
     name: str
-
-
-class AlertRulesIn(BaseModel):
-    """{"di": {"warning": 15, "alert": 25, ...}, "sensors": [{"tag": ..., ...}]}"""
-
-    di: dict[str, Any] | None = None
-    sensors: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TrainIn(BaseModel):
@@ -932,6 +1016,50 @@ def post_suggested_limits(
     )
 
 
+class ApprovalRequestIn(BaseModel):
+    rules: AlertRulesIn = Field(description="the limits to deploy the version with")
+    note: str = ""
+
+
+class ApproveIn(BaseModel):
+    requested_at: datetime = Field(description="of the request that was read")
+    note: str = ""
+
+
+@versions.post(
+    "/{version_id}/approval-request",
+    response_model=ModelDetailOut,
+    summary="Ask a second engineer to approve a Validated version with these limits",
+)
+def post_approval_request(
+    request: Request, user: User, version_id: int, body: ApprovalRequestIn
+) -> ModelDetailOut:
+    try:
+        with database_of(request).session() as session:
+            specs, _ = _version_rules(session, user, version_id, body.rules)
+            request_approval(session, user.actor, version_id, specs, body.note)
+            model_id = model_of_version(session, version_id).id
+    except (ModelError, AlertRuleError) as error:
+        raise _model_problem(error) from None
+    return _detail(request, user, model_id)
+
+
+@versions.post(
+    "/{version_id}/approval",
+    response_model=ModelDetailOut,
+    summary="Approve a version for deployment, as the second engineer",
+)
+def post_approval(request: Request, user: User, version_id: int, body: ApproveIn) -> ModelDetailOut:
+    try:
+        with database_of(request).session() as session:
+            _version_rules(session, user, version_id, AlertRulesIn())  # exists and is visible
+            approve_version(session, user.actor, version_id, body.requested_at, body.note)
+            model_id = model_of_version(session, version_id).id
+    except (ModelError, AlertRuleError) as error:
+        raise _model_problem(error) from None
+    return _detail(request, user, model_id)
+
+
 @versions.post(
     "/{version_id}/{action}",
     response_model=ModelDetailOut,
@@ -947,6 +1075,8 @@ def post_lifecycle(request: Request, user: User, version_id: int, action: Action
             if not can_see(user, asset_path(session, model.asset_code)):
                 raise not_found("Model version")
             number = next(v.version for v in model.versions if v.id == version_id)
+            if action is Action.DEPLOY and settings_of(request).model_approval:
+                apply_approval(session, user.actor, version_id)
             change_status(
                 session,
                 user.actor,

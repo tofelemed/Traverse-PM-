@@ -29,6 +29,7 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
   const start = Date.now() - 120 * day;
   let status = "Draft";
   let polls = 0;
+  let approval: Record<string, unknown> | null = null; // the second engineer's
   const calls: string[] = [];
   const bodies: { exclusion_periods?: unknown[] }[] = []; // training-data previews
   const model = () => {
@@ -39,6 +40,7 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
       algorithm: "median",
       created_at: new Date().toISOString(),
       status_changed_at: new Date().toISOString(),
+      approval,
       sensors: tags.slice(0, 3).map((t, i) => ({
         tag_id: t.id,
         source_name: t.source_name,
@@ -78,6 +80,15 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
       in_service: status === "Deployed" ? v : null,
       runtime: null,
       alerts_30d: 0,
+      approval:
+        status !== "Validated"
+          ? null
+          : !approval
+            ? "none"
+            : approval.approved_at
+              ? "approved"
+              : "requested",
+      approval_required: true,
       versions: [v],
       alert_rules: [{ id: 1, kind: "di", tag_id: null, warning: 15, alert: 25, state: "Normal" }],
     };
@@ -160,6 +171,18 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
     }
     if (path === "/models/500") return json(route, model());
     if (method === "PUT" && path === "/models/500/alert-rules") return json(route, model());
+    if (method === "POST" && path === "/versions/77/approval-request") {
+      approval = {
+        ...(route.request().postDataJSON() as Record<string, unknown>),
+        requested_by: "Engineer",
+        requested_at: new Date().toISOString(),
+        approved_by: null,
+        approved_at: null,
+        approval_note: "",
+        cannot_approve: "A second engineer approves",
+      };
+      return json(route, model());
+    }
     if (method === "POST" && path === "/versions/77/deploy") {
       status = "Deployed";
       return json(route, model());
@@ -180,7 +203,10 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
     if (path.startsWith("/models/500/")) return json(route, []);
     return route.fallback();
   });
-  return { calls, bodies };
+  const approve = () => {
+    approval = { ...approval, approved_by: "Second", approved_at: new Date().toISOString() };
+  };
+  return { calls, bodies, approve };
 }
 
 test.describe("SCR-06 model builder", () => {
@@ -188,7 +214,7 @@ test.describe("SCR-06 model builder", () => {
     page,
   }) => {
     await mockApi(page, { sites: 1, units: 1, perUnit: 2 });
-    const { calls, bodies } = await mockBuilder(page, "S0U0E1");
+    const { calls, bodies, approve } = await mockBuilder(page, "S0U0E1");
     await page.goto("/models");
     await page.getByRole("link", { name: "New model" }).click();
 
@@ -251,6 +277,11 @@ test.describe("SCR-06 model builder", () => {
     await expect(page.getByRole("table", { name: /S0U0E1 \/ bearings version 1/ })).toContainText(
       "warning 18 %, alert 22 %", // the proposed warning, the alert tightened by hand
     );
+    await page.getByRole("button", { name: "Request approval" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Request approval" }).click();
+    await expect(page.getByText(/Awaiting approval by a second model engineer/)).toBeVisible();
+    approve(); // the second engineer, on another computer
+    await page.reload();
     await page.getByRole("button", { name: "Deploy version 1" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Deploy" }).click();
     await expect(page).toHaveURL(/\/models\/500\/versions\/1/);
@@ -262,6 +293,7 @@ test.describe("SCR-06 model builder", () => {
       "POST /models",
       "POST /models/500/versions",
       "PUT /models/500/alert-rules",
+      "POST /versions/77/approval-request",
       "POST /versions/77/deploy",
     ]);
   });

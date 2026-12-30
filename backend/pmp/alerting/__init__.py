@@ -38,6 +38,14 @@ from pmp.alerting.alerts import (
     sync_out_of_service,
     unshelve,
 )
+from pmp.alerting.approval import (
+    ApprovalView,
+    apply_approval,
+    approve_version,
+    cannot_approve,
+    request_approval,
+    version_approvals,
+)
 from pmp.alerting.domain import (
     DEFAULT_SENSOR_ALERT,
     DEFAULT_SENSOR_WARNING,
@@ -82,6 +90,7 @@ __all__ = [
     "AlertRuleView",
     "AlertState",
     "AlertView",
+    "ApprovalView",
     "RuleKind",
     "Severity",
     "acknowledge",
@@ -91,6 +100,9 @@ __all__ = [
     "alert_events_since",
     "alert_history",
     "alerts_raised_since",
+    "apply_approval",
+    "approve_version",
+    "cannot_approve",
     "cleared_times",
     "estimate_rules",
     "evaluate_cycle",
@@ -104,6 +116,7 @@ __all__ = [
     "open_alerts_by_model",
     "persistence",
     "replay",
+    "request_approval",
     "require_di_rule",
     "require_false_alert_acceptance",
     "rule_states",
@@ -116,4 +129,5 @@ __all__ = [
     "sync_out_of_service",
     "template_rules_setter",
     "unshelve",
+    "version_approvals",
 ]
