@@ -42,13 +42,10 @@ test:
 	$(UV) pytest --cov=pmp --cov-report=
 	$(UV) python tools/coverage_gate.py
 
-# The tests that store or read samples, with the samples in IoTDB (needs `make iotdb-up` and
+# The integration tests with the time series in IoTDB (needs `make iotdb-up` and
 # PMP_TEST_IOTDB_URL=http://localhost:18080).
-SAMPLE_TESTS = sample_store ingestion_service ingest_api backfill backfill_api history_import \
-	import_profiles mqtt storage tag_guard scoring_cycle rescore_health dq_service dq_cli \
-	api_reads api_writes demo_data model_lifecycle testdata
 test-iotdb:
-	$(UV) pytest $(SAMPLE_TESTS:%=tests/integration/test_%.py)
+	$(UV) pytest -m integration
 
 test-unit:
 	$(UV) pytest -m "not integration"

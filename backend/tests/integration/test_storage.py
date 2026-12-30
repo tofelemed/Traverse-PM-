@@ -24,8 +24,10 @@ from pmp.core import (
     set_retention,
 )
 from pmp.ingestion import Quality, SampleRow, read_samples, write_samples
-from pmp.scoring import RETAINED_TABLES, score_trend
-from tests.integration.conftest import clear_samples
+from pmp.scoring import RETAINED_TABLES, refresh_scores, score_trend
+from pmp.scoring.store import ScoreRecord
+from tests.integration.conftest import clear_samples, clear_scores
+from tests.integration.stored import store_scores, stored_scores
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
@@ -42,21 +44,20 @@ def _timescale(db: Database) -> bool:
 def db(database: Database) -> Database:
     with database.session() as s:
         clear_samples(s)
-        s.execute(text("TRUNCATE score, sensor_output"))
+        clear_scores(s)
         s.execute(text("DELETE FROM retention_policy"))
     return database
 
 
 def _scores(db: Database, start: datetime, hours: int, every: timedelta) -> None:
-    with db.session() as s:
-        s.execute(
-            text(
-                "INSERT INTO score (version_id, ts, model_id, status, band, di, health, coverage) "
-                "SELECT 1, ts, 99, 'Running', 'Healthy', 10 + extract(hour FROM ts), 80, 1 "
-                "FROM generate_series(:start, :start + :span, :every) ts"
-            ),
-            {"start": start, "span": timedelta(hours=hours), "every": every},
-        )
+    times = [start + i * every for i in range(timedelta(hours=hours) // every + 1)]
+    store_scores(
+        db,
+        [
+            ScoreRecord(99, 1, ts, "Running", "Healthy", 10.0 + ts.hour, 80.0, 1.0, None, None)
+            for ts in times
+        ],
+    )
 
 
 def test_retention_removes_only_expired_data(db: Database) -> None:
@@ -69,9 +70,8 @@ def test_retention_removes_only_expired_data(db: Database) -> None:
         summary = apply_retention(s, NOW, 24, RETAINED_TABLES)
         policy = get_retention(s)
         samples = [ts for ts, _, _ in read_samples(s, 1, old, NOW)]
-        scores = s.execute(text("SELECT min(ts) FROM score")).scalar_one()
     assert samples == [recent]
-    assert scores >= recent
+    assert stored_scores(db)[0].ts >= recent
     assert policy.raw_months == 24
     assert policy.last_run_at == NOW
     assert "raw before 2024-10-20" in summary  # 24 months = 731 days
@@ -92,6 +92,7 @@ def test_long_trends_read_the_hourly_aggregates(db: Database) -> None:
     """ARC §6.3: aggregates for trends longer than 30 days; same min and max as raw."""
     start = NOW - timedelta(days=40)
     _scores(db, start, 40 * 24, timedelta(minutes=10))
+    refresh_scores(db, start, NOW)
     with db.session() as s:
         long = score_trend(s, 99, start, NOW, px=40)
         short = score_trend(s, 99, NOW - timedelta(days=10), NOW, px=10)

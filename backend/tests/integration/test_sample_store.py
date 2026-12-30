@@ -182,11 +182,19 @@ def test_the_worker_keeps_the_roll_up_and_goes_on_after_an_outage(
         if len(spans) == 2:
             raise TimeSeriesError("IoTDB cannot be reached")
 
+    others: list[timedelta] = []
     monkeypatch.setattr("pmp.ingestion.rollup.refresh_rollup", refresh)
-    keep_rollup(clean_ingestion, timedelta(days=7), Stop())
+    keep_rollup(
+        clean_ingestion,
+        timedelta(days=7),
+        Stop(),
+        [lambda _db, start, end: others.append(end - start)],
+    )
     with clean_ingestion.session() as session:
         if series_of(session) is None:
             assert spans == []  # TimescaleDB does it by itself
             return
     late, recent = timedelta(days=7), timedelta(hours=2)
     assert spans == [late, *[recent] * 6, late, recent]  # the failed round is done again
+    # Scores are never late: only what an outage may have left unfinished is looked at again.
+    assert others == [late, late, *[recent] * 6]

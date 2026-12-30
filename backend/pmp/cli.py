@@ -207,6 +207,7 @@ from pmp.scoring import (
     latest_due_cycle,
     make_rescore_handler,
     make_retention_handler,
+    refresh_scores,
     rescore_period,
     score_models,
 )
@@ -840,7 +841,7 @@ def _run_worker(settings: Settings) -> None:
     threads.append(
         threading.Thread(
             target=keep_rollup,
-            args=(database, timedelta(days=settings.late_data_days), stop),
+            args=(database, timedelta(days=settings.late_data_days), stop, [refresh_scores]),
             name="rollup",
             daemon=True,
         )

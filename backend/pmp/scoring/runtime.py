@@ -14,8 +14,9 @@ For every deployed model at cycle time T:
 6. Write the score, the sensor outputs, the runtime status and the alert changes in one
    transaction, with a NOTIFY for the live stream (5.3).
 
-A cycle already written is never written again (the score table's key), so a cycle run
-twice after a crash creates no duplicates, and late data never changes a past score.
+A completed cycle is never scored again, so a cycle run twice after a crash creates no
+duplicates, and late data never changes a past score. With IoTDB the score and outputs are
+written before that transaction, which then marks the cycle as completed (pmp.scoring.series).
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ from typing import Any
 
 import pandas as pd
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from pmp.alerting import (
@@ -44,6 +44,7 @@ from pmp.core import (
     Event,
     EventBus,
     LockKey,
+    TimeSeriesError,
     lock_for_transaction,
     log_context,
     notify,
@@ -57,7 +58,7 @@ from pmp.modelling import (
     list_active_versions,
     parse_expression,
 )
-from pmp.scoring.models import RuntimeStatusRow, ScoreRow, SensorOutputRow
+from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.outputs import (
     Band,
     Limits,
@@ -70,6 +71,8 @@ from pmp.scoring.outputs import (
     band_for,
     compute_outputs,
 )
+from pmp.scoring.series import score_store
+from pmp.scoring.store import OutputRecord, ScoreRecord
 
 logger = logging.getLogger(__name__)
 
@@ -281,73 +284,59 @@ def _notify(session: Session, result: CycleResult) -> None:
     notify(session, payload)
 
 
-def _dq_columns(reading: SensorReading | None) -> dict[str, Any]:
-    """A sensor's data-quality state at this cycle, kept with its output (UCS §6.1: NE 107
-    status, the rule that set it, and whether the value was used)."""
-    if reading is None:
-        return {"dq_status": "Failure", "dq_rule": "stale", "used": False}
-    return {
-        "dq_status": reading.state.status.value,
-        "dq_rule": reading.state.rule.value,
-        "used": reading.state.usable,
-    }
+def score_record(
+    model: LoadedModel | None,
+    result: CycleResult,
+    readings: Mapping[int, SensorReading] | None = None,
+) -> ScoreRecord:
+    """What is stored of a cycle. Sensor outputs are kept for every cycle that reached the
+    data-quality step, so an Insufficient-data cycle still shows which sensors were
+    unusable and why (PDS SCR-03)."""
+    output, readings = result.output, readings or {}
+    outputs = []
+    if output is not None and model is not None:
+        for s in output.sensors:
+            tag_id = model.tag_ids[s.tag]
+            state = readings[tag_id].state if tag_id in readings else None
+            outputs.append(
+                OutputRecord(
+                    tag_id=tag_id,
+                    actual=s.actual,
+                    predicted=s.predicted,
+                    residual=s.residual,
+                    q=s.q,
+                    z=s.z,
+                    contribution=s.contribution,
+                    dq_status=state.status.value if state else "Failure",
+                    dq_rule=state.rule.value if state else "stale",
+                    used=state.usable if state else False,
+                )
+            )
+    return ScoreRecord(
+        model_id=result.model_id,
+        version_id=result.version_id,
+        ts=result.ts,
+        status=result.status.value,
+        band=result.band.value,
+        di=output.di if output else None,
+        health=output.health if output else None,
+        coverage=output.coverage if output else 0.0,
+        envelope_flag=output.outside_envelope if output else None,
+        reason=result.reason,
+        outputs=tuple(outputs),
+    )
 
 
-def write_result(
+def _write_result(
     session: Session,
     model: LoadedModel | None,
     result: CycleResult,
     readings: Mapping[int, SensorReading] | None = None,
-    *,
-    live: bool = True,
 ) -> bool:
-    """Write one model's cycle in the caller's transaction. False if already written.
-
-    `live` False (a re-score, 8.7): the runtime status and the live stream are left alone.
-
-    Sensor outputs are written for every cycle that reached the data-quality step, so an
-    Insufficient-data cycle still shows which sensors were unusable and why (PDS SCR-03).
-    """
-    output = result.output
-    inserted = session.execute(
-        insert(ScoreRow)
-        .values(
-            version_id=result.version_id,
-            ts=result.ts,
-            model_id=result.model_id,
-            status=result.status.value,
-            band=result.band.value,
-            di=output.di if output else None,
-            health=output.health if output else None,
-            coverage=output.coverage if output else 0.0,
-            reason=result.reason,
-            envelope_flag=output.outside_envelope if output else None,
-        )
-        .on_conflict_do_nothing()
-        .returning(ScoreRow.ts)
-    ).first()
-    if inserted is None:
+    """Write one model's live cycle, with its runtime status in the caller's transaction.
+    False if already written."""
+    if not score_store(session).add(score_record(model, result, readings)):
         return False
-    if output is not None and model is not None:
-        readings = readings or {}
-        rows = [
-            {
-                "version_id": result.version_id,
-                "tag_id": model.tag_ids[s.tag],
-                "ts": result.ts,
-                "actual": s.actual,
-                "predicted": s.predicted,
-                "residual": s.residual,
-                "q": s.q,
-                "z": s.z,
-                "contribution": s.contribution,
-                **_dq_columns(readings.get(model.tag_ids[s.tag])),
-            }
-            for s in output.sensors
-        ]
-        session.execute(insert(SensorOutputRow).values(rows).on_conflict_do_nothing())
-    if not live:
-        return True
     _set_runtime_status(
         session, result.model_id, result.version_id, result.status, result.reason, result.ts
     )
@@ -424,24 +413,22 @@ def _score_one_logged(
                 model.model_id, model.version_id, cycle, status, reason, output, False
             )
             lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
-            if not _cycle_is_new(session, result):  # checked under the lock: never twice
+            # Checked under the lock: alerts must never count a cycle twice.
+            if not score_store(session).is_new(model.model_id, model.version_id, cycle):
                 return result
             changes: list[AlertChanged] = []
             if status is RuntimeStatus.RUNNING and output is not None:
                 changes, output = _alerts(session, model, readings, limits, output, cycle)
                 result = replace(result, output=output)
-            written = write_result(session, model, result, readings)
+            written = _write_result(session, model, result, readings)
         return replace(result, written=written, alerts=tuple(changes))
+    except TimeSeriesError:
+        raise  # nothing can be stored now: the scheduler tries the cycle again
     except Exception as error:  # one model failing never stops the others
         logger.exception("Scoring model %s at %s failed", model.model_id, cycle)
         return _record_error_ids(
             database, model.model_id, model.version_id, cycle, f"{type(error).__name__}: {error}"
         )
-
-
-def _cycle_is_new(session: Session, result: CycleResult) -> bool:
-    """A cycle already scored is never evaluated again: alerts must not count it twice."""
-    return session.get(ScoreRow, (result.version_id, result.ts)) is None
 
 
 def _trace(
@@ -516,7 +503,7 @@ def _record_error_ids(
 ) -> CycleResult:
     result = CycleResult(model_id, version_id, cycle, RuntimeStatus.ERROR, reason, None, False)
     with database.session() as session:
-        written = write_result(session, None, result)
+        written = _write_result(session, None, result)
     return CycleResult(model_id, version_id, cycle, RuntimeStatus.ERROR, reason, None, written)
 
 
@@ -536,10 +523,7 @@ def mark_out_of_service(database: Database, active_model_ids: Iterable[int]) -> 
 
 def last_cycles(session: Session) -> dict[int, datetime]:
     """The latest scored cycle per version (so a restarted scheduler does not repeat it)."""
-    rows = session.execute(
-        select(ScoreRow.version_id, func.max(ScoreRow.ts)).group_by(ScoreRow.version_id)
-    ).all()
-    return {int(v): ts for v, ts in rows}
+    return score_store(session).last_cycles()
 
 
 @dataclass(frozen=True)
@@ -557,17 +541,21 @@ class RuntimeStatusView:
 
 def get_runtime_statuses(session: Session) -> list[RuntimeStatusView]:
     """Each model's current runtime status with its latest score (FR-RUN-04)."""
+    rows = session.scalars(select(RuntimeStatusRow).order_by(RuntimeStatusRow.model_id)).all()
+    scores = score_store(session).scores_at(
+        [
+            (r.model_id, r.version_id, r.last_cycle)
+            for r in rows
+            if r.version_id is not None and r.last_cycle is not None
+        ]
+    )
     views = []
-    rows = session.execute(
-        select(RuntimeStatusRow, ScoreRow)
-        .outerjoin(
-            ScoreRow,
-            (ScoreRow.version_id == RuntimeStatusRow.version_id)
-            & (ScoreRow.ts == RuntimeStatusRow.last_cycle),
+    for row in rows:
+        score = (
+            scores.get((row.version_id, row.last_cycle))
+            if row.version_id is not None and row.last_cycle is not None
+            else None
         )
-        .order_by(RuntimeStatusRow.model_id)
-    ).all()
-    for row, score in rows:
         views.append(
             RuntimeStatusView(
                 model_id=row.model_id,

@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from pmp.core import (
@@ -31,13 +30,13 @@ from pmp.core import (
     authorize,
     enqueue,
     lock_for_transaction,
-    refresh_hourly,
     report_progress,
 )
 from pmp.dataquality import read_sensors
 from pmp.modelling import LoadedModel, ModelCache, ModelError, asset_path, model_of_version
-from pmp.scoring.models import RuntimeStatusRow, ScoreRow, SensorOutputRow
-from pmp.scoring.runtime import CycleResult, evaluate, limits_for, references_for, write_result
+from pmp.scoring.models import RuntimeStatusRow
+from pmp.scoring.runtime import CycleResult, evaluate, limits_for, references_for, score_record
+from pmp.scoring.series import refresh_scores, score_store
 
 logger = logging.getLogger(__name__)
 
@@ -170,37 +169,26 @@ def rescore_period(
         chunk_end = min(chunk_start + CHUNK, end)
         with database.session() as session:
             lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
-            replaced += _delete(session, model.version_id, chunk_start, chunk_end)
+            records = []
             for cycle in (c for c in cycles if chunk_start <= c < chunk_end):
                 readings = read_sensors(session, cycle, tag_ids, references=references, store=False)
                 status, reason, output = evaluate(model, readings, limits)
                 result = CycleResult(
                     model.model_id, model.version_id, cycle, status, reason, output, False
                 )
-                write_result(session, model, result, readings, live=False)
-                done += 1
+                records.append(score_record(model, result, readings))
+            replaced += score_store(session).replace(
+                model.model_id, model.version_id, chunk_start, chunk_end, records
+            )
+            done += len(records)
         progress(100 * done / max(len(cycles), 1), cycles=done)
         chunk_start = chunk_end
     if end > request.start:
-        for aggregate in ("score_1h", "sensor_output_1h"):
-            refresh_hourly(database, aggregate, request.start, end)
+        refresh_scores(database, request.start, end, (model.model_id, model.version_id))
     logger.info(
         "Re-scored version %s from %s to %s: %s cycles", model.version_id, request.start, end, done
     )
     return RescoreResult(model.version_id, request.start, end, done, replaced)
-
-
-def _delete(session: Session, version_id: int, start: datetime, end: datetime) -> int:
-    in_period = (ScoreRow.version_id == version_id) & (ScoreRow.ts >= start) & (ScoreRow.ts < end)
-    session.execute(
-        delete(SensorOutputRow).where(
-            (SensorOutputRow.version_id == version_id)
-            & (SensorOutputRow.ts >= start)
-            & (SensorOutputRow.ts < end)
-        )
-    )
-    removed = session.scalars(delete(ScoreRow).where(in_period).returning(ScoreRow.ts)).all()
-    return len(removed)
 
 
 def make_rescore_handler(

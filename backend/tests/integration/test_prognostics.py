@@ -7,6 +7,7 @@ crossing time is known.
 from __future__ import annotations
 
 import dataclasses
+from dataclasses import replace
 from datetime import timedelta
 
 import numpy as np
@@ -28,6 +29,9 @@ from pmp.prognostics import (
     run_forecast,
 )
 from pmp.prognostics import service as prognostics_service
+from pmp.scoring import latest_cycle
+from pmp.scoring.store import OutputRecord, ScoreRecord
+from tests.integration.stored import forget_scores, store_scores, stored_scores
 from tests.integration.test_alerts import _raise_one
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
@@ -44,32 +48,32 @@ def seed_di_ramp(db: Database, days: float = 3, start: float = 20, per_day: floa
     with db.session() as s:
         model = get_model(s, "EQ-1", "main")
         version_id = model.latest.id
-        end = (
-            s.execute(
-                text("SELECT max(ts) FROM score WHERE version_id = :v"), {"v": version_id}
-            ).scalar_one()
-            or LIVE
-        )
-        s.execute(text("DELETE FROM score WHERE version_id = :v"), {"v": version_id})
-        steps = int(days * 24 * 12)
-        noise = np.random.default_rng(3).normal(0, 0.3, steps + 1)
-        rows = [
-            {
-                "v": version_id,
-                "m": model.id,
-                "ts": end - timedelta(minutes=5 * i),
-                "di": start - per_day * (5 * i) / 1440 + float(noise[i]),
-            }
-            for i in range(steps + 1)
-        ]
-        s.execute(
-            text(
-                "INSERT INTO score (version_id, ts, model_id, status, band, di, health, coverage)"
-                " VALUES (:v, :ts, :m, 'Running', 'Healthy', :di, 90, 1)"
-            ),
-            rows,
-        )
-        return model.id
+        end = latest_cycle(s, version_id) or LIVE
+    outputs = {r.ts: r.outputs for r in stored_scores(db) if r.version_id == version_id}
+    forget_scores(db, model.id, version_id)
+    steps = int(days * 24 * 12)
+    noise = np.random.default_rng(3).normal(0, 0.3, steps + 1)
+    times = [end - timedelta(minutes=5 * i) for i in range(steps + 1)]
+    store_scores(
+        db,
+        [
+            ScoreRecord(
+                model.id,
+                version_id,
+                ts,
+                "Running",
+                "Healthy",
+                start - per_day * (5 * i) / 1440 + float(noise[i]),
+                90.0,
+                1.0,
+                None,
+                None,
+                outputs.get(ts, ()),
+            )
+            for i, ts in enumerate(times)
+        ],
+    )
+    return model.id
 
 
 def test_a_di_ramp_forecast_is_stored_with_the_open_di_alert(
@@ -152,29 +156,18 @@ def _seed_sensor(db: Database) -> tuple[int, int, int, str]:
     with db.session() as s:
         version = get_model(s, "EQ-1", "main").latest
         sensor = version.sensors[0]
-        end = s.execute(
-            text("SELECT max(ts) FROM score WHERE version_id = :v"), {"v": version.id}
-        ).scalar_one()
-        s.execute(text("DELETE FROM sensor_output WHERE version_id = :v"), {"v": version.id})
-        steps = 3 * 24 * 12
-        s.execute(
-            text(
-                "INSERT INTO sensor_output (version_id, tag_id, ts, actual, predicted, residual,"
-                " dq_status, used) VALUES (:v, :t, :ts, :a, :p, :r, 'Good', true)"
-            ),
-            [
-                {
-                    "v": version.id,
-                    "t": sensor.tag_id,
-                    "ts": end - timedelta(minutes=5 * i),
-                    "a": 100.0 + 0.5 * i,  # the load swing is in actual and predicted alike
-                    "p": 100.0 + 0.5 * i - (3.0 - 0.001 * i),
-                    "r": 3.0 - 0.001 * i,
-                }
-                for i in range(steps + 1)
-            ],
+    newest_first = stored_scores(db)[::-1]  # every 5 minutes for 3 days
+    records = []
+    for i, score in enumerate(newest_first):
+        residual = 3.0 - 0.001 * i
+        actual = 100.0 + 0.5 * i  # the load swing is in actual and predicted alike
+        predicted = actual - residual
+        output = OutputRecord(
+            sensor.tag_id, actual, predicted, residual, None, None, None, "Good", None, True
         )
-        return model_id, version.id, sensor.tag_id, sensor.source_name
+        records.append(replace(score, outputs=(output,)))
+    store_scores(db, records)
+    return model_id, version.id, sensor.tag_id, sensor.source_name
 
 
 def test_a_sensor_is_trended_at_the_reference_operating_point(

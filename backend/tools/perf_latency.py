@@ -64,12 +64,13 @@ PASSWORD = "check-the-latency-now"
 
 def _setup(db: Database, artefacts: Path, now: datetime) -> str:
     with db.session() as s:
+        s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
         upsert_asset(s, ACTOR, AssetSpec("SITE", "Site", AssetLevel.SITE))
         upsert_asset(
             s, ACTOR, AssetSpec("EQ-1", "Pump", AssetLevel.EQUIPMENT, "SITE", Criticality.B)
         )
         for tag in TAGS:
-            upsert_tag(s, ACTOR, TagSpec("gw", tag, "EQ-1", "u", 0.0, 200.0, FEED_S))
+            upsert_tag(s, ACTOR, TagSpec("gw", tag, "EQ-1", "°C", 0.0, 200.0, FEED_S))
         ids: dict[str, int] = dict(s.execute(text("SELECT source_name, id FROM tag")).all())
         write_samples(
             s,

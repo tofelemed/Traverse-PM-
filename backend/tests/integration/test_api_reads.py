@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
 from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
 from pmp.scoring import Scheduler
+from tests.integration.stored import change_scores, stored_scores
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -208,14 +210,8 @@ def test_cycles_outside_the_training_envelope_are_a_status_period(
     api: dict[str, Any],
 ) -> None:
     (model,) = get(api, "/api/v1/models").json()
-    with api["db"].session() as s:
-        s.execute(
-            text(
-                "UPDATE score SET envelope_flag = true WHERE model_id = :m "
-                "AND status = 'Running' AND ts = (SELECT min(ts) FROM score WHERE model_id = :m)"
-            ),
-            {"m": model["id"]},
-        )
+    first = stored_scores(api["db"])[0]
+    change_scores(api["db"], lambda r: replace(r, envelope_flag=r.ts == first.ts))
     period = {"from": LIVE.isoformat(), "to": (LIVE + timedelta(days=3)).isoformat()}
     periods = get(api, f"/api/v1/models/{model['id']}/status-periods", **period).json()
     assert [p["status"] for p in periods] == ["Outside training envelope", "Insufficient data"]
@@ -227,14 +223,8 @@ def test_a_period_stops_where_scoring_stopped(api: dict[str, Any]) -> None:
     """The last cycle before two days with nothing scored was outside the envelope: the
     shading covers that cycle, not the two days in which nothing was scored."""
     (model,) = get(api, "/api/v1/models").json()
-    with api["db"].session() as s:
-        s.execute(
-            text(
-                "UPDATE score SET envelope_flag = true WHERE model_id = :m "
-                "AND status = 'Running' AND ts < :before"
-            ),
-            {"m": model["id"], "before": LIVE + timedelta(hours=1)},
-        )
+    before = LIVE + timedelta(hours=1)
+    change_scores(api["db"], lambda r: replace(r, envelope_flag=r.ts < before))
     period = {"from": LIVE.isoformat(), "to": (LIVE + timedelta(days=3)).isoformat()}
     periods = get(api, f"/api/v1/models/{model['id']}/status-periods", **period).json()
     envelope = [p for p in periods if p["status"] == "Outside training envelope"]

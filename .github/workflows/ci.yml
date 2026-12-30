@@ -69,10 +69,10 @@ jobs:
         run: make audit
 
   iotdb:
-    # ADR-0001: the same tests with the samples in Apache IoTDB, in the version in production.
+    # ADR-0001: the same tests with the time series in Apache IoTDB, in the version in production.
     name: Backend tests with IoTDB
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     services:
       db:
@@ -114,7 +114,7 @@ jobs:
         working-directory: backend
         run: uv sync --frozen
 
-      - name: Every test that stores or reads samples
+      - name: Integration tests
         env:
           PMP_TEST_DATABASE_URL: postgresql+psycopg://pmp:pmp@localhost:5433/pmp
           PMP_TEST_IOTDB_URL: http://localhost:18080
@@ -159,6 +159,11 @@ jobs:
     runs-on: ubuntu-24.04
     needs: backend
     timeout-minutes: 20
+    env:
+      # Not 80 and 443: on GitHub's runners 443 is sometimes taken already ("address already
+      # in use", 2 of 14 jobs on 30 December 2026).
+      PMP_HTTP_PORT: "8080"
+      PMP_HTTPS_PORT: "8443"
 
     steps:
       - uses: actions/checkout@v7
@@ -172,10 +177,10 @@ jobs:
       - name: Smoke test /healthz through the proxy (TLS)
         run: |
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 2 \
-            --retry-all-errors https://localhost/healthz
+            --retry-all-errors https://localhost:8443/healthz
 
       - name: Smoke test the front end (a deep link returns the app)
-        run: curl --fail --silent --show-error --insecure https://localhost/fleet | grep -q '<div id="root">'
+        run: curl --fail --silent --show-error --insecure https://localhost:8443/fleet | grep -q '<div id="root">'
 
       - name: A gateway batch over 5 MB is refused
         run: |
@@ -184,7 +189,7 @@ jobs:
           code=$(head -c 6000000 /dev/zero | curl --silent --insecure --output /dev/null \
             --write-out '%{http_code}' -H "Authorization: ApiKey $key" \
             -H 'Content-Type: application/json' --data-binary @- \
-            https://localhost/api/v1/ingest/samples)
+            https://localhost:8443/api/v1/ingest/samples)
           echo "HTTP $code"
           test "$code" = 413
 
@@ -207,7 +212,9 @@ jobs:
 
       - name: Show logs on failure
         if: failure()
-        run: docker compose -f deploy/compose.yaml logs
+        run: |
+          docker compose -f deploy/compose.yaml logs
+          sudo ss --listening --tcp --udp --numeric --processes
 
       - name: Stop the stack
         if: always()

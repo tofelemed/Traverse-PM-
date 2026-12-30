@@ -61,6 +61,7 @@ from pmp.scoring.scheduler import (
     latest_due_cycle,
     make_retention_handler,
 )
+from pmp.scoring.series import refresh_scores
 from pmp.scoring.trends import (
     MAX_PX,
     SensorReadingOut,
@@ -71,6 +72,7 @@ from pmp.scoring.trends import (
     cycle_outputs,
     latest_cycle,
     output_trends,
+    outside_envelope_share,
     quarter_hour_means,
     running_cycles,
     score_trend,
@@ -130,9 +132,11 @@ __all__ = [
     "make_retention_handler",
     "model_healths",
     "output_trends",
+    "outside_envelope_share",
     "quarter_hour_means",
     "queue_rescore",
     "references_for",
+    "refresh_scores",
     "rescore_period",
     "roll_up",
     "running_cycles",

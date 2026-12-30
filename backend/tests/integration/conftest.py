@@ -3,7 +3,7 @@
 A fresh `pmp_test` database is created once per test run and migrated to head, so
 tests exercise the real migrations, TimescaleDB extension and triggers.
 
-With PMP_TEST_IOTDB_URL set, samples are kept in that IoTDB server instead, in the database
+With PMP_TEST_IOTDB_URL set, time series are kept in that IoTDB server instead, in the database
 root.pmp_test, which is emptied before every test.
 """
 
@@ -20,6 +20,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from pmp.core import Database, Settings, open_database, run_migrations, series_of, time_series_store
+from pmp.core.timeseries import TimeSeriesStore
 from pmp.registry import sync_library
 
 ADMIN_URL = os.environ.get(
@@ -74,6 +75,21 @@ def clean_jobs(database: Database) -> Database:
     return database
 
 
+def clear_scores(session: Session) -> None:
+    session.execute(text("TRUNCATE score, sensor_output"))
+    if session.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'drop_chunks'")):
+        session.execute(text("TRUNCATE score_1h, sensor_output_1h"))
+    series = series_of(session)
+    if series is not None:
+        for branch in ("score", "score_1h", "sensor_output", "sensor_output_1h"):
+            _forget(series, f"{series.database}.{branch}.**")
+
+
+def _forget(series: TimeSeriesStore, everything: str) -> None:
+    if series.query(f"show devices {everything} limit 1").columns.get("Device"):
+        series.execute(f"delete timeseries {everything}")
+
+
 def clear_samples(session: Session) -> None:
     session.execute(text("TRUNCATE sample"))
     # TimescaleDB keeps the hours it has calculated when the samples go; a plain view does not.
@@ -82,9 +98,7 @@ def clear_samples(session: Session) -> None:
     series = series_of(session)
     if series is None:
         return
-    everything = f"{series.database}.**"
-    if series.query(f"show devices {everything} limit 1").columns.get("Device"):
-        series.execute(f"delete timeseries {everything}")
+    _forget(series, f"{series.database}.**")
 
 
 REGISTRY_TABLES = "tag_role_map, tag, asset, type_role, role, asset_type, gateway_source"
