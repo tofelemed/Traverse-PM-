@@ -21,6 +21,7 @@ from pmp.modelling.algorithms.contract import Detector, DetectorError
 from pmp.modelling.algorithms.registry import get_detector
 from pmp.modelling.artefacts import ArtefactError, read_artefact
 from pmp.modelling.definitions import ModelError
+from pmp.modelling.duty import DutyRange, duty_range, duty_sensors
 from pmp.modelling.expressions import parse_expression
 from pmp.modelling.lifecycle import ModelStatusChanged
 from pmp.modelling.models import Model, ModelVersion
@@ -56,6 +57,8 @@ class LoadedModel:
     # written before they were stored.
     estimate_reference: Mapping[str, tuple[float, float] | None] = field(default_factory=dict)
     settle_s: int = 0  # cycles this soon after a start are not scored
+    # The duty sensors' trained ranges: a cycle outside one is not scored.
+    duty: Mapping[str, DutyRange] = field(default_factory=dict)
 
     def settling(self, session: Session, cycles: Sequence[datetime]) -> set[datetime]:
         """Those of `cycles` (oldest first) that are within the settling time."""
@@ -139,6 +142,14 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         cycle_s=int((row.params or {}).get("cycle_s", 60)),
         sha256=row.artefact_sha256,
         settle_s=int((row.params or {}).get("settle_s", 0)),
+        duty={
+            n: duty_range(
+                float(scaling["sensors"][n]["p1"]),
+                float(scaling["sensors"][n]["p99"]),
+                scales[n].range,
+            )
+            for n in duty_sensors(row.params or {})
+        },
     )
 
 

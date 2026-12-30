@@ -56,6 +56,7 @@ from pmp.modelling import (
     ModelCache,
     ModelError,
     list_active_versions,
+    outside_duty,
     parse_expression,
 )
 from pmp.scoring.models import RuntimeStatusRow
@@ -217,6 +218,14 @@ def evaluate(
             else "Outside the operating-mode filter",
             plain(RuntimeStatus.NOT_IN_OPERATING_MODE),
         )
+    for name, limits_of_duty in model.duty.items():
+        if outside_duty(usable[name], limits_of_duty):
+            low, high = limits_of_duty
+            return (
+                RuntimeStatus.NOT_IN_OPERATING_MODE,
+                f"Outside the trained duty: {name} is not within {low:.4g} to {high:.4g}",
+                plain(RuntimeStatus.NOT_IN_OPERATING_MODE),
+            )
 
     def scaled_value(name: str) -> float:
         value = usable[name]

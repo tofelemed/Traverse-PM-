@@ -140,6 +140,12 @@ def check_definition(
     elif settle_s and not definition.mode_filters:
         problems.append("A settling time needs an operating-mode filter that tells a start")
 
+    duty = definition.params.get("duty_sensors", [])
+    if not isinstance(duty, list | tuple) or not all(isinstance(n, str) for n in duty):
+        problems.append("Duty sensors (params.duty_sensors) must be a list of sensor names")
+    elif unknown_duty := [n for n in dict.fromkeys(duty) if n not in names]:
+        problems.append(f"Duty sensors that are not in the model: {', '.join(unknown_duty)}")
+
     if not definition.training_periods:
         problems.append("Select at least one training period")
     period_problems: list[str] = []

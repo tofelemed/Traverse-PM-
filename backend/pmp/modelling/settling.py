@@ -42,16 +42,27 @@ def settling(
     step = cycle_s * _NS
     first = int(cycle_ns[0]) - settle_s * _NS // step * step
     grid = np.arange(first, int(cycle_ns[-1]) + 1, step, dtype=np.int64)
+    outside = outside_mode(session, filters, tag_ids, grid)
+    return within_settling(grid, outside, settle_s)[(cycle_ns - first) // step]
+
+
+def outside_mode(
+    session: Session,
+    filters: Sequence[Expression],
+    tag_ids: Mapping[str, int],
+    cycle_ns: npt.NDArray[np.int64],
+) -> npt.NDArray[np.bool_]:
+    """The cycles known to be outside the operating mode, from the held values as they are."""
+    outside = np.zeros(len(cycle_ns), dtype=bool)
     names = sorted(set().union(*(f.names for f in filters)))
     if not set(names) <= set(tag_ids):  # a tag that is gone: no cycle is in the mode anyway
-        return np.zeros(len(cycle_ns), dtype=bool)
-    assessed = assess_series(session, [tag_ids[n] for n in names], grid)
+        return outside
+    assessed = assess_series(session, [tag_ids[n] for n in names], cycle_ns)
     held = pd.DataFrame({n: assessed[tag_ids[n]].values for n in names})
-    outside = np.zeros(len(grid), dtype=bool)
     for expression in filters:
         known = held[sorted(expression.names)].notna().all(axis=1).to_numpy()
         outside |= known & ~expression.evaluate_frame(held)
-    return within_settling(grid, outside, settle_s)[(cycle_ns - first) // step]
+    return outside
 
 
 def within_settling(

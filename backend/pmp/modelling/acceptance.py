@@ -10,7 +10,7 @@ block.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,9 +22,14 @@ from sqlalchemy.orm import Session
 from pmp.modelling.artefacts import ArtefactError, read_validation
 from pmp.modelling.definitions import ModelError
 from pmp.modelling.models import ModelSensor, ModelVersion
+from pmp.modelling.training import TrainingResult
 from pmp.modelling.validation import (
+    CLEAR_CYCLES,
+    DEADBAND,
     MAX_FALSE_PER_WEEK,
     MIN_CERTAIN_DAYS,
+    PERSISTENCE_M,
+    PERSISTENCE_N,
     WEEK_S,
     acceptance_text,
     count_alerts,
@@ -248,6 +253,42 @@ def _suggest(holdout: _Holdout, rules: Sequence[RuleShape]) -> LimitSuggestion:
         at[best[1]] = best[2]
     warnings = tuple(steps[i][at[i]] for i in range(len(rules)))
     return LimitSuggestion(warnings, before, _estimate(holdout, rules, warnings))
+
+
+@dataclass(frozen=True)
+class DeployableLimits:
+    """The alert limits a training result would be deployed with."""
+
+    di: float
+    sensors: Mapping[str, float]  # |z| per sensor
+
+
+def deployable_limits(result: TrainingResult, cycle_s: int) -> DeployableLimits:
+    """The proposed limits after Suggest limits, with the default alert rules on the DI and
+    on every sensor. A version is refused without this step when its proposed limits raise
+    too many false alerts, so it is what an engineer would deploy."""
+    assert result.report is not None
+    proposed, names = result.report.proposed, list(result.sensors)
+
+    def rule(warning: float, sensor: int | None = None) -> RuleShape:
+        return RuleShape(
+            warning, PERSISTENCE_N, PERSISTENCE_M, DEADBAND, CLEAR_CYCLES, tag_id=sensor
+        )
+
+    holdout = _Holdout(
+        di=np.asarray(result.holdout_di, dtype=np.float64),
+        z={i: np.asarray(result.holdout_z[n], dtype=np.float64) for i, n in enumerate(names)},
+        weeks=len(result.holdout_di) * cycle_s / WEEK_S,
+        days=round(len(result.holdout_di) * cycle_s / 86_400, 2),
+    )
+    rules = [rule(proposed.di_warning)]
+    rules += [rule(proposed.sensor_warning, i) for i in range(len(names))]
+    di, *z = _suggest(holdout, rules).warnings
+    per_warning = proposed.sensor_alert / proposed.sensor_warning
+    return DeployableLimits(
+        di=di * proposed.di_alert / proposed.di_warning,
+        sensors={n: w * per_warning for n, w in zip(names, z, strict=True)},
+    )
 
 
 def require_acceptance(estimate: FalseAlertEstimate) -> None:

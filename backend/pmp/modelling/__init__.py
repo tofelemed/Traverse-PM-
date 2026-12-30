@@ -37,6 +37,7 @@ from pmp.modelling.definitions import (
     check_definition,
     definition_from_dict,
 )
+from pmp.modelling.duty import outside_duty
 from pmp.modelling.expressions import Expression, ExpressionError, parse_expression
 from pmp.modelling.lifecycle import (
     Action,
@@ -184,6 +185,7 @@ __all__ = [
     "model_assets",
     "model_of_version",
     "open_review_counts",
+    "outside_duty",
     "parse_expression",
     "preview_training_data",
     "request_review",

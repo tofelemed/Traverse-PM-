@@ -149,7 +149,17 @@ describe("builder rules (UC-05)", () => {
     expect(definition.training_periods).toEqual([
       { start: "2026-05-01T00:00:00.000Z", end: "2026-08-01T00:00:00.000Z" },
     ]);
-    expect(definition.params).toEqual({ cycle_s: 30, seed: 42, settle_s: 0 });
+    expect(definition.params).toEqual({
+      cycle_s: 30,
+      seed: 42,
+      settle_s: 0,
+      duty_sensors: [],
+    });
+    // A duty sensor that was taken out of the model is dropped with it.
+    const duty = ["K101.TI1.PV", "K101.FI1.PV"];
+    expect(toDefinition({ ...draft, dutySensors: duty }, false).params).toMatchObject({
+      duty_sensors: ["K101.TI1.PV"],
+    });
     expect(toDefinition({ ...draft, settleMin: 90 }, false).params).toMatchObject({
       settle_s: 5400,
     });

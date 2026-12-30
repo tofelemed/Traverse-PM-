@@ -490,6 +490,7 @@ def draft_machine_models(
     start, period = end - timedelta(days=days), timedelta(days=days)
     for machine in fleet:
         tags = [f"{machine.device(s)}.PV" for s in SIGNALS[machine.kind]]
+        duty = [t for t, x in zip(tags, SIGNALS[machine.kind], strict=True) if x.letters == "FI"]
         save_draft(
             session,
             actor,
@@ -500,7 +501,7 @@ def draft_machine_models(
                 training_periods=(Period(start, start + 0.40 * period),),
                 validation_period=Period(start + 0.40 * period, start + 0.53 * period),
                 mode_filters=(f"{tags[0]} > {RUNNING_ABOVE[machine.kind]}",),
-                params=MODEL_PARAMS,
+                params={**MODEL_PARAMS, "duty_sensors": duty},
                 description="Simulated machine",
             ),
         )

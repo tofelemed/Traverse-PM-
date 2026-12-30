@@ -17,6 +17,12 @@
 - **Settling time after a start** (`params.settle_s`, step 3 of the model builder): cycles
   this soon after the equipment started are neither trained on nor scored, so a warm-up
   raises no false alerts. Existing models keep none until it is set.
+- **Duty sensors** (`params.duty_sensors`, step 3 of the model builder): a cycle is not
+  scored while the flow, speed or other duty chosen is outside the range seen in training, so
+  an unusual load raises no false alerts. Existing models have none until they are chosen.
+- Fixed: training judged frozen values and spikes against a range that included stopped
+  periods, and so left out steady signals such as shaft speed and oil pressure. It now uses the
+  running cycles, as live scoring does. Retrain a model to benefit.
 - **Two more algorithms**, principal components (`pca`) and boosted virtual sensors
   (`boosted`), and `pmp compare`, which tries algorithms on the same models and fault history.
   AAKR stays the default.

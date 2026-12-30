@@ -65,6 +65,8 @@ export interface BuilderDraft {
   cycleS: number;
   /** Minutes after a start that are neither trained on nor scored. */
   settleMin?: number;
+  /** Sensors that describe the duty: a cycle outside their trained range is not scored. */
+  dutySensors?: string[];
   /** Not shown here: kept from the latest version, so editing a model does not reset them. */
   algorithm?: string;
   params?: Record<string, unknown>;
@@ -143,6 +145,7 @@ export function draftFromModel(model: ModelDetail, now = new Date()): BuilderDra
     validation: latest?.validation_period ? periodInput(latest.validation_period) : base.validation,
     cycleS: Number(latest?.params.cycle_s ?? 60),
     settleMin: Number(latest?.params.settle_s ?? 0) / 60,
+    dutySensors: (latest?.params.duty_sensors as string[] | undefined) ?? [],
     algorithm: latest?.algorithm,
     params: latest?.params,
     modeFilters: latest?.mode_filters ?? [],
@@ -276,6 +279,12 @@ export function withRules(draft: BuilderDraft, rules: AlertRulesIn): BuilderDraf
   };
 }
 
+/** The duty sensors that are still sensors of the model. */
+export function dutySensors(draft: BuilderDraft): string[] {
+  const chosen = new Set(draft.sensors.map((s) => s.tag));
+  return (draft.dutySensors ?? []).filter((t) => chosen.has(t));
+}
+
 /** The definition the server takes; alert rules only when they may be saved now. */
 export function toDefinition(draft: BuilderDraft, withRules: boolean): ModelDefinitionIn {
   const iso = (text: string) => fromLocalInput(text).toISOString();
@@ -296,6 +305,7 @@ export function toDefinition(draft: BuilderDraft, withRules: boolean): ModelDefi
       ...draft.params,
       cycle_s: draft.cycleS,
       settle_s: Math.round((draft.settleMin ?? 0) * 60),
+      duty_sensors: dutySensors(draft),
     },
     ...(withRules ? { alert_rules: alertRules(draft) } : {}),
   };

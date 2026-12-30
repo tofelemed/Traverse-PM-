@@ -23,6 +23,7 @@ import pandas as pd
 from pmp.modelling.algorithms.contract import Detector
 from pmp.modelling.cleansing import Cleansing, cleanse
 from pmp.modelling.definitions import Period
+from pmp.modelling.duty import DutyRange, duty_range, duty_sensors, outside_duty_frame
 from pmp.modelling.expressions import Expression
 from pmp.modelling.scaling import SensorScale, scale_with_floors
 from pmp.modelling.validation import ValidationReport, deviation_index, validation_report
@@ -140,6 +141,8 @@ class TrainingResult:
     holdout_di: tuple[float, ...] = ()
     # Each sensor's |z| per hold-out cycle (NaN: not usable), for the sensor rules' share.
     holdout_z: dict[str, tuple[float, ...]] = field(default_factory=dict)
+    # The duty sensors' trained ranges: cycles outside them are not scored.
+    duty: dict[str, DutyRange] = field(default_factory=dict)
 
     def scaled(self, frame: pd.DataFrame) -> pd.DataFrame:
         """Sensor values as the detector takes them."""
@@ -251,11 +254,17 @@ def train(
     detector = detector_cls()
     detector.fit(scaled(fit_rows), dict(params))
 
-    playback = validation.frame[validation.retained]
+    duty = {
+        name: duty_range(*percentiles[name], ranges[name].range) for name in duty_sensors(params)
+    }
+    # Runtime does not score a cycle outside the trained duty, so the hold-out leaves it out.
+    retained = validation.retained & ~outside_duty_frame(validation.frame, duty)
+    playback = validation.frame[retained]
     if playback.empty:
         raise TrainingError(
             "Validation blocked: no usable cycles in the validation period. Choose a period "
-            "with data in the operating mode."
+            "with data in the operating mode"
+            + (" and at the duties of the training period." if duty else ".")
         )
     calibrate = getattr(detector, "calibrate", None)
     if callable(calibrate):  # the optional contract step (decision 7.1)
@@ -332,7 +341,8 @@ def train(
         training_retained=cleansing.kept,
         cleansing=cleansing,
         validation_cycles=validation.cycles,
-        validation_retained=int(validation.retained.sum()),
+        validation_retained=len(playback),
+        duty=duty,
         holdout_di=tuple(float(v) for v in di),
         holdout_z=holdout_z,
     )

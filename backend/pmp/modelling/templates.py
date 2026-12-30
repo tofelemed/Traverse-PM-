@@ -36,6 +36,7 @@ from pmp.registry import (
 )
 
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
+SENSOR_PARAMS = ("duty_sensors", "inputs")  # parameters that name sensors
 
 
 class TemplateRow(Base):
@@ -140,9 +141,19 @@ def _check(definition: Mapping[str, Any], roles: Iterable[str]) -> dict[str, Any
     for r in rules.get("sensors", []) if isinstance(rules, Mapping) else []:
         if not isinstance(r, Mapping) or r.get("role") not in used:
             raise ModelError("Each sensor alert rule names one of the template's roles")
+    for key, named in _sensor_params(definition.get("params")).items():
+        for role in named:
+            if role not in used:
+                raise ModelError(f"params.{key}: {role!r} is not one of the template's roles")
     sample = _resolved(definition, {r: r for r in used}, "TEMPLATE", "check")
     definition_from_dict(sample, datetime.now().astimezone())  # periods and parameters
     return {k: v for k, v in definition.items() if k not in ("asset", "name")}
+
+
+def _sensor_params(params: Any) -> dict[str, list[str]]:
+    """The parameters that name sensors: roles in a template, tags in a definition."""
+    found = {k: params.get(k) for k in SENSOR_PARAMS} if isinstance(params, Mapping) else {}
+    return {k: [str(n) for n in v] for k, v in found.items() if isinstance(v, list | tuple)}
 
 
 def _resolved(
@@ -165,6 +176,9 @@ def _resolved(
         "sensors": sensors,
         "mode_filters": filters,
     }
+    if named := _sensor_params(definition.get("params")):
+        chosen = {k: [tags[r] for r in v if r in tags] for k, v in named.items()}
+        data["params"] = {**definition["params"], **chosen}
     rules = definition.get("alert_rules")
     if isinstance(rules, Mapping):
         data["alert_rules"] = {
@@ -325,9 +339,12 @@ def template_from_version(session: Session, version_id: int) -> TemplateDraft:
             continue
         filters.append(pattern.sub(lambda m: "{" + roles[m.group(0)] + "}", expression))
     created = version.created_at
+    params = dict(version.params)
+    for key, named in _sensor_params(params).items():
+        params[key] = [roles[n] for n in named if n in roles]
     definition: dict[str, Any] = {
         "algorithm": version.algorithm,
-        "params": dict(version.params),
+        "params": params,
         "sensors": sensors,
         "training_periods": [
             {"start": _days_before(p.start, created), "end": _days_before(p.end, created)}

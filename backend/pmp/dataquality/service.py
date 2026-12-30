@@ -695,11 +695,19 @@ def assess_series(
     cycle_ns: npt.NDArray[np.int64],
     *,
     references: Mapping[int, Reference] | None = None,
+    reference_cycles: npt.NDArray[np.bool_] | None = None,
+    range_floor: float = 0.0,
 ) -> dict[int, SeriesAssessment]:
     """Each tag's held values and usability at every cycle time, exactly as scoring sees
     them (sample-and-hold, the rules, manual exclusions). Used to assemble training and
     validation data (UCS §6.4: samples failing the rules, other than Uncertain, are
-    removed)."""
+    removed).
+
+    Without `references` each tag's own range and spread are used, over the cycles marked in
+    `reference_cycles` (all without it). Training marks the running cycles: a range that
+    reaches down to standstill would make a steady running speed look flatlined. The range
+    is at least `range_floor` of the instrument range, as it is for a trained model: below
+    it the normal movement of a very steady signal would count as spikes."""
     if len(cycle_ns) == 0:
         return {}
     start = datetime.fromtimestamp(int(cycle_ns[0]) / 1e9, tz=UTC)
@@ -715,12 +723,19 @@ def assess_series(
         config = _config(tag, refs.get(tag.id))
         reference = refs.get(tag.id)
         if reference is None:  # training: the period's own range and spread
-            span = _period_range(samples)
-            reference = Reference(span, _period_std(samples)) if span else None
+            basis = samples
+            if reference_cycles is not None:
+                cycle = np.searchsorted(cycle_ns, samples.ts, side="right") - 1
+                marked = (cycle >= 0) & reference_cycles[np.maximum(cycle, 0)]
+                basis = Samples(samples.ts[marked], samples.value[marked], samples.quality[marked])
+            span = _period_range(basis)
+            if span is not None:
+                span = max(span, range_floor * (tag.range_hi - tag.range_lo))
+            reference = Reference(span, _period_std(basis)) if span else None
             config = replace(
                 config,
                 reference_range=reference.range if reference else None,
-                training_std=reference.std if reference else _period_std(samples),
+                training_std=reference.std if reference else _period_std(basis),
             )
         codes = evaluate_rules(
             samples, config, params, cycle_ns, *_masks(cycle_ns, excl.get(tag.id, []))
