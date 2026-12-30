@@ -22,6 +22,7 @@ machine's do: that shared structure is what the normal-behaviour model learns la
 
 from __future__ import annotations
 
+import math
 import zlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -111,6 +112,22 @@ def _rng(seed: int, *parts: object) -> np.random.Generator:
 
 def epoch_seconds(ts: datetime) -> float:
     return ts.timestamp()
+
+
+def follow(steps: FloatArray, keep: float, first: float) -> FloatArray:
+    """y[i] = keep * y[i - 1] + steps[i], from y = `first`."""
+    out, y = [], first
+    for step in steps.tolist():
+        y = keep * y + step
+        out.append(y)
+    return np.array(out, dtype=np.float64)
+
+
+def drifting(rng: np.random.Generator, count: int, size: float, hours: float) -> FloatArray:
+    """A slow random variation of standard deviation `size` around 0."""
+    keep = math.exp(-1 / (60 * hours))
+    steps = rng.normal(0, size * math.sqrt(1 - keep**2), count)
+    return follow(steps, keep, float(rng.normal(0, size)))
 
 
 def minute_grid(start: datetime, end: datetime) -> FloatArray:

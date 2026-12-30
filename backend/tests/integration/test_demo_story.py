@@ -133,18 +133,18 @@ def test_models_then_back_scoring(
         cli.main(["library", "import", str(DATA / "library.json")])
     assert exit_info.value.code == 0
     imported = capsys.readouterr().out
-    assert imported.count(" created") == 18
+    assert imported.count(" created") == 25
     assert imported.rstrip().endswith("Imported.")
     exported = models_folder / "library-export.json"
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["library", "export", str(exported)])
     assert exit_info.value.code == 0
-    assert "18 failure modes written" in capsys.readouterr().out
+    assert "25 failure modes written" in capsys.readouterr().out
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["library", "import", str(exported), "--preview"])
     assert exit_info.value.code == 0
     checked = capsys.readouterr().out
-    assert checked.count(" unchanged") == 18
+    assert checked.count(" unchanged") == 25
     assert "Valid (preview); nothing was saved." in checked
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["diagnose", "K-101"])

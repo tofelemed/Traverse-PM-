@@ -110,21 +110,26 @@ from pmp.dataquality import (
 from pmp.demo import (
     DEFAULT_SEED,
     FLEET,
+    VALVES,
     DataSetError,
     PlantSimulator,
     blind_fleet,
+    blind_valves,
     demo_tags,
     draft_machine_models,
+    draft_valve_models,
     export_history,
     fetch_rig,
     load_history,
     load_loops,
     load_machines,
     load_rig,
+    load_valves,
     publish_loops,
     publish_machines,
     register_machines,
     register_test_equipment,
+    register_valves,
     replay,
     write_events,
 )
@@ -619,7 +624,18 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SEED",
         help="other machines with faults drawn from this seed, which only --events tells",
     )
-    for command in (rig, loops, machines):
+    valves = testdata_commands.add_parser(
+        "valves", help="simulate control valves with slow faults and load the history"
+    )
+    valves.add_argument("--days", type=float, default=90.0, help="history length (90)")
+    valves.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    valves.add_argument(
+        "--blind",
+        type=int,
+        metavar="SEED",
+        help="other valves with faults drawn from this seed, which only --events tells",
+    )
+    for command in (rig, loops, machines, valves):
         command.add_argument("--events", type=Path, help="also write the faults for `pmp evaluate`")
     publish = testdata_commands.add_parser(
         "publish", help="publish simulated values live, as the Traverse OT gateway does"
@@ -2051,6 +2067,7 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
         print("Error: --blind needs --events: the faults are written nowhere else", file=sys.stderr)
         return 1
     fleet = FLEET if blind is None else blind_fleet(blind)
+    valve_fleet = VALVES if blind is None else blind_valves(blind)
     database = open_database(settings)
     end = datetime.now(UTC).replace(second=0, microsecond=0)
     try:
@@ -2060,6 +2077,8 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
         with database.session() as session:
             if args.testdata_command == "machines":
                 register_machines(session, Actor.system(), fleet)
+            elif args.testdata_command == "valves":
+                register_valves(session, Actor.system(), valve_fleet)
             else:
                 register_test_equipment(session, Actor.system())
         if args.testdata_command == "pump-rig":
@@ -2069,6 +2088,11 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
             loaded = load_machines(database, fleet, end, args.days, seed)
             with database.session() as session:
                 draft_machine_models(session, Actor.system(), fleet, end, args.days)
+        elif args.testdata_command == "valves":
+            seed = args.seed if blind is None else blind
+            loaded = load_valves(database, valve_fleet, end, args.days, seed)
+            with database.session() as session:
+                draft_valve_models(session, Actor.system(), valve_fleet, end, args.days)
         else:
             loaded = load_loops(database, end, args.days, args.seed)
     except (DataSetError, RegistryError, BackfillError) as error:

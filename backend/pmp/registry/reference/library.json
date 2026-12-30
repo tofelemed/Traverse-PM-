@@ -1,7 +1,7 @@
 {
   "kind": "pmp.equipment-library",
   "format": 1,
-  "release": "2026.12-starter",
+  "release": "2026.12-starter-2",
   "note": "Equipment types and sensor roles PMP ships with; nobody can add to or change them in a running system (data governance G14). Starter set: the equipment types of the demonstration plant. Each type's ISO 14224 class is from the reference list; the type names are to be checked against ISO 14224:2016 Annex A before release.",
   "roles": [
     {
@@ -10,6 +10,13 @@
       "quantity": "length",
       "unit": "µm",
       "description": ""
+    },
+    {
+      "code": "control_error",
+      "name": "Control error",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "RMS deviation of the process value from the set point in the last hour, in percent of range"
     },
     {
       "code": "controller_mode",
@@ -66,6 +73,20 @@
       "quantity": "length",
       "unit": "µm",
       "description": ""
+    },
+    {
+      "code": "demand_reversals",
+      "name": "Demand reversals",
+      "quantity": "dimensionless",
+      "unit": "count",
+      "description": "Changes of direction of the controller output in the last hour"
+    },
+    {
+      "code": "demand_travel",
+      "name": "Demand travel",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Sum of the controller output's movements in the last hour"
     },
     {
       "code": "discharge_pressure",
@@ -180,6 +201,13 @@
       "description": ""
     },
     {
+      "code": "oscillation_regularity",
+      "name": "Oscillation regularity",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Highest autocorrelation of the control error after its first zero crossing: 100 for a steady cycle"
+    },
+    {
       "code": "rod_drop",
       "name": "Rod drop",
       "quantity": "length",
@@ -215,6 +243,13 @@
       "description": ""
     },
     {
+      "code": "stiction_index",
+      "name": "Stiction index",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Whether the cycle of the controller output looks like a triangle (towards 100: sticking valve) or a sine (towards 0); in between without a cycle"
+    },
+    {
       "code": "suction_flow",
       "name": "Suction flow",
       "quantity": "standard_volume_flow",
@@ -241,6 +276,13 @@
       "quantity": "temperature",
       "unit": "°C",
       "description": ""
+    },
+    {
+      "code": "supply_pressure",
+      "name": "Supply pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": "Pressure upstream of a control valve"
     },
     {
       "code": "thrust_pad_temp",
@@ -362,7 +404,13 @@
       "roles": [
         "controller_output",
         "valve_travel",
-        "controller_mode"
+        "controller_mode",
+        "control_error",
+        "demand_travel",
+        "demand_reversals",
+        "oscillation_regularity",
+        "supply_pressure",
+        "stiction_index"
       ]
     }
   ]

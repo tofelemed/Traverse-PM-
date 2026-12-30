@@ -5,6 +5,8 @@
                     licence is GPL-3.0. Every file is checked against skab.json.
     control loops   simulated valves and loops (pmp.demo.loops), as history or as the live
                     messages of the Traverse OT gateway
+    valves          simulated control valves with slow faults (pmp.demo.valves): a value a
+                    minute and hourly loop results, for models of the valve's behaviour
     machines        simulated centrifugal pumps and compressors (pmp.demo.machines), a value
                     a minute, as history or live like the loops
 
@@ -35,6 +37,7 @@ from paho.mqtt import client as mqtt
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Database
+from pmp.dataquality import RuleScope, save_rule_set
 from pmp.demo.events import Event
 from pmp.demo.loops import DESCRIPTION, ITEMS, LOOPS, Loop, LoopSimulator
 from pmp.demo.machines import (
@@ -44,6 +47,16 @@ from pmp.demo.machines import (
     Machine,
     machine_events,
     machine_frames,
+)
+from pmp.demo.valves import (
+    ITEMS as VALVE_ITEMS,
+)
+from pmp.demo.valves import (
+    RESULTS,
+    UNITS,
+    Valve,
+    valve_events,
+    valve_frames,
 )
 from pmp.ingestion import (
     BackfillOptions,
@@ -61,13 +74,18 @@ from pmp.registry import (
     Criticality,
     TagSpec,
     list_sources,
+    list_tags,
     register_source,
     upsert_asset,
     upsert_tag,
 )
 
 RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE = "TEST-RIG", "TEST-LOOPS", "TEST-MACHINES"
-TEST_SOURCES = frozenset({RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE})
+VALVE_SOURCE = "TEST-VALVES"
+# A loop result is calculated, not measured: a jump from one hour to the next is a finding
+# and not a spike of an instrument.
+MAY_JUMP = 1_000_000.0
+TEST_SOURCES = frozenset({RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE, VALVE_SOURCE})
 RIG_ASSET = "TEST-P-1"
 RUN_GAP = timedelta(minutes=10)  # between two experiments put one after the other
 REPEAT_S = 60  # an unchanged value is sent again after this (gateway ICD §3.1)
@@ -75,6 +93,15 @@ FAULT_FROM, FAULT_FULL = 0.4, 0.9  # when simulated faults begin and are full, o
 MAX_RUN_BYTES = 20_000_000
 MANIFEST = Path(__file__).parent / "skab.json"
 _ROLE_OF_ITEM = {"OP": "controller_output", "MODE": "controller_mode", "VP": "valve_travel"}
+_ROLE_OF_VALVE_ITEM = {
+    **_ROLE_OF_ITEM,
+    "PS": "supply_pressure",
+    "RMSE": "control_error",
+    "TRAVEL": "demand_travel",
+    "REVERSALS": "demand_reversals",
+    "REGULARITY": "oscillation_regularity",
+    "STICTION": "stiction_index",
+}
 
 
 class DataSetError(Exception):
@@ -143,12 +170,47 @@ def register_machines(session: Session, actor: Actor, fleet: Sequence[Machine]) 
             upsert_tag(session, actor, spec, role_code=x.role)
 
 
+def register_valves(session: Session, actor: Actor, fleet: Sequence[Valve]) -> None:
+    """The test site and these valves. Nothing there tells which of them has a fault."""
+    _register_site(session, actor)
+    for valve in fleet:
+        upsert_asset(
+            session,
+            actor,
+            AssetSpec(
+                valve.asset,
+                f"Simulated valve {valve.device}",
+                AssetLevel.EQUIPMENT,
+                "TEST",
+                Criticality.C,
+                "control_valve",
+            ),
+        )
+        for item in (*VALVE_ITEMS, *RESULTS):
+            unit, lo, hi, name = UNITS[item]
+            spec = TagSpec(
+                VALVE_SOURCE,
+                valve.tag(item),
+                valve.asset,
+                unit,
+                lo,
+                hi,
+                3600 if item in RESULTS else 60,
+                f"{valve.device} {name}",
+            )
+            upsert_tag(session, actor, spec, role_code=_ROLE_OF_VALVE_ITEM.get(item))
+        for tag in list_tags(session, valve.asset):
+            if tag.source_name in {valve.tag(x) for x in RESULTS}:
+                save_rule_set(session, actor, RuleScope.tag(tag.id), {"spike_pct": MAY_JUMP})
+
+
 def _register_site(session: Session, actor: Actor) -> None:
     known = {s.code for s in list_sources(session)}
     for code, name in (
         (RIG_SOURCE, "Pump rig data"),
         (LOOP_SOURCE, "Simulated loops"),
         (MACHINE_SOURCE, "Simulated machines"),
+        (VALVE_SOURCE, "Simulated valves"),
     ):
         if code not in known:
             register_source(session, actor, code=code, name=f"Test data: {name}")
@@ -505,6 +567,55 @@ def draft_machine_models(
                 description="Simulated machine",
             ),
         )
+
+
+# --- valves --------------------------------------------------------------------------------
+
+
+def load_valves(
+    database: Database, fleet: Sequence[Valve], end: datetime, days: float, seed: int
+) -> Loaded:
+    start = end - timedelta(days=days)
+    return Loaded(
+        _load(database, VALVE_SOURCE, valve_frames(fleet, start, end, seed)),
+        list(valve_events(fleet, start, end)),
+    )
+
+
+_LOOP = ("PV", "SP", "OP", "PS")
+# Back in automatic, the last loop results still cover time in manual: they are left out
+# until a whole hour in automatic has been worked out.
+VALVE_PARAMS = {"cycle_s": 600, "settle_s": 2 * 3600}
+VALVE_MODELS = {  # by what a site has for its valves
+    "loop": _LOOP,
+    "travel": (*_LOOP, "VP"),
+    "results": (*_LOOP, *RESULTS),
+    MODEL_NAME: (*_LOOP, "VP", *RESULTS),
+}
+
+
+def draft_valve_models(
+    session: Session, actor: Actor, fleet: Sequence[Valve], end: datetime, days: float
+) -> None:
+    """Draft models of each valve in automatic, over the same periods as the machines'."""
+    start, period = end - timedelta(days=days), timedelta(days=days)
+    for valve in fleet:
+        for name, items in VALVE_MODELS.items():
+            save_draft(
+                session,
+                actor,
+                ModelDefinition(
+                    asset_code=valve.asset,
+                    name=name,
+                    sensors=tuple(SensorChoice(valve.tag(x)) for x in items),
+                    training_periods=(Period(start, start + 0.40 * period),),
+                    validation_period=Period(start + 0.40 * period, start + 0.53 * period),
+                    mode_filters=(f"{valve.tag('MODE')} < 1.5",),
+                    params={**VALVE_PARAMS, "duty_sensors": [valve.tag("SP"), valve.tag("PS")]},
+                    description="Simulated valve",
+                    algorithm="pca",  # README, Comparing algorithms
+                ),
+            )
 
 
 # --- loading -------------------------------------------------------------------------------
