@@ -557,7 +557,10 @@ def put_matrix(request: Request, user: User, body: PriorityCell) -> list[AlertOu
 
 class FleetKpis(BaseModel):
     assets_by_band: dict[str, int] = Field(description="monitored assets by their own band")
-    open_alerts: dict[str, int] = Field(description="by priority (out of service excluded)")
+    open_alerts: dict[str, int] = Field(
+        description="by priority (out of service and warnings excluded)"
+    )
+    warnings: int = Field(description="open warnings: the watch list")
     unacknowledged_alerts: dict[str, int]
     sensors_by_status: dict[str, int] = Field(description="NE 107 status of every sensor")
     models_by_status: dict[str, int] = Field(description="runtime status of deployed models")
@@ -609,6 +612,7 @@ def get_kpis(request: Request, user: User) -> FleetKpis:
         last_cycle=max(cycles, default=None),
         assets_by_band=dict(bands),
         open_alerts=counts["open"],
+        warnings=sum(counts["warnings"].values()),
         unacknowledged_alerts=counts["unacknowledged"],
         sensors_by_status=dict(sensors),
         models_by_status=dict(statuses),

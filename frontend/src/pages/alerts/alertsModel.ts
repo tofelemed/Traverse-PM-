@@ -88,12 +88,17 @@ export function writeFilter(params: URLSearchParams, filter: ListFilter): URLSea
   return next;
 }
 
+/** The watch list is the alert list's warnings: `severity=Warning` in the URL. */
+export function isWatchList(filter: ListFilter): boolean {
+  return filter.severities.length === 1 && filter.severities[0] === "Warning";
+}
+
 export function toApiFilter(filter: ListFilter): AlertFilter {
   return {
     asset: filter.scope ?? undefined,
     states: filter.states,
     priorities: filter.priorities,
-    severities: filter.severities,
+    severities: [isWatchList(filter) ? "Warning" : "Alert"],
     kind: filter.kind ?? undefined,
     urgencies: filter.urgencies,
     hasCase: filter.hasCase === null ? undefined : filter.hasCase === "yes",

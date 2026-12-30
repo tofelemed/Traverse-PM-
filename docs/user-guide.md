@@ -86,6 +86,11 @@ sensor puts it in Function check, out of every model, until the end you set.
 
 - An alert is raised when the DI or a sensor stays past its limit long enough. Its
   **priority** (P1 highest to P4) comes from the equipment's criticality and the severity.
+- **Alerts** lists what needs a response. The **Watch list** beside it holds warnings: the
+  deviation is past the warning limit but not the alert limit. A warning sends no e-mail,
+  needs no acknowledgement and closes by itself. If it passes the alert limit it moves to
+  Alerts, and subscribers are told then. The counts on the overview and in the menu are
+  those of alerts.
 - **Acknowledge** says you have seen it, with a comment.
 - **Shelve** silences it for a set time with a reason, for example during known work; it
   comes back when the time ends. If the alert is an operating condition the model was not
@@ -124,7 +129,7 @@ table with its scope and window.
 ## 7. E-mail notifications
 
 **My notifications** (user menu, or the bell in the top bar): choose which events e-mail you (alert raised,
-escalated to Alert, case assigned to you, case overdue), the minimum priority and a part of
+escalated to an alert, case assigned to you, case overdue), the minimum priority and a part of
 the plant. At most one e-mail per alert every 30 minutes and 20 an hour are sent; the rest
 come together in one summary. Shelved alerts are not e-mailed.
 

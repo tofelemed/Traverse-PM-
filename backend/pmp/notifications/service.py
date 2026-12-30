@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from pmp.alerting import (
     AlertState,
     AlertView,
+    Severity,
     alert_events_since,
     get_alerts,
     last_alert_event_id,
@@ -475,8 +476,17 @@ def collect_alerts(session: Session, now: datetime, public_url: str) -> int:
         asset = find_asset(session, model_asset_code(session, alert.model_id))
         if asset is None:
             continue
+        if ev.severity == Severity.WARNING.value:
+            continue  # on the watch list: nobody has to respond, so nobody is told (ISA-18.2)
         kind = ALERT_ACTIONS[ev.action]
         people = recipients(session, kind, ev.priority, asset.path)
+        if kind is EventKind.ALERT_ESCALATED:  # the first anyone hears of it
+            told = {p.person.principal.user_id for p in people}
+            people += [
+                p
+                for p in recipients(session, EventKind.ALERT_RAISED, ev.priority, asset.path)
+                if p.person.principal.user_id not in told
+            ]
         if not people:
             continue
         subject, body = _alert_content(

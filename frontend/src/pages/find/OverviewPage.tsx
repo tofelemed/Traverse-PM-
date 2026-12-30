@@ -61,7 +61,10 @@ export function OverviewPage() {
   const codes = new Set(scope.equipment.map((n) => n.code));
   const ids = new Set(scope.equipment.map((n) => n.id));
   const byBand = (b: string) => monitored.filter((n) => n.band === b).length;
-  const scopedAlerts = (alerts.data ?? []).filter((a) => ids.has(a.asset_id));
+  // Warnings are on the watch list; the band Watch shows them here.
+  const scopedAlerts = (alerts.data ?? []).filter(
+    (a) => ids.has(a.asset_id) && a.severity === "Alert",
+  );
   const unack = scopedAlerts.filter(
     (a) => a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged",
   ).length;

@@ -28,6 +28,11 @@
 - **Drift check**: once a day each model in service is compared with its validation. When it
   no longer fits the equipment, a request to retrain appears on Models with the reason
   (migration 0036).
+- **Warnings are on a watch list** beside the alerts, as ISA-18.2 reserves alarms for what
+  needs a response. They send no e-mail, need no acknowledgement, close when the condition
+  ends and are left out of the alert counts. Subscribers to "Alert raised" are told when a
+  warning becomes an alert. Migration 0037 closes warnings that only waited for an
+  acknowledgement.
 - **Duty sensors** (`params.duty_sensors`, step 3 of the model builder): a cycle is not
   scored while the flow, speed or other duty chosen is outside the range seen in training, so
   an unusual load raises no false alerts. Existing models have none until they are chosen.

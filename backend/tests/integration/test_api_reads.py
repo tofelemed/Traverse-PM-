@@ -102,17 +102,23 @@ def test_the_tree_counts_open_alerts_up_the_hierarchy(api: dict[str, Any]) -> No
         model_id, version_id = s.execute(
             text("SELECT model_id, id FROM model_version WHERE status = 'Deployed'")
         ).one()
-        for state in ("Active-Unacknowledged", "RTN-Unacknowledged", "Out of service", "Normal"):
+        for state, severity in (
+            ("Active-Unacknowledged", "Alert"),
+            ("RTN-Unacknowledged", "Alert"),
+            ("Out of service", "Alert"),
+            ("Normal", "Alert"),
+            ("Active-Unacknowledged", "Warning"),
+        ):
             s.execute(
                 text(
                     "INSERT INTO alert (model_id, kind, state, severity, priority, "
                     "condition_active, raised_at, version_id, trace) VALUES (:m, 'di', :st, "
-                    "'Warning', 'P3', true, now(), :v, '{}')"
+                    ":sev, 'P3', true, now(), :v, '{}')"
                 ),
-                {"m": model_id, "v": version_id, "st": state},
+                {"m": model_id, "v": version_id, "st": state, "sev": severity},
             )
     after = site_a()
-    assert after["open_alerts"] == before + 2  # out of service and closed are not counted
+    assert after["open_alerts"] == before + 2  # not out of service, closed or on the watch list
     assert after["children"][0]["open_alerts"] == after["open_alerts"]  # all on EQ-1
     detail = get(api, f"/api/v1/assets/{after['id']}").json()
     assert detail["health"]["open_alerts"] == after["open_alerts"]

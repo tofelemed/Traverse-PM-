@@ -231,10 +231,10 @@ it is raised when the limit is exceeded in n of the last m evaluated cycles (def
 and after the on-delay, escalates from Warning to Alert, and clears once the value has stayed
 below the warning limit less the deadband (default 10 %) for 5 cycles. Priority comes from
 the asset's criticality and the severity (P1 to P4). Pausing or retiring a model puts its
-alerts and rules out of service. An escalation needs a new acknowledgement. Shelving lasts at
-most 7 days (`PMP_ALERT_MAX_SHELVE_DAYS`). Every change is logged, audited and announced on
-the event channel,
-and each raised alert stores what it was based on (model version, inputs with their sample
+alerts and rules out of service. An escalation needs a new acknowledgement; a warning needs
+none, sends no e-mail and closes by itself (the watch list). Shelving lasts at most 7 days
+(`PMP_ALERT_MAX_SHELVE_DAYS`). Every change is logged, audited and announced on the event
+channel, and each raised alert stores what it was based on (model version, inputs with their sample
 times and data-quality states, top contributors).
 
 ```
@@ -266,7 +266,7 @@ uv run pmp health tree K-101      # one asset and everything beneath it
 ## Notifications
 
 Users subscribe to e-mail notifications (UC-15): a scope in the asset hierarchy, a minimum
-priority and the events they want: alert raised, alert escalated to Alert, a case assigned
+priority and the events they want: alert raised, warning escalated to an alert, a case assigned
 to them, their case overdue, and, for model engineers, a case closed as a false alert. The
 worker matches each event to the subscriptions of users who may see the asset and e-mails
 them within one 15-second pass (UCS §6.10): at most one e-mail per alert per 30 minutes and

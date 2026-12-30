@@ -134,7 +134,7 @@ def check_drift(database: Database, now: datetime) -> dict[str, int]:
     """Check every model in service and ask for the retraining of those that drifted."""
     with database.session() as session:
         versions = [v for v in list_active_versions(session) if v.status is VersionStatus.DEPLOYED]
-        open_alerts = open_alerts_by_model(session)
+        open_alerts = open_alerts_by_model(session, warnings=True)
     counts = {"checked": 0, "requested": 0, "failed": 0}
     for version in versions:
         try:

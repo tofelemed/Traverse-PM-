@@ -265,7 +265,11 @@ def evaluate_cycle(
         elif result.cleared and alert is not None:
             alert.condition_active = False
             if alert.state in (AlertState.ACTIVE_UNACK, AlertState.ACTIVE_ACK):
-                changes.append(_apply(session, alert, Trigger.CLEAR, ts, system))
+                # A warning is on the watch list and asks nobody to respond (ISA-18.2), so it
+                # does not wait for an acknowledgement either.
+                over = alert.severity == Severity.WARNING.value
+                trigger = Trigger.WARNING_OVER if over else Trigger.CLEAR
+                changes.append(_apply(session, alert, trigger, ts, system))
     return changes
 
 
@@ -710,16 +714,23 @@ def alert_counts(
     session: Session, model_ids: Sequence[int] | None = None
 ) -> dict[str, dict[str, int]]:
     """Open alerts by priority, split into unacknowledged and all (fleet KPIs, SCR-01).
-    Out-of-service alerts are not counted: they have no priority."""
-    stmt = select(Alert.priority, func.count(), func.count().filter(Alert.state.in_(_UNACK))).where(
-        Alert.state.in_(_OPEN), Alert.state != AlertState.OUT_OF_SERVICE.value
-    )
+    Out-of-service alerts are not counted: they have no priority. Warnings, which are on the
+    watch list, are counted apart."""
+    alert = Alert.severity == Severity.ALERT.value
+    unacknowledged = Alert.state.in_(_UNACK)
+    stmt = select(
+        Alert.priority,
+        func.count().filter(alert),
+        func.count().filter(alert, unacknowledged),
+        func.count().filter(~alert),
+    ).where(Alert.state.in_(_OPEN), Alert.state != AlertState.OUT_OF_SERVICE.value)
     if model_ids is not None:
         stmt = stmt.where(Alert.model_id.in_(model_ids))
     rows = session.execute(stmt.group_by(Alert.priority)).all()
     return {
-        "open": {p: int(n) for p, n, _ in rows},
-        "unacknowledged": {p: int(u) for p, _, u in rows if u},
+        "open": {p: int(n) for p, n, _, _ in rows if n},
+        "unacknowledged": {p: int(u) for p, _, u, _ in rows if u},
+        "warnings": {p: int(w) for p, _, _, w in rows if w},
     }
 
 
@@ -777,13 +788,15 @@ def alerts_raised_between(session: Session, model_id: int, start: datetime, end:
     return int(count or 0)
 
 
-def open_alerts_by_model(session: Session) -> dict[int, int]:
-    """Open alerts per model, out of service left out (active-alert counts, SCR-01)."""
-    rows = session.execute(
-        select(Alert.model_id, func.count())
-        .where(Alert.state.in_(_OPEN), Alert.state != AlertState.OUT_OF_SERVICE.value)
-        .group_by(Alert.model_id)
-    ).all()
+def open_alerts_by_model(session: Session, *, warnings: bool = False) -> dict[int, int]:
+    """Open alerts per model, out of service left out (active-alert counts, SCR-01); with
+    `warnings` those on the watch list too."""
+    query = select(Alert.model_id, func.count()).where(
+        Alert.state.in_(_OPEN), Alert.state != AlertState.OUT_OF_SERVICE.value
+    )
+    if not warnings:
+        query = query.where(Alert.severity == Severity.ALERT.value)
+    rows = session.execute(query.group_by(Alert.model_id)).all()
     return {int(m): int(n) for m, n in rows}
 
 
