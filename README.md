@@ -182,12 +182,13 @@ uv run pmp model create ../data/demo/models/k101.json   # create, or update the 
 uv run pmp model show K-101 main
 uv run pmp model list
 uv run pmp model train K-101 main --now   # train here; without --now a job for `make worker`
-uv run pmp model deploy K-101 main        # Validated -> Deployed (needs the DI alert rule)
+uv run pmp model deploy K-101 main        # Validated -> Deployed, once a second engineer approved it
+                                          # (--without-approval on a development machine)
 uv run pmp model pause K-101 main         # also: resume, retire, reject; --version N
 ```
 
 Lifecycle (PMP-ARC-001 Figure 7): Draft → Training → Validated or Failed; Validated → Deployed
-(the previous version is Superseded) or back to Draft (reject); Deployed ↔ Paused; Deployed or
+(the previous version is Superseded) or Rejected (kept; saving starts a new version); Deployed ↔ Paused; Deployed or
 Paused → Retired. Only one version per model is in service. Artefacts are loaded only if
 their SHA-256 still matches the one stored at training.
 
@@ -334,6 +335,7 @@ zone; errors are RFC 9457 problem details with a stable `code`.
 | `POST`/`PATCH /assets`, `/tags`; `POST /equipment`, `/tags/import`, `/gateway-sources`; `POST /asset-types/{id}/retire` (`restore`), `/roles/{code}/retire` (`restore`) | Registry changes (Model Engineer or Administrator); types and roles come from the equipment library |
 | `GET /unmapped-tags`, `POST /unmapped-tags/promote` | Tags the gateway sent that aren't registered |
 | `POST /models`, `PUT /models/{id}/alert-rules`, `POST /models/{id}/versions` | Save a model, set its alert rules, train it |
+| `POST /versions/{id}/approval-request`, `/versions/{id}/approval` | Ask for, and give, the second engineer's approval of a version and its limits |
 | `POST /versions/{id}/deploy` (`pause`, `resume`, `retire`, `reject`) | Model lifecycle |
 | `GET`/`PUT /dq/rules`, `POST /dq/rules/preview` | Data-quality rules (previewed before saving) |
 | `GET`/`POST /users`, `PATCH /users/{id}` | User administration |

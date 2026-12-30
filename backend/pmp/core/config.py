@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     late_data_days: int = Field(default=7, ge=0)
     ingest_rate_limit: float = Field(default=50.0, gt=0)  # requests per second per API key
     backfill_max_mb: int = Field(default=2048, ge=1)  # largest history file accepted
+    # A second engineer approves a model version before it is deployed (pmp.alerting.approval).
+    # False for a plant with a single model engineer.
+    model_approval: bool = True
     retention_months: int = Field(default=24, ge=1)
     # Live data (PHI-001 §5.1): PMP subscribes to the plant's MQTT broker. mqtts://host:8883
     # for TLS; no URL means the subscriber is not configured (REST ingest still works).

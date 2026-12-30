@@ -17,6 +17,11 @@
 - **Settling time after a start** (`params.settle_s`, step 3 of the model builder): cycles
   this soon after the equipment started are neither trained on nor scored, so a warm-up
   raises no false alerts. Existing models keep none until it is set.
+- **A second engineer approves a model version before it is deployed**, together with the
+  alert limits it is deployed with (migration 0035). The approver is not one of the people
+  who built the version, and the audit log keeps the request and the approval. A plant with
+  one model engineer sets `PMP_MODEL_APPROVAL=false`; `pmp model deploy` needs the approval
+  too, or `--without-approval`, which the audit log records. Models in service stay in service.
 - **Duty sensors** (`params.duty_sensors`, step 3 of the model builder): a cycle is not
   scored while the flow, speed or other duty chosen is outside the range seen in training, so
   an unusual load raises no false alerts. Existing models have none until they are chosen.

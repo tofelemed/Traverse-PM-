@@ -36,6 +36,16 @@ describe("lifecycle choices (ARC Figure 7)", () => {
     expect(choices.find((c) => c.action === "retire")!.danger).toBe(true);
   });
 
+  it("offers deploy only once a second engineer has approved, where that is required", () => {
+    const model = { ...deployed, latest: v(2, "Validated"), in_service: v(1, "Deployed") };
+    const labels = (approval: ModelSummary["approval"]) =>
+      lifecycleChoices({ ...model, approval }).map((c) => c.action);
+    expect(labels("none")).not.toContain("deploy");
+    expect(labels("requested")).toEqual(["reject", "pause", "retire"]);
+    expect(labels("approved")).toContain("deploy");
+    expect(labels(null)).toContain("deploy"); // no approval step on this installation
+  });
+
   it("offers resume on a paused version and nothing on a model never deployed", () => {
     expect(
       lifecycleChoices({ ...deployed, in_service: v(1, "Paused") }).map((c) => c.action),

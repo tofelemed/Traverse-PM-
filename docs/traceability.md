@@ -119,7 +119,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-MOD-04 | Must R1 | Train a normal-behaviour model with the default algorithm (auto-associative kernel regression with a cluster-b… | Met | plan 7.1 |
 | FR-MOD-05 | Should R2 | Provide an alternative built-in algorithm (principal component reconstruction). | Built | `pmp/modelling/algorithms/pca.py`, and boosted virtual sensors in `boosted.py`; `tests/unit/test_candidates.py`. AAKR stays the default. |
 | FR-MOD-06 | Must R1 | Validate by playback over a hold-out period. Report per-sensor fit, Deviation Index distribution and alert cou… | Met | plan 3.2, 7.3, 6.5 |
-| FR-MOD-07 | Must R1 | Version every trained model; support deploy, pause, resume, supersede and retire. Only one version per model i… | Met | plan 3.3, 6.5 |
+| FR-MOD-07 | Must R1 | Version every trained model; support deploy, pause, resume, supersede and retire. Only one version per model i… | Met | plan 3.3, 6.5; second-engineer approval before deployment: `pmp/alerting/approval.py`, `tests/integration/test_model_approval.py` |
 | FR-MOD-08 | Must R2 | Create models for all assets of a type in one action, from an asset-type model template. | Met | plan 8.6 |
 | FR-MOD-09 | Should R3 | Provide a plug-in interface for custom Python algorithms (fit/predict contract). Plug-in models use all downst… | Out of scope (R3/R4) | On the stretch list |
 | FR-MOD-10 | Could R4 | Compare two model versions on the same period (champion / challenger). | Out of scope (R3/R4) | Release 4 |

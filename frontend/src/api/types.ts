@@ -68,6 +68,21 @@ export interface VersionSummary {
   status_changed_at: string | null;
 }
 
+/** Where a Validated version stands with the second engineer's approval. */
+export type ApprovalState = "none" | "requested" | "approved";
+
+/** The request to deploy a version with these limits, and its approval. */
+export interface VersionApproval {
+  rules: AlertRulesIn;
+  note: string;
+  requested_by: string | null;
+  requested_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  approval_note: string;
+  cannot_approve: string | null; // why the signed-in user may not approve; null: they may
+}
+
 export interface ModelSummary {
   id: number;
   asset_code: string;
@@ -79,6 +94,8 @@ export interface ModelSummary {
   alerts_30d: number;
   /** Open requests to review the limits or retrain (UC-13 2a, UC-09 3a). */
   open_reviews?: number;
+  /** Of the latest version; null when it is not Validated or no approval is needed here. */
+  approval?: ApprovalState | null;
   too_few_sensors?: boolean; // in service with fewer than 3 sensors (made before the minimum)
 }
 
@@ -166,6 +183,7 @@ export interface VersionDetail extends VersionSummary {
   exclusion_periods?: Period[];
   metrics?: Record<string, unknown> | null;
   artefact_sha256?: string | null;
+  approval?: VersionApproval | null;
 }
 
 export interface AuditEntry {
@@ -198,6 +216,7 @@ export interface AlertRule {
 
 export interface ModelDetail extends ModelSummary {
   versions: VersionDetail[];
+  approval_required?: boolean; // a second engineer approves a version before it is deployed
   alert_rules: AlertRule[];
 }
 

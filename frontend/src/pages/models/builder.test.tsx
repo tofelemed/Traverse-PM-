@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ModelDetail, Tag, TrainingData } from "../../api/types";
+import type { ModelDetail, Tag, TrainingData, VersionDetail } from "../../api/types";
 import { type Call, MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import {
@@ -61,7 +61,7 @@ const TAGS = [
   tag(13, "K101.TI3.PV", null),
 ];
 
-function version(id: number, n: number, status: string) {
+function version(id: number, n: number, status: string): VersionDetail {
   return {
     id,
     version: n,
@@ -436,5 +436,110 @@ describe("SCR-06 model builder", () => {
       order.indexOf("POST /versions/4/deploy"),
     );
     expect(await screen.findByRole("heading", { level: 1, name: /v2$/ })).toBeInTheDocument();
+  });
+
+  it("deploys only with the limits a second engineer approved", async () => {
+    const limits = {
+      di: { warning: 12, alert: 20, persistence_n: 3, persistence_m: 5 },
+      sensors: [{ tag: "K101.TI1.PV", warning: 3, alert: 6 }],
+    };
+    const approval = {
+      rules: limits,
+      note: "",
+      requested_by: "Eng",
+      requested_at: "2026-10-21T08:00:00Z",
+      approved_by: null as string | null,
+      approved_at: null as string | null,
+      approval_note: "",
+      cannot_approve: null,
+    };
+    const base = version(4, 1, "Validated");
+    const routes = sessionRoutes(true);
+    let model: ModelDetail = {
+      ...detail([base]),
+      in_service: null,
+      approval: "none",
+      approval_required: true,
+    };
+    routes["GET /models/9"] = () => ({ status: 200, body: model });
+    routes["POST /versions/4/approval-request"] = () => {
+      model = { ...model, approval: "requested", versions: [{ ...base, approval }] };
+      return { status: 200, body: model };
+    };
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    const { unmount } = renderApp("/models/9/build/6");
+
+    await user.click(await screen.findByRole("button", { name: "Request approval" }));
+    expect(screen.queryByRole("button", { name: "Deploy version 1" })).not.toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Note for the approver/), "Trained on May");
+    await user.click(within(dialog).getByRole("button", { name: "Request approval" }));
+    expect(await screen.findByText(/Awaiting approval by a second model engineer/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Request approval" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deploy version 1" })).not.toBeInTheDocument();
+    const sent = calls.find((c) => c.path === "/versions/4/approval-request")!.body;
+    expect(sent).toMatchObject({ rules: approval.rules, note: "Trained on May" });
+    unmount();
+
+    const given = { ...approval, approved_by: "Amy", approved_at: "2026-10-21T09:00:00Z" };
+    model = { ...model, approval: "approved", versions: [{ ...base, approval: given }] };
+    const again = renderApp("/models/9/build/6");
+    expect(await screen.findByText(/Approved by Amy/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deploy version 1" })).toBeEnabled();
+    again.unmount();
+
+    // Approved with other limits than those on screen: a new request is needed.
+    const other = { ...given, rules: { ...limits, di: { ...limits.di, alert: 30 } } };
+    model = { ...model, versions: [{ ...base, approval: other }] };
+    renderApp("/models/9/build/6");
+    expect(await screen.findByText(/The limits differ from those approved/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request approval" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Deploy version 1" })).not.toBeInTheDocument();
+  });
+
+  it("lets the second engineer approve on the version page, and nobody else", async () => {
+    const base = version(4, 1, "Validated");
+    const approval = {
+      rules: { di: { warning: 12, alert: 20 }, sensors: [] },
+      note: "Trained on May",
+      requested_by: "Eng",
+      requested_at: "2026-10-21T08:00:00Z",
+      approved_by: null,
+      approved_at: null,
+      approval_note: "",
+      cannot_approve: null as string | null,
+    };
+    const routes = sessionRoutes(true);
+    const waiting = (cannot: string | null): ModelDetail => ({
+      ...detail([{ ...base, approval: { ...approval, cannot_approve: cannot } }]),
+      in_service: null,
+      approval: "requested",
+      approval_required: true,
+    });
+    let model = waiting(null);
+    routes["GET /models/9"] = () => ({ status: 200, body: model });
+    routes["POST /versions/4/approval"] = () => ({ status: 200, body: model });
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    const { unmount } = renderApp("/models/9/versions/1");
+
+    expect(await screen.findByText(/Eng, .*: Trained on May/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deploy v1" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve v1" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/versions/4/approval")?.body).toEqual({
+        requested_at: approval.requested_at,
+        note: "",
+      }),
+    );
+    unmount();
+
+    model = waiting("A second engineer approves: you built this version");
+    renderApp("/models/9/versions/1");
+    expect(await screen.findByText(/you built this version/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve v1" })).not.toBeInTheDocument();
   });
 });

@@ -169,6 +169,8 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/models/{model_id}/versions"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/{action}"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/rescore"): Permission.MODELS,
+    ("POST", "/api/v1/versions/{version_id}/approval-request"): Permission.MODELS,
+    ("POST", "/api/v1/versions/{version_id}/approval"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/false-alerts"): V,
     ("POST", "/api/v1/versions/{version_id}/suggested-limits"): V,
     ("GET", "/api/v1/alerts"): V,
@@ -686,6 +688,11 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("POST", f"{v1}/versions/{deployed_version}/pause", 200)
     call("POST", f"{v1}/versions/{deployed_version}/pause", 409)
     call("POST", f"{v1}/versions/{deployed_version}/resume", 200)
+    # Only a Validated version is submitted and approved (tests/integration/test_model_approval.py)
+    wanted = {"rules": rules, "note": "quiet on the hold-out"}
+    call("POST", f"{v1}/versions/{deployed_version}/approval-request", 400, json=wanted)
+    read = {"requested_at": LIVE.isoformat()}
+    call("POST", f"{v1}/versions/{deployed_version}/approval", 400, json=read)
     call("POST", f"{v1}/versions/{deployed_version}/deploy", 409)  # already in service
     trail = call(
         "GET",

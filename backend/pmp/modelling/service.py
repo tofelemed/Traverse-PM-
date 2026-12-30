@@ -103,6 +103,8 @@ class VersionView:
     artefact_sha256: str | None = None
     metrics: dict[str, Any] | None = None
     status_changed_at: datetime | None = None
+    created_by: int | None = None
+    healthy_confirmed_by: int | None = None
 
 
 @dataclass(frozen=True)
@@ -275,6 +277,8 @@ def _version_views(session: Session, versions: Sequence[ModelVersion]) -> list[V
                 artefact_sha256=version.artefact_sha256,
                 metrics=dict(version.metrics) if version.metrics else None,
                 status_changed_at=version.status_changed_at,
+                created_by=version.created_by,
+                healthy_confirmed_by=version.healthy_confirmed_by,
             )
         )
     return views

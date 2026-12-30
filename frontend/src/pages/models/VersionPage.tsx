@@ -16,6 +16,7 @@ import { excludedPeriods, linePoints, sensorLabel } from "../asset/assetModel";
 import { Skeleton } from "../fleet/FleetPage";
 import { isModelEngineer } from "../admin/adminModel";
 import { PageHeader, Pill } from "../../components/ui";
+import { ApprovalPanel } from "./Approval";
 import { LifecycleActions } from "./LifecycleActions";
 import { canRescore } from "./modelsModel";
 import { RescorePanel } from "./RescorePanel";
@@ -134,6 +135,7 @@ export function VersionPage() {
         </p>
       )}
       <div className="version legacy">
+        <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
         {isModelEngineer(me.data) && canRescore(version) && (
           <RescorePanel key={version.id} model={m} version={version} />
         )}

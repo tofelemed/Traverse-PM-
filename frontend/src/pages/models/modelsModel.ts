@@ -1,7 +1,7 @@
 /** Pure helpers behind model management and version detail (SCR-10, SCR-11). */
 
 import type { LifecycleAction } from "../../api/models";
-import type { ModelSummary, VersionSummary } from "../../api/types";
+import type { AlertRulesIn, ModelSummary, VersionSummary } from "../../api/types";
 import { toZoneInput } from "../../app/format";
 
 export interface Choice {
@@ -21,23 +21,29 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
   const current = model.in_service;
   const latest = model.latest;
   if (latest.status === "Validated" && latest.id !== current?.id) {
-    out.push({
-      action: "deploy",
-      version: latest,
-      label: `Deploy v${latest.version}`,
-      // Alerts belong to the model, not the version: they carry on under the new version.
-      consequence: !current
-        ? `v${latest.version} starts scoring at the next cycle and raises alerts by the model's rules.`
-        : current.status === "Paused"
-          ? `v${latest.version} replaces the paused v${current.version} (kept as Superseded) and starts scoring at the next cycle; the model's alerts come back into service.`
-          : `v${latest.version} replaces v${current.version} (kept as Superseded) from the next cycle; open alerts carry on and are judged by v${latest.version}'s scores.`,
-      danger: false,
-    });
+    // With an approval step, deploying waits for it and sets the approved limits.
+    if (!model.approval || model.approval === "approved") {
+      const limits = model.approval ? " The approved alert limits come into force." : "";
+      out.push({
+        action: "deploy",
+        version: latest,
+        label: `Deploy v${latest.version}`,
+        // Alerts belong to the model, not the version: they carry on under the new version.
+        consequence:
+          (!current
+            ? `v${latest.version} starts scoring at the next cycle and raises alerts by the model's rules.`
+            : current.status === "Paused"
+              ? `v${latest.version} replaces the paused v${current.version} (kept as Superseded) and starts scoring at the next cycle; the model's alerts come back into service.`
+              : `v${latest.version} replaces v${current.version} (kept as Superseded) from the next cycle; open alerts carry on and are judged by v${latest.version}'s scores.`) +
+          limits,
+        danger: false,
+      });
+    }
     out.push({
       action: "reject",
       version: latest,
       label: `Reject v${latest.version}`,
-      consequence: `v${latest.version} goes back to Draft, to be changed and trained again.`,
+      consequence: `v${latest.version} is kept as Rejected and cannot be deployed; saving the definition again starts a new version.`,
       danger: false,
     });
   }
@@ -71,6 +77,19 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
     });
   }
   return out;
+}
+
+/** Whether two sets of limits are the same, whatever the order of their sensors. */
+export function sameLimits(a: AlertRulesIn, b: AlertRulesIn): boolean {
+  const key = (r: AlertRulesIn) =>
+    JSON.stringify([
+      r.di.warning,
+      r.di.alert,
+      r.di.persistence_n,
+      r.di.persistence_m,
+      r.sensors.map((s) => [s.tag, s.warning, s.alert]).sort(),
+    ]);
+  return key(a) === key(b);
 }
 
 /** "3.0 / week" from the alerts raised in 30 days. */
