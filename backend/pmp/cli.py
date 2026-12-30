@@ -13,6 +13,7 @@ import argparse
 import getpass
 import json
 import logging
+import os
 import re
 import signal
 import sys
@@ -100,7 +101,21 @@ from pmp.dataquality import (
     preview_rules,
     save_rule_set,
 )
-from pmp.demo import DEFAULT_SEED, PlantSimulator, demo_tags, export_history, load_history, replay
+from pmp.demo import (
+    DEFAULT_SEED,
+    DataSetError,
+    PlantSimulator,
+    demo_tags,
+    export_history,
+    fetch_rig,
+    load_history,
+    load_loops,
+    load_rig,
+    publish_loops,
+    register_test_equipment,
+    replay,
+    write_events,
+)
 from pmp.demo_story import back_score, latest_sample_time, setup_models
 from pmp.diagnostics import diagnose, export_library, import_library, list_modes
 from pmp.evaluation import EvaluationError, evaluate, format_report, read_events
@@ -110,6 +125,7 @@ from pmp.ingestion import (
     MAX_GRACE_S,
     BackfillError,
     BackfillOptions,
+    BrokerConfig,
     HistoryError,
     HistoryRequest,
     IngestError,
@@ -529,6 +545,31 @@ def build_parser() -> argparse.ArgumentParser:
     forecast_cmd.add_argument(
         "--window", type=float, choices=(1, 3, 7), default=DEFAULT_WINDOW_DAYS, help="days"
     )
+
+    testdata = commands.add_parser(
+        "testdata", help="realistic test data: a public pump test rig and simulated valve loops"
+    )
+    testdata_commands = testdata.add_subparsers(dest="testdata_command", required=True)
+    rig = testdata_commands.add_parser(
+        "pump-rig", help="download the public SKAB pump data (GPL-3.0) and load it"
+    )
+    rig.add_argument("--dir", type=Path, help="where the files are kept (default: artefact folder)")
+    loops = testdata_commands.add_parser("loops", help="simulate valve loops and load the history")
+    loops.add_argument("--days", type=float, default=1.0, help="history length (1)")
+    loops.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    for command in (rig, loops):
+        command.add_argument("--events", type=Path, help="also write the faults for `pmp evaluate`")
+    publish = testdata_commands.add_parser(
+        "publish", help="publish the simulated loops live, as the Traverse OT gateway does"
+    )
+    publish.add_argument("--url", required=True, help="a TEST broker, e.g. mqtt://localhost:1883")
+    publish.add_argument("--username")
+    publish.add_argument(
+        "--password-env", metavar="NAME", help="environment variable with the password"
+    )
+    publish.add_argument("--ca-file", type=Path)
+    publish.add_argument("--seconds", type=int, help="stop after this many seconds")
+    publish.add_argument("--seed", type=int, default=DEFAULT_SEED)
 
     demo = commands.add_parser("demo", help="synthetic demo plant data (development and demos)")
     demo_commands = demo.add_subparsers(dest="demo_command", required=True)
@@ -1760,6 +1801,50 @@ def _run_evaluate(settings: Settings, args: argparse.Namespace) -> int:
         database.dispose()
 
 
+def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
+    if args.testdata_command == "publish":
+        config = BrokerConfig(
+            args.url,
+            username=args.username,
+            password=os.environ.get(args.password_env) if args.password_env else None,
+            ca_file=args.ca_file,
+            client_id="pmp-testdata",
+        )
+        print(f"Publishing SIMULATED loops to {config.display_url}; stop with Ctrl+C.")
+        try:
+            sent = publish_loops(config, seconds=args.seconds, seed=args.seed)
+        except KeyboardInterrupt:
+            print("Stopped.")
+            return 0
+        except OSError as error:
+            print(f"Error: cannot reach {config.display_url} ({error})", file=sys.stderr)
+            return 1
+        print(f"Published {sent:,} messages.")
+        return 0
+    database = Database(settings.database_url.get_secret_value())
+    end = datetime.now(UTC).replace(second=0, microsecond=0)
+    try:
+        if args.testdata_command == "pump-rig":
+            folder = args.dir or Path(settings.artefact_dir) / "testdata" / "skab"
+            fetch_rig(folder)
+        with database.session() as session:
+            register_test_equipment(session, Actor.system())
+        if args.testdata_command == "pump-rig":
+            loaded = load_rig(database, folder, end)
+        else:
+            loaded = load_loops(database, end, args.days, args.seed)
+    except (DataSetError, RegistryError, BackfillError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    finally:
+        database.dispose()
+    print(loaded.report.summary())
+    if args.events:
+        write_events(loaded.events, args.events)
+        print(f"Wrote {len(loaded.events)} faults to {args.events}")
+    return 0 if loaded.report.reconciles else 1
+
+
 def _run_demo_story(settings: Settings, args: argparse.Namespace) -> int:
     database = Database(settings.database_url.get_secret_value())
     try:
@@ -1886,6 +1971,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         _run_worker(settings)
     elif args.command == "registry" and args.registry_command == "import":
         sys.exit(_run_registry_import(settings, args))
+    elif args.command == "testdata":
+        sys.exit(_run_testdata(settings, args))
     elif args.command == "history":
         sys.exit(_run_history(settings, args))
     elif args.command == "ingest" and args.ingest_command == "backfill":

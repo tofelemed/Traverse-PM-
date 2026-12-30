@@ -12,6 +12,20 @@
       "description": ""
     },
     {
+      "code": "controller_mode",
+      "name": "Controller mode",
+      "quantity": "dimensionless",
+      "unit": "count",
+      "description": "1 automatic, 2 manual, 3 cascade, 4 initialisation manual"
+    },
+    {
+      "code": "controller_output",
+      "name": "Controller output",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "The demand sent to the valve"
+    },
+    {
       "code": "crankcase_temp",
       "name": "Crankcase oil temperature",
       "quantity": "temperature",
@@ -234,6 +248,13 @@
       "quantity": "temperature",
       "unit": "°C",
       "description": ""
+    },
+    {
+      "code": "valve_travel",
+      "name": "Valve travel",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "The measured stem position"
     }
   ],
   "types": [
@@ -331,6 +352,17 @@
         "motor_current",
         "gearbox_vibration",
         "speed"
+      ]
+    },
+    {
+      "code": "control_valve",
+      "name": "Control valve",
+      "description": "Control valve with actuator and positioner, and the loop it closes",
+      "iso_class": "VA",
+      "roles": [
+        "controller_output",
+        "valve_travel",
+        "controller_mode"
       ]
     }
   ]
