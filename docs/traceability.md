@@ -140,7 +140,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-DIA-03 | Must R2 | Compute a signature match score per failure mode for the current state and as a trend. | Met | plan 8.2 |
 | FR-DIA-04 | Should R3 | Show a fault-tree view (asset type › failure modes › symptoms) with current match status. | Out of scope (R3/R4) | On the stretch list |
 | FR-DIA-05 | Should R3 | Retrieve similar past cases by signature similarity. | Out of scope (R3/R4) | On the stretch list |
-| FR-PRG-01 | Must R2 | Forecast time to threshold for a selected sensor or DI by trend regression (linear and exponential) with an 80… | Met | plan 8.3 |
+| FR-PRG-01 | Must R2 | Forecast time to threshold for a selected sensor or DI by trend regression (linear and exponential) with an 80… | Met | plan 8.3; since the maintenance release from the detected change, over several growth curves (ISO 13381-1) |
 | FR-PRG-02 | Must R2 | Classify urgency from time to threshold using configurable bands (Immediate, High, Medium, Low, None). | Met | plan 8.3 |
 | FR-PRG-03 | Should R3 | Re-run forecasts on a schedule for models in Alert. | Out of scope (R3/R4) | On the stretch list |
 | FR-ADV-01 | Must R2 | Display recommended inspections and tasks for each matched failure mode. | Gap, fixed | plan 8.2; Fixed in 9.4: "Add tasks of …" on the case copies a mode's tasks as actions (G2). |
