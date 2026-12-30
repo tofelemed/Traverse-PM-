@@ -8,10 +8,12 @@ role, then the tag's own overrides (implementation plan, decision for 2.1).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from operator import itemgetter
 from typing import Any
 
 import numpy as np
@@ -43,7 +45,13 @@ from pmp.dataquality.domain import (
 from pmp.dataquality.exclusions import ExclusionKind
 from pmp.dataquality.exclusions import periods as exclusion_periods
 from pmp.dataquality.models import DqRule, SensorStatus
-from pmp.ingestion import read_last_samples, read_last_samples_many, read_samples
+from pmp.ingestion import (
+    Quality,
+    read_last_samples,
+    read_last_samples_many,
+    read_samples,
+    read_samples_many,
+)
 from pmp.registry import (
     RegistryError,
     TagView,
@@ -322,6 +330,24 @@ class SensorReading:
     sample_ts: datetime | None = None  # that sample's time (alert traceability, NFR-ACC-01)
 
 
+def _reading(
+    rows: Sequence[tuple[datetime, float, Quality]],
+    config: SensorConfig,
+    params: RuleParams,
+    exclusions: Iterable[tuple[datetime, datetime, ExclusionKind]],
+    at: datetime,
+) -> SensorReading:
+    """One tag at cycle time `at`, from its samples up to then, oldest first."""
+    rows = rows[-params.flatline_window :]
+    samples = Samples.from_rows(rows)
+    excluded, overridden = _masks(to_ns(at), exclusions)
+    state = evaluate_sensor(
+        samples, config, params, at, bool(excluded.any()), bool(overridden.any())
+    )
+    value = float(samples.value[-1]) if len(samples.value) else None
+    return SensorReading(value, state, rows[-1][0] if rows else None)
+
+
 def evaluate_sensors(
     session: Session,
     at: datetime,
@@ -369,21 +395,14 @@ def read_sensors(
         ).all()
     }
     for tag in tags:
-        params = params_by_tag[tag.id]
-        rows_for_tag = recent[tag.id][-params.flatline_window :]
-        samples = Samples.from_rows(rows_for_tag)
-        excluded, overridden = _masks(to_ns(at), excl.get(tag.id, []))
-        state = evaluate_sensor(
-            samples,
+        reading = _reading(
+            recent[tag.id],
             _config(tag, refs.get(tag.id)),
-            params,
+            params_by_tag[tag.id],
+            excl.get(tag.id, []),
             at,
-            bool(excluded.any()),
-            bool(overridden.any()),
         )
-        value = float(samples.value[-1]) if len(samples.value) else None
-        sample_ts = rows_for_tag[-1][0] if rows_for_tag else None
-        readings[tag.id] = SensorReading(value, state, sample_ts)
+        readings[tag.id], state = reading, reading.state
 
         if not store:
             continue
@@ -424,6 +443,42 @@ def read_sensors(
         for event in events:
             bus.publish(event)
     return readings
+
+
+def read_sensors_over(
+    session: Session,
+    cycles: Sequence[datetime],
+    tag_ids: Iterable[int],
+    *,
+    references: Mapping[int, Reference] | None = None,
+) -> Iterator[tuple[datetime, dict[int, SensorReading]]]:
+    """`read_sensors` at each of `cycles` (oldest first), from one reading of the samples.
+    For past periods: no status is stored. The period's samples are held in memory."""
+    if not cycles:
+        return
+    first, last = cycles[0], cycles[-1]
+    tags = _tags(session, tag_ids)
+    rows = _current_rows(session)
+    refs = references or {}
+    params = {tag.id: _params_for(tag, rows) for tag in tags}
+    configs = {tag.id: _config(tag, refs.get(tag.id)) for tag in tags}
+    excl = _exclusions(session, params, first, last)
+    window = max((p.flatline_window for p in params.values()), default=2)
+    samples = read_last_samples_many(session, params, first, window)
+    for tag_id, later in read_samples_many(session, params, first, last).items():
+        samples[tag_id] = samples[tag_id] + later
+    for at in cycles:
+        readings = {}
+        for tag_id, all_rows in samples.items():
+            end = bisect_right(all_rows, at, key=itemgetter(0))
+            readings[tag_id] = _reading(
+                all_rows[max(0, end - window) : end],
+                configs[tag_id],
+                params[tag_id],
+                excl.get(tag_id, []),
+                at,
+            )
+        yield at, readings
 
 
 @dataclass(frozen=True)

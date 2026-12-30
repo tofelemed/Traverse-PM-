@@ -195,6 +195,7 @@ from pmp.registry import (
 )
 from pmp.retained import retention_plan
 from pmp.scoring import (
+    RECOVER_JOB,
     RESCORE_JOB,
     RETAINED_TABLES,
     Band,
@@ -835,6 +836,7 @@ def _run_worker(settings: Settings) -> None:
         RETENTION_JOB, make_retention_handler(database, retention_plan(settings.artefact_dir))
     )
     registry.register(RESCORE_JOB, make_rescore_handler(database))
+    registry.register(RECOVER_JOB, make_rescore_handler(database, only_missing=True))
     registry.register(
         TRAIN_JOB,
         make_training_handler(database, Path(settings.artefact_dir)),

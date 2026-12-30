@@ -2,13 +2,15 @@
 
 A re-score replaces one version's scores and sensor outputs for a period with ones
 computed again from the stored samples, the version's model and its current DI limits.
-It runs as a background job, an hour of cycles per transaction, under the same lock as
-the live cycle, so a live cycle of the same version waits at most for one hour of work.
+It runs as a background job, an hour of cycles per transaction. The hour is written under
+the same lock as the live cycle, which waits for that at most.
 
 A re-score changes no alert, sends no notification and leaves the live runtime status
 alone: the alert rules are not evaluated, so a re-scored band follows the DI limits only.
 The version's latest live cycle and everything after it are never replaced, so the
 current band and Health stay those of the live cycle (decision 8.7).
+
+The same work adds the cycles an outage left out (pmp.scoring.recovery), but only those.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from pmp.core import (
     lock_for_transaction,
     report_progress,
 )
-from pmp.dataquality import read_sensors
+from pmp.dataquality import read_sensors_over
 from pmp.modelling import LoadedModel, ModelCache, ModelError, asset_path, model_of_version
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.runtime import CycleResult, evaluate, limits_for, references_for, score_record
@@ -150,9 +152,11 @@ def rescore_period(
     database: Database,
     request: RescoreRequest,
     *,
+    only_missing: bool = False,
     progress: Callable[..., None] = report_progress,
 ) -> RescoreResult:
-    """Replace the version's outputs in [start, end) (see the module docstring)."""
+    """Replace the version's outputs in [start, end) (see the module docstring), or with
+    `only_missing` add those of the cycles that have none."""
     with database.session() as session:
         try:
             model = ModelCache().get(session, request.version_id)
@@ -163,40 +167,54 @@ def rescore_period(
     references = references_for([model])
     tag_ids = {*model.tag_ids.values(), *model.filter_tag_ids.values()}
     cycles = _cycles(request.start, end, model.cycle_s)
-    replaced = done = 0
+    replaced = done = passed = 0
     chunk_start = request.start
     while chunk_start < end:
         chunk_end = min(chunk_start + CHUNK, end)
         with database.session() as session:
-            lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
-            records = []
-            for cycle in (c for c in cycles if chunk_start <= c < chunk_end):
-                readings = read_sensors(session, cycle, tag_ids, references=references, store=False)
+            store, records = score_store(session), []
+            wanted = [c for c in cycles if chunk_start <= c < chunk_end]
+            passed += len(wanted)
+            if only_missing:
+                there = store.scored(model.model_id, model.version_id, chunk_start, chunk_end)
+                wanted = [c for c in wanted if c not in there]
+            for cycle, readings in read_sensors_over(
+                session, wanted, tag_ids, references=references
+            ):
                 status, reason, output = evaluate(model, readings, limits)
                 result = CycleResult(
                     model.model_id, model.version_id, cycle, status, reason, output, False
                 )
                 records.append(score_record(model, result, readings))
-            replaced += score_store(session).replace(
-                model.model_id, model.version_id, chunk_start, chunk_end, records
-            )
-            done += len(records)
-        progress(100 * done / max(len(cycles), 1), cycles=done)
+            lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
+            period = (model.model_id, model.version_id, chunk_start, chunk_end)
+            if only_missing:
+                done += store.fill(*period, records)
+            else:
+                replaced += store.replace(*period, records)
+                done += len(records)
+        progress(100 * passed / max(len(cycles), 1), cycles=done)
         chunk_start = chunk_end
     if end > request.start:
         refresh_scores(database, request.start, end, (model.model_id, model.version_id))
     logger.info(
-        "Re-scored version %s from %s to %s: %s cycles", model.version_id, request.start, end, done
+        "%s version %s from %s to %s: %s cycles",
+        "Added missed cycles of" if only_missing else "Re-scored",
+        model.version_id,
+        request.start,
+        end,
+        done,
     )
     return RescoreResult(model.version_id, request.start, end, done, replaced)
 
 
 def make_rescore_handler(
-    database: Database,
+    database: Database, *, only_missing: bool = False
 ) -> Callable[[Mapping[str, Any]], Mapping[str, Any]]:
-    """The worker's handler for re-score jobs."""
+    """The worker's handler for re-score jobs, or for the cycles an outage left out."""
 
     def handle(payload: Mapping[str, Any]) -> Mapping[str, Any]:
-        return rescore_period(database, RescoreRequest.from_payload(payload)).as_dict()
+        request = RescoreRequest.from_payload(payload)
+        return rescore_period(database, request, only_missing=only_missing).as_dict()
 
     return handle

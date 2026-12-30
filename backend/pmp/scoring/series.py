@@ -126,6 +126,41 @@ class SeriesScores:
         self._insert(records)
         return sum(int(r["count(status)"]) for _, _, r in found)
 
+    def scored(
+        self, model_id: int, version_id: int, start: datetime, end: datetime
+    ) -> set[datetime]:
+        """The cycles in [start, end) that have a score."""
+        times = self.series.query(
+            f"select status from {self._score(model_id, version_id)} "
+            f"where {self._period(start, end)}"
+        ).times
+        return {self.series.moment(t) for t in times}
+
+    def fill(
+        self,
+        model_id: int,
+        version_id: int,
+        start: datetime,
+        end: datetime,
+        records: Sequence[ScoreRecord],
+    ) -> int:
+        """Add those of `records`, all in [start, end), that have no score yet; returns how
+        many. The score goes last here, so after a failure it says what is still to do."""
+        there = self.scored(model_id, version_id, start, end)
+        missing = [r for r in records if r.ts not in there]
+        left_over = {
+            tick
+            for tick, _, _ in self._records(
+                f"select used from {self.outputs}.v{int(version_id)}.* "
+                f"where {self._period(start, end)} align by device"
+            )
+        } & {self.series.tick(r.ts) for r in missing}
+        for tick in sorted(left_over):
+            self._delete(model_id, version_id, f"time = {tick}")
+        self._insert_outputs(missing)
+        self._insert_scores(missing)
+        return len(missing)
+
     def _delete(self, model_id: int, version_id: int, where: str) -> None:
         self.series.execute(
             f"delete from {self._score(model_id, version_id)}.*, "
@@ -133,6 +168,10 @@ class SeriesScores:
         )
 
     def _insert(self, records: Sequence[ScoreRecord]) -> None:
+        self._insert_scores(records)
+        self._insert_outputs(records)
+
+    def _insert_scores(self, records: Sequence[ScoreRecord]) -> None:
         for part in _chunks(records, _ROWS):
             self.series.insert(
                 _SCORE,
@@ -152,6 +191,8 @@ class SeriesScores:
                     for r in part
                 ],
             )
+
+    def _insert_outputs(self, records: Sequence[ScoreRecord]) -> None:
         rows = [(r, o) for r in records for o in r.outputs]
         for some in _chunks(rows, _ROWS):
             self.series.insert(

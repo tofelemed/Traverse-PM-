@@ -9,6 +9,8 @@
   [deploy/README.md](../deploy/README.md). On a development machine run `make db-reset`.
 - **Backups include the time series in IoTDB**, by the day and only where they changed, and
   `pmp restore` loads them again. New command: `pmp restore-series`.
+- **Scoring cycles missed during an outage are added afterwards**, for up to 7 days, without
+  late alerts or e-mails (runbook, section 6). Re-scores run about five times faster.
 - Dependencies with published vulnerabilities upgraded: `filelock` 4.7.0,
   `react-router-dom` 7.18.8, and the build tools `vite` 8.3.8 and `typescript-eslint` 8.79.0.
 - [ADR-0001](decisions/0001-storage-and-architecture.md) records the move of time series to
@@ -180,6 +182,7 @@ to be confirmed on the client's host. Details in [acceptance.md](acceptance.md).
 - **One scoring leader:** a second worker takes over if the first stops but does not share
   the scoring.
 - **Missed cycles are not back-filled** automatically after an outage; re-score the period.
+  They are since the release after this one.
 - Accessibility: automated WCAG 2.1 AA checks pass; a screen-reader and zoom review is
   still to do ([accessibility.md](accessibility.md)).
 

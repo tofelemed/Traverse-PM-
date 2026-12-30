@@ -23,6 +23,7 @@ from pmp.scoring.outputs import (
     compute_outputs,
     health_score,
 )
+from pmp.scoring.recovery import RECOVER_JOB
 from pmp.scoring.rescore import (
     MAX_RESCORE_DAYS,
     RESCORE_JOB,
@@ -87,6 +88,7 @@ __all__ = [
     "MAX_RESCORE_DAYS",
     "OVERRUN_SHARE",
     "RANGE_FLOOR",
+    "RECOVER_JOB",
     "RESCORE_JOB",
     "RETAINED_TABLES",
     "SCORE_TABLES",

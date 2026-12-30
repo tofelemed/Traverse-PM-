@@ -178,7 +178,7 @@ def test_each_cycle_is_scored_once_on_the_clock(deployed: Database) -> None:
     assert statuses[0].band is not Band.UNKNOWN  # placeholder model: any real band
 
 
-def test_missed_cycles_are_not_back_filled_and_restarts_do_not_duplicate(
+def test_only_the_latest_cycle_is_scored_live_and_restarts_do_not_duplicate(
     deployed: Database,
 ) -> None:
     clock = Clock(LIVE + timedelta(minutes=5, seconds=30))

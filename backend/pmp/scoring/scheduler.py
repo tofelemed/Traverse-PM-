@@ -10,8 +10,8 @@ scoring and delivery, so a new score reaches the screens within one cycle plus 5
 (NFR-PERF-02, AC-05; measured in 9.2 with `make perf-latency`). A source that sends late
 can have its own (`pmp ingest grace`), and a model waits for the longest grace among its
 sensors' sources.
-Only the latest due cycle is scored: cycles missed while no scheduler was
-running are not back-filled (ARC §5.1); re-scoring history is a separate job (8.7).
+Only the latest due cycle is scored (ARC §5.1). Cycles missed during an outage are added
+by a background job (pmp.scoring.recovery), without alerts for a time that is over.
 """
 
 from __future__ import annotations

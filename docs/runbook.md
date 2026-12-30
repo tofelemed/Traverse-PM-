@@ -38,9 +38,9 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | Alert | Likely cause | Action |
 | ----- | ------------ | ------ |
 | Source X has sent nothing for N min | Gateway stopped, network or firewall change, key revoked | Check the gateway and the path to PMP. `$DC logs web` shows refused keys (401). Affected models show "Insufficient data" until data returns; nothing is lost if the gateway buffers (it resends up to 7 days). |
-| No scoring cycle for N min | Worker stopped or stuck | `$DC ps worker`; `$DC logs --tail 200 worker`; `$DC restart worker`. Missed cycles are not back-filled; re-score the gap if needed (section 6). |
+| No scoring cycle for N min | Worker stopped or stuck | `$DC ps worker`; `$DC logs --tail 200 worker`; `$DC restart worker`. Missed cycles are added by themselves (section 6). |
 | Scoring took N s, over half the cycle | Host overloaded, many models, slow disk | Check `docker stats` and disk I/O. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
-| N jobs waiting over 10 min | Worker stopped, or a long job (big import, 30-day re-score) ahead of them | `$DC ps worker`; the jobs' progress is in the screen that started them. Restart the worker if it is down; jobs resume. |
+| N jobs waiting over 10 min | Worker stopped, or long jobs (big import, 30-day re-score, cycles missed in a long outage) ahead of them | `$DC ps worker`; the jobs' progress is in the screen that started them. Restart the worker if it is down; jobs resume. |
 | N background jobs failed in the last 24 h; the latest (type): reason | A job that cannot succeed: a file it cannot read, a model that cannot train, or a defect | The reason names the cause. Fix the input and start it again from the screen that started it. A job that keeps failing for the same reason is a defect: send the reason and `$DC logs --tail 200 worker`. The worker keeps running after any failure. |
 | Backup failed / no successful backup for N h | Disk full, database unreachable, backup service stopped | `$DC logs --tail 50 backup`; `df -h`; then run one now: `$DC run --rm --no-deps backup backup`. |
 
@@ -77,6 +77,7 @@ have leaked. Key use is logged in the security log.
 | ---- | --- |
 | Import history | Administration → Registry and import → History import (preview first; see the ICD) |
 | Re-score a period (after a fix to data or limits) | Model version page → Re-score…, or `pmp score rescore <asset> <model> --days 30`. Replaces scores only: no alerts, no e-mails. |
+| Scores after an outage | Nothing to do. When scoring runs again after five minutes or more without it, one job per model adds the missed cycles, ten minutes later so that gateways can first send what they kept. It raises no alerts and sends no e-mails for that time. A model of 50 sensors takes about 15 s per missed day. At most the last 7 days are added; for a longer outage, or data that arrived after the job, re-score the period. |
 | Change retention | Administration → Retention (default 24 months raw, 60 months hourly) |
 | Pause a model during an outage of its equipment | Model management → Pause (open alerts go out of service; resume afterwards) |
 | Exclude a faulty sensor | Asset analysis → sensor table → Exclude… (with a reason and an end) |
@@ -95,7 +96,7 @@ copies; copy them off the host as the site's policy requires.
 | Server settings | `enable_rest_service=true` (off by default). Use HTTPS (`enable_https=true`); plain HTTP needs `PMP_IOTDB_ALLOW_HTTP=true` and sends the password unencrypted |
 | Database | PMP's own (`PMP_IOTDB_DATABASE`). PMP deletes by age there, so never name a database that another application writes. |
 | Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. The web role logs it at start. |
-| Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are not scored afterwards, but can be with a re-score. |
+| Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are scored afterwards (section 6). |
 | Re-score | An hour of scores is replaced at a time. If the store fails in the middle of one, that hour is incomplete until the job runs again (three attempts). |
 | Power failure | IoTDB confirms a write before its log reaches the disk (`wal_mode=ASYNC`, flushed within about a second). Set `wal_mode=SYNC` if that second matters. |
 | Backup | `pmp backup` copies PMP's database there with the rest, while the server runs ([deploy/README.md](../deploy/README.md)). A server the plant shares needs no other backup for PMP. |

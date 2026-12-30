@@ -51,6 +51,7 @@ from pmp.dataquality.service import (
     on_rule_set_saved,
     preview_rules,
     read_sensors,
+    read_sensors_over,
     save_rule_set,
 )
 
@@ -94,5 +95,6 @@ __all__ = [
     "on_rule_set_saved",
     "preview_rules",
     "read_sensors",
+    "read_sensors_over",
     "save_rule_set",
 ]

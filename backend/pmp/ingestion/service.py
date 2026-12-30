@@ -369,6 +369,13 @@ def read_last_samples_many(
     return store_of(session).last_many(sorted(set(tag_ids)), at, limit)
 
 
+def read_samples_many(
+    session: Session, tag_ids: Iterable[int], after: datetime, until: datetime
+) -> dict[int, list[tuple[datetime, float, Quality]]]:
+    """Samples after `after` up to and including `until` per tag that has any there."""
+    return store_of(session).after(sorted(set(tag_ids)), after, until)
+
+
 def samples_since(session: Session, since: datetime) -> int:
     """Samples whose timestamp is at or after `since` (what arrived live in that span)."""
     return sum(store_of(session).counts(since).values())
