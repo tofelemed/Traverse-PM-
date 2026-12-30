@@ -5,10 +5,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sqlalchemy.orm import Session
+
 from pmp.alerting import ALERT_RECORDS
 from pmp.cases import CASE_RECORDS
-from pmp.core import RetainedFiles, RetainedRecords, RetentionPlan
-from pmp.ingestion import SAMPLES
+from pmp.core import KeptPeriod, RetainedFiles, RetainedRecords, RetentionPlan
+from pmp.ingestion import SAMPLES, series_name
+from pmp.modelling import training_data_in_service
 from pmp.notifications import NOTIFICATION_RECORDS
 from pmp.prognostics import FORECAST_RECORDS
 from pmp.scoring import SCORE_TABLES
@@ -16,10 +19,18 @@ from pmp.scoring import SCORE_TABLES
 AUDIT_RECORDS = RetainedRecords("audit", "audit_log", "ts")
 
 
+def _training_data(session: Session) -> list[KeptPeriod]:
+    return [
+        KeptPeriod(SAMPLES.raw, series_name(d.tag_id), d.start, d.end)
+        for d in training_data_in_service(session)
+    ]
+
+
 def retention_plan(artefact_dir: Path) -> RetentionPlan:
     return RetentionPlan(
         tables=(SAMPLES,),
         scores=SCORE_TABLES,
+        kept=_training_data,
         records=(
             FORECAST_RECORDS,
             ALERT_RECORDS,

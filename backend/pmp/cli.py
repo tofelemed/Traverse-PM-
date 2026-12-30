@@ -1043,6 +1043,7 @@ def _run_retention(settings: Settings, args: argparse.Namespace) -> int:
                         scores=plan.scores,
                         records=plan.records,
                         files=plan.files,
+                        kept=plan.kept(session),
                     )
                 )
             policy = get_retention(session, default)

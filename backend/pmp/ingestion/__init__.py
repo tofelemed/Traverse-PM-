@@ -115,7 +115,7 @@ from pmp.ingestion.service import (
     tag_trend,
     write_samples,
 )
-from pmp.ingestion.store import SAMPLES, SampleRow, TagCoverage
+from pmp.ingestion.store import SAMPLES, SampleRow, TagCoverage, series_name
 from pmp.ingestion.units import UnitError, conversion, known_units, normalise_unit
 
 __all__ = [
@@ -204,6 +204,7 @@ __all__ = [
     "run_history_import",
     "samples_since",
     "save_profile",
+    "series_name",
     "server_now",
     "set_source_grace",
     "set_transport_state",

@@ -103,6 +103,7 @@ from pmp.modelling.templates import (
     template_from_version,
 )
 from pmp.modelling.templates import Outcome as TemplateOutcome
+from pmp.modelling.training_data import TrainingData, training_data_in_service
 from pmp.modelling.validation import MAX_FALSE_PER_WEEK
 
 __all__ = [
@@ -148,6 +149,7 @@ __all__ = [
     "TemplateDraft",
     "TemplateOutcome",
     "TemplateView",
+    "TrainingData",
     "TrainingDataPreview",
     "VersionStatus",
     "VersionView",
@@ -190,6 +192,7 @@ __all__ = [
     "suggest_limits",
     "template_from_dict",
     "template_from_version",
+    "training_data_in_service",
     "version_numbers",
 ]
 
