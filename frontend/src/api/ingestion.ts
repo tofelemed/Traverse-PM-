@@ -12,6 +12,7 @@ export interface SourceHealth {
   tags: number;
   stale: boolean;
   stale_after_s: number;
+  topic?: string | null; // where this source's messages arrive
   skew_s: number | null;
   skewed: boolean;
 }

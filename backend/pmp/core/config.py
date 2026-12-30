@@ -11,6 +11,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,7 +43,12 @@ class Settings(BaseSettings):
     # Live data (PHI-001 §5.1): PMP subscribes to the plant's MQTT broker. mqtts://host:8883
     # for TLS; no URL means the subscriber is not configured (REST ingest still works).
     mqtt_url: str | None = None
-    mqtt_topic_prefix: str = "pmp/v1"
+    # batch: <prefix>/<source>/samples with the REST JSON. traverse: the production OT
+    # gateway, one value per message on OT/<site>/<area>/<line>/<device>/<group>/<item>.
+    mqtt_format: Literal["batch", "traverse"] = "batch"
+    mqtt_topic_prefix: str = "pmp/v1"  # batch only
+    mqtt_topics: str = "OT/+/+/+/+/PIDParams/+"  # traverse only; comma-separated
+    mqtt_ignore_items: str = "P,I,D,GW"  # traverse only: items acknowledged, not stored
     mqtt_username: str | None = None
     mqtt_password: SecretStr | None = None
     mqtt_ca_file: Path | None = None  # the broker's CA; the system's trust store if unset

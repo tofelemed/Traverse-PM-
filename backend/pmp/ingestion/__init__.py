@@ -42,9 +42,12 @@ from pmp.ingestion.mqtt import (
 )
 from pmp.ingestion.mqtt import (
     BrokerConfig,
+    MessageFormat,
     Subscriber,
+    broker_config,
     check_broker,
     handle_message,
+    handle_points,
     source_of,
 )
 from pmp.ingestion.profiles import (
@@ -110,6 +113,7 @@ __all__ = [
     "IngestResult",
     "IngestionHealth",
     "Layout",
+    "MessageFormat",
     "OverlapMode",
     "ProfileError",
     "ProfileSettings",
@@ -129,6 +133,7 @@ __all__ = [
     "UnitError",
     "UnitRule",
     "UnmappedTagView",
+    "broker_config",
     "check_broker",
     "check_file",
     "conversion",
@@ -138,6 +143,7 @@ __all__ = [
     "get_profile",
     "get_transport",
     "handle_message",
+    "handle_points",
     "ingest_batch",
     "ingestion_health",
     "known_units",

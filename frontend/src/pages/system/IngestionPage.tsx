@@ -235,7 +235,9 @@ export function IngestionPage() {
                         </>
                       )}
                     </td>
-                    <td className="mono sec">{`${h.topic_prefix}/${s.source}/samples`}</td>
+                    <td className="mono sec">
+                      {s.topic ?? `${h.topic_prefix}/${s.source}/samples`}
+                    </td>
                     <td>
                       <Pill tone={state.warn ? "warning" : "info"}>{state.text}</Pill>
                     </td>

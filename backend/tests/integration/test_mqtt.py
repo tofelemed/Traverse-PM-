@@ -4,13 +4,19 @@ refused message or sample kept in the reject log with its reason."""
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
 
-from pmp.ingestion import list_rejections
-from pmp.ingestion.mqtt import BrokerConfig, handle_message, source_of
+from pmp.ingestion import list_rejections, list_unmapped_tags
+from pmp.ingestion.mqtt import (
+    BrokerConfig,
+    MessageFormat,
+    handle_message,
+    handle_points,
+    source_of,
+)
 from tests.integration.test_ingest_api import SOURCE, _count, setup  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.integration
@@ -48,3 +54,31 @@ def test_a_message_is_stored_and_a_bad_one_is_logged(setup: dict[str, Any]) -> N
         reasons = [r.reason for r in list_rejections(s)]
     assert "malformed" in reasons
     assert len(reasons) >= 2
+
+
+def _point(now: datetime, device: str, value: float) -> tuple[str, bytes]:
+    body = {"value": value, "quality": "GOOD", "ts": now.isoformat(), "device": device}
+    return f"OT/{SOURCE}/FCS01/Temperature/{device}/PIDParams/PV", json.dumps(body).encode()
+
+
+def test_gateway_values_are_stored_as_a_group(setup: dict[str, Any]) -> None:  # noqa: F811
+    now = setup["now"]
+    config = BrokerConfig(url="mqtts://broker.test", message_format=MessageFormat.TRAVERSE)
+    messages = [
+        _point(now, "K101.TI1012", 78.4),
+        _point(now - timedelta(seconds=60), "K101.TI1012", 78.1),
+        _point(now, "K101.ZI1015", 41.0),
+        _point(now, "FIC9999", 1.0),
+        (f"OT/{SOURCE}/FCS01/Flow/FIC1/PIDParams/PV", b"not json"),
+    ]
+    late = timedelta(days=7)
+    result = handle_points(setup["db"], config, messages, now=now, late_window=late)
+    assert result == (3, 2)
+    assert _count(setup) == 3
+    # the broker sends its retained values again after every reconnection
+    handle_points(setup["db"], config, messages[:3], now=now, late_window=late)
+    assert _count(setup) == 3
+    with setup["db"].session() as s:
+        refused = [r for r in list_rejections(s) if "FIC1.PV" in (r.detail or "")]
+        assert [r.reason for r in refused] == ["malformed"]
+        assert [t.source_name for t in list_unmapped_tags(s)] == ["FIC9999.PV"]

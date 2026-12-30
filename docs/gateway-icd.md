@@ -86,8 +86,37 @@ payload is the same JSON batch as REST, and a message is acknowledged only after
 stored. Use `mqtts://` for TLS; a plain `mqtt://` broker is shown as not encrypted on
 Ingestion health. `PMP_MQTT_TOPIC_PREFIX` changes the `pmp/v1` prefix.
 
-Other topic layouts and one-value messages, such as the Traverse gateway's
-`OT/<site>/...`, are not accepted yet and need an adapter.
+### 3.1 Traverse OT gateway format
+
+With `PMP_MQTT_FORMAT=traverse`, PMP reads the production OT gateway instead. Every value is
+its own message:
+
+```text
+OT/<site>/<area>/<line>/<device>/<group>/<item>
+OT/SITE-A/FCS01/Flow/FIC1001/PIDParams/PV
+{"value": 60.4, "unit": "t/h", "quality": "GOOD", "ts": "2026-12-30T06:52:44.761Z",
+ "device": "FIC1001", "site": "SITE-A", "item": "PV"}
+```
+
+| Subject | Rule |
+| ------- | ---- |
+| Registry | The source is `<site>` and the tag is `<device>.<item>`, for example `FIC1001.PV` of `SITE-A` |
+| `PMP_MQTT_TOPICS` | Topic filters, comma-separated. Default `OT/+/+/+/+/PIDParams/+` |
+| `PMP_MQTT_IGNORE_ITEMS` | Items acknowledged but not stored. Default `P,I,D,GW` (controller tuning) |
+| Quality | `GOOD`, `UNCERTAIN`, `BAD` in any case, or an OPC UA StatusCode. Anything else, or none, is stored as Bad |
+| Identity | `site`, `device` and `item` in the payload must match the topic when present; a mismatch is refused with `source_mismatch` |
+| Unregistered tags | Listed under unmapped tags on Ingestion health; not written to the reject log |
+| Units | The payload's `unit` is not used; the unit registered for the tag applies |
+| Acknowledgement | After the database commit. Messages are stored in groups of up to 500; during a database outage they stay with the broker |
+
+While PMP or its database is away, the broker keeps the messages of PMP's session, up to its
+own limit, and discards the rest. Mosquitto's default limit is 1,000 messages, which a plant
+of 160 loops can fill within seconds: set `max_queued_messages` for the longest outage to be
+bridged. Longer gaps are closed from the history source (section 4).
+
+One PMP system reads one of the two formats. The gateway publishes on change, so a constant
+value sends nothing; it must be republished within two scan intervals of the tag, or the tag
+is shown as stale.
 
 ## 4. History: backfill
 
