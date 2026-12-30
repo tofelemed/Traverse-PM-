@@ -10,36 +10,45 @@ Public interface of the module (ARC-001 §4.1). Other modules may import only
 what this file exports, never the module's internal files.
 """
 
+from pmp.demo.events import write_events
 from pmp.demo.generator import DEFAULT_SEED, PlantSimulator, batches_for_minute, default_anchor
 from pmp.demo.history import demo_tags, export_history, load_history, write_history_files
 from pmp.demo.live import ReplayStats, post_json, replay
+from pmp.demo.machines import FLEET, blind_fleet
 from pmp.demo.model import DemoTag
 from pmp.demo.testdata import (
     DataSetError,
     fetch_rig,
     load_loops,
+    load_machines,
     load_rig,
     publish_loops,
-    write_events,
+    publish_machines,
+    register_machines,
 )
 from pmp.demo.testdata import register as register_test_equipment
 
 __all__ = [
     "DEFAULT_SEED",
+    "FLEET",
     "DataSetError",
     "DemoTag",
     "PlantSimulator",
     "ReplayStats",
     "batches_for_minute",
+    "blind_fleet",
     "default_anchor",
     "demo_tags",
     "export_history",
     "fetch_rig",
     "load_history",
     "load_loops",
+    "load_machines",
     "load_rig",
     "post_json",
     "publish_loops",
+    "publish_machines",
+    "register_machines",
     "register_test_equipment",
     "replay",
     "write_events",

@@ -395,16 +395,19 @@ uv run pmp score rescore K-101 main --days 1  # replace a day of scores; no aler
 
 Both are safe to run again: models in service are left alone and scored cycles are skipped.
 
-### Realistic test data (pump rig and valve loops)
+### Realistic test data (pump rig, valve loops and machines)
 
-Two further data sets support model work on pumps and on control valves. They register their
-own site `TEST` and sources `TEST-RIG` and `TEST-LOOPS`, apart from plant data. Do not load
-them on a production system.
+Three further data sets support model work on pumps, compressors and control valves. They
+register their own site `TEST` and sources `TEST-RIG`, `TEST-LOOPS` and `TEST-MACHINES`, apart
+from plant data. Do not load them on a production system.
 
 ```
 uv run pmp testdata pump-rig --events rig-events.csv    # measured data, 35 experiments
 uv run pmp testdata loops --days 1 --events loop-events.csv   # nine simulated loops at 1 s
 uv run pmp testdata publish --url mqtt://localhost:1883       # the same loops, live
+uv run pmp testdata machines --events machine-events.csv         # ten machines, 90 days, a value a minute
+uv run pmp testdata machines --blind 7313 --events sealed.csv    # ten others, with unknown faults
+uv run pmp testdata publish --what machines --url mqtt://localhost:1883
 ```
 
 - **Pump rig:** the Skoltech Anomaly Benchmark (SKAB), measured once a second on a real test
@@ -419,6 +422,19 @@ uv run pmp testdata publish --url mqtt://localhost:1883       # the same loops, 
   restriction. The three kinds of oscillation are there so that a stiction detector can be
   shown not to blame the valve for the other two. `publish` sends them in the format of the
   Traverse OT gateway (docs/gateway-icd.md §3.1); use a test broker only.
+
+- **Machines (simulated):** five centrifugal pumps and five compressors whose sensors follow
+  from one operating point: load, turndown, trips, duty and standby, ambient temperature, and
+  bearings that warm up slowly. Eight have a developing fault that ends in a trip and a repair:
+  bearing wear, cavitation, impeller wear, misalignment, fouling, thrust bearing wear,
+  imbalance and a fouled oil cooler. Vibration is set against the zones of ISO 10816-7 (pumps)
+  and ISO 7919-3 (compressor shafts). Some instruments drift, freeze, spike or lose their
+  signal; the event file marks these as not detectable, because data quality is to find them
+  and a machine model should not raise an alert. All machines are healthy for the first half of
+  the period, for training.
+- **Blind test:** `--blind` makes other machines and draws the kind, time, speed and size of
+  their faults from the number given. Only the event file tells them, so someone who does not
+  build the models should choose the number and keep the file until the comparison is done.
 
 The event files hold what was wrong and when, for `pmp evaluate` and for model comparison.
 
