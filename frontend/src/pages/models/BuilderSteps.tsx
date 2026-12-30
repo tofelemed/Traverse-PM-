@@ -32,6 +32,7 @@ import {
   alertRules,
   applyTemplate,
   clusterSummary,
+  dutySensors,
   fromLocalInput,
   inService,
   newDraft,
@@ -688,6 +689,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
   const removed = data ? data.cycles - data.retained : 0;
   const clusters = clusterSummary(data?.clusters ?? []);
   const exclusions = draft.exclusions ?? [];
+  const duty = dutySensors(draft);
   function setExclusions(next: DraftPeriod[]) {
     setDraft({ ...draft, exclusions: next });
   }
@@ -790,6 +792,33 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
           Cycles this soon after the filters were last not met are neither trained on nor scored, so
           bearings and oil can reach their running temperature.
         </p>
+      </fieldset>
+      <fieldset className="builder-filters">
+        <legend>Duty sensors</legend>
+        <p className="sec s13">
+          Choose what the process sets, such as flow or speed. A cycle is not scored while one of
+          them is outside the range seen in training, because the model does not know the machine
+          there. Do not choose a sensor that a fault would move, such as a bearing temperature.
+        </p>
+        <div className="builder-row">
+          {draft.sensors.map((s) => (
+            <label key={s.tag} className="fld-inline">
+              <input
+                type="checkbox"
+                checked={duty.includes(s.tag)}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    dutySensors: e.target.checked
+                      ? [...duty, s.tag]
+                      : duty.filter((t) => t !== s.tag),
+                  })
+                }
+              />{" "}
+              <span className="mono">{s.tag}</span>
+            </label>
+          ))}
+        </div>
       </fieldset>
 
       {preview.isPending ? (
@@ -1597,6 +1626,10 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
           <tr>
             <th scope="row">Settling time after a start</th>
             <td>{draft.settleMin ? `${draft.settleMin} min` : "None"}</td>
+          </tr>
+          <tr>
+            <th scope="row">Duty sensors</th>
+            <td className="mono">{dutySensors(draft).join(", ") || "None"}</td>
           </tr>
           <tr>
             <th scope="row">DI limits</th>

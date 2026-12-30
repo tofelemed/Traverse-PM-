@@ -309,6 +309,38 @@ def test_training_assesses_a_steady_signal_against_its_own_training_range(
     assert instrument[flow].usable.mean() < 0.5
 
 
+def test_a_steady_running_speed_is_not_flatlined_by_the_stops_in_the_period(
+    clean_dq: Database,
+) -> None:
+    """A speed of 9480 rpm that moves by 3 rpm is steady. Judged against a range that reaches
+    down to standstill it would look stuck; the running cycles alone give the range."""
+    flow, _ = _plant(clean_dq)
+    rng = np.random.default_rng(1)
+    minutes = 24 * 60
+    stopped = [i % 480 < 60 for i in range(minutes)]
+    _write(
+        clean_dq,
+        flow,
+        [
+            (
+                T0 + timedelta(minutes=i),
+                0.0 if stopped[i] else 94.8 + rng.normal(0, 0.03),
+                Quality.GOOD,
+            )
+            for i in range(minutes)
+        ],
+    )
+    grid = cycle_grid(T0, T0 + timedelta(minutes=minutes), 60)
+    running = ~np.array(stopped)
+    with clean_dq.session() as s:
+        whole = assess_series(s, [flow], grid)[flow]
+        in_mode = assess_series(s, [flow], grid, reference_cycles=running, range_floor=0.01)[flow]
+    assert whole.usable[running].mean() < 0.2
+    assert in_mode.reference is not None
+    assert in_mode.reference.range == pytest.approx(1.0)  # the floor: it moves by 0.14
+    assert in_mode.usable[running].mean() > 0.99
+
+
 # ------------------------------------------------------------------ preview
 
 

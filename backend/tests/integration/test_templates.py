@@ -60,6 +60,7 @@ TEMPLATE = {
     "training_periods": [{"start": "-90d", "end": "-30d"}],
     "validation_period": {"start": "-30d", "end": "-10d"},
     "mode_filters": ["{motor_current} > 90"],
+    "params": {"duty_sensors": ["flow", "de_vibration"]},
     "alert_rules": {
         "di": {"warning": 20, "alert": 35},
         "sensors": [{"role": "de_bearing_temp", "warning": 3, "alert": 5}],
@@ -128,6 +129,7 @@ def test_a_template_creates_a_model_per_eligible_asset_and_reports_gaps(pumps: D
             "P09.flow",
         ]
         assert p09.latest.mode_filters == ("P09.motor_current > 90",)
+        assert p09.latest.params["duty_sensors"] == ["P09.flow"]  # it has no vibration tag
         rules = {r.spec.kind: r.spec for r in list_alert_rules(s, p09.id)}
         assert (rules[RuleKind.DI].warning, rules[RuleKind.SENSOR].alert) == (20, 5)
         again = apply_template(s, ACTOR, template.id, ["P-01"], now=NOW, confirmed_healthy=True)
@@ -201,6 +203,7 @@ def test_a_template_is_proposed_from_a_working_model(pumps: Database) -> None:
             "training_periods": [{"start": "-90d", "end": "-30d"}],
             "validation_period": {"start": "-30d", "end": "-10d"},
             "mode_filters": ["P01.motor_current > 90", "P01.spare < 5"],
+            "params": {"settle_s": 3600, "duty_sensors": ["P01.flow", "P01.spare"]},
         }
         model = save_draft(s, ACTOR, definition_from_dict(definition, NOW))
         version_id = model.latest.id
@@ -218,6 +221,7 @@ def test_a_template_is_proposed_from_a_working_model(pumps: Database) -> None:
         {"role": "flow", "required": False},
     ]
     assert draft.definition["mode_filters"] == ["{motor_current} > 90"]
+    assert draft.definition["params"]["duty_sensors"] == ["flow"]
     assert draft.definition["training_periods"] == [{"start": "-90d", "end": "-30d"}]
     assert draft.definition["validation_period"] == {"start": "-30d", "end": "-10d"}
     assert draft.notes == (

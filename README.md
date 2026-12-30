@@ -170,6 +170,12 @@ With `"settle_s": 14400` in `params`, cycles less than four hours after the filt
 not met are left out of training and scoring, so a machine that warms up raises no false
 alert. The default is 0.
 
+`"duty_sensors": ["K101.FI1001.PV"]` names the sensors that describe the duty, such as flow or
+speed. A cycle is not scored while one of them is outside its trained range (P1 to P99, widened
+by a tenth of the range on each side): the model does not know the machine there, and would
+raise false alerts at an unusual load. Name only what the process sets. A sensor that a fault
+moves would stop the scoring when it is needed. The default is none.
+
 ```
 cd backend
 uv run pmp model create ../data/demo/models/k101.json   # create, or update the draft
@@ -476,12 +482,13 @@ uv run pmp compare faults.csv --asset TEST-P-11A --candidate aakr --candidate 'p
 | `boosted` | Virtual sensors: gradient-boosted trees predict each sensor from the others, or only from those named in `inputs` |
 
 The report gives, for each algorithm: faults found, warning time and false alerts at the limits
-training proposes; the same at equal false alerts; the error on normal operation; how far a
+training proposes; the same with the rule on every sensor, at the limits Suggest limits gives;
+the same at equal false alerts; the error on normal operation; how far a
 single wrong instrument misleads it; and computing time. To use an algorithm for a model, set
 `algorithm` in its definition file.
 
 The models of the simulated machines use a settling time (`params.settle_s`, see Models): the
-first four hours after a start are neither trained on nor scored.
+first four hours after a start are neither trained on nor scored. Their flow is a duty sensor.
 
 ### Detect › Diagnose › Act › Close (AC-06 rehearsal)
 

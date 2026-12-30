@@ -6,8 +6,9 @@ compared with the fault history by the rules of pmp.evaluation: an alert between
 start and its end finds it, and any other alert is false, including one caused by a failed
 instrument. Two readings are given, because either alone can mislead:
 
-- as deployed: at the Deviation Index alert limit training proposes for the candidate, the
-  default persistence and deadband, with and without the alert rule on every sensor
+- as deployed: at the Deviation Index alert limit training proposes for the candidate, with
+  the default persistence and deadband; and with the alert rule on every sensor as well, at
+  the limits Suggest limits gives, without which such a version would not be accepted
 - at equal false alerts: all limits of a candidate are multiplied by one factor, the
   smallest at which it stays within the target of false alerts per model-week. What it
   still finds there does not depend on how strict its proposed limits happen to be. The
@@ -135,10 +136,12 @@ def _verdict(
             if e.detectable and e.asset == trial.asset and e.end > start and e.start <= last
         ]
         leads.update(dict.fromkeys(faults))
-        raised = alert_raises(trial.di, factor * trial.limits.di_alert)
         if sensors:
-            for z in trial.sensor_z.values():
-                raised += alert_raises(z, factor * trial.limits.sensor_alert)
+            raised = alert_raises(trial.di, factor * trial.deployable.di)
+            for name, z in trial.sensor_z.items():
+                raised += alert_raises(z, factor * trial.deployable.sensors[name])
+        else:
+            raised = alert_raises(trial.di, factor * trial.limits.di_alert)
         for cycle in sorted(raised):
             at = trial.times[cycle]
             fault = next((e for e in faults if e.start <= at <= e.end), None)
@@ -177,7 +180,7 @@ def format_comparison(result: Comparison) -> list[str]:
         head,
         *(line(r.candidate.label, r.as_deployed) for r in result.results),
         "",
-        "As deployed, with the alert rule on every sensor",
+        "As deployed, with the alert rule on every sensor and the suggested limits",
         head,
         *(line(r.candidate.label, r.with_sensor_rules) for r in result.results),
         "",

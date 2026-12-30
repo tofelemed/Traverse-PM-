@@ -28,8 +28,10 @@ import numpy.typing as npt
 import pandas as pd
 from sqlalchemy.orm import Session
 
+from pmp.modelling.acceptance import DeployableLimits, deployable_limits
 from pmp.modelling.algorithms.registry import get_detector
 from pmp.modelling.definitions import ModelError, Period
+from pmp.modelling.duty import outside_duty_frame
 from pmp.modelling.service import data_sources, get_model
 from pmp.modelling.training import TrainingResult, train
 from pmp.modelling.validation import ProposedLimits, deviation_index
@@ -59,7 +61,8 @@ class Candidate:
 class Trial:
     candidate: Candidate
     asset: str
-    limits: ProposedLimits  # from the hold-out, as for a model about to be deployed
+    limits: ProposedLimits  # from the hold-out, as training proposes them
+    deployable: DeployableLimits  # after Suggest limits, for the DI and every sensor
     times: pd.DatetimeIndex
     di: Array  # per cycle; NaN: not scored
     sensor_z: Mapping[str, Array]  # |z| per cycle
@@ -107,12 +110,14 @@ def run_trials(
         training_s = time.perf_counter() - began
         assert result.report is not None
         following, spillover = _sensitivity(result, holdout.frame[holdout.retained])
-        di, sensor_z = _scores(result, later.frame, later.retained)
+        scored = later.retained & ~outside_duty_frame(later.frame, result.duty)
+        di, sensor_z = _scores(result, later.frame, scored)
         trials.append(
             Trial(
                 candidate=candidate,
                 asset=asset_code,
                 limits=result.report.proposed,
+                deployable=deployable_limits(result, sources.cycle_s),
                 times=pd.DatetimeIndex(later.frame.index),
                 di=di,
                 sensor_z=sensor_z,

@@ -48,7 +48,8 @@ from pmp.modelling.definitions import (
 )
 from pmp.modelling.expressions import Expression, ExpressionError, parse_expression
 from pmp.modelling.models import ModeFilter, Model, ModelSensor, ModelVersion, TrainingPeriod
-from pmp.modelling.settling import settling
+from pmp.modelling.scaling import RANGE_FLOOR
+from pmp.modelling.settling import outside_mode, settling
 from pmp.modelling.training import (
     Assembled,
     SensorInfo,
@@ -590,11 +591,21 @@ def _gather(
 ) -> tuple[Assembled, dict[int, Reference]]:
     """The periods on the cycle grid, with the data-quality rules applied and the settling
     time after each start counted as outside the operating mode. Without
-    `references` (training) each tag's own range and spread over the periods are used and
-    returned, so the hold-out can be assessed against them as runtime would be."""
+    `references` (training) each tag's own range and spread over the running cycles are used
+    and returned, so the hold-out can be assessed against them as runtime would be."""
     grids = [cycle_grid(p.start, p.end, cycle_s) for p in periods]
     cycle_ns = np.concatenate(grids) if grids else np.empty(0, dtype=np.int64)
-    assessed = assess_series(session, tag_ids.values(), cycle_ns, references=references)
+    running = None
+    if references is None and filters:
+        running = ~outside_mode(session, filters, tag_ids, cycle_ns)
+    assessed = assess_series(
+        session,
+        tag_ids.values(),
+        cycle_ns,
+        references=references,
+        reference_cycles=running,
+        range_floor=RANGE_FLOOR,
+    )
     values = {name: assessed[tag_id].values for name, tag_id in tag_ids.items()}
     usable = {name: assessed[tag_id].usable for name, tag_id in tag_ids.items()}
     used = {t: a.reference for t, a in assessed.items() if a.reference is not None}

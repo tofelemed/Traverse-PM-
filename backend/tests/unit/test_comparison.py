@@ -11,6 +11,7 @@ import pytest
 from pmp.comparison import format_comparison, judge
 from pmp.evaluation import Event
 from pmp.modelling import Candidate, Trial
+from pmp.modelling.acceptance import DeployableLimits
 from pmp.modelling.validation import ProposedLimits
 
 T0 = datetime(2026, 6, 1, tzinfo=UTC)
@@ -33,6 +34,7 @@ def _trial(di: dict[int, float], z: dict[int, float] | None = None, asset: str =
         candidate=Candidate("aakr"),
         asset=asset,
         limits=ProposedLimits(di_warning=8, di_alert=10),
+        deployable=DeployableLimits(di=10, sensors={"T": 5}),
         times=pd.date_range(T0, periods=CYCLES, freq="h"),
         di=series(di, 2.0),
         sensor_z={"T": series(z or {}, 0.5)},
