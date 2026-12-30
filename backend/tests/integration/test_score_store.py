@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from pmp.core import Database, RetainedTable, apply_retention, refresh_hourly, series_of
@@ -313,6 +314,8 @@ def test_expired_cycles_go_and_their_roll_ups_stay(
     tables: tuple[RetainedTable, ...] = SCORE_TABLES
     with clean_models.session() as s:
         apply_retention(s, now, 24, (), scores=tables)
+        # This run lies in the future: it would keep other tests' retention from being due.
+        s.execute(text("DELETE FROM retention_policy"))
     if isinstance(store, PostgresScores):
         store.session.rollback()
     raw = store.score_rows(MODEL, None, T0, now, None, False)
