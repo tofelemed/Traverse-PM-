@@ -36,7 +36,11 @@ from pmp.core import (
 )
 from pmp.dataquality import Reference, assess_series, cycle_grid
 from pmp.modelling.algorithms.contract import DetectorError
-from pmp.modelling.algorithms.registry import available_detectors, get_detector
+from pmp.modelling.algorithms.registry import (
+    available_detectors,
+    default_detector,
+    get_detector,
+)
 from pmp.modelling.artefacts import artefact_dir, write_artefact
 from pmp.modelling.cleansing import Cluster, cleanse
 from pmp.modelling.definitions import (
@@ -325,12 +329,15 @@ def _model_view(session: Session, model: Model, asset_code: str) -> ModelView:
 
 def _checked(
     session: Session, actor: Actor, definition: ModelDefinition
-) -> tuple[AssetView, dict[str, TagView]]:
-    """The asset and its tags by source name, once the definition passes every check."""
+) -> tuple[AssetView, dict[str, TagView], ModelDefinition]:
+    """The asset, its tags by source name and the definition with its algorithm filled in,
+    once it passes every check."""
     asset = find_asset(session, definition.asset_code)
     if asset is None:
         raise ModelError(f"Asset {definition.asset_code!r} does not exist")
     authorize(actor, Permission.MODELS, asset.path, what=f"models on {asset.code}")
+    if not definition.algorithm:
+        definition = replace(definition, algorithm=default_detector(asset.asset_type_code))
     tags = list_tags(session, definition.asset_code)
     resolved, problems = _resolve_tags(tags, definition)
     enabled = [d.name for d in available_detectors() if d.enabled]
@@ -340,12 +347,12 @@ def _checked(
         problems = error.problems + problems
     if problems:
         raise ModelError(problems)
-    return asset, resolved
+    return asset, resolved, definition
 
 
 def save_draft(session: Session, actor: Actor, definition: ModelDefinition) -> ModelView:
     """Create the model, or update its Draft, or start a new Draft version."""
-    asset, resolved = _checked(session, actor, definition)
+    asset, resolved, definition = _checked(session, actor, definition)
 
     name = definition.name.strip()
     model = session.scalars(
@@ -716,7 +723,7 @@ def preview_training_data(
 ) -> TrainingDataPreview:
     """Apply the data-quality rules, operating-mode filters and coverage rule to the
     training periods exactly as training will, without saving anything."""
-    _, resolved = _checked(session, actor, definition)
+    _, resolved, definition = _checked(session, actor, definition)
     filters = [parse_expression(f) for f in definition.mode_filters]
     sensors = [
         SensorInfo(c.tag, c.required, resolved[c.tag].range_hi - resolved[c.tag].range_lo)

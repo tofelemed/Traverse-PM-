@@ -25,6 +25,7 @@ from pmp.modelling.algorithms.registry import (
     ENTRY_POINT_GROUP,
     DetectorInfo,
     available_detectors,
+    default_detector,
     get_detector,
 )
 from pmp.modelling.artefacts import ArtefactError
@@ -171,6 +172,7 @@ __all__ = [
     "check_definition",
     "check_detector",
     "count_on",
+    "default_detector",
     "definition_from_dict",
     "delete_template",
     "estimate_false_alerts",

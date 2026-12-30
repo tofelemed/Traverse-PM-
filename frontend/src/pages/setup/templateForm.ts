@@ -133,7 +133,8 @@ export function formProblems(f: TemplateForm, roles: readonly string[]): string[
 }
 
 /** The definition to save: the form's fields over the original's other keys (algorithm,
- * parameters), which the form does not change. */
+ * parameters), which the form does not change. Without an algorithm, a model gets the
+ * default for its equipment type. */
 export function definitionFrom(
   f: TemplateForm,
   roles: readonly string[],
@@ -143,7 +144,6 @@ export function definitionFrom(
   const used = roles.filter((r) => f.use[r] !== "off");
   return {
     ...(original ?? {}),
-    algorithm: original?.algorithm ?? "aakr",
     sensors: used.map((role) => ({ role, required: f.use[role] === "required" })),
     training_periods: f.training.map(rel),
     validation_period: rel(f.validation),

@@ -613,7 +613,6 @@ def draft_valve_models(
                     mode_filters=(f"{valve.tag('MODE')} < 1.5",),
                     params={**VALVE_PARAMS, "duty_sensors": [valve.tag("SP"), valve.tag("PS")]},
                     description="Simulated valve",
-                    algorithm="pca",  # README, Comparing algorithms
                 ),
             )
 

@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 ENTRY_POINT_GROUP = "pmp.algorithms"
 DEFAULT_DETECTOR = "aakr"  # plan 7.4; "median" stays available as a baseline
+# Equipment types for which the comparison (README, Comparing algorithms) chose another one.
+DEFAULT_FOR_TYPE = {"control_valve": "pca"}
 BUILT_IN: dict[str, type[Any]] = {
     MedianDetector.name: MedianDetector,
     AakrDetector.name: AakrDetector,
@@ -89,6 +91,11 @@ def _registry(refresh: bool) -> dict[str, tuple[DetectorInfo, type[Any] | None]]
 def available_detectors(refresh: bool = False) -> list[DetectorInfo]:
     """Every detector found, with whether it passed the contract and why not."""
     return sorted((info for info, _ in _registry(refresh).values()), key=lambda i: i.name)
+
+
+def default_detector(asset_type: str | None) -> str:
+    """The algorithm of a new model that does not name one."""
+    return DEFAULT_FOR_TYPE.get(asset_type or "", DEFAULT_DETECTOR)
 
 
 def get_detector(name: str = DEFAULT_DETECTOR) -> type[Detector]:

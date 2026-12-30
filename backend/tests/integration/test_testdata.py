@@ -109,3 +109,4 @@ def test_simulated_valves_register_with_their_roles_and_get_draft_models(
         for name, sensors in (("loop", 4), ("travel", 5), ("results", 9), ("main", 10)):
             (version,) = get_model(s, "TEST-FV-3110", name).versions
             assert len(version.sensors) == sensors
+            assert version.algorithm == "pca"  # the default for control valves
