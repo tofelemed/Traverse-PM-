@@ -5,6 +5,8 @@
                     licence is GPL-3.0. Every file is checked against skab.json.
     control loops   simulated valves and loops (pmp.demo.loops), as history or as the live
                     messages of the Traverse OT gateway
+    machines        simulated centrifugal pumps and compressors (pmp.demo.machines), a value
+                    a minute, as history or live like the loops
 
 Each comes with an event file in the format `pmp evaluate` reads: what was wrong, and when.
 The equipment sits under its own site TEST and its own sources, apart from plant data.
@@ -12,7 +14,6 @@ The equipment sits under its own site TEST and its own sources, apart from plant
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import shutil
@@ -20,7 +21,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -34,7 +35,16 @@ from paho.mqtt import client as mqtt
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Database
+from pmp.demo.events import Event
 from pmp.demo.loops import DESCRIPTION, ITEMS, LOOPS, Loop, LoopSimulator
+from pmp.demo.machines import (
+    FLEET,
+    SIGNALS,
+    Kind,
+    Machine,
+    machine_events,
+    machine_frames,
+)
 from pmp.ingestion import (
     BackfillOptions,
     BackfillReport,
@@ -55,8 +65,8 @@ from pmp.registry import (
     upsert_tag,
 )
 
-RIG_SOURCE, LOOP_SOURCE = "TEST-RIG", "TEST-LOOPS"
-TEST_SOURCES = frozenset({RIG_SOURCE, LOOP_SOURCE})
+RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE = "TEST-RIG", "TEST-LOOPS", "TEST-MACHINES"
+TEST_SOURCES = frozenset({RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE})
 RIG_ASSET = "TEST-P-1"
 RUN_GAP = timedelta(minutes=10)  # between two experiments put one after the other
 REPEAT_S = 60  # an unchanged value is sent again after this (gateway ICD §3.1)
@@ -94,27 +104,9 @@ RIG_TAGS = (
 
 
 @dataclass(frozen=True)
-class Event:
-    """One line of the event file `pmp evaluate` reads."""
-
-    asset: str
-    start: datetime
-    end: datetime
-    description: str
-
-
-@dataclass(frozen=True)
 class Loaded:
     report: BackfillReport
     events: list[Event]
-
-
-def write_events(events: Iterable[Event], path: Path) -> None:
-    with path.open("w", encoding="utf-8", newline="") as out:
-        writer = csv.writer(out)
-        writer.writerow(["asset", "start", "end", "description", "detectable"])
-        for e in events:
-            writer.writerow([e.asset, e.start.isoformat(), e.end.isoformat(), e.description, "yes"])
 
 
 # --- registry ------------------------------------------------------------------------------
@@ -125,15 +117,48 @@ def valve_code(loop: Loop) -> str:
     return f"TEST-{loop.device[0]}V-{loop.device.lstrip('ABCDEFGHIJKLMNOPQRSTUVWXYZ')}"
 
 
-def register(session: Session, actor: Actor) -> None:
-    """The test site, its equipment and its tags. Harmless to repeat."""
+def register_machines(session: Session, actor: Actor, fleet: Sequence[Machine]) -> None:
+    """The test site and these machines. Nothing there tells which of them has a fault."""
+    _register_site(session, actor)
+    for machine in fleet:
+        name = "pump" if machine.kind is Kind.PUMP else "compressor"
+        upsert_asset(
+            session,
+            actor,
+            AssetSpec(
+                machine.asset,
+                f"Simulated {name} {machine.code}",
+                AssetLevel.EQUIPMENT,
+                "TEST",
+                Criticality.C,
+                machine.kind.value,
+            ),
+        )
+        for x in SIGNALS[machine.kind]:
+            tag = f"{machine.device(x)}.PV"
+            spec = TagSpec(
+                MACHINE_SOURCE, tag, machine.asset, x.unit, 0, x.hi, 60, f"{machine.code} {x.name}"
+            )
+            upsert_tag(session, actor, spec, role_code=x.role)
+
+
+def _register_site(session: Session, actor: Actor) -> None:
     known = {s.code for s in list_sources(session)}
-    for code, name in ((RIG_SOURCE, "Pump rig data"), (LOOP_SOURCE, "Simulated loops")):
+    for code, name in (
+        (RIG_SOURCE, "Pump rig data"),
+        (LOOP_SOURCE, "Simulated loops"),
+        (MACHINE_SOURCE, "Simulated machines"),
+    ):
         if code not in known:
             register_source(session, actor, code=code, name=f"Test data: {name}")
     upsert_asset(
         session, actor, AssetSpec("TEST", "Test data", AssetLevel.SITE, description="Not a plant")
     )
+
+
+def register(session: Session, actor: Actor) -> None:
+    """The test site with the pump rig, the loops and their tags. Harmless to repeat."""
+    _register_site(session, actor)
     equipment = AssetLevel.EQUIPMENT
     upsert_asset(
         session,
@@ -297,25 +322,89 @@ def load_loops(database: Database, end: datetime, days: float, seed: int) -> Loa
 
 
 def gateway_message(loop: Loop, item: str, value: float, ts: datetime) -> tuple[str, bytes]:
-    """One value as the Traverse OT gateway publishes it (gateway ICD §3.1)."""
-    stamp = ts.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    """One value of a loop as the Traverse OT gateway publishes it (gateway ICD §3.1)."""
     unit = loop.unit if item in ("PV", "SP") else "" if item == "MODE" else "%"
+    return _message(LOOP_SOURCE, loop.line, loop.device, item, unit, value, "GOOD", ts)
+
+
+def _message(
+    site: str,
+    line: str,
+    device: str,
+    item: str,
+    unit: str,
+    value: float,
+    quality: str,
+    ts: datetime,
+) -> tuple[str, bytes]:
+    stamp = ts.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     body = {
         "value": value,
         "unit": unit,
-        "quality": "GOOD",
+        "quality": quality,
         "ts": stamp,
         "source": "simulator",
         "seq": 0,
-        "device": loop.device,
+        "device": device,
         "area": "FCS01",
-        "line": loop.line,
-        "site": LOOP_SOURCE,
-        "equipment": loop.device,
+        "line": line,
+        "site": site,
+        "equipment": device,
         "item": item,
     }
-    topic = f"OT/{LOOP_SOURCE}/FCS01/{loop.line}/{loop.device}/PIDParams/{item}"
+    topic = f"OT/{site}/FCS01/{line}/{device}/PIDParams/{item}"
     return topic, json.dumps(body, ensure_ascii=False).encode()
+
+
+type Tick = tuple[datetime, list[tuple[str, bytes]]]
+
+
+def _loop_ticks(start: datetime, seed: int) -> Iterator[Tick]:
+    """Every loop once a second, with its fault present from the start."""
+    sims = [
+        LoopSimulator(x, start, start - timedelta(days=1), start - timedelta(hours=1), seed)
+        for x in LOOPS
+    ]
+    changes = _OnChange()
+    while True:
+        messages = [
+            gateway_message(sim.loop, item, value, sim.now)
+            for sim in sims
+            for item, value in sim.step().items()
+            if changes.due(f"{sim.loop.device}.{item}", value, sim.now)
+        ]
+        yield sims[0].now, messages
+
+
+def _machine_ticks(start: datetime, seed: int) -> Iterator[Tick]:
+    """Every machine once a minute. `start` lies 20 days into a period of 30, so the first
+    faults are under way and others follow; it ends after 10 days."""
+    begin = start - timedelta(days=20)
+    period = begin, begin + timedelta(days=30)
+    devices = {f"{m.device(x)}.PV": (m.device(x), x) for m in FLEET for x in SIGNALS[m.kind]}
+    data = pd.concat(
+        [f[f["ts"] >= pd.Timestamp(start)] for f in machine_frames(FLEET, *period, seed)]
+    )
+    for ts, rows in data.groupby("ts", sort=True):
+        now = pd.Timestamp(str(ts)).to_pydatetime()
+        yield (
+            now,
+            [
+                _message(
+                    MACHINE_SOURCE,
+                    devices[tag][1].line,
+                    devices[tag][0],
+                    "PV",
+                    devices[tag][1].unit,
+                    value,
+                    quality.upper(),
+                    now,
+                )
+                for tag, value, quality in zip(
+                    rows["tag"], rows["value"].tolist(), rows["quality"], strict=True
+                )
+            ],
+        )
 
 
 def publish_loops(
@@ -326,33 +415,65 @@ def publish_loops(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Play the gateway live: every loop once a second, with its fault present from the
-    start. Nothing is retained on the broker. Returns the number of messages."""
-    client: mqtt.Client = make_client(config, clean_start=True)
+    """Play the gateway live with the loops. Returns the number of messages."""
     start = clock().replace(microsecond=0)
-    sims = [
-        LoopSimulator(x, start, start - timedelta(days=1), start - timedelta(hours=1), seed)
-        for x in LOOPS
-    ]
-    changes, sent, done = _OnChange(), 0, 0
+    return _publish(config, _loop_ticks(start, seed), start, seconds, clock, sleep)
+
+
+def publish_machines(
+    config: BrokerConfig,
+    *,
+    seconds: int | None,
+    seed: int,
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """The same with the machines, starting with the values of the present minute."""
+    start = clock().replace(second=0, microsecond=0)
+    return _publish(config, _machine_ticks(start, seed), clock(), seconds, clock, sleep)
+
+
+def _publish(
+    config: BrokerConfig,
+    ticks: Iterator[Tick],
+    start: datetime,
+    seconds: int | None,
+    clock: Callable[[], datetime],
+    sleep: Callable[[float], None],
+) -> int:
+    """Send each tick when its time has come, for `seconds` from `start`. Nothing is
+    retained on the broker."""
+    client: mqtt.Client = make_client(config, clean_start=True)
+    sent, last = 0, None
     client.connect(config.host, config.port, keepalive=30)
     client.loop_start()
     try:
-        while seconds is None or done < seconds:
-            for sim in sims:
-                for item, value in sim.step().items():
-                    if changes.due(f"{sim.loop.device}.{item}", value, sim.now):
-                        last = client.publish(
-                            *gateway_message(sim.loop, item, value, sim.now), qos=1
-                        )
-                        sent += 1
-            done += 1
-            sleep(max(0.0, (sims[0].now - clock()).total_seconds()))
-        last.wait_for_publish(30)
+        for now, messages in ticks:
+            if seconds is not None and now > start + timedelta(seconds=seconds):
+                break
+            sleep(max(0.0, (now - clock()).total_seconds()))
+            for message in messages:
+                last = client.publish(*message, qos=1)
+                sent += 1
+        if last is not None:
+            last.wait_for_publish(30)
     finally:
         client.disconnect()
         client.loop_stop()
     return sent
+
+
+# --- machines ------------------------------------------------------------------------------
+
+
+def load_machines(
+    database: Database, fleet: Sequence[Machine], end: datetime, days: float, seed: int
+) -> Loaded:
+    start = end - timedelta(days=days)
+    return Loaded(
+        _load(database, MACHINE_SOURCE, machine_frames(fleet, start, end, seed)),
+        list(machine_events(fleet, start, end)),
+    )
 
 
 # --- loading -------------------------------------------------------------------------------

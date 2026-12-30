@@ -106,15 +106,20 @@ from pmp.dataquality import (
 )
 from pmp.demo import (
     DEFAULT_SEED,
+    FLEET,
     DataSetError,
     PlantSimulator,
+    blind_fleet,
     demo_tags,
     export_history,
     fetch_rig,
     load_history,
     load_loops,
+    load_machines,
     load_rig,
     publish_loops,
+    publish_machines,
+    register_machines,
     register_test_equipment,
     replay,
     write_events,
@@ -560,7 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     testdata = commands.add_parser(
-        "testdata", help="realistic test data: a public pump test rig and simulated valve loops"
+        "testdata", help="realistic test data: a pump test rig, simulated valve loops and machines"
     )
     testdata_commands = testdata.add_subparsers(dest="testdata_command", required=True)
     rig = testdata_commands.add_parser(
@@ -570,10 +575,24 @@ def build_parser() -> argparse.ArgumentParser:
     loops = testdata_commands.add_parser("loops", help="simulate valve loops and load the history")
     loops.add_argument("--days", type=float, default=1.0, help="history length (1)")
     loops.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    for command in (rig, loops):
+    machines = testdata_commands.add_parser(
+        "machines", help="simulate pumps and compressors with faults and load the history"
+    )
+    machines.add_argument("--days", type=float, default=90.0, help="history length (90)")
+    machines.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    machines.add_argument(
+        "--blind",
+        type=int,
+        metavar="SEED",
+        help="other machines with faults drawn from this seed, which only --events tells",
+    )
+    for command in (rig, loops, machines):
         command.add_argument("--events", type=Path, help="also write the faults for `pmp evaluate`")
     publish = testdata_commands.add_parser(
-        "publish", help="publish the simulated loops live, as the Traverse OT gateway does"
+        "publish", help="publish simulated values live, as the Traverse OT gateway does"
+    )
+    publish.add_argument(
+        "--what", choices=["loops", "machines"], default="loops", help="(default: loops)"
     )
     publish.add_argument("--url", required=True, help="a TEST broker, e.g. mqtt://localhost:1883")
     publish.add_argument("--username")
@@ -1854,9 +1873,10 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
             ca_file=args.ca_file,
             client_id="pmp-testdata",
         )
-        print(f"Publishing SIMULATED loops to {config.display_url}; stop with Ctrl+C.")
+        print(f"Publishing SIMULATED {args.what} to {config.display_url}; stop with Ctrl+C.")
+        play = publish_loops if args.what == "loops" else publish_machines
         try:
-            sent = publish_loops(config, seconds=args.seconds, seed=args.seed)
+            sent = play(config, seconds=args.seconds, seed=args.seed)
         except KeyboardInterrupt:
             print("Stopped.")
             return 0
@@ -1865,6 +1885,11 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
             return 1
         print(f"Published {sent:,} messages.")
         return 0
+    blind = getattr(args, "blind", None)
+    if blind is not None and not args.events:
+        print("Error: --blind needs --events: the faults are written nowhere else", file=sys.stderr)
+        return 1
+    fleet = FLEET if blind is None else blind_fleet(blind)
     database = open_database(settings)
     end = datetime.now(UTC).replace(second=0, microsecond=0)
     try:
@@ -1872,9 +1897,15 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
             folder = args.dir or Path(settings.artefact_dir) / "testdata" / "skab"
             fetch_rig(folder)
         with database.session() as session:
-            register_test_equipment(session, Actor.system())
+            if args.testdata_command == "machines":
+                register_machines(session, Actor.system(), fleet)
+            else:
+                register_test_equipment(session, Actor.system())
         if args.testdata_command == "pump-rig":
             loaded = load_rig(database, folder, end)
+        elif args.testdata_command == "machines":
+            seed = args.seed if blind is None else blind
+            loaded = load_machines(database, fleet, end, args.days, seed)
         else:
             loaded = load_loops(database, end, args.days, args.seed)
     except (DataSetError, RegistryError, BackfillError) as error:
