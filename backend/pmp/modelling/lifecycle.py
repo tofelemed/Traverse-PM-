@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Event, EventBus, Permission, audit_change, authorize
@@ -226,6 +226,38 @@ class ActiveVersion:
     status: VersionStatus
     cycle_s: int
     asset_id: int
+
+
+@dataclass(frozen=True)
+class ShadowVersion:
+    """A trained version waiting to be deployed: the newest of its model."""
+
+    model_id: int
+    version_id: int
+    cycle_s: int
+    since: datetime  # when it was validated
+
+
+def list_shadow_versions(session: Session) -> list[ShadowVersion]:
+    """The versions scored in shadow: Validated, with no newer version of the model."""
+    newest = select(func.max(ModelVersion.version)).where(ModelVersion.model_id == Model.id)
+    rows = session.scalars(
+        select(ModelVersion)
+        .join(Model, Model.id == ModelVersion.model_id)
+        .where(
+            ModelVersion.status == VersionStatus.VALIDATED.value,
+            ModelVersion.status_changed_at.is_not(None),
+            ModelVersion.version == newest.correlate(Model).scalar_subquery(),
+        )
+        .order_by(ModelVersion.id)
+    ).all()
+    return [
+        ShadowVersion(
+            v.model_id, v.id, int((v.params or {}).get("cycle_s", 60)), v.status_changed_at
+        )
+        for v in rows
+        if v.status_changed_at is not None
+    ]
 
 
 def list_active_versions(session: Session) -> list[ActiveVersion]:

@@ -519,6 +519,21 @@ describe("SCR-06 model builder", () => {
     });
     let model = waiting(null);
     routes["GET /models/9"] = () => ({ status: 200, body: model });
+    const rule = { kind: "di", tag_id: null, source_name: null, warning: 12, per_week: 2.3 };
+    routes["GET /versions/4/shadow"] = () => ({
+      status: 200,
+      body: {
+        start: "2026-10-18T09:00:00Z",
+        end: "2026-10-21T09:00:00Z",
+        cycles: 4320,
+        running: 4104,
+        days: 2.85,
+        recommended_days: 7,
+        enough: false,
+        alerts: { per_week: 2.3, rules: [{ ...rule, alerts: 1 }] },
+        in_service_alerts: 0,
+      },
+    });
     routes["POST /versions/4/approval"] = () => ({ status: 200, body: model });
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
@@ -526,6 +541,10 @@ describe("SCR-06 model builder", () => {
 
     expect(await screen.findByText(/Eng, .*: Trained on May/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deploy v1" })).not.toBeInTheDocument();
+    const shadow = await screen.findByRole("table", { name: /on live data, without raising/ });
+    expect(shadow).toHaveTextContent("2.9 days (95 % of the cycles)");
+    expect(shadow).toHaveTextContent("1 alert (2.3 a week): Deviation Index 1");
+    expect(screen.getByText(/At least 7 days of scored cycles are recommended/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Approve v1" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));

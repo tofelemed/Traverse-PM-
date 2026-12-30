@@ -51,6 +51,7 @@ from pmp.scoring.runtime import (
     references_for,
     score_models,
 )
+from pmp.scoring.shadow import SHADOW_EVERY, queue_shadow
 
 logger = logging.getLogger(__name__)
 MIN_CYCLE_S = 10
@@ -58,6 +59,8 @@ MIN_CYCLE_S = 10
 SCORE_TABLES = (
     RetainedTable("score", "score_1h", counted="status"),
     RetainedTable("sensor_output", "sensor_output_1h", counted="dq_status"),
+    RetainedTable("shadow_score", "shadow_score_1h", counted="status"),
+    RetainedTable("shadow_sensor_output", "shadow_sensor_output_1h", counted="dq_status"),
 )
 RETAINED_TABLES = (SAMPLES, *SCORE_TABLES)
 OVERRUN_SHARE = 0.5  # ARC §10.3: a cycle overruns past half its length
@@ -94,6 +97,7 @@ class Scheduler:
         self._last: dict[int, datetime] | None = None
         self._swept: datetime | None = None
         self._retention_queued: datetime | None = None
+        self._shadow_queued: datetime | None = None
 
     def tick(self) -> list[CycleResult]:
         """Score every model whose latest due cycle has not been scored yet."""
@@ -106,6 +110,7 @@ class Scheduler:
         mark_out_of_service(self.database, (v.model_id for v in active))
         self._alert_housekeeping(now, active)
         self._retention(now)
+        self._shadow(now)
 
         graces = self._graces(active)
         due: dict[datetime, list[ActiveVersion]] = defaultdict(list)
@@ -210,6 +215,18 @@ class Scheduler:
                     self._retention_queued = now
         except Exception:
             logger.exception("Queuing the retention run failed; trying again on a later tick")
+
+    def _shadow(self, now: datetime) -> None:
+        """Versions waiting to be deployed are scored in shadow by a job each, once an
+        hour, so they never hold up a scoring cycle (pmp.scoring.shadow)."""
+        if self._shadow_queued and now - self._shadow_queued < SHADOW_EVERY:
+            return
+        self._shadow_queued = now
+        try:
+            with self.database.session() as session:
+                queue_shadow(session)
+        except Exception:
+            logger.exception("Queuing the shadow scores failed; trying again next hour")
 
     def _alert_housekeeping(self, now: datetime, active: list[ActiveVersion]) -> None:
         """Shelving that has run out ends, and alerts follow their model in and out of

@@ -336,6 +336,7 @@ zone; errors are RFC 9457 problem details with a stable `code`.
 | `GET /unmapped-tags`, `POST /unmapped-tags/promote` | Tags the gateway sent that aren't registered |
 | `POST /models`, `PUT /models/{id}/alert-rules`, `POST /models/{id}/versions` | Save a model, set its alert rules, train it |
 | `POST /versions/{id}/approval-request`, `/versions/{id}/approval` | Ask for, and give, the second engineer's approval of a version and its limits |
+| `GET /versions/{id}/shadow` | How a version waiting to be deployed did on live data, without alerts |
 | `POST /versions/{id}/deploy` (`pause`, `resume`, `retire`, `reject`) | Model lifecycle |
 | `GET`/`PUT /dq/rules`, `POST /dq/rules/preview` | Data-quality rules (previewed before saving) |
 | `GET`/`POST /users`, `PATCH /users/{id}` | User administration |

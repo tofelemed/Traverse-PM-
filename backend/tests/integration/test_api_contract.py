@@ -171,6 +171,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/versions/{version_id}/rescore"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/approval-request"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/approval"): Permission.MODELS,
+    ("GET", "/api/v1/versions/{version_id}/shadow"): V,
     ("POST", "/api/v1/versions/{version_id}/false-alerts"): V,
     ("POST", "/api/v1/versions/{version_id}/suggested-limits"): V,
     ("GET", "/api/v1/alerts"): V,
@@ -694,6 +695,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     read = {"requested_at": LIVE.isoformat()}
     call("POST", f"{v1}/versions/{deployed_version}/approval", 400, json=read)
     call("POST", f"{v1}/versions/{deployed_version}/deploy", 409)  # already in service
+    assert call("GET", f"{v1}/versions/{deployed_version}/shadow", 200).json() is None
     trail = call(
         "GET",
         f"{v1}/audit",

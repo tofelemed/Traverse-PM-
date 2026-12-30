@@ -61,6 +61,7 @@ from pmp.modelling import (
 from pmp.registry import get_tags, list_subtree
 from pmp.scoring import (
     MAX_PX,
+    SHADOW_DAYS,
     RescoreError,
     RescoreRequest,
     RuntimeStatusView,
@@ -72,6 +73,7 @@ from pmp.scoring import (
     output_trends,
     queue_rescore,
     score_trend,
+    shadow_report,
     status_periods,
     unused_periods,
 )
@@ -1013,6 +1015,60 @@ def post_suggested_limits(
         before=_false_alerts(outcome.before, names),
         after=_false_alerts(outcome.after, names),
         met=outcome.met,
+    )
+
+
+class ShadowOut(BaseModel):
+    """What a version did in shadow: scored beside the version in service, without alerts."""
+
+    start: datetime
+    end: datetime
+    cycles: int
+    running: int = Field(
+        description="cycles scored; the others were outside the operating mode or lacked data"
+    )
+    days: float = Field(description="of scored cycles")
+    recommended_days: int
+    enough: bool = Field(description="whether `days` reaches the recommended days")
+    alerts: FalseAlertsOut = Field(
+        description="what the limits submitted for approval, or else the model's, would have raised"
+    )
+    in_service_alerts: int = Field(
+        description="alerts the model's version in service raised in the same time"
+    )
+
+
+@versions.get(
+    "/{version_id}/shadow",
+    response_model=ShadowOut | None,
+    summary="How a version did in shadow; null before its first shadow score",
+)
+def get_shadow(request: Request, user: User, version_id: int) -> ShadowOut | None:
+    with database_of(request).session() as session:
+        _, names = _version_rules(session, user, version_id, AlertRulesIn())
+        model = model_of_version(session, version_id)
+        version = next(v for v in model.versions if v.id == version_id)
+        asked = version_approvals(session, [version_id]).get(version_id)
+        rules = asked.rules if asked else [r.spec for r in list_alert_rules(session, model.id)]
+        report = shadow_report(
+            session,
+            model.id,
+            version_id,
+            int(version.params.get("cycle_s", 60)),
+            [r for r in rules if r.tag_id is None or r.tag_id in names],
+        )
+    if report is None:
+        return None
+    return ShadowOut(
+        start=report.start,
+        end=report.end,
+        cycles=report.cycles,
+        running=report.running,
+        days=report.result.holdout_days,
+        recommended_days=SHADOW_DAYS,
+        enough=report.long_enough,
+        alerts=_false_alerts(report.result, names),
+        in_service_alerts=report.in_service_alerts,
     )
 
 
