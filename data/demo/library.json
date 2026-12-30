@@ -521,6 +521,205 @@
         "Inspect and clean the blades",
         "Balance the rotor"
       ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "valve_stiction",
+      "name": "Valve stiction",
+      "iso_code": "ERO",
+      "description": "The stem sticks and slips: the loop cycles although the controller is tuned correctly.",
+      "symptoms": [
+        {
+          "role": "stiction_index",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "control_error",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "oscillation_regularity",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "demand_travel",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Confirm with the controller in manual: a valve that sticks stops the cycle",
+        "Check packing friction and gland tightness",
+        "Check the actuator bench set and supply pressure",
+        "Run a valve signature test"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "actuator_leak",
+      "name": "Actuator air leak",
+      "iso_code": "DOP",
+      "description": "The actuator loses air: the stem follows the demand slowly and the loop starts to cycle.",
+      "symptoms": [
+        {
+          "role": "oscillation_regularity",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "demand_reversals",
+          "direction": "down",
+          "weight": 2
+        },
+        {
+          "role": "control_error",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Check diaphragm, tubing and fittings for leaks",
+        "Check the instrument air supply pressure",
+        "Measure the stroke time against the last record"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "positioner_deviation",
+      "name": "Positioner deviation",
+      "iso_code": "PDE",
+      "description": "The stem stands at another position than demanded; the controller compensates.",
+      "symptoms": [
+        {
+          "role": "controller_output",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "valve_travel",
+          "direction": "down",
+          "weight": 3
+        }
+      ],
+      "tasks": [
+        "Compare demand and stem position at 0, 25, 50, 75 and 100 %",
+        "Check the feedback linkage",
+        "Recalibrate the positioner"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "trim_plugging",
+      "name": "Plugged trim",
+      "iso_code": "PLU",
+      "description": "Deposits reduce the capacity: the valve opens further for the same flow.",
+      "symptoms": [
+        {
+          "role": "controller_output",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "valve_travel",
+          "direction": "up",
+          "weight": 3
+        }
+      ],
+      "tasks": [
+        "Compare flow, opening and pressure drop with the valve data sheet",
+        "Check the upstream strainer",
+        "Plan inspection and cleaning of the trim"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "trim_erosion",
+      "name": "Trim erosion",
+      "iso_code": "LCP",
+      "description": "Plug and seat wear raises the capacity: the valve closes further for the same flow.",
+      "symptoms": [
+        {
+          "role": "controller_output",
+          "direction": "down",
+          "weight": 3
+        },
+        {
+          "role": "valve_travel",
+          "direction": "down",
+          "weight": 3
+        }
+      ],
+      "tasks": [
+        "Compare flow, opening and pressure drop with the valve data sheet",
+        "Test the seat leakage (IEC 60534-4)",
+        "Check for cavitation or flashing",
+        "Plan replacement of plug and seat"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "loop_tuning",
+      "name": "Controller tuned too tightly",
+      "iso_code": "OTH",
+      "description": "Not a valve fault: the controller overreacts and moves the valve back and forth.",
+      "symptoms": [
+        {
+          "role": "demand_travel",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "demand_reversals",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "oscillation_regularity",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Review the controller gain and integral time and their last change",
+        "Retune the loop before working on the valve"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
+      "code": "external_disturbance",
+      "name": "External disturbance",
+      "iso_code": "OTH",
+      "description": "Not a valve fault: the process or a neighbouring loop makes this loop cycle.",
+      "symptoms": [
+        {
+          "role": "control_error",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "stiction_index",
+          "direction": "down",
+          "weight": 3
+        },
+        {
+          "role": "oscillation_regularity",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "demand_reversals",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Look for loops that cycle with the same period",
+        "Put the controller in manual: a disturbance from outside continues",
+        "Work on the source, not on this valve"
+      ]
     }
   ]
 }

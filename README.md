@@ -421,6 +421,7 @@ uv run pmp testdata loops --days 1 --events loop-events.csv   # nine simulated l
 uv run pmp testdata publish --url mqtt://localhost:1883       # the same loops, live
 uv run pmp testdata machines --events machine-events.csv         # ten machines, 90 days, a value a minute
 uv run pmp testdata machines --blind 7313 --events sealed.csv    # ten others, with unknown faults
+uv run pmp testdata valves --events valve-events.csv             # ten control valves, 90 days
 uv run pmp testdata publish --what machines --url mqtt://localhost:1883
 ```
 
@@ -446,7 +447,13 @@ uv run pmp testdata publish --what machines --url mqtt://localhost:1883
   signal; the event file marks these as not detectable, because data quality is to find them
   and a machine model should not raise an alert. All machines are healthy for the first half of
   the period, for training.
-- **Blind test:** `--blind` makes other machines and draws the kind, time, speed and size of
+- **Valves (simulated):** ten control valves with their loops over 90 days, seven of them with a
+  growing fault: stiction, positioner drift, actuator air leak, plugged or eroded trim. Two
+  loops cycle for reasons outside the valve, a controller tuned too tightly and an external
+  disturbance. Beside the values of each minute there are the hourly results a control
+  performance application works out from one-second data: control error, demand travel and
+  reversals, regularity of the oscillation, and a stiction index (He et al., 2007).
+- **Blind test:** `--blind` makes other machines or valves and draws the kind, time, speed and size of
   their faults from the number given. Only the event file tells them, so someone who does not
   build the models should choose the number and keep the file until the comparison is done.
 
@@ -493,6 +500,22 @@ single wrong instrument misleads it; and computing time. To use an algorithm for
 
 The models of the simulated machines use a settling time (`params.settle_s`, see Models): the
 first four hours after a start are neither trained on nor scored. Their flow is a duty sensor.
+
+The simulated valves have four draft models, by what a site has for them: `loop` (process
+value, set point, output, supply pressure), `travel` (and stem position), `results` (and the
+hourly loop results) and `main` (everything). Choose one with `--model`. What the comparison
+showed for valves, on ten known and ten blind ones:
+
+- Without the loop results, each algorithm misses one to three faults on each set.
+- With them, and a rule on every sensor, every algorithm finds all 16. `pca` is the choice for
+  valves: it alone stays within one false alert per model-week on both sets (0.4 and 0.7),
+  and its Deviation Index alone finds 15. `aakr` raises about three a week, nearly all from the
+  two loops that cycle for another reason, but names the failure mode more reliably (first in
+  90 and 85 % of the cycles, `pca` 64 and 80 %).
+- Set these for a valve model with loop results: `params.settle_s` of two hours, as the first
+  results after manual operation still cover it; the set point and supply pressure as
+  `duty_sensors`; and a high `spike_pct` on the loop results (`pmp dq set`), because a
+  result that jumps is a finding and not a faulty instrument.
 
 ### Detect › Diagnose › Act › Close (AC-06 rehearsal)
 

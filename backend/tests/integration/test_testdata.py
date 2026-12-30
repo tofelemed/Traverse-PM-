@@ -7,18 +7,24 @@ from datetime import UTC, datetime
 import pytest
 
 from pmp.core import Actor, Database
+from pmp.dataquality import effective_params
 from pmp.demo import (
     FLEET,
+    VALVES,
     demo_tags,
+    draft_valve_models,
     load_loops,
     load_machines,
+    load_valves,
     register_machines,
     register_test_equipment,
+    register_valves,
 )
 from pmp.demo.loops import ITEMS, LOOPS
 from pmp.demo.machines import SIGNALS
-from pmp.demo.testdata import RIG_TAGS
+from pmp.demo.testdata import MAY_JUMP, RIG_TAGS
 from pmp.ingestion import count_samples
+from pmp.modelling import get_model
 from pmp.registry import list_tags, sync_library
 
 pytestmark = pytest.mark.integration
@@ -70,3 +76,36 @@ def test_simulated_machines_register_with_their_roles_and_take_data(
     ]
     with db.session() as s:
         assert count_samples(s) == loaded.report.loaded > 25 * 1440 - 800
+
+
+def test_simulated_valves_register_with_their_roles_and_get_draft_models(
+    clean_ingestion: Database,
+) -> None:
+    db, end = clean_ingestion, datetime(2026, 9, 1, tzinfo=UTC)
+    fleet = (VALVES[0], VALVES[7])  # a sticking valve and a healthy one in a badly tuned loop
+    with db.session() as s:
+        sync_library(s)
+    for _ in range(2):
+        with db.session() as s:
+            register_valves(s, Actor.system(), fleet)
+    with db.session() as s:
+        tags = {t.source_name: t for t in list_tags(s, "TEST-FV-3110")}
+        assert tags["FIC3110.VP"].role_code == "valve_travel"
+        assert tags["FIC3110.STICTION"].role_code == "stiction_index"
+        assert tags["FIC3110.PV"].role_code is None
+        # A result may jump from one hour to the next; a measured value may not.
+        assert effective_params(s, tags["FIC3110.RMSE"].id).spike_pct == MAY_JUMP
+        assert effective_params(s, tags["FIC3110.OP"].id).spike_pct == 25
+    loaded = load_valves(db, fleet, end, days=1, seed=1)
+    assert loaded.report.reconciles
+    assert loaded.report.rejected == 0
+    assert [(e.asset, e.detectable) for e in loaded.events] == [
+        ("TEST-FV-3110", True),
+        ("TEST-FV-3180", False),
+    ]
+    with db.session() as s:
+        draft_valve_models(s, Actor.system(), fleet, end, days=1)
+    with db.session() as s:
+        for name, sensors in (("loop", 4), ("travel", 5), ("results", 9), ("main", 10)):
+            (version,) = get_model(s, "TEST-FV-3110", name).versions
+            assert len(version.sensors) == sensors

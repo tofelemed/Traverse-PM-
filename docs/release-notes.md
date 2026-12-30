@@ -34,6 +34,11 @@
   compressors) and corrected symptoms; import `data/demo/library.json` to use them.
   New command: `pmp library backtest`. On 15 simulated faults the right mode came first in
   about 80 % of the cycles (33 % before) and among the first two in 95 % (53 %).
+- **Control valves**: the equipment library has roles for hourly loop results (control error,
+  demand travel and reversals, oscillation regularity, stiction index) and supply pressure, and
+  the demo failure-mode library has five valve faults and two loop problems that are not the
+  valve's. New test data: `pmp testdata valves`. On ten valves with blind faults the right
+  mode came first in 80 to 85 % of the cycles.
 - **Time to limit starts from the change** (ISO 13381-1) instead of fitting one curve to the
   whole window, and weighs several growth curves. For known growth curves the 80 % range now
   holds the true time in about 85 % of cases (17 % before); on simulated machines in about

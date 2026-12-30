@@ -54,11 +54,13 @@ def backtest_library(
     start: datetime | None = None,
     progress: Callable[[str], None] = lambda _: None,
 ) -> LibraryBacktest:
-    """Diagnose every detectable event that names its failure mode, on (asset, model name)."""
+    """Diagnose every event that names its failure mode, on (asset, model name). That
+    includes events a model should not alert on, such as a badly tuned loop: once it does,
+    the engineer should be told that it is not the equipment."""
     results: list[FaultResult] = []
     unknown: list[Event] = []
     for asset_code, name in models:
-        faults = [e for e in events if e.asset == asset_code and e.detectable and e.failure_mode]
+        faults = [e for e in events if e.asset == asset_code and e.failure_mode]
         if not faults:
             continue
         with database.session() as session:

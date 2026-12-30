@@ -38,7 +38,15 @@ import numpy as np
 import pandas as pd
 
 from pmp.demo.events import Event
-from pmp.demo.model import DAY, FloatArray, load_profile, minute_grid, stable_hash
+from pmp.demo.model import (
+    DAY,
+    FloatArray,
+    drifting,
+    follow,
+    load_profile,
+    minute_grid,
+    stable_hash,
+)
 from pmp.demo.model import ambient as climate
 
 PUMP_ZONES = (2.5, 4.0, 6.6)  # mm/s RMS
@@ -279,26 +287,10 @@ def blind_fleet(seed: int, pumps: int = 5, compressors: int = 5) -> tuple[Machin
 # ------------------------------------------------------------------ building blocks
 
 
-def _follow(steps: FloatArray, keep: float, first: float) -> FloatArray:
-    """y[i] = keep * y[i - 1] + steps[i], from y = `first`."""
-    out, y = [], first
-    for step in steps.tolist():
-        y = keep * y + step
-        out.append(y)
-    return np.array(out, dtype=np.float64)
-
-
 def _lag(target: FloatArray, minutes: float) -> FloatArray:
     """First-order lag, settled at the first value."""
     keep = math.exp(-1 / minutes)
-    return _follow((1 - keep) * target, keep, float(target[0]) if len(target) else 0.0)
-
-
-def _drifting(rng: np.random.Generator, count: int, size: float, hours: float) -> FloatArray:
-    """A slow random variation of standard deviation `size` around 0."""
-    keep = math.exp(-1 / (60 * hours))
-    steps = rng.normal(0, size * math.sqrt(1 - keep**2), count)
-    return _follow(steps, keep, float(rng.normal(0, size)))
+    return follow((1 - keep) * target, keep, float(target[0]) if len(target) else 0.0)
 
 
 class MachineSimulator:
@@ -316,7 +308,7 @@ class MachineSimulator:
         return np.random.default_rng([self.seed, stable_hash(code, self.start.isoformat(), *what)])
 
     def _slow(self, name: str, size: float, hours: float) -> FloatArray:
-        return _drifting(self._rng("slow", name), len(self.t), size, hours)
+        return drifting(self._rng("slow", name), len(self.t), size, hours)
 
     def at(self, fraction: float) -> datetime:
         return self.start + fraction * (self.end - self.start)
@@ -352,7 +344,7 @@ class MachineSimulator:
 
     @cached_property
     def ambient(self) -> FloatArray:
-        return climate(self.t) + _drifting(self._rng("weather"), len(self.t), 3.0, 40)
+        return climate(self.t) + drifting(self._rng("weather"), len(self.t), 3.0, 40)
 
     # -------------------------------------------------------------- physics
 
