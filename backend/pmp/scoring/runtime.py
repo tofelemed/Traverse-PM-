@@ -71,6 +71,7 @@ from pmp.scoring.outputs import (
     band_for,
     compute_outputs,
 )
+from pmp.scoring.recovery import queue_recovery
 from pmp.scoring.series import score_store
 from pmp.scoring.store import OutputRecord, ScoreRecord
 
@@ -331,12 +332,14 @@ def _write_result(
     session: Session,
     model: LoadedModel | None,
     result: CycleResult,
+    cycle_s: int,
     readings: Mapping[int, SensorReading] | None = None,
 ) -> bool:
     """Write one model's live cycle, with its runtime status in the caller's transaction.
-    False if already written."""
+    The cycles an outage left out before it are queued with it. False if already written."""
     if not score_store(session).add(score_record(model, result, readings)):
         return False
+    queue_recovery(session, result.model_id, result.version_id, result.ts, cycle_s)
     _set_runtime_status(
         session, result.model_id, result.version_id, result.status, result.reason, result.ts
     )
@@ -420,14 +423,19 @@ def _score_one_logged(
             if status is RuntimeStatus.RUNNING and output is not None:
                 changes, output = _alerts(session, model, readings, limits, output, cycle)
                 result = replace(result, output=output)
-            written = _write_result(session, model, result, readings)
+            written = _write_result(session, model, result, model.cycle_s, readings)
         return replace(result, written=written, alerts=tuple(changes))
     except TimeSeriesError:
         raise  # nothing can be stored now: the scheduler tries the cycle again
     except Exception as error:  # one model failing never stops the others
         logger.exception("Scoring model %s at %s failed", model.model_id, cycle)
         return _record_error_ids(
-            database, model.model_id, model.version_id, cycle, f"{type(error).__name__}: {error}"
+            database,
+            model.model_id,
+            model.version_id,
+            cycle,
+            model.cycle_s,
+            f"{type(error).__name__}: {error}",
         )
 
 
@@ -495,15 +503,17 @@ def _alerts(
 def _record_error(
     database: Database, version: ActiveVersion, cycle: datetime, reason: str
 ) -> CycleResult:
-    return _record_error_ids(database, version.model_id, version.version_id, cycle, reason)
+    return _record_error_ids(
+        database, version.model_id, version.version_id, cycle, version.cycle_s, reason
+    )
 
 
 def _record_error_ids(
-    database: Database, model_id: int, version_id: int, cycle: datetime, reason: str
+    database: Database, model_id: int, version_id: int, cycle: datetime, cycle_s: int, reason: str
 ) -> CycleResult:
     result = CycleResult(model_id, version_id, cycle, RuntimeStatus.ERROR, reason, None, False)
     with database.session() as session:
-        written = _write_result(session, None, result)
+        written = _write_result(session, None, result, cycle_s)
     return CycleResult(model_id, version_id, cycle, RuntimeStatus.ERROR, reason, None, written)
 
 

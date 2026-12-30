@@ -198,6 +198,22 @@ class Samples:
             result |= zip(slow, pool.map(lambda t: self.last(t, at, limit), slow), strict=True)
         return result
 
+    def after(
+        self, tag_ids: Sequence[int], after: datetime, until: datetime
+    ) -> dict[int, list[Point]]:
+        """Many tags after `after` up to and including `until`, oldest first. Tags without
+        a sample there are left out."""
+        found: dict[int, list[Point]] = {}
+        for ids in _chunks(tag_ids, _TAGS):
+            found |= self._grouped(
+                self.series.query(
+                    f"select value, quality from {self._devices(ids)} where "
+                    f"time > {self.series.tick(after)} and time <= {self.series.tick(until)} "
+                    "align by device"
+                )
+            )
+        return found
+
     def _latest(self, tag_ids: Sequence[int], at: datetime) -> dict[int, list[Point]]:
         """The last sample of each tag that has one, from the files' statistics."""
         rows = self.series.query(

@@ -34,6 +34,8 @@ from pmp.dataquality import (
     list_exclusions,
     list_rule_versions,
     preview_rules,
+    read_sensors,
+    read_sensors_over,
     save_rule_set,
 )
 from pmp.ingestion import Quality, SampleRow, write_samples
@@ -226,6 +228,41 @@ def test_manual_exclusions_are_read_until_they_expire_or_are_cleared(clean_dq: D
     assert rules_at(40) == {flow: Rule.MANUAL_EXCLUSION, temp: Rule.MANUAL_EXCLUSION}
     assert rules_at(50) == {flow: Rule.MANUAL_EXCLUSION, temp: Rule.NONE}  # temp cleared
     assert rules_at(61) == {flow: Rule.NONE, temp: Rule.NONE}  # flow expired
+
+
+def test_reading_a_period_at_once_equals_reading_each_cycle(clean_dq: Database) -> None:
+    """Re-scores and recoveries read the samples once; live cycles read them every time."""
+    flow, temp = _plant(clean_dq)
+    with clean_dq.session() as s:
+        upsert_tag(s, ACTOR, TagSpec("gw-1", "SILENT", "EQ-1", "°C", 0.0, 100.0, 60))
+        save_rule_set(s, ACTOR, RuleScope.tag(temp), {"flatline_window": 5})
+    points = _healthy(T0 - timedelta(minutes=50), 90)  # then it stops: stale
+    points[70] = (points[70][0], 99.0, Quality.GOOD)
+    points[75] = (points[75][0], 50.0, Quality.BAD)
+    _write(clean_dq, flow, points)
+    # Between the cycles, on them, and stuck from the half hour on.
+    late = timedelta(seconds=20)
+    _write(
+        clean_dq,
+        temp,
+        [
+            (ts + (late if i % 3 else timedelta(0)), v if i < 80 else 50.0, q)
+            for i, (ts, v, q) in enumerate(_healthy(T0 - timedelta(minutes=50), 120))
+        ],
+    )
+    _exclude(clean_dq, flow, T0 + timedelta(minutes=5), T0 + timedelta(minutes=9), None)
+    cycles = [T0 + timedelta(minutes=m) for m in range(60) if m not in (12, 13)]
+    refs = {flow: Reference(range=6.0, std=2.0)}
+    with clean_dq.session() as s:
+        silent = find_tag(s, "gw-1", "SILENT")
+        assert silent is not None
+        tags = [flow, temp, silent.id]
+        at_once = dict(read_sensors_over(s, cycles, tags, references=refs))
+        each = {c: read_sensors(s, c, tags, references=refs, store=False) for c in cycles}
+        assert list(read_sensors_over(s, [], tags)) == []
+    assert at_once == each
+    rules = {r.state.rule for readings in each.values() for r in readings.values()}
+    assert len(rules) >= 4  # the comparison covers more than healthy sensors
 
 
 def test_training_statistics_replace_the_instrument_range(clean_dq: Database) -> None:
