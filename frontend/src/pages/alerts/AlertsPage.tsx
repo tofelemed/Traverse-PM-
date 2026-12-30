@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { fetchAlert, fetchAllAlerts, fetchPriorityMatrix, unshelveAlerts } from "../../api/alerts";
 import type { Alert, AlertDetail } from "../../api/types";
 import { formatDateTime, formatDuration } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import { alertState } from "../../app/words";
@@ -85,6 +86,7 @@ function chattering(a: Alert, all: readonly Alert[]): boolean {
 export function AlertsPage() {
   const scope = useScope();
   const me = useMe();
+  const may = useCan();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const filter = readFilter(params);
@@ -138,6 +140,7 @@ export function AlertsPage() {
     return out;
   })();
 
+  const selectable = may("alert_actions") || may("manage_cases");
   const chosen = inScope.filter((a) => selected.has(a.id));
   const can = allowed(chosen);
   const oneAsset = chosen.length > 0 && chosen.every((a) => a.asset_id === chosen[0]!.asset_id);
@@ -185,12 +188,14 @@ export function AlertsPage() {
     return (
       <tr key={a.id} className={`${child ? "sub " : ""}${detailId === a.id ? "sel" : ""}`}>
         <td>
-          <input
-            type="checkbox"
-            checked={selected.has(a.id)}
-            onChange={() => toggle(a.id)}
-            aria-label={`Select alert A-${a.id}`}
-          />
+          {selectable && (
+            <input
+              type="checkbox"
+              checked={selected.has(a.id)}
+              onChange={() => toggle(a.id)}
+              aria-label={`Select alert A-${a.id}`}
+            />
+          )}
         </td>
         <td>
           {!child && rest > 0 && (
@@ -277,7 +282,7 @@ export function AlertsPage() {
               holds warnings: they need no acknowledgement, close by themselves, and move to Alerts
               when they pass the alert limit.
             </HowTo>
-            {!watch && (
+            {!watch && may("alert_actions") && (
               <button
                 className="btn btn-s"
                 type="button"
@@ -287,33 +292,39 @@ export function AlertsPage() {
                 Acknowledge
               </button>
             )}
-            <button
-              className="btn btn-s"
-              type="button"
-              disabled={!can.shelve}
-              onClick={() => setDialog("shelve")}
-            >
-              Shelve
-            </button>
-            <button
-              className="btn btn-s"
-              type="button"
-              disabled={!can.unshelve || unshelve.isPending}
-              onClick={() => unshelve.mutate()}
-            >
-              Unshelve
-            </button>
-            <button
-              className="btn btn-p"
-              type="button"
-              disabled={!oneAsset}
-              title={
-                chosen.length && !oneAsset ? "A case covers alerts of one equipment" : undefined
-              }
-              onClick={() => setDialog("case")}
-            >
-              Create case
-            </button>
+            {may("alert_actions") && (
+              <>
+                <button
+                  className="btn btn-s"
+                  type="button"
+                  disabled={!can.shelve}
+                  onClick={() => setDialog("shelve")}
+                >
+                  Shelve
+                </button>
+                <button
+                  className="btn btn-s"
+                  type="button"
+                  disabled={!can.unshelve || unshelve.isPending}
+                  onClick={() => unshelve.mutate()}
+                >
+                  Unshelve
+                </button>
+              </>
+            )}
+            {may("manage_cases") && (
+              <button
+                className="btn btn-p"
+                type="button"
+                disabled={!oneAsset}
+                title={
+                  chosen.length && !oneAsset ? "A case covers alerts of one equipment" : undefined
+                }
+                onClick={() => setDialog("case")}
+              >
+                Create case
+              </button>
+            )}
           </>
         }
       />
@@ -707,6 +718,7 @@ export function AlertInspector({
     queryKey: ["alerts", "detail", id],
     queryFn: ({ signal }) => fetchAlert(id, signal),
   });
+  const may = useCan();
   const [inputs, setInputs] = useState(false);
   const a = detail.data;
   const trace = (a?.trace ?? {}) as Trace;
@@ -751,35 +763,41 @@ export function AlertInspector({
             )}
           </dl>
           <div className="acts" style={{ margin: "12px 0" }}>
-            <button
-              className="btn btn-s btn-sm"
-              type="button"
-              disabled={!can?.ack}
-              onClick={() => onAck(a)}
-            >
-              Acknowledge
-            </button>
-            <button
-              className="btn btn-s btn-sm"
-              type="button"
-              disabled={!can?.shelve}
-              onClick={() => onShelve(a)}
-            >
-              Shelve
-            </button>
+            {may("alert_actions") && (
+              <>
+                <button
+                  className="btn btn-s btn-sm"
+                  type="button"
+                  disabled={!can?.ack}
+                  onClick={() => onAck(a)}
+                >
+                  Acknowledge
+                </button>
+                <button
+                  className="btn btn-s btn-sm"
+                  type="button"
+                  disabled={!can?.shelve}
+                  onClick={() => onShelve(a)}
+                >
+                  Shelve
+                </button>
+              </>
+            )}
             {a.case_id ? (
               <Link className="btn btn-s btn-sm" to={`/cases/${a.case_id}`}>
                 Open {a.case_number}
               </Link>
             ) : (
-              <button
-                className="btn btn-p btn-sm"
-                type="button"
-                disabled={!!a.closed_at}
-                onClick={() => onCase(a)}
-              >
-                Create case
-              </button>
+              may("manage_cases") && (
+                <button
+                  className="btn btn-p btn-sm"
+                  type="button"
+                  disabled={!!a.closed_at}
+                  onClick={() => onCase(a)}
+                >
+                  Create case
+                </button>
+              )
             )}
           </div>
           <span className="cap">Based on</span>

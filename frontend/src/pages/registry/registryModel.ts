@@ -1,10 +1,11 @@
 import type { Asset } from "../../api/assets";
 import type { User } from "../../api/auth";
+import { can } from "../../app/permissions";
 import { LEVELS, type Level } from "../../api/registry";
 
 /** ARC §9.2: the registry and its imports are changed by Model Engineers and Administrators. */
 export function canEditRegistry(user: User | null | undefined): boolean {
-  return !!user?.roles.some((r) => r.role === "model_engineer" || r.role === "administrator");
+  return can(user, "registry");
 }
 
 /** The levels a new asset may have under `parent` (at the top: an enterprise or a site). */

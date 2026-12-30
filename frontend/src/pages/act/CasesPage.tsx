@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { fetchCases } from "../../api/cases";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { caseStatusTone, OUTCOME_LABEL } from "../../app/words";
 import { Empty, HowTo, ICONS, Kpis, PageHeader, Panel, Pill } from "../../components/ui";
@@ -13,12 +14,24 @@ const STATUSES = ["Open", "Investigating", "Action required", "Monitoring", "Clo
 export function CasesPage() {
   const [now] = useState(() => Date.now());
   const scope = useScope();
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
-  const [priority, setPriority] = useState("");
-  const [outcome, setOutcome] = useState("");
-  const [overdue, setOverdue] = useState(false);
-  const [mine, setMine] = useState(false);
+  const may = useCan();
+  // The filters are in the address, so a filtered list can be bookmarked, sent and returned to.
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") ?? "";
+  const status = params.get("status") ?? "";
+  const priority = params.get("priority") ?? "";
+  const outcome = params.get("outcome") ?? "";
+  const overdue = params.get("overdue") === "1";
+  const mine = params.get("mine") === "1";
+  const set = (key: string, value: string) =>
+    setParams(
+      (now) => {
+        if (value) now.set(key, value);
+        else now.delete(key);
+        return now;
+      },
+      { replace: true },
+    );
   const all = useQuery({
     queryKey: ["cases", "all"],
     queryFn: ({ signal }) => fetchCases({}, signal),
@@ -57,9 +70,11 @@ export function CasesPage() {
               that moment. Assigning it starts the investigation. Actions track the work. A case
               closes only with an outcome; a true finding also needs the confirmed failure mode.
             </HowTo>
-            <Link className="btn btn-p" to="/alerts?case=no">
-              Create from an alert
-            </Link>
+            {may("manage_cases") && (
+              <Link className="btn btn-p" to="/alerts?case=no">
+                Create from an alert
+              </Link>
+            )}
           </>
         }
       />
@@ -73,7 +88,7 @@ export function CasesPage() {
             icon: ICONS.folder,
             tone: "info",
             sub: "Investigating or acting",
-            onClick: () => setStatus(""),
+            onClick: () => set("status", ""),
             pressed: false,
           },
           {
@@ -82,7 +97,7 @@ export function CasesPage() {
             icon: ICONS.alert,
             tone: "warning",
             sub: "Work to schedule",
-            onClick: () => setStatus("Action required"),
+            onClick: () => set("status", "Action required"),
             pressed: status === "Action required",
           },
           {
@@ -91,7 +106,7 @@ export function CasesPage() {
             icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
             tone: "neutral",
             sub: "Past due date",
-            onClick: () => setOverdue(!overdue),
+            onClick: () => set("overdue", overdue ? "" : "1"),
             pressed: overdue,
           },
           {
@@ -100,7 +115,7 @@ export function CasesPage() {
             icon: ICONS.check,
             tone: "success",
             sub: `${closed30.filter((c) => c.outcome === "true_finding").length} true findings`,
-            onClick: () => setStatus("Closed"),
+            onClick: () => set("status", "Closed"),
             pressed: status === "Closed",
           },
         ]}
@@ -116,7 +131,7 @@ export function CasesPage() {
               placeholder="Case, title or equipment"
               style={{ width: 240 }}
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => set("q", e.target.value)}
             />
           </div>
           <div className="fld">
@@ -126,7 +141,7 @@ export function CasesPage() {
               className="sl"
               style={{ width: 170 }}
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => set("status", e.target.value)}
             >
               <option value="">All statuses</option>
               {STATUSES.map((s) => (
@@ -141,7 +156,7 @@ export function CasesPage() {
               className="sl"
               style={{ width: 130 }}
               value={priority}
-              onChange={(e) => setPriority(e.target.value)}
+              onChange={(e) => set("priority", e.target.value)}
             >
               <option value="">All</option>
               {["P1", "P2", "P3", "P4"].map((p) => (
@@ -156,7 +171,7 @@ export function CasesPage() {
               className="sl"
               style={{ width: 180 }}
               value={outcome}
-              onChange={(e) => setOutcome(e.target.value)}
+              onChange={(e) => set("outcome", e.target.value)}
             >
               <option value="">All outcomes</option>
               {Object.entries(OUTCOME_LABEL).map(([v, l]) => (
@@ -170,12 +185,16 @@ export function CasesPage() {
             <input
               type="checkbox"
               checked={overdue}
-              onChange={(e) => setOverdue(e.target.checked)}
+              onChange={(e) => set("overdue", e.target.checked ? "1" : "")}
             />
             Overdue only
           </label>
           <label className="chk" style={{ marginTop: 18 }}>
-            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={mine}
+              onChange={(e) => set("mine", e.target.checked ? "1" : "")}
+            />
             Assigned to me
           </label>
         </div>

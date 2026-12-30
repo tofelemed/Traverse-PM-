@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type { Alert } from "../../api/types";
-import { ADMIN, ALERTS, fakeApi } from "../../test/fakeApi";
+import { asRole, ALERTS, fakeApi } from "../../test/fakeApi";
 import { ShelveDialog } from "../alerts/AlertDialogs";
 import { RequestReviewButton, ReviewsPanel } from "./Reviews";
 
@@ -39,7 +39,7 @@ function wrap(ui: React.ReactNode) {
 
 const me = (role: string) => () => ({
   status: 200,
-  body: { user: { ...ADMIN, roles: [{ role, scope_asset_id: null }] }, csrf_token: "c" },
+  body: { user: asRole(role), csrf_token: "c" },
 });
 
 describe("model review requests", () => {

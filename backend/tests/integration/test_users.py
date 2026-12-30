@@ -433,6 +433,7 @@ def test_a_password_set_by_an_administrator_is_changed_first(
     gina = _bearer(client, "gina")
     me = client.get("/api/v1/auth/me", headers=gina).json()
     assert me["user"]["must_change_password"] is True
+    assert me["user"]["permissions"] == {"view": "yes", "own_subscriptions": "yes"}
     refused = client.get("/api/v1/assets", headers=gina)
     assert (refused.status_code, refused.json()["code"]) == (403, "password_change_required")
     same = {"current_password": PASSWORD, "new_password": PASSWORD}

@@ -5,6 +5,7 @@ import { endExclusion } from "../../api/admin";
 import { fetchAllTags } from "../../api/registry";
 import { useSensorHealth } from "../../app/data";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { flatten, useScope } from "../../app/scope";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
 import { ScoringStale } from "../../components/ScoringStale";
@@ -36,6 +37,7 @@ function reason(rule: string, effect: string): string {
 
 export function SensorHealthPage() {
   const scope = useScope();
+  const mayExclude = useCan()("sensor_exclusion");
   const client = useQueryClient();
   const health = useSensorHealth();
   const tags = useQuery({
@@ -184,7 +186,7 @@ export function SensorHealthPage() {
                     <td className="mono sec">{s.models.join(", ") || "—"}</td>
                     <td className="sec">{EFFECT[s.effect] ?? s.effect}</td>
                     <td className="r">
-                      {s.exclusion ? (
+                      {!mayExclude ? null : s.exclusion ? (
                         <button
                           className="btn btn-s btn-sm"
                           type="button"

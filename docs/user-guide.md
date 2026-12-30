@@ -26,6 +26,8 @@ The side bar follows the work, top to bottom:
 | Set up | Setup overview, Plant hierarchy, Equipment types and roles, Equipment register, Tags and mapping, Historical data, Models, Failure modes, Data-quality rules |
 | System | Ingestion health, Notifications, Users and access, Retention, Audit log |
 
+- The menu and the buttons show what your role allows (section 9). A page outside your role
+  says so and names who can open it.
 - **Plant scope** (top bar) limits every screen to one site, area or unit.
 - **Search** (top bar) finds equipment by code or name and opens its analysis.
 - Each screen has a **How to read this view** note that explains its figures.

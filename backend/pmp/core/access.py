@@ -17,7 +17,7 @@ core needs no registry import.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING
@@ -151,6 +151,19 @@ class Principal:
                 return None
             scopes.append(assignment.scope_asset_id)
         return scopes
+
+
+def grants_of(assignments: Iterable[RoleAssignment]) -> dict[Permission, Grant]:
+    """What these roles allow somewhere in the plant, for a screen that must not offer an
+    action the server would refuse. The scope of an assignment is not in it: `authorize`
+    still decides on the asset itself."""
+    out: dict[Permission, Grant] = {}
+    for assignment in assignments:
+        for permission, by_role in MATRIX.items():
+            grant = by_role.get(assignment.role)
+            if grant is not None and out.get(permission) is not Grant.YES:
+                out[permission] = grant
+    return out
 
 
 def authorize(

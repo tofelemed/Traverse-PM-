@@ -4,6 +4,7 @@ import { useState } from "react";
 import { changeVersion } from "../../api/models";
 import type { ModelSummary } from "../../api/types";
 import { useAnnounce } from "../../app/liveContext";
+import { useCan } from "../../app/permissions";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { type Choice, lifecycleChoices } from "./modelsModel";
 
@@ -15,6 +16,7 @@ export function LifecycleActions({
   model: ModelSummary;
   compact?: boolean;
 }) {
+  const may = useCan();
   const client = useQueryClient();
   const announce = useAnnounce();
   const [choice, setChoice] = useState<Choice | null>(null);
@@ -28,7 +30,7 @@ export function LifecycleActions({
       });
     },
   });
-  const choices = lifecycleChoices(model);
+  const choices = may("models") ? lifecycleChoices(model) : [];
   if (!choices.length) return compact ? <span className="sec">—</span> : null;
   return (
     <span className="lifecycle">

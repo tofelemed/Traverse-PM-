@@ -52,9 +52,11 @@ export function ModelManagementPage() {
               Apply template
             </Link>
           )}
-          <Link className="btn btn-p" to="/models/new/build/1">
-            New model
-          </Link>
+          {isModelEngineer(me.data) && (
+            <Link className="btn btn-p" to="/models/new/build/1">
+              New model
+            </Link>
+          )}
         </>
       }
     >

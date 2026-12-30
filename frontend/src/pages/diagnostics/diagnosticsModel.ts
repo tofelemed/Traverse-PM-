@@ -2,6 +2,7 @@
 
 import type { Direction } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
+import { can } from "../../app/permissions";
 
 export const ARROW: Record<Direction, string> = { up: "↑", down: "↓", any: "any" };
 
@@ -13,7 +14,7 @@ export function signed(z: number | null): string {
 
 /** ARC §9.2: the failure-mode library is for Model Engineers and Administrators. */
 export function canEditLibrary(user: User | null | undefined): boolean {
-  return !!user?.roles.some((r) => r.role === "model_engineer" || r.role === "administrator");
+  return can(user, "failure_modes");
 }
 
 /** A code from a name: "Thrust bearing wear" → "thrust_bearing_wear". */

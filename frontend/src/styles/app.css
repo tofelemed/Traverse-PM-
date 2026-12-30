@@ -767,3 +767,43 @@ textarea.in {
   width: 72px;
   text-align: right;
 }
+
+/* The model version page: long values wrap instead of widening the page. */
+.version .tb td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Laptop widths: tighter tables, so the last column stays in view. */
+@media (max-width: 1500px) {
+  .tb th {
+    padding: 4px 7px;
+    white-space: normal;
+  }
+  .tb td {
+    padding: 4px 7px;
+  }
+}
+
+/* Low screens: the whole menu fits without scrolling. */
+@media (min-width: 901px) and (max-height: 1000px) {
+  .sb {
+    padding: 6px 8px;
+    gap: 0;
+  }
+  .sb .sbi {
+    height: 28px;
+  }
+  .sbg {
+    padding: 8px 12px 2px;
+  }
+}
+
+/* Menu labels stay on one line. */
+.sb .sbi {
+  gap: 8px;
+  padding-right: 4px;
+}
+.sb .sbl {
+  white-space: nowrap;
+}

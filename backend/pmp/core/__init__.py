@@ -16,6 +16,7 @@ from pmp.core.access import (
     Role,
     RoleAssignment,
     authorize,
+    grants_of,
 )
 from pmp.core.apikeys import (
     ApiKeyError,
@@ -230,6 +231,7 @@ __all__ = [
     "get_retention",
     "get_settings",
     "get_user",
+    "grants_of",
     "heartbeat",
     "holds_advisory_lock",
     "issue_api_key",

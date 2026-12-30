@@ -17,6 +17,7 @@ from pmp.core import (
     Role,
     RoleAssignment,
     authorize,
+    grants_of,
 )
 
 # ✔ allowed, "assigned" only on assigned cases, blank refused.
@@ -135,3 +136,20 @@ def test_a_refusal_says_why() -> None:
     assert "only on cases assigned to you" in _refusal(
         maintenance, path="1.2", permission=Permission.WORK_ON_CASES
     )
+
+
+def test_the_grants_a_screen_reads_match_the_table_for_every_role() -> None:
+    expected = arc_table()
+    for role in COLUMNS:
+        grants = grants_of((RoleAssignment(role, None),))
+        for permission in Permission:
+            cell = expected[(permission, role)]
+            wanted = {"✔": Grant.YES, "assigned": Grant.ASSIGNED, "": None}[cell]
+            assert grants.get(permission) == wanted, (role, permission)
+
+
+def test_grants_of_several_roles_keep_the_widest() -> None:
+    both = (RoleAssignment(Role.ANALYST, 5), RoleAssignment(Role.MAINTENANCE, None))
+    for assignments in (both, both[::-1]):
+        assert grants_of(assignments)[Permission.WORK_ON_CASES] is Grant.YES
+    assert grants_of(()) == {}

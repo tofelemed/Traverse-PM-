@@ -1,5 +1,7 @@
 import { vi } from "vitest";
 
+import type { User } from "../api/auth";
+
 /** A stand-in for the web role: routes `METHOD /path` to handlers and records requests. */
 export interface Call {
   method: string;
@@ -11,13 +13,45 @@ export interface Call {
 
 type Handler = (call: Call) => { status: number; body?: unknown };
 
-export const ADMIN = {
-  id: 1,
-  username: "admin",
-  display_name: "Administrator",
-  email: null,
-  roles: [{ role: "administrator", scope_asset_id: null }],
+const VIEW = { view: "yes", own_subscriptions: "yes" } as const;
+const ANALYST = {
+  ...VIEW,
+  alert_actions: "yes",
+  run_forecasts: "yes",
+  manage_cases: "yes",
+  work_on_cases: "yes",
+  sensor_exclusion: "yes",
+} as const;
+const ENGINEER = {
+  ...ANALYST,
+  registry: "yes",
+  data_quality_rules: "yes",
+  models: "yes",
+  failure_modes: "yes",
+} as const;
+
+/** The ARC §9.2 matrix per role, as /auth/me returns it. */
+const PERMISSIONS: Record<string, User["permissions"]> = {
+  viewer: VIEW,
+  analyst: ANALYST,
+  maintenance: { ...VIEW, manage_cases: "assigned", work_on_cases: "assigned" },
+  model_engineer: ENGINEER,
+  administrator: { ...ENGINEER, administration: "yes", audit_log: "yes" },
 };
+
+/** The signed-in user with one plant-wide role. */
+export function asRole(role: string): User {
+  return {
+    id: 1,
+    username: "admin",
+    display_name: "Administrator",
+    email: null,
+    roles: [{ role, scope_asset_id: null }],
+    permissions: PERMISSIONS[role]!,
+  };
+}
+
+export const ADMIN = asRole("administrator");
 
 export const ASSETS = [
   { id: 1, code: "DEMO", name: "Demo enterprise", level: "enterprise", parent_id: null },

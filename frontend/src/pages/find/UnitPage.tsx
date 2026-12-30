@@ -8,12 +8,13 @@ import type { AssetNode } from "../../api/types";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { find, flatten, nodesOfLevel, useScope } from "../../app/scope";
+import { worstUnit } from "./unitModel";
 import { trendPoints } from "../../components/chartData";
 import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
 
 const DAY = 86_400_000;
 
-/** /units without an id: the first unit in scope. */
+/** /units without an id: the unit that needs attention first. */
 export function UnitIndexPage() {
   const scope = useScope();
   const units = nodesOfLevel(scope.node ? [scope.node] : scope.tree, "unit");
@@ -27,7 +28,7 @@ export function UnitIndexPage() {
         </Panel>
       </>
     );
-  return <Navigate to={`/units/${units[0]!.id}`} replace />;
+  return <Navigate to={`/units/${worstUnit(units).id}`} replace />;
 }
 
 export function UnitPage() {
@@ -43,7 +44,12 @@ export function UnitPage() {
   const history = useQuery({
     queryKey: ["alerts", "unit", unit?.code],
     queryFn: async ({ signal }) =>
-      (await fetchAllAlerts({ asset: unit!.code, includeClosed: true }, signal)).items,
+      (
+        await fetchAllAlerts(
+          { asset: unit!.code, includeClosed: true, severities: ["Alert"] }, // no warnings: they are on the watch list
+          signal,
+        )
+      ).items,
     enabled: !!unit,
   });
 
