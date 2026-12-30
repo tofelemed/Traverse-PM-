@@ -17,15 +17,14 @@ Phase 1"). Status values:
 ## Summary
 
 - **PRD:** 85 requirements. Release 1–2 "Must": all met (two were incomplete, FR-ALM-03
-  and FR-ADV-01, and were fixed in 9.4). Release 1–2 "Should": 5 met (MQTT since the revamp), 1 not built (PCA). Release 3–4: not in
-  scope. Non-functional: all met, one is the client's (NFR-REL-02).
+  and FR-ADV-01, and were fixed in 9.4). Release 1–2 "Should": 6 met (MQTT and PCA since the revamp). Release 3–4: not in scope. Non-functional: all met, one is the client's (NFR-REL-02).
 - **UCS:** 19 use cases. All main scenarios and in-scope alternate flows met (two steps,
   UC-09 step 6 and UC-18 step 3, were fixed in 9.4). Library
   proposals (UC-13 step 3, UC-16 1a) and SSO (UC-17 1a) are Release 3. Section 6 formulas
-  met (reference tests), except §6.3.2 PCA (not built).
+  met (reference tests).
 - **PDS:** 14 screens in scope, all built (SCR-02 filters and SCR-11 wording fixed in 9.4).
 - **ARC:** followed; every deviation is a logged decision.
-- **GAP:** Release 1–2 capabilities closed except C-04's PCA half.
+- **GAP:** Release 1–2 capabilities closed.
 - **Wireframes:** followed (audited in 6.7).
 
 ## Gaps found (all fixed in sub-phase 9.4)
