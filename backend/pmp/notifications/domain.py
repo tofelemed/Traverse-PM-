@@ -33,7 +33,7 @@ class EventKind(StrEnum):
     def label(self) -> str:
         return {
             "alert_raised": "Alert raised",
-            "alert_escalated": "Alert escalated to Alert",
+            "alert_escalated": "Warning escalated to an alert",
             "case_assigned": "Case assigned to me",
             "case_overdue": "My case overdue",
             "model_review": "False alert to review (model engineers)",

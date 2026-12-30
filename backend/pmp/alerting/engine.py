@@ -49,6 +49,7 @@ class Trigger(StrEnum):
     RAISE = "raise"  # condition persistent (also re-activates an RTN-unacknowledged alert)
     ESCALATE = "escalate"  # Warning -> Alert on the same alert: to be acknowledged again
     CLEAR = "clear"  # condition returned to normal
+    WARNING_OVER = "warning_over"  # the condition of a warning returned to normal
     ACK = "acknowledge"
     SHELVE = "shelve"
     EXPIRE_ACTIVE = "unshelve_active"  # shelf ended (expiry or unshelve), condition true
@@ -67,6 +68,8 @@ TRANSITIONS: dict[tuple[AlertState, Trigger], AlertState] = {
     (S.ACTIVE_UNACK, Trigger.CLEAR): S.RTN_UNACK,
     (S.RTN_UNACK, Trigger.ACK): S.NORMAL,
     (S.ACTIVE_ACK, Trigger.CLEAR): S.NORMAL,
+    # Not in Figure 6: a warning needs no acknowledgement (watch list, ISA-18.2)
+    **{(state, Trigger.WARNING_OVER): S.NORMAL for state in (S.ACTIVE_UNACK, S.ACTIVE_ACK)},
     (S.ACTIVE_UNACK, Trigger.SHELVE): S.SHELVED,
     (S.ACTIVE_ACK, Trigger.SHELVE): S.SHELVED,
     (S.SHELVED, Trigger.EXPIRE_ACTIVE): S.ACTIVE_UNACK,

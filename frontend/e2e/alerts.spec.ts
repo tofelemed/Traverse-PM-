@@ -50,9 +50,13 @@ test.describe("SCR-02 alert list", () => {
     await page.goto("/alerts?priority=P1&state=Active-Unacknowledged");
     await expect(page.getByRole("combobox", { name: "Priority" })).toHaveValue("P1");
     await expect(page.getByRole("combobox", { name: "State" })).not.toHaveValue("");
-    await page.getByRole("combobox", { name: "Severity" }).selectOption("Alert");
-    await expect(page).toHaveURL(/severity=Alert/);
+    await page.getByRole("tab", { name: "Watch list" }).click();
+    await expect(page).toHaveURL(/severity=Warning/);
     await page.reload();
-    await expect(page.getByRole("combobox", { name: "Severity" })).toHaveValue("Alert");
+    await expect(page.getByRole("tab", { name: "Watch list" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByRole("combobox", { name: "Priority" })).toHaveValue("P1");
   });
 });

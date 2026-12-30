@@ -52,6 +52,12 @@ describe("filters in the URL", () => {
     expect(writeFilter(params, { ...filter, sort: "default" }).has("sort")).toBe(false);
   });
 
+  it("lists alerts, or on the watch list warnings", () => {
+    const read = (query: string) => readFilter(new URLSearchParams(query));
+    expect(toApiFilter(read("")).severities).toEqual(["Alert"]);
+    expect(toApiFilter(read("severity=Warning")).severities).toEqual(["Warning"]);
+  });
+
   it("keeps saved filters per user", () => {
     storeSaved("ann", [{ name: "My P1s", query: "priority=P1" }]);
     expect(loadSaved("ann")).toEqual([{ name: "My P1s", query: "priority=P1" }]);

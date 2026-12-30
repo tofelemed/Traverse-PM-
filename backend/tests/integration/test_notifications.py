@@ -142,6 +142,28 @@ def test_a_p1_alert_emails_a_subscriber_within_2_minutes_once(db: Database) -> N
     assert logged.sent_at - CYCLE < timedelta(minutes=2)
 
 
+def test_a_warning_is_told_only_when_it_becomes_an_alert(db: Database) -> None:
+    """ISA-18.2: nobody has to respond to a warning, so it is on the watch list only."""
+    subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P4")  # not the escalation as such
+    subscribe(db, "max", EventKind.ALERT_RAISED, EventKind.ALERT_ESCALATED, minimum="P4")
+    mailbox = Mailbox()
+    worker, clock = notifier(db, mailbox, CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    scheduler = _scheduler(db)
+    _rules(db, AlertRuleSpec(RuleKind.DI, 10, 1000, persistence_n=2, persistence_m=2))
+    _run(scheduler, 2)
+    clock.now = CYCLE + timedelta(seconds=30)
+    assert worker.run_once().queued == 0
+
+    with db.session() as s:
+        s.execute(text("UPDATE alert_rule SET alert = 20"))
+    _run(scheduler, 2)
+    clock.now += timedelta(minutes=2)
+    assert worker.run_once().queued == 2  # one e-mail each
+    assert {to for to, _, _ in mailbox.sent} == {"ana@plant.test", "max@plant.test"}
+    assert "escalated to Alert" in mailbox.sent[0][1]
+
+
 def test_shelved_alerts_and_history_are_not_notified(db: Database) -> None:
     subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P4")
     mailbox = Mailbox()

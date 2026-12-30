@@ -18,6 +18,7 @@ import {
   Kpis,
   PageHeader,
   Pill,
+  Tabs,
 } from "../../components/ui";
 import { urgencyText } from "../diagnostics/forecastModel";
 import { AckDialog, CaseDialog, ShelveDialog } from "./AlertDialogs";
@@ -27,6 +28,7 @@ import {
   URGENCIES,
   allowed,
   filterQuery,
+  isWatchList,
   loadSaved,
   modelText,
   persistenceText,
@@ -53,6 +55,7 @@ function age(from: string): string {
 }
 
 function stateText(a: Alert): string {
+  if (a.severity === "Warning" && a.state.startsWith("Active")) return "Active"; // never acknowledged
   if (a.state === "Shelved" && a.shelved_until)
     return `Shelved, ${formatDuration(Date.parse(a.shelved_until) - Date.now())} left`;
   return alertState(a.state).label;
@@ -85,6 +88,7 @@ export function AlertsPage() {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const filter = readFilter(params);
+  const watch = isWatchList(filter);
   const quick =
     (params.get("q") as Quick | null) ?? (params.get("tab") === "shelved" ? "shelved" : "all");
   const detailId = params.get("alert") ? Number(params.get("alert")) : null;
@@ -259,22 +263,30 @@ export function AlertsPage() {
     <>
       <PageHeader
         title="Alerts"
-        sub={`${quickRows.length} alerts. Unacknowledged first, then priority, then age.`}
+        sub={
+          watch
+            ? `${quickRows.length} warnings to keep an eye on. None needs a response or sends an e-mail.`
+            : `${quickRows.length} alerts. Unacknowledged first, then priority, then age.`
+        }
         actions={
           <>
             <HowTo title="How to read this view">
               Shape and text carry the state; colour only supports them. Related sensor alerts sit
               under the equipment&apos;s main alert. The equipment opens its analysis on the
-              alert&apos;s time window. Opening an alert does not acknowledge it.
+              alert&apos;s time window. Opening an alert does not acknowledge it. The watch list
+              holds warnings: they need no acknowledgement, close by themselves, and move to Alerts
+              when they pass the alert limit.
             </HowTo>
-            <button
-              className="btn btn-s"
-              type="button"
-              disabled={!can.ack}
-              onClick={() => setDialog("ack")}
-            >
-              Acknowledge
-            </button>
+            {!watch && (
+              <button
+                className="btn btn-s"
+                type="button"
+                disabled={!can.ack}
+                onClick={() => setDialog("ack")}
+              >
+                Acknowledge
+              </button>
+            )}
             <button
               className="btn btn-s"
               type="button"
@@ -305,11 +317,37 @@ export function AlertsPage() {
           </>
         }
       />
+      <Tabs
+        label="Alerts or watch list"
+        value={watch ? "watch" : "alerts"}
+        tabs={[
+          { value: "alerts", label: "Alerts" },
+          { value: "watch", label: "Watch list" },
+        ]}
+        onChange={(v) => {
+          setSelected(new Set());
+          const next = { ...filter, severities: v === "watch" ? ["Warning"] : [] };
+          const url = writeFilter(params, next);
+          url.delete("q");
+          url.delete("alert");
+          setParams(url, { replace: true });
+        }}
+      />
       <Kpis
         label="Alert filters"
         items={[
-          chip("all", "Open alerts", open.length, ICONS.alert),
-          chip("unack", "Unacknowledged", open.filter(needsAck).length, ICONS.bell, "warning"),
+          chip("all", watch ? "Open warnings" : "Open alerts", open.length, ICONS.alert),
+          ...(watch
+            ? []
+            : [
+                chip(
+                  "unack",
+                  "Unacknowledged",
+                  open.filter(needsAck).length,
+                  ICONS.bell,
+                  "warning",
+                ),
+              ]),
           chip(
             "p1",
             "Priority 1",
@@ -351,18 +389,6 @@ export function AlertsPage() {
               value={filter.priorities[0] ?? ""}
               options={[["", "All"], ...PRIORITIES.map((p) => [p, p] as const)]}
               onChange={(v) => setFilter({ priorities: v ? [v] : [] })}
-            />
-            <Select
-              id="f4"
-              label="Severity"
-              width={120}
-              value={filter.severities[0] ?? ""}
-              options={[
-                ["", "All"],
-                ["Alert", "Alert"],
-                ["Warning", "Warning"],
-              ]}
-              onChange={(v) => setFilter({ severities: v ? [v] : [] })}
             />
             <Select
               id="f5"
@@ -492,7 +518,7 @@ export function AlertsPage() {
             </table>
             {list.isPending && <p className="sec s13">Loading…</p>}
             {list.isSuccess && quickRows.length === 0 && (
-              <Empty>No alerts match these filters.</Empty>
+              <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
             )}
           </div>
           <button
@@ -651,6 +677,7 @@ const HISTORY: Record<string, string> = {
   unshelve_normal: "Shelf ended, closed",
   out_of_service: "Out of service",
   return_to_service: "Back in service",
+  warning_over: "Back to normal, closed",
   rule_removed: "Closed: rule removed or switched off",
 };
 

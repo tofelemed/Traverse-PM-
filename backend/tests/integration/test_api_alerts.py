@@ -181,15 +181,16 @@ def test_the_priority_matrix(api: dict[str, Any]) -> None:
 
 def test_fleet_kpis(api: dict[str, Any]) -> None:
     kpis = call(api, "GET", "/api/v1/fleet/kpis", "vera").json()
-    assert kpis["open_alerts"] == {"P2": 1}
-    assert kpis["unacknowledged_alerts"] == {"P2": 1}
+    # The one open alert is a warning: on the watch list, not among the alerts.
+    assert (kpis["open_alerts"], kpis["warnings"]) == ({}, 1)
+    assert kpis["unacknowledged_alerts"] == {}
     assert sum(kpis["assets_by_band"].values()) == 1
     assert sum(kpis["sensors_by_status"].values()) == 4
     assert kpis["models_by_status"] == {"Running": 1}
     assert len(kpis["stale_models"]) == 1  # the test's cycle is months before now
     assert kpis["last_cycle"] is not None  # the live indicator's "scored HH:MM"
     scoped = call(api, "GET", "/api/v1/fleet/kpis", "zed").json()
-    assert scoped["open_alerts"] == {}
+    assert (scoped["open_alerts"], scoped["warnings"]) == ({}, 0)
     assert scoped["stale_models"] == []
     assert scoped["last_cycle"] is None
 

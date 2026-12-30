@@ -155,6 +155,16 @@ def test_injected_drift_raises_at_the_right_priority_and_clears(db: Database) ->
     assert audits == 4
 
 
+def test_a_warning_closes_by_itself(db: Database) -> None:
+    """On the watch list nobody acknowledges anything (ISA-18.2)."""
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        s.execute(text("UPDATE alert_rule SET warning = 150"))  # normal DI ~30: now below
+    changes = _run(_scheduler(db, minutes=3), 10)
+    assert [(c.action, c.state) for c in changes] == [("warning_over", AlertState.NORMAL)]
+    assert get_alert_by(db, alert_id).closed_at is not None
+
+
 def get_alert_by(db: Database, alert_id: int) -> AlertView:
     with db.session() as s:
         return get_alert(s, alert_id)
