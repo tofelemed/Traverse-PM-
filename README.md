@@ -393,6 +393,33 @@ uv run pmp score rescore K-101 main --days 1  # replace a day of scores; no aler
 
 Both are safe to run again: models in service are left alone and scored cycles are skipped.
 
+### Realistic test data (pump rig and valve loops)
+
+Two further data sets support model work on pumps and on control valves. They register their
+own site `TEST` and sources `TEST-RIG` and `TEST-LOOPS`, apart from plant data. Do not load
+them on a production system.
+
+```
+uv run pmp testdata pump-rig --events rig-events.csv    # measured data, 35 experiments
+uv run pmp testdata loops --days 1 --events loop-events.csv   # nine simulated loops at 1 s
+uv run pmp testdata publish --url mqtt://localhost:1883       # the same loops, live
+```
+
+- **Pump rig:** the Skoltech Anomaly Benchmark (SKAB), measured once a second on a real test
+  rig: normal running, valves closed at the pump inlet and outlet, rotor imbalance, leaks and
+  cavitation. Its licence is GPL-3.0, so PMP does not include it: the command downloads it
+  from GitHub at a fixed commit and checks every file. Without internet access, copy the
+  benchmark's `data` folder into the folder given with `--dir`. The experiments are moved in
+  time to end now. They hold under three hours of normal running, which is enough to compare
+  algorithms and too little to qualify a model.
+- **Valve loops (simulated):** healthy loops, valve stiction (He et al., 2007), over-tight
+  tuning, an external disturbance, a growing travel deviation and a growing flow
+  restriction. The three kinds of oscillation are there so that a stiction detector can be
+  shown not to blame the valve for the other two. `publish` sends them in the format of the
+  Traverse OT gateway (docs/gateway-icd.md §3.1); use a test broker only.
+
+The event files hold what was wrong and when, for `pmp evaluate` and for model comparison.
+
 ### Evaluation against an event history (AC-04)
 
 Replay a period through scoring (notifications are not sent), then compare the alerts it

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from pmp.core import Database
 from pmp.demo.generator import PlantSimulator
 from pmp.demo.model import DemoTag
+from pmp.demo.testdata import TEST_SOURCES
 from pmp.ingestion import BackfillOptions, BackfillReport, Layout, OverlapMode, run_backfill
 from pmp.registry import list_tags
 
@@ -24,10 +25,12 @@ WINDOW = timedelta(days=7)
 
 
 def demo_tags(session: Session) -> list[DemoTag]:
-    """Every registered tag, with what the simulator needs to know about it."""
+    """Every registered tag, with what the simulator needs to know about it. Tags of the
+    test data (pmp.demo.testdata) have data of their own."""
     return [
         DemoTag(t.source, t.source_name, t.asset_code, t.role_code, t.unit, t.range_lo, t.range_hi)
         for t in list_tags(session)
+        if t.source not in TEST_SOURCES
     ]
 
 

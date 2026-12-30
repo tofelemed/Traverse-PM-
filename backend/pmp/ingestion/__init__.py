@@ -68,6 +68,7 @@ from pmp.ingestion.mqtt import (
     check_broker,
     handle_message,
     handle_points,
+    make_client,
     source_of,
 )
 from pmp.ingestion.profiles import (
@@ -183,6 +184,7 @@ __all__ = [
     "load_connections",
     "log_rejection",
     "make_backfill_handler",
+    "make_client",
     "make_history_handler",
     "map_quality",
     "normalise_unit",
