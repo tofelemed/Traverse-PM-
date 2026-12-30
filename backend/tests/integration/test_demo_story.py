@@ -17,6 +17,8 @@ from pmp.demo import PlantSimulator, demo_tags, load_history, scenarios
 from pmp.demo_story import back_score
 from pmp.modelling import find_model
 from pmp.registry import import_files, sync_library
+from tests.integration.conftest import clear_scores
+from tests.integration.stored import stored_scores
 
 pytestmark = pytest.mark.integration
 DATA = Path(__file__).resolve().parents[3] / "data" / "demo"
@@ -46,7 +48,8 @@ def models_folder(
         s.execute(text("TRUNCATE sample, alert, alert_event, alert_rule_state CASCADE"))
         # Score rows have no foreign key to their model, so the registry and model clean-ups
         # leave them: the previous test file's last cycle would be counted below.
-        s.execute(text("TRUNCATE score, sensor_output, runtime_status"))
+        clear_scores(s)
+        s.execute(text("TRUNCATE runtime_status"))
         sync_library(s)  # as `pmp migrate` leaves the database
         import_files(s, Actor.system(), [DATA / "registry" / "registry.xlsx"])
     with clean_models.session() as s:
@@ -91,12 +94,12 @@ def test_models_then_back_scoring(
     out = capsys.readouterr().out
     assert "Done: 721 cycles" in out
     with clean_models.session() as s:
-        scored = s.execute(text("SELECT count(*), max(ts) FROM score")).one()
         p205_model = find_model(s, "P-205", "main")
         assert p205_model is not None
         p205 = list_alerts(s, open_only=False, model_id=p205_model.id)
-    assert scored[0] == 2 * 721
-    assert scored[1] == ANCHOR - timedelta(minutes=1)  # the newest sample's cycle
+    scored = stored_scores(clean_models)
+    assert len(scored) == 2 * 721
+    assert scored[-1].ts == ANCHOR - timedelta(minutes=1)  # the newest sample's cycle
 
     # P-205's bearing temperature excursion (10 h to 7 h before the anchor) raised an
     # alert that has returned to normal without being acknowledged.

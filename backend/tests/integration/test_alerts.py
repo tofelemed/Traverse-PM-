@@ -47,6 +47,7 @@ from pmp.core import (
 from pmp.modelling import Action, change_status, get_model
 from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
 from pmp.scoring import EVENT_CHANNEL, Band, RuntimeStatus, Scheduler
+from tests.integration.stored import stored_scores
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -121,9 +122,7 @@ def test_injected_drift_raises_at_the_right_priority_and_clears(db: Database) ->
     assert alert.severity is Severity.ALERT
     assert alert.priority == "P1"  # criticality A, Alert
     assert alert.state is AlertState.ACTIVE_UNACK
-    with db.session() as s:
-        band = s.scalar(text("SELECT band FROM score ORDER BY ts DESC LIMIT 1"))
-    assert band == Band.ALERT.value
+    assert stored_scores(db)[-1].band == Band.ALERT.value
 
     # traceability (NFR-ACC-01): version, rule, cycle, inputs with sample times and DQ
     trace = alert.trace

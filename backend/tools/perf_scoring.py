@@ -6,6 +6,8 @@ samples. The models' artefacts are written directly from synthetic training data
 check measures scoring, not training. Then one scheduler tick scores the latest cycle.
 
     make perf-scoring            (AAKR, the default detector; `median` as an argument)
+
+With PMP_IOTDB_URL set, samples and scores are kept there, in the database root.pmp_perf.
 """
 
 from __future__ import annotations
@@ -20,11 +22,19 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from pmp.alerting import AlertRuleSpec, RuleKind, set_alert_rules
-from pmp.core import Actor, Database, run_migrations
+from pmp.core import (
+    Actor,
+    Database,
+    Settings,
+    open_database,
+    run_migrations,
+    time_series_store,
+)
 from pmp.ingestion import Quality, SampleRow, write_samples
 from pmp.modelling import (
     Action,
@@ -55,12 +65,23 @@ def _database() -> Database:
     admin.dispose()
     url = make_url(admin_url).set(database="pmp_perf").render_as_string(hide_password=False)
     run_migrations(url)
-    return Database(url)
+    settings = Settings(
+        database_url=SecretStr(url),
+        secret_key=SecretStr("perf"),
+        iotdb_database="root.pmp_perf",
+    )
+    store = time_series_store(settings)
+    if store is not None:
+        store.prepare()
+        store.execute(f"delete database {store.database}")
+        store.prepare()
+    return open_database(settings)
 
 
 def _setup(db: Database, artefacts: Path, now: datetime, algorithm: str) -> None:
     names = [f"T{j:02d}" for j in range(TAGS_PER_MODEL)]
     with db.session() as s:
+        s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
         upsert_asset(s, ACTOR, AssetSpec("SITE", "Site", AssetLevel.SITE))
         for i in range(MODELS):
             code = f"EQ-{i:03d}"
@@ -68,7 +89,7 @@ def _setup(db: Database, artefacts: Path, now: datetime, algorithm: str) -> None
                 s, ACTOR, AssetSpec(code, code, AssetLevel.EQUIPMENT, "SITE", Criticality.B)
             )
             for name in names:
-                upsert_tag(s, ACTOR, TagSpec("gw", f"{code}.{name}", code, "u", 0.0, 200.0, 60))
+                upsert_tag(s, ACTOR, TagSpec("gw", f"{code}.{name}", code, "°C", 0.0, 200.0, 60))
     start = now - timedelta(minutes=MINUTES)
     with db.session() as s:
         ids: dict[str, int] = {

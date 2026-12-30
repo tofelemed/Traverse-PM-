@@ -88,14 +88,15 @@ Data grows by about 0.35 GB a day per 5,000 tags at 60 s, compressed after 7 day
 deletes raw data older than the policy once a day. Backups keep 14 daily and 8 weekly
 copies; copy them off the host as the site's policy requires.
 
-### Samples in Apache IoTDB (`PMP_IOTDB_URL`)
+### Time series in Apache IoTDB (`PMP_IOTDB_URL`)
 
 | Point | What to know |
 | ----- | ------------ |
 | Server settings | `enable_rest_service=true` (off by default). Use HTTPS (`enable_https=true`); plain HTTP needs `PMP_IOTDB_ALLOW_HTTP=true` and sends the password unencrypted |
 | Database | PMP's own (`PMP_IOTDB_DATABASE`). PMP deletes by age there, so never name a database that another application writes. |
 | Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. The web role logs it at start. |
-| Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. Scoring resumes with the first cycle after the store returns. |
+| Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are not scored afterwards, but can be with a re-score. |
+| Re-score | An hour of scores is replaced at a time. If the store fails in the middle of one, that hour is incomplete until the job runs again (three attempts). |
 | Power failure | IoTDB confirms a write before its log reaches the disk (`wal_mode=ASYNC`, flushed within about a second). Set `wal_mode=SYNC` if that second matters. |
 | Backup | `pmp backup` covers PostgreSQL and the artefacts only. Back up IoTDB's data directory or a TsFile export separately. |
 

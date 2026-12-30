@@ -84,6 +84,7 @@ def main() -> int:
     db = Database(url)
     names: list[str] = []
     with db.session() as s:
+        s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
         upsert_asset(s, ACTOR, AssetSpec("SITE", "Site", AssetLevel.SITE))
         for i in range(ASSETS):
             code = f"EQ-{i:03d}"
@@ -92,7 +93,7 @@ def main() -> int:
             )
             for j in range(TAGS_PER_ASSET):
                 names.append(f"{code}.T{j:02d}")
-                upsert_tag(s, ACTOR, TagSpec("gw", names[-1], code, "u", 0.0, 200.0, 60))
+                upsert_tag(s, ACTOR, TagSpec("gw", names[-1], code, "°C", 0.0, 200.0, 60))
         key = issue_api_key(s, ACTOR, name="perf", scope=ApiKeyScope.INGEST).key
     db.dispose()
 

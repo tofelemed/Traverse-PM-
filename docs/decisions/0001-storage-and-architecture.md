@@ -35,9 +35,9 @@ the separate database in decision 5.
 
 ## Consequences
 
-- Scores and alerts are saved in one PostgreSQL transaction today. A transaction cannot span
-  IoTDB and PostgreSQL, so score writes must be repeatable, and a completion record in
-  PostgreSQL must mark each finished cycle.
+- Without IoTDB, scores and alerts are saved in one PostgreSQL transaction. A transaction
+  cannot span both databases, so with IoTDB score writes must be repeatable, and a completion
+  record in PostgreSQL must mark each finished cycle.
 - The TimescaleDB hourly aggregates, compression and retention functions need replacements.
 - Backup and restore must cover two databases.
 - TimescaleDB remains in use until the migration is complete and its results match the
@@ -48,7 +48,7 @@ the separate database in decision 5.
 | Part | Content | State |
 | ---- | ------- | ----- |
 | 1 | Raw samples and their hourly roll-up in IoTDB, chosen with `PMP_IOTDB_URL` | Built |
-| 2 | Scores, sensor outputs and their roll-ups | Open |
+| 2 | Scores, sensor outputs and their roll-ups, with the same setting | Built |
 | 3 | Backup of both databases, copying existing data, removal of TimescaleDB | Open |
 
 Part 1 settled these points, each checked on IoTDB 1.3.2:
@@ -62,6 +62,21 @@ Part 1 settled these points, each checked on IoTDB 1.3.2:
 - **The roll-up is calculated by IoTDB on PMP's request,** every five minutes and after
   each import. Long trends and the history overview can therefore be five minutes behind, and
   half an hour for samples that arrive more than two hours late.
+
+Part 2 settled these, checked in the same way:
+
+- **The runtime status is the completion record.** A cycle's score and outputs are written to
+  IoTDB first. Its alerts and the model's runtime status then follow in one PostgreSQL
+  transaction. If that fails, the cycle is scored again and replaces what was written.
+- **A row is deleted before it is written again.** IoTDB keeps the old value where a null is
+  written over it, so a cycle without a Deviation Index would otherwise show the former one.
+  Samples always have a value and a quality; only their optional raw quality code can remain
+  from an earlier write.
+- **A re-score is not one transaction in IoTDB.** Each hour is calculated completely, then
+  replaced. A reader can see that hour incomplete for a moment.
+- **Speed** on one development machine, IoTDB against TimescaleDB: scoring 100 models with
+  5,000 tags took 8.6 s against 6.7 s (limit 30 s). For one year of scores and 60 days of 20
+  sensors at one minute, trends took between 9 and 409 ms against 8 and 673 ms.
 
 ## Responsibilities outside this repository
 

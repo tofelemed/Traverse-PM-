@@ -5,6 +5,7 @@ The case is created from the alert-engine tests' DI warning on EQ-1 / main.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -44,6 +45,8 @@ from pmp.core import (
     RoleAssignment,
     create_user,
 )
+from pmp.scoring.store import ScoreRecord
+from tests.integration.stored import change_scores, store_scores, stored_scores
 from tests.integration.test_alerts import _raise_one, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
@@ -357,19 +360,22 @@ def test_the_snapshot_takes_the_last_cycle_with_data(db: Database) -> None:
     """When data stops, the newest cycles hold no usable sensor; the case's evidence comes
     from the last cycle that had a Deviation Index, and says when it was (PHI-001 §13.1)."""
     alert_id = _raise_one(db)
-    with db.session() as s:
-        last = s.execute(text("SELECT max(ts) FROM score WHERE di IS NOT NULL")).scalar_one()
-        for minutes in (1, 2, 3):  # three cycles after the data stopped
-            s.execute(
-                text(
-                    "INSERT INTO score (version_id, ts, model_id, status, band, di, health, "
-                    "coverage, envelope_flag, reason) "
-                    "SELECT version_id, ts + make_interval(mins => :m), model_id, "
-                    "'Insufficient data', 'Unknown', NULL, NULL, 0, NULL, "
-                    "'Required sensor not usable' FROM score WHERE ts = :last"
-                ),
-                {"m": minutes, "last": last},
-            )
+    newest = [r for r in stored_scores(db) if r.di is not None][-1]
+    last = newest.ts
+    stopped = ScoreRecord(
+        newest.model_id,
+        newest.version_id,
+        last,
+        "Insufficient data",
+        "Unknown",
+        None,
+        None,
+        0.0,
+        None,
+        "Required sensor not usable",
+    )
+    # three cycles after the data stopped
+    store_scores(db, [replace(stopped, ts=last + timedelta(minutes=m)) for m in (1, 2, 3)])
     with db.session() as s:
         case = create_case(s, ACTOR, [alert_id], now=NOW + timedelta(minutes=10))
     (model,) = case.snapshot["models"]
@@ -384,12 +390,9 @@ def test_the_snapshot_says_how_much_of_the_alert_was_outside_the_training_range(
     operating state, not a fault; the case keeps the share of its cycles that were."""
     alert_id = _raise_one(db)
     with db.session() as s:
-        s.execute(text("UPDATE score SET envelope_flag = false"))
-        raised = s.execute(text("SELECT raised_at FROM alert WHERE id = :a"), {"a": alert_id})
-        s.execute(
-            text("UPDATE score SET envelope_flag = true WHERE ts >= :t"),
-            {"t": raised.scalar_one()},
-        )
+        query = text("SELECT raised_at FROM alert WHERE id = :a")
+        raised = s.execute(query, {"a": alert_id}).scalar_one()
+    change_scores(db, lambda r: replace(r, envelope_flag=r.ts >= raised))
     with db.session() as s:
         case = create_case(s, ACTOR, [alert_id], now=NOW)
     (model,) = case.snapshot["models"]

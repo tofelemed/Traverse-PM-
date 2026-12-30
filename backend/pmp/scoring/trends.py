@@ -14,15 +14,17 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from math import ceil
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from pmp.scoring.series import score_store
+from pmp.scoring.store import OUTPUT_SERIES, SCORE_SERIES
+
 RAW_BELOW = timedelta(days=2)
 HOURLY_ABOVE = timedelta(days=30)  # ARC §6.3: the hourly aggregates for longer trends
 MAX_PX = 5000
-SCORE_SERIES = ("di", "health")
-OUTPUT_SERIES = ("actual", "predicted", "residual", "q", "z")
 
 
 class TrendError(ValueError):
@@ -54,7 +56,8 @@ def _check(start: datetime, end: datetime, px: int) -> None:
 
 
 def _bucket_s(start: datetime, end: datetime, px: int) -> float:
-    return max((end - start).total_seconds() / px, 1.0)
+    """At least a second, and whole milliseconds, which both stores can count in."""
+    return max(ceil((end - start).total_seconds() * 1000 / px) / 1000, 1.0)
 
 
 def _build(
@@ -77,13 +80,6 @@ def _build(
     return trend
 
 
-def _aggregates(series: Iterable[str], hourly: bool = False) -> str:
-    """min and max per bucket: of the values, or of the hourly minima and maxima."""
-    if hourly:
-        return ", ".join(f"min({n}_min) AS {n}_min, max({n}_max) AS {n}_max" for n in series)
-    return ", ".join(f"min({n}) AS {n}_min, max({n}) AS {n}_max" for n in series)
-
-
 def score_trend(
     session: Session,
     model_id: int,
@@ -97,40 +93,11 @@ def score_trend(
     (historical comparison, SCR-03). The hourly aggregates are per model, so one version's
     long trend is computed from the raw scores."""
     _check(start, end, px)
-    params: dict[str, object] = {"model_id": model_id, "start": start, "end": end}
-    version_filter = ""
-    if version_id is not None:
-        params["version_id"] = version_id
-        version_filter = " AND version_id = :version_id"
-    if end - start < RAW_BELOW:
-        rows = session.execute(
-            text(
-                "SELECT ts, di, health FROM score "
-                f"WHERE model_id = :model_id{version_filter} AND ts >= :start AND ts < :end "
-                "ORDER BY ts"
-            ),
-            params,
-        ).mappings()
-        return _build(start, end, True, None, SCORE_SERIES, [dict(r) for r in rows])
-    bucket = _bucket_s(start, end, px)
+    raw = end - start < RAW_BELOW
+    bucket = None if raw else _bucket_s(start, end, px)
     hourly = end - start > HOURLY_ABOVE and version_id is None
-    table, ts, columns = (
-        ("score_1h", "bucket", "di_min, di_max, health_min, health_max")
-        if hourly
-        else ("score", "ts", "di, health")
-    )
-    rows = session.execute(
-        text(
-            "SELECT :start + make_interval(secs => b * :bucket) AS ts, "
-            f"{_aggregates(SCORE_SERIES, hourly)} "
-            f"FROM (SELECT floor(extract(epoch FROM {ts} - :start) / :bucket) AS b, {columns} "
-            f"      FROM {table} WHERE model_id = :model_id{version_filter} "
-            f"      AND {ts} >= :start AND {ts} < :end) s "
-            "GROUP BY b ORDER BY b"
-        ),
-        {**params, "bucket": bucket},
-    ).mappings()
-    trend = _build(start, end, False, bucket, SCORE_SERIES, [dict(r) for r in rows])
+    rows = score_store(session).score_rows(model_id, version_id, start, end, bucket, hourly)
+    trend = _build(start, end, raw, bucket, SCORE_SERIES, rows)
     return replace(trend, source="hourly" if hourly else "raw")
 
 
@@ -150,34 +117,11 @@ def output_trends(
     out = {t: Trend(start, end, end - start < RAW_BELOW, None) for t in tags}
     if not tags or not versions:
         return out
-    params = {"versions": versions, "tags": tags, "start": start, "end": end}
-    where = "version_id = ANY(:versions) AND tag_id = ANY(:tags) AND ts >= :start AND ts < :end"
-    if end - start < RAW_BELOW:
-        query = f"SELECT tag_id, ts, {', '.join(OUTPUT_SERIES)} FROM sensor_output WHERE {where} "
-        query += "ORDER BY tag_id, ts"
-        bucket = None
-    else:
-        bucket = _bucket_s(start, end, px)
-        params["bucket"] = bucket
-        hourly = end - start > HOURLY_ABOVE
-        table, ts = ("sensor_output_1h", "bucket") if hourly else ("sensor_output", "ts")
-        columns = (
-            ", ".join(f"{n}_min, {n}_max" for n in OUTPUT_SERIES)
-            if hourly
-            else ", ".join(OUTPUT_SERIES)
-        )
-        where = where.replace("ts >= :start AND ts < :end", f"{ts} >= :start AND {ts} < :end")
-        query = (
-            f"SELECT tag_id, :start + make_interval(secs => b * :bucket) AS ts, "
-            f"{_aggregates(OUTPUT_SERIES, hourly)} FROM ("
-            f"  SELECT tag_id, floor(extract(epoch FROM {ts} - :start) / :bucket) AS b, "
-            f"  {columns} FROM {table} WHERE {where}) s "
-            "GROUP BY tag_id, b ORDER BY tag_id, b"
-        )
-    grouped: dict[int, list[Mapping[str, object]]] = {t: [] for t in tags}
-    for row in session.execute(text(query), params).mappings():
-        grouped[int(row["tag_id"])].append(dict(row))
-    return {t: _build(start, end, bucket is None, bucket, OUTPUT_SERIES, grouped[t]) for t in tags}
+    bucket = None if end - start < RAW_BELOW else _bucket_s(start, end, px)
+    rows = score_store(session).output_rows(
+        versions, tags, start, end, bucket, end - start > HOURLY_ABOVE
+    )
+    return {t: _build(start, end, bucket is None, bucket, OUTPUT_SERIES, rows[t]) for t in tags}
 
 
 # ------------------------------------------------------------------ asset analysis (SCR-03)
@@ -212,7 +156,6 @@ def status_periods(
     scored (the worker stopped, say) ends it, so time with no scores is never shown as
     any status."""
     _check(start, end, 1)
-    version_filter = " AND version_id = :version_id" if version_id is not None else ""
     cycle_s = int(
         session.scalar(
             text(
@@ -223,49 +166,18 @@ def status_periods(
         )
         or 60
     )
-    params = {
-        "model_id": model_id,
-        "version_id": version_id,
-        "start": start,
-        "end": end,
-        "limit": max_periods,
-        "cycle": cycle_s,
-        "gap": 2 * cycle_s,
-    }
-
-    def runs(key: str, where: str) -> list[tuple[datetime, datetime, str, str | None]]:
-        rows = session.execute(
-            text(
-                "WITH s AS ("
-                f"  SELECT ts, {key} AS k, status, reason, lag(ts) OVER w AS prev_ts,"
-                f"  lag({key}) OVER w AS prev_k"
-                f"  FROM score WHERE model_id = :model_id{version_filter}"
-                "  AND ts >= :start AND ts < :end WINDOW w AS (ORDER BY ts)),"
-                " r AS ("
-                "  SELECT *, sum(CASE WHEN prev_ts IS NULL OR k IS DISTINCT FROM prev_k"
-                "  OR ts - prev_ts > make_interval(secs => :gap) THEN 1 ELSE 0 END)"
-                "  OVER (ORDER BY ts) AS grp FROM s)"
-                " SELECT min(ts) AS start, max(ts) + make_interval(secs => :cycle) AS end,"
-                " min(status) AS status, min(reason) AS reason"
-                f" FROM r WHERE {where} GROUP BY grp ORDER BY min(ts) LIMIT :limit"
-            ),
-            params,
-        ).mappings()
-        return [(r["start"], r["end"], r["status"], r["reason"]) for r in rows]
-
+    runs = score_store(session).status_runs(
+        model_id, version_id, start, end, 2 * cycle_s, max_periods
+    )
+    cycle = timedelta(seconds=cycle_s)
     periods = [
-        StatusPeriod(a, b, status, reason)
-        for a, b, status, reason in runs(
-            "status || '|' || coalesce(reason, '')", "status <> 'Running'"
+        # Cycles scored normally but outside the training envelope (UCS §6.3.1): shaded too.
+        StatusPeriod(
+            r.first, r.last + cycle, OUTSIDE_ENVELOPE, "operating state not seen in training"
         )
-    ]
-    # Cycles scored normally but outside the training envelope (UCS §6.3.1): shaded too.
-    periods += [
-        StatusPeriod(a, b, OUTSIDE_ENVELOPE, "operating state not seen in training")
-        for a, b, _, _ in runs(
-            "(status = 'Running' AND coalesce(envelope_flag, false))::text",
-            "k = 'true'",
-        )
+        if r.outside
+        else StatusPeriod(r.first, r.last + cycle, r.status, r.reason)
+        for r in runs
     ]
     return sorted(periods, key=lambda p: p.start)[:max_periods]
 
@@ -287,14 +199,20 @@ class SensorReadingOut:
 
 def cycle_outputs(session: Session, version_id: int, ts: datetime) -> list[SensorReadingOut]:
     """Every sensor's outputs of one version at one cycle."""
-    rows = session.execute(
-        text(
-            "SELECT tag_id, actual, predicted, residual, z, contribution, dq_status, dq_rule, "
-            "used FROM sensor_output WHERE version_id = :v AND ts = :ts ORDER BY tag_id"
-        ),
-        {"v": version_id, "ts": ts},
-    ).mappings()
-    return [SensorReadingOut(**dict(r)) for r in rows]
+    return [
+        SensorReadingOut(
+            tag_id=o.tag_id,
+            actual=o.actual,
+            predicted=o.predicted,
+            residual=o.residual,
+            z=o.z,
+            contribution=o.contribution,
+            dq_status=o.dq_status,
+            dq_rule=o.dq_rule,
+            used=o.used,
+        )
+        for o in score_store(session).outputs_at(version_id, ts)
+    ]
 
 
 def z_history(
@@ -302,17 +220,9 @@ def z_history(
 ) -> dict[datetime, dict[int, tuple[float | None, bool]]]:
     """z and whether it was used, per sensor, at cycles on a `step_s` grid in [start, end]
     (the diagnostics match trend, plan 8.2)."""
-    rows = session.execute(
-        text(
-            "SELECT ts, tag_id, z, used FROM sensor_output WHERE version_id = :v "
-            "AND ts >= :start AND ts <= :end "
-            "AND CAST(extract(epoch FROM ts) AS bigint) % :step = 0 ORDER BY ts"
-        ),
-        {"v": version_id, "start": start, "end": end, "step": step_s},
-    ).all()
     out: dict[datetime, dict[int, tuple[float | None, bool]]] = {}
-    for ts, tag_id, z, used in rows:
-        out.setdefault(ts, {})[tag_id] = (z, bool(used))
+    for ts, tag_id, z, used in score_store(session).z_history(version_id, start, end, step_s):
+        out.setdefault(ts, {})[tag_id] = (z, used)
     return out
 
 
@@ -333,20 +243,10 @@ def quarter_hour_means(
     if table is None:
         raise ValueError(f"Unknown forecast target {column!r}")
     if table == "score":
-        where, params = "di IS NOT NULL", {}
-    else:
-        if tag_id is None:
-            raise ValueError("A sensor target needs its tag")
-        where, params = f"tag_id = :tag AND used AND {column} IS NOT NULL", {"tag": tag_id}
-    rows = session.execute(
-        text(
-            "SELECT date_bin('15 minutes', ts, TIMESTAMPTZ '2000-01-01') AS bin, "
-            f"avg({column}) FROM {table} WHERE version_id = :v AND ts > :start AND ts <= :end "
-            f"AND {where} GROUP BY bin ORDER BY bin"
-        ),
-        {"v": version_id, "start": start, "end": end, **params},
-    ).all()
-    return [(ts, float(value)) for ts, value in rows]
+        tag_id = None
+    elif tag_id is None:
+        raise ValueError("A sensor target needs its tag")
+    return score_store(session).quarter_hours(version_id, column, tag_id, start, end)
 
 
 def latest_cycle(
@@ -356,15 +256,7 @@ def latest_cycle(
     `with_evidence`, the newest that has a Deviation Index: when data stops, the cycles
     after it hold no usable sensor, so evidence and diagnosis come from the last one that
     did, and say when it was."""
-    found: datetime | None = session.execute(
-        text(
-            "SELECT max(ts) FROM score WHERE version_id = :v "
-            "AND (CAST(:at AS timestamptz) IS NULL OR ts <= :at)"
-            + (" AND di IS NOT NULL" if with_evidence else "")
-        ),
-        {"v": version_id, "at": at},
-    ).scalar()
-    return found
+    return score_store(session).latest_cycle(version_id, at, with_evidence)
 
 
 @dataclass(frozen=True)
@@ -393,48 +285,19 @@ def unused_periods(
     versions = sorted(set(version_ids))
     if not tags or not versions:
         return out
-    # Only the unused rows are read and ordered (few, normally); a run breaks where the
-    # status or rule changes, or where a used cycle lies between two unused ones (plan 9.2:
-    # numbering every cycle took 2.7 s for 30 days of 20 sensors).
-    rows = session.execute(
-        text(
-            "WITH u AS ("
-            "  SELECT tag_id, ts, dq_status, dq_rule,"
-            "    lag(ts) OVER w AS prev_ts, lag(dq_status) OVER w AS prev_status,"
-            "    lag(dq_rule) OVER w AS prev_rule"
-            "  FROM sensor_output WHERE version_id = ANY(:versions) AND tag_id = ANY(:tags)"
-            "  AND ts >= :start AND ts < :end AND used IS NOT TRUE"
-            "  WINDOW w AS (PARTITION BY tag_id ORDER BY ts)"
-            "), marked AS ("
-            "  SELECT tag_id, ts, dq_status, dq_rule,"
-            "    CASE WHEN prev_ts IS NULL OR prev_status IS DISTINCT FROM dq_status"
-            "      OR prev_rule IS DISTINCT FROM dq_rule OR EXISTS ("
-            "        SELECT 1 FROM sensor_output o WHERE o.version_id = ANY(:versions)"
-            "        AND o.tag_id = u.tag_id AND o.ts > u.prev_ts AND o.ts < u.ts"
-            "        AND o.used IS TRUE)"
-            "    THEN 1 ELSE 0 END AS starts"
-            "  FROM u"
-            "), runs AS ("
-            "  SELECT *, sum(starts) OVER (PARTITION BY tag_id ORDER BY ts) AS run FROM marked"
-            ") "
-            "SELECT tag_id, min(ts) AS first, max(ts) AS last, dq_status, dq_rule FROM runs "
-            "GROUP BY tag_id, run, dq_status, dq_rule ORDER BY tag_id, first"
-        ),
-        {"versions": versions, "tags": tags, "start": start, "end": end},
-    ).all()
-    for tag_id, first, last, status, rule in rows:
-        out[int(tag_id)].append(UnusedPeriod(first, last, str(status), rule))
-    return {t: runs[-limit:] for t, runs in out.items()}
+    runs = score_store(session).unused_runs(versions, tags, start, end)
+    return {t: [UnusedPeriod(*r) for r in runs[t][-limit:]] for t in tags}
 
 
 def running_cycles(session: Session, start: datetime, end: datetime) -> dict[int, int]:
     """Cycles scored normally (Running) in [start, end) per model version: the time each
     version was in service and scoring, for rates per model-week (PHI-001 §13.2)."""
-    rows = session.execute(
-        text(
-            "SELECT version_id, count(*) FROM score "
-            "WHERE ts >= :start AND ts < :end AND status = 'Running' GROUP BY version_id"
-        ),
-        {"start": start, "end": end},
-    ).all()
-    return {int(v): int(n) for v, n in rows}
+    return score_store(session).running_cycles(start, end)
+
+
+def outside_envelope_share(
+    session: Session, version_id: int, start: datetime, end: datetime
+) -> float | None:
+    """The share of cycles in [start, end] scored outside the training envelope; None for
+    a detector without one."""
+    return score_store(session).outside_share(version_id, start, end)

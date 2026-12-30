@@ -11,12 +11,20 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from pmp import cli
 from pmp.alerting import AlertRuleSpec, RuleKind, set_alert_rules
-from pmp.core import Actor, Database, EventBus, LockKey, get_settings, lock_for_transaction
+from pmp.core import (
+    Actor,
+    Database,
+    EventBus,
+    LockKey,
+    TimeSeriesError,
+    get_settings,
+    lock_for_transaction,
+)
 from pmp.ingestion import Quality, SampleRow, write_samples
 from pmp.modelling import (
     Action,
@@ -49,6 +57,10 @@ from pmp.scoring import (
     get_runtime_statuses,
     score_models,
 )
+from pmp.scoring.series import SeriesScores
+from pmp.scoring.store import PostgresScores
+from tests.integration.conftest import clear_samples, clear_scores
+from tests.integration.stored import stored_scores
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -101,7 +113,8 @@ def _write(
 def deployed(clean_models: Database, tmp_path: Path) -> Database:
     db = clean_models
     with db.session() as s:
-        s.execute(text("TRUNCATE sample, score, sensor_output"))
+        clear_scores(s)
+        clear_samples(s)
         s.execute(text("TRUNCATE sensor_status, dq_rule"))
         upsert_asset(s, ACTOR, AssetSpec("SITE-A", "Site A", AssetLevel.SITE))
         upsert_asset(
@@ -139,9 +152,7 @@ class Clock:
 
 
 def _scores(db: Database) -> list[tuple[datetime, str, str]]:
-    with db.session() as s:
-        rows = s.execute(text("SELECT ts, status, band FROM score ORDER BY ts")).all()
-    return [(ts, status, band) for ts, status, band in rows]
+    return [(r.ts, r.status, r.band) for r in stored_scores(db)]
 
 
 def test_each_cycle_is_scored_once_on_the_clock(deployed: Database) -> None:
@@ -161,9 +172,8 @@ def test_each_cycle_is_scored_once_on_the_clock(deployed: Database) -> None:
     assert [e.ts for e in computed] == [cycle, cycle + timedelta(minutes=1)]
 
     with deployed.session() as s:
-        outputs = s.scalar(text("SELECT count(*) FROM sensor_output"))
         statuses = get_runtime_statuses(s)
-    assert outputs == 2 * 4
+    assert [len(r.outputs) for r in stored_scores(deployed)] == [4, 4]
     assert statuses[0].status is RuntimeStatus.RUNNING
     assert statuses[0].health is not None
     assert statuses[0].band is not Band.UNKNOWN  # placeholder model: any real band
@@ -206,9 +216,8 @@ def test_statuses_follow_the_data(deployed: Database) -> None:
     result = scheduler.tick()[0]
     assert result.status is RuntimeStatus.INSUFFICIENT_DATA
     assert "Required sensor not usable: EQ1.T1" in (result.reason or "")
-    with deployed.session() as s:
-        row = s.execute(text("SELECT band, health, di FROM score ORDER BY ts DESC LIMIT 1")).one()
-    assert tuple(row) == ("Unknown", None, None)  # Unknown, not a number
+    last = stored_scores(deployed)[-1]
+    assert (last.band, last.health, last.di) == ("Unknown", None, None)  # Unknown, not a number
 
 
 def test_paused_retired_and_broken_models(deployed: Database, tmp_path: Path) -> None:
@@ -270,8 +279,28 @@ def test_score_once_and_status_commands(
         cli.main(["score", "once", "EQ-1", "nope"])
     assert exit_info.value.code == 1
     get_settings.cache_clear()
-    with deployed.session() as s:
-        assert s.scalar(select(func.count()).select_from(text("score"))) == 1
+    assert len(stored_scores(deployed)) == 1
+
+
+def test_a_cycle_that_could_not_be_stored_is_scored_on_the_next_tick(
+    deployed: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The time-series store was away: that is no fault of the model, so the cycle is not
+    kept as an Error, and it is not lost either."""
+    scheduler = Scheduler(deployed, clock=Clock(LIVE + timedelta(minutes=2, seconds=30)))
+    with monkeypatch.context() as away:
+        for store in (PostgresScores, SeriesScores):
+            away.setattr(store, "add", _not_reached)
+        with pytest.raises(TimeSeriesError):
+            scheduler.tick()
+    assert _scores(deployed) == []
+    (result,) = scheduler.tick()
+    assert (result.status, result.written) == (RuntimeStatus.RUNNING, True)
+    assert [ts for ts, _, _ in _scores(deployed)] == [LIVE + timedelta(minutes=2)]
+
+
+def _not_reached(*_: object) -> bool:
+    raise TimeSeriesError("IoTDB cannot be reached")
 
 
 def test_only_one_scheduler_leads(deployed: Database) -> None:
@@ -307,12 +336,10 @@ def test_sensor_outputs_keep_the_data_quality_state(deployed: Database) -> None:
     scheduler.clock = Clock(LIVE + timedelta(hours=3, seconds=30))  # data stopped at 1 h
     result = scheduler.tick()[0]
     assert result.status is RuntimeStatus.INSUFFICIENT_DATA
-    with deployed.session() as s:
-        rows = s.execute(
-            text("SELECT ts, dq_status, dq_rule, used FROM sensor_output ORDER BY ts, tag_id")
-        ).all()
-    running = {(st, rule, used) for ts, st, rule, used in rows if ts == LIVE + timedelta(minutes=2)}
-    stopped = {(st, rule, used) for ts, st, rule, used in rows if ts == result.ts}
+    states = {
+        r.ts: {(o.dq_status, o.dq_rule, o.used) for o in r.outputs} for r in stored_scores(deployed)
+    }
+    running, stopped = states[LIVE + timedelta(minutes=2)], states[result.ts]
     assert running == {("Good", "none", True)}
     assert stopped == {("Failure", "stale", False)}
 

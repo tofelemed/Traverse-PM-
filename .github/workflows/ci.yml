@@ -69,10 +69,10 @@ jobs:
         run: make audit
 
   iotdb:
-    # ADR-0001: the same tests with the samples in Apache IoTDB, in the version in production.
+    # ADR-0001: the same tests with the time series in Apache IoTDB, in the version in production.
     name: Backend tests with IoTDB
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     services:
       db:
@@ -114,7 +114,7 @@ jobs:
         working-directory: backend
         run: uv sync --frozen
 
-      - name: Every test that stores or reads samples
+      - name: Integration tests
         env:
           PMP_TEST_DATABASE_URL: postgresql+psycopg://pmp:pmp@localhost:5433/pmp
           PMP_TEST_IOTDB_URL: http://localhost:18080

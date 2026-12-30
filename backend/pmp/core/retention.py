@@ -289,7 +289,7 @@ def retention_sizes(
         store = series_of(session)
         if store is not None and t.counted is not None:
             counts = store.query(
-                f"select count({t.counted}) from {store.database}.{t.raw}.* align by device"
+                f"select count({t.counted}) from {store.database}.{t.raw}.** align by device"
             ).columns.get(f"count({t.counted})", [])
             raw_rows = (raw_rows or 0) + sum(int(n) for n in counts)
     return out, database, raw_rows
@@ -384,7 +384,7 @@ def apply_retention(
             return
         for name, kind in ((table.raw, raw), (table.hourly, "hourly")):
             store.execute(
-                f"delete from {store.database}.{name}.*.* "
+                f"delete from {store.database}.{name}.** "
                 f"where time < {store.tick_after(cutoff[kind])}"
             )
         removed.append(f"{table.raw} in the time-series store")

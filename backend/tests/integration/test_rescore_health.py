@@ -8,6 +8,7 @@ within 3 scan intervals (FR-ING-07).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -26,6 +27,7 @@ from pmp.scoring import (
     queue_rescore,
     rescore_period,
 )
+from tests.integration.stored import change_scores, stored_scores
 from tests.integration.test_alerts import _rules, _run, _scheduler
 from tests.integration.test_notifications import (  # noqa: F401  (db and deployed are fixtures)
     Clock,
@@ -73,12 +75,8 @@ def test_a_rescore_replaces_the_versions_outputs_and_nothing_else(plant: Databas
     _rules(plant, AlertRuleSpec(RuleKind.DI, 10, 20, persistence_n=2, persistence_m=2))
     _run(_scheduler(plant), 5)  # live cycles LIVE+1 .. LIVE+5 min, with an alert
     version = _version(plant)
-    with plant.session() as s:
-        live: dict[datetime, float] = dict(
-            s.execute(text("SELECT ts, di FROM score WHERE version_id = :v"), {"v": version}).all()
-        )
-        s.execute(text("UPDATE score SET di = 999 WHERE version_id = :v"), {"v": version})
-        s.execute(text("DELETE FROM sensor_output WHERE version_id = :v"), {"v": version})
+    live = {r.ts: r.di for r in stored_scores(plant)}
+    change_scores(plant, lambda r: replace(r, di=999.0, outputs=()))
     before = _snapshot(plant)
     seen: list[float] = []
 
@@ -92,14 +90,9 @@ def test_a_rescore_replaces_the_versions_outputs_and_nothing_else(plant: Databas
     assert result.end == newest  # never past the latest live cycle
     assert (result.cycles, result.replaced) == (6 * 60 + 5, 4)
     assert seen[-1] == 100
-    with plant.session() as s:
-        scores: dict[datetime, float] = dict(
-            s.execute(text("SELECT ts, di FROM score WHERE version_id = :v"), {"v": version}).all()
-        )
-        outputs = s.execute(
-            text("SELECT count(DISTINCT ts) FROM sensor_output WHERE version_id = :v"),
-            {"v": version},
-        ).scalar_one()
+    stored = stored_scores(plant)
+    scores = {r.ts: r.di for r in stored}
+    outputs = sum(1 for r in stored if r.outputs)
     assert len(scores) == 6 * 60 + 5 + 1
     assert scores[newest] == 999  # the live cycle is left alone
     for minute in range(1, 5):  # the same samples and model give the same DI

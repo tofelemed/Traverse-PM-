@@ -53,6 +53,7 @@ from pmp.modelling import (
 )
 from pmp.registry import import_files, sync_library
 from pmp.scoring import score_models
+from tests.integration.conftest import clear_scores
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -89,7 +90,7 @@ def library(plant: Database) -> Database:
     with plant.session() as s:
         s.execute(text("TRUNCATE failure_mode RESTART IDENTITY CASCADE"))
         s.execute(text("TRUNCATE model RESTART IDENTITY CASCADE"))
-        s.execute(text("TRUNCATE score, sensor_output"))  # version IDs restart: no stale rows
+        clear_scores(s)  # version IDs restart: no stale rows
         import_library(s, ACTOR, LIBRARY)
     return plant
 

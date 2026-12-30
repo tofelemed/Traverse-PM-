@@ -24,7 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath
 from typing import Any
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -74,7 +74,7 @@ from pmp.modelling import (
 )
 from pmp.prognostics import latest_for_alerts, list_forecasts
 from pmp.registry import AssetView, find_asset, get_asset_by_id, get_tags
-from pmp.scoring import cycle_outputs, latest_cycle, score_trend
+from pmp.scoring import cycle_outputs, latest_cycle, outside_envelope_share, score_trend
 
 SNAPSHOT_DAYS = 7
 SNAPSHOT_POINTS = 168  # hourly over 7 days
@@ -386,14 +386,8 @@ def _outside_envelope(
     """The share of the alert's cycles scored outside the model's training envelope; None
     for a detector without one. A high share points to an operating state the model never
     learnt rather than a fault (PHI-001 §15)."""
-    share = session.execute(
-        text(
-            "SELECT avg(CASE WHEN envelope_flag THEN 1.0 ELSE 0.0 END) FROM score "
-            "WHERE version_id = :v AND ts BETWEEN :start AND :end AND envelope_flag IS NOT NULL"
-        ),
-        {"v": version_id, "start": min(start, end), "end": end},
-    ).scalar()
-    return None if share is None else round(float(share), 3)
+    share = outside_envelope_share(session, version_id, min(start, end), end)
+    return None if share is None else round(share, 3)
 
 
 def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> dict[str, Any]:
