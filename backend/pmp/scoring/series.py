@@ -490,6 +490,18 @@ class SeriesScores:
             z,
         )
 
+    def conditions(
+        self, model_id: int, version_id: int, start: datetime, end: datetime
+    ) -> list[tuple[str, str | None, bool | None, float | None]]:
+        """Status, reason, whether outside the envelope, and DI of each cycle in [start, end)."""
+        return [
+            (r["status"], r["reason"], r["envelope"], r["di"])
+            for _, _, r in self._records(
+                f"select status, reason, envelope, di from {self._score(model_id, version_id)} "
+                f"where {self._period(start, end)} align by device"
+            )
+        ]
+
     def latest_cycle(self, version_id: int, at: datetime | None, with_di: bool) -> datetime | None:
         """The newest cycle, at or before `at`, and with a DI if `with_di`."""
         name = f"max_time({'di' if with_di else 'status'})"

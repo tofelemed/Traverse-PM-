@@ -49,7 +49,9 @@ def test_the_scheduler_records_its_duration_and_overruns_show(ops: Database) -> 
         "cycle_overrun": "The last scoring cycle took 45 s, over half of the 60 s cycle."
     }
     assert _kinds(ops, timedelta(minutes=11)) == {
-        "scheduler_silent": "No scoring cycle for 11 min: is the worker running?"
+        "scheduler_silent": "No scoring cycle for 11 min: is the worker running?",
+        # the daily drift check, which the first cycle queued
+        "job_queue": "1 job waiting, the oldest for 11 min: is the worker running?",
     }
 
 
@@ -100,7 +102,7 @@ def test_metrics_in_the_prometheus_text_format(ops: Database) -> None:
     assert 'pmp_ingest_samples_accepted_total{source="gw \\"1\\""} 10' in lines
     assert 'pmp_ingest_samples_rejected_total{source="gw \\"1\\""} 2' in lines
     assert 'pmp_models{status="Running"} 1' in lines
-    assert "pmp_jobs_queued 0" in lines
+    assert "pmp_jobs_queued 1" in lines  # the daily drift check
     assert "pmp_sse_clients 3" in lines
     assert "pmp_backup_last_failed 0" in lines
     assert any(line.startswith("pmp_scoring_cycle_duration_seconds ") for line in lines)

@@ -5,7 +5,8 @@ A request names its action and its target:
 
     limits     review a model's alert limits and training coverage (a false alert)
     retrain    add a condition to a model's training data or operating mode and retrain
-               (a known condition, an alert shelved for an untrained condition, a unit change)
+               (a known condition, an alert shelved for an untrained condition, a unit
+               change, or drift found by the daily check)
     dq_rules   tune a sensor's data-quality rules (a sensor issue)
 
 A model request stays open until a new version of the model is deployed or a model
@@ -36,6 +37,7 @@ class ReviewSource(StrEnum):
     CASE = "case"  # a case closed with an outcome that teaches the models
     ALERT = "alert"  # an alert shelved for an operating condition outside training
     USER = "user"  # asked for by hand
+    DRIFT = "drift"  # the daily check found that the model no longer fits (pmp.scoring.drift)
 
 
 class ReviewAction(StrEnum):

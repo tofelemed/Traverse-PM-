@@ -212,7 +212,12 @@ On **Models**, a **Review requested** label marks a model with open review reque
 **Fewer than 3 sensors** a model made before that minimum. The **Model version** page
 shows the version's definition, validation, scores, history and its **Review requests**:
 what to do (review the limits or retrain), who asked, why (a case outcome, an alert
-shelved for an untrained condition, or a request by hand) and the reason. Deploying a new
+shelved for an untrained condition, the daily drift check, or a request by hand) and the
+reason. The **drift check** looks at the last 7 days of each model in service. It asks for
+retraining when a fifth or more of the running time was at conditions the model was not
+trained on, or when the typical Deviation Index has risen above its validation level without
+an alert. Rule out a slowly developing fault first: a model trained on one learns it as
+normal, which is why nothing is retrained automatically. Deploying a new
 version closes every open request; a model engineer can also close one with a note of what
 was done. Requests to tune a sensor's data-quality rules are on **Data-quality rules**, and
 close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.

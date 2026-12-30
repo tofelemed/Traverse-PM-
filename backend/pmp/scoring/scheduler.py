@@ -44,6 +44,7 @@ from pmp.dataquality import read_sensors
 from pmp.ingestion import SAMPLES, source_graces
 from pmp.modelling import ActiveVersion, LoadedModel, ModelCache, ModelError, list_active_versions
 from pmp.registry import get_tags, list_tags
+from pmp.scoring.drift import queue_drift_check
 from pmp.scoring.runtime import (
     CycleResult,
     last_cycles,
@@ -98,6 +99,7 @@ class Scheduler:
         self._swept: datetime | None = None
         self._retention_queued: datetime | None = None
         self._shadow_queued: datetime | None = None
+        self._drift_looked: datetime | None = None
 
     def tick(self) -> list[CycleResult]:
         """Score every model whose latest due cycle has not been scored yet."""
@@ -111,6 +113,7 @@ class Scheduler:
         self._alert_housekeeping(now, active)
         self._retention(now)
         self._shadow(now)
+        self._drift(now)
 
         graces = self._graces(active)
         due: dict[datetime, list[ActiveVersion]] = defaultdict(list)
@@ -227,6 +230,17 @@ class Scheduler:
                 queue_shadow(session)
         except Exception:
             logger.exception("Queuing the shadow scores failed; trying again next hour")
+
+    def _drift(self, now: datetime) -> None:
+        """The daily check that each model still fits its machine (pmp.scoring.drift)."""
+        if self._drift_looked and now - self._drift_looked < timedelta(hours=1):
+            return
+        self._drift_looked = now
+        try:
+            with self.database.session() as session:
+                queue_drift_check(session, now)
+        except Exception:
+            logger.exception("Queuing the drift check failed; trying again next hour")
 
     def _alert_housekeeping(self, now: datetime, active: list[ActiveVersion]) -> None:
         """Shelving that has run out ends, and alerts follow their model in and out of
