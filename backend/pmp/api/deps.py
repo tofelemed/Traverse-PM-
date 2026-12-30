@@ -23,6 +23,7 @@ from pmp.core import (
     SignInPolicy,
     csrf_matches,
     get_settings,
+    open_database,
     resolve_session,
     user_id_var,
     verify_api_key,
@@ -62,7 +63,7 @@ def settings_of(request: Request) -> Settings:
 def database_of(request: Request) -> Database:
     database: Database | None = getattr(request.app.state, "database", None)
     if database is None:
-        database = Database(settings_of(request).database_url.get_secret_value())
+        database = open_database(settings_of(request))
         request.app.state.database = database
     return database
 

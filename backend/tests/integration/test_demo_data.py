@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
 from pmp.api import create_app
 from pmp.core import Actor, ApiKeyScope, Database, Settings, issue_api_key
 from pmp.demo import PlantSimulator, demo_tags, load_history, replay
 from pmp.ingestion import count_samples
 from pmp.registry import import_files, sync_library
+from tests.integration.stored import stored_samples
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -32,14 +32,7 @@ def demo_db(clean_ingestion: Database) -> Database:
 
 
 def _samples_per_tag(db: Database) -> dict[str, int]:
-    with db.session() as s:
-        rows = s.execute(
-            text(
-                "SELECT t.source_name, count(*) FROM sample s JOIN tag t ON t.id = s.tag_id "
-                "GROUP BY t.source_name"
-            )
-        )
-        return {str(name): int(n) for name, n in rows}
+    return {name: len(rows) for name, rows in stored_samples(db).items()}
 
 
 def test_demo_history_loads_for_every_asset(demo_db: Database, tmp_path: Path) -> None:

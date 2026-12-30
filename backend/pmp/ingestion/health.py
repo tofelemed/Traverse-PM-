@@ -13,15 +13,17 @@ totals, a stale warning and a clock-skew warning; per tag: its newest sample.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Permission, authorize
 from pmp.ingestion.service import IngestSource, read_last_samples_many
-from pmp.registry import list_tags
+from pmp.ingestion.store import store_of
+from pmp.registry import TagView, list_tags
 
 STALE_INTERVALS = 2
 DEFAULT_INTERVAL_S = 60
@@ -70,16 +72,13 @@ def _is_stale(last: datetime | None, interval_s: int, now: datetime) -> bool:
     return last is None or now - last > timedelta(seconds=STALE_INTERVALS * interval_s)
 
 
-def _per_minute(session: Session, now: datetime) -> dict[str, float]:
-    rows = session.execute(
-        text(
-            "SELECT t.source, count(*) FROM sample s JOIN tag t ON t.id = s.tag_id "
-            "WHERE s.ts > :since AND s.ts <= :now GROUP BY t.source"
-        ),
-        {"since": now - THROUGHPUT_WINDOW, "now": now},
-    ).all()
+def _per_minute(session: Session, tags: Sequence[TagView], now: datetime) -> dict[str, float]:
+    counts = store_of(session).counts(now - THROUGHPUT_WINDOW, now)
     minutes = THROUGHPUT_WINDOW.total_seconds() / 60
-    return {source: count / minutes for source, count in rows}
+    rates: dict[str, float] = {}
+    for tag in tags:
+        rates[tag.source] = rates.get(tag.source, 0.0) + counts.get(tag.id, 0) / minutes
+    return rates
 
 
 def source_health(session: Session, now: datetime) -> list[SourceHealth]:
@@ -92,7 +91,7 @@ def source_health(session: Session, now: datetime) -> list[SourceHealth]:
         intervals[tag.source] = min(intervals.get(tag.source, tag.interval_s), tag.interval_s)
         counts[tag.source] = counts.get(tag.source, 0) + 1
     rows = {r.source: r for r in session.scalars(select(IngestSource)).all()}
-    rates = _per_minute(session, now)
+    rates = _per_minute(session, tags, now)
     out = []
     for source in sorted({*rows, *intervals}):
         row = rows.get(source)

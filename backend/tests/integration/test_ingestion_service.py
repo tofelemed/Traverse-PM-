@@ -6,7 +6,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import text
 
 from pmp.core import Actor, Database
 from pmp.ingestion import (
@@ -29,6 +28,7 @@ from pmp.registry import (
     upsert_asset,
     upsert_tag,
 )
+from tests.integration.stored import quality_and_code
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -139,12 +139,7 @@ def test_bad_samples_are_stored_and_flagged_with_their_code(clean_ingestion: Dat
     ids = register(clean_ingestion, "T1")
     ts = now_of(clean_ingestion)
     ingest(clean_ingestion, [{"tag": "T1", "ts": ts.isoformat(), "v": 5.0, "q": 0x80320000}])
-    with clean_ingestion.session() as s:
-        code = s.execute(
-            text("SELECT quality, quality_code FROM sample WHERE tag_id = :t"),
-            {"t": ids["T1"]},
-        ).one()
-    assert tuple(code) == (2, 0x80320000)
+    assert quality_and_code(clean_ingestion, ids["T1"]) == (2, 0x80320000)
 
 
 def test_unmapped_tags_are_listed_and_can_be_promoted(clean_ingestion: Database) -> None:

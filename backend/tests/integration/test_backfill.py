@@ -26,6 +26,7 @@ from pmp.ingestion import (
     server_now,
 )
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
+from tests.integration.stored import stored_samples
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -62,8 +63,8 @@ def _long_csv(path: Path, start: datetime, values: list[float]) -> Path:
 
 
 def _values(db: Database) -> list[float]:
-    with db.session() as s:
-        return [r[0] for r in s.execute(text("SELECT value FROM sample ORDER BY ts"))]
+    rows = sorted(r for rows in stored_samples(db).values() for r in rows)
+    return [value for _, value, _ in rows]
 
 
 def test_long_csv_loads_and_counts_reconcile(db: Database, tmp_path: Path) -> None:

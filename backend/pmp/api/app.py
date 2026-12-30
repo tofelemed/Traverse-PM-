@@ -46,7 +46,14 @@ from pmp.api.deps import database_of
 from pmp.api.frontend import mount_frontend
 from pmp.api.problems import ProblemError, problem_response
 from pmp.api.ratelimit import RateLimiter
-from pmp.core import AccessDeniedError, Database, Settings, log_context
+from pmp.core import (
+    AccessDeniedError,
+    Database,
+    Settings,
+    TimeSeriesError,
+    log_context,
+    series_of,
+)
 from pmp.notifications import configure_tuning
 
 DOCS_PATH = "/api/v1/docs"
@@ -237,6 +244,14 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         }.get(state or "", (400, "invalid_value", "The database refused the value"))
         return problem_response(ProblemError(status, code, title, _database_says(error)))
 
+    @app.exception_handler(TimeSeriesError)
+    async def handle_store(_request: Request, error: TimeSeriesError) -> Response:
+        """A gateway keeps the batch and sends it again on 503 (ICD §3)."""
+        logger.error("Time-series store: %s", error)
+        return problem_response(
+            ProblemError(503, "storage_unavailable", "The time-series store is not available")
+        )
+
     @app.exception_handler(Exception)
     async def handle_unexpected(_request: Request, error: Exception) -> Response:
         logger.exception("Unhandled error", exc_info=error)
@@ -253,13 +268,16 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         """Returns OK while the process is serving requests. Does not touch the database."""
         return {"status": "ok"}
 
-    @app.get("/readyz", tags=["operations"], summary="Readiness check (database reachable)")
+    @app.get("/readyz", tags=["operations"], summary="Readiness check (storage reachable)")
     def readyz(request: Request) -> dict[str, str]:
         try:
             with database_of(request).session() as session:
                 session.execute(text("SELECT 1"))
+                store = series_of(session)
+                if store is not None:
+                    store.query("show version")
         except Exception:
-            raise ProblemError(503, "not_ready", "Database unreachable") from None
+            raise ProblemError(503, "not_ready", "Storage unreachable") from None
         return {"status": "ready"}
 
     app.openapi = lambda: _openapi(app)  # type: ignore[method-assign]

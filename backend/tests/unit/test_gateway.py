@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 from sqlalchemy.exc import OperationalError
 
-from pmp.core import Database, Settings
+from pmp.core import Database, Settings, TimeSeriesError
 from pmp.ingestion import mqtt as module
 from pmp.ingestion.gateway import Point, Refusal, parse_point
 from pmp.ingestion.mqtt import BrokerConfig, MessageFormat, Subscriber, broker_config
@@ -134,8 +134,15 @@ def _messages(*mids: int) -> list[Any]:
     return [SimpleNamespace(topic=f"t{m}", payload=b"", mid=m, qos=1) for m in mids]
 
 
-def test_a_group_waits_for_the_database_before_it_is_acknowledged(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "away",
+    [
+        OperationalError("insert", {}, Exception("server closed the connection")),
+        TimeSeriesError("IoTDB cannot be reached"),
+    ],
+)
+def test_a_group_waits_for_the_storage_before_it_is_acknowledged(
+    monkeypatch: pytest.MonkeyPatch, away: Exception
 ) -> None:
     subscriber, client = _subscriber(monkeypatch)
     calls = 0
@@ -145,7 +152,7 @@ def test_a_group_waits_for_the_database_before_it_is_acknowledged(
         calls += 1
         assert client.acked == []
         if calls < 3:
-            raise OperationalError("insert", {}, Exception("server closed the connection"))
+            raise away
         return 2, 0
 
     monkeypatch.setattr(module, "handle_points", store)

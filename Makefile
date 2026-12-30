@@ -12,7 +12,7 @@ TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" aquasec/trivy:0.58.1
 
 .PHONY: check check-unit lint format-check format types contracts test test-unit audit \
-        sync db-up db-down db-reset migrate web worker image sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
+        sync db-up iotdb-up test-iotdb db-down db-reset migrate web worker image sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
         fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
 
 check: lint format-check types contracts test fe-check
@@ -41,6 +41,14 @@ contracts:
 test:
 	$(UV) pytest --cov=pmp --cov-report=
 	$(UV) python tools/coverage_gate.py
+
+# The tests that store or read samples, with the samples in IoTDB (needs `make iotdb-up` and
+# PMP_TEST_IOTDB_URL=http://localhost:18080).
+SAMPLE_TESTS = sample_store ingestion_service ingest_api backfill backfill_api history_import \
+	import_profiles mqtt storage tag_guard scoring_cycle rescore_health dq_service dq_cli \
+	api_reads api_writes demo_data model_lifecycle testdata
+test-iotdb:
+	$(UV) pytest $(SAMPLE_TESTS:%=tests/integration/test_%.py)
 
 test-unit:
 	$(UV) pytest -m "not integration"
@@ -85,6 +93,9 @@ fe-e2e:
 
 db-up:
 	$(COMPOSE) up -d --wait
+
+iotdb-up:
+	$(COMPOSE) --profile iotdb up -d --wait
 
 db-down:
 	$(COMPOSE) down

@@ -79,6 +79,12 @@ from pmp.core.jobs import (
     queue_depth,
     report_progress,
 )
+from pmp.core.jsonhttp import (
+    JsonClient,
+    RemoteError,
+    RemoteNotFoundError,
+    RemoteUnavailableError,
+)
 from pmp.core.logging import configure_logging, log_context, request_id_var, user_id_var
 from pmp.core.migrate import run_migrations
 from pmp.core.opsstate import SCORING_STATE, OpsState, read_state, record_state
@@ -107,6 +113,14 @@ from pmp.core.retention import (
     retention_sizes,
     set_retention,
     set_retention_days,
+)
+from pmp.core.timeseries import (
+    SeriesRows,
+    TimeSeriesError,
+    TimeSeriesStore,
+    open_database,
+    series_of,
+    time_series_store,
 )
 from pmp.core.users import (
     ActiveSession,
@@ -163,6 +177,7 @@ __all__ = [
     "JobRegistry",
     "JobStatus",
     "JobStatusView",
+    "JsonClient",
     "LockKey",
     "LogFormat",
     "NewSession",
@@ -171,6 +186,9 @@ __all__ = [
     "Person",
     "PlantSettingError",
     "Principal",
+    "RemoteError",
+    "RemoteNotFoundError",
+    "RemoteUnavailableError",
     "RetainedFiles",
     "RetainedRecords",
     "RetainedTable",
@@ -179,9 +197,12 @@ __all__ = [
     "RetentionPolicy",
     "Role",
     "RoleAssignment",
+    "SeriesRows",
     "Settings",
     "SignInError",
     "SignInPolicy",
+    "TimeSeriesError",
+    "TimeSeriesStore",
     "UserError",
     "UserView",
     "Worker",
@@ -218,6 +239,7 @@ __all__ = [
     "log_context",
     "months_before",
     "notify",
+    "open_database",
     "plant_time_zone",
     "plant_zone",
     "query_audit",
@@ -238,6 +260,7 @@ __all__ = [
     "run_backup",
     "run_migrations",
     "seconds_until",
+    "series_of",
     "set_active",
     "set_plant_time_zone",
     "set_retention",
@@ -245,6 +268,7 @@ __all__ = [
     "set_roles",
     "sign_in",
     "sign_out",
+    "time_series_store",
     "to_keep",
     "try_advisory_lock",
     "user_id_var",

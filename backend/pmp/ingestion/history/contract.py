@@ -8,13 +8,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 
+from pmp.core import RemoteError, RemoteUnavailableError
 
-class HistoryError(Exception):
-    """The request cannot succeed as it stands: configuration, a refused sign-in, ..."""
-
-
-class HistoryUnavailableError(HistoryError):
-    """The system did not answer; the same request may succeed later."""
+HistoryError = RemoteError  # the request cannot succeed as it stands
+HistoryUnavailableError = RemoteUnavailableError  # no answer; it may succeed later
 
 
 @dataclass(frozen=True)

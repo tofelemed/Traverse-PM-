@@ -53,7 +53,7 @@ over 5 MB). Rate limit: 50 requests per second per key by default
 | 401 / 403 | Key missing, unknown or revoked / key without the `ingest` scope | Check the key. |
 | 413 | Over 10,000 samples or 5 MB | Split the batch. |
 | 429 | Rate limit; `Retry-After` gives the seconds to wait | Wait, then resend. |
-| 503 | Database unavailable | Buffer and resend later (D-3). |
+| 503 | Database or time-series store unavailable | Buffer and resend later (D-3). |
 
 **Rejection reasons** (one sample refused, the rest stored):
 

@@ -26,6 +26,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from pmp.core.access import Permission, authorize
 from pmp.core.audit import Actor, audit_change
 from pmp.core.db import Base, Database
+from pmp.core.timeseries import series_of
 
 logger = logging.getLogger(__name__)
 RETENTION_JOB = "retention"
@@ -40,6 +41,9 @@ class RetainedTable:
 
     raw: str
     hourly: str
+    # Set when the module can keep this series in the time-series store: the two names are
+    # then branches under PMP's database there, and this is a measurement every row has.
+    counted: str | None = None
 
 
 @dataclass(frozen=True)
@@ -282,6 +286,12 @@ def retention_sizes(
                 pass
         if estimate is not None and estimate >= 0:
             raw_rows = (raw_rows or 0) + int(estimate)
+        store = series_of(session)
+        if store is not None and t.counted is not None:
+            counts = store.query(
+                f"select count({t.counted}) from {store.database}.{t.raw}.* align by device"
+            ).columns.get(f"count({t.counted})", [])
+            raw_rows = (raw_rows or 0) + sum(int(n) for n in counts)
     return out, database, raw_rows
 
 
@@ -367,10 +377,24 @@ def apply_retention(
             count += n
             removed.append(f"{name}: {n} rows")
 
+    store = series_of(session)
+
+    def stored(table: RetainedTable, raw: str) -> None:
+        if store is None or table.counted is None:
+            return
+        for name, kind in ((table.raw, raw), (table.hourly, "hourly")):
+            store.execute(
+                f"delete from {store.database}.{name}.*.* "
+                f"where time < {store.tick_after(cutoff[kind])}"
+            )
+        removed.append(f"{table.raw} in the time-series store")
+
     for table in tables:
+        stored(table, "raw")
         series(table.raw, cutoff["raw"], True)
         series(table.hourly, cutoff["hourly"], False)
     for table in scores:
+        stored(table, "scores")
         series(table.raw, cutoff["scores"], True)
         series(table.hourly, cutoff["hourly"], False)
     # Lets the audit log's append-only trigger accept deletes of rows past their minimum.

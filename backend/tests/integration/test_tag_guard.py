@@ -6,7 +6,6 @@ EQ-1 / main is the scoring tests' deployed model; its tags are TAGS on gw-1.
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import text
 
 from pmp.core import Database
 from pmp.modelling import Action, change_status, get_model, list_reviews
@@ -23,6 +22,7 @@ from pmp.registry import (
     upsert_role,
     upsert_tag,
 )
+from tests.integration.stored import forget_samples
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     TAGS,
@@ -39,10 +39,8 @@ def _spec(name: str, asset: str = "EQ-1", unit: str = "count", **alarms: float |
 def _clear_history(db: Database, name: str) -> None:
     """A tag's unit can change only before it has history (data governance G15)."""
     with db.session() as s:
-        s.execute(
-            text("DELETE FROM sample WHERE tag_id = (SELECT id FROM tag WHERE source_name = :n)"),
-            {"n": name},
-        )
+        (tag_id,) = (t.id for t in list_tags(s) if t.source_name == name)
+    forget_samples(db, tag_id)
 
 
 def _other_pump(db: Database) -> None:

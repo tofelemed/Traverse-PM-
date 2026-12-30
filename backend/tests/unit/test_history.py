@@ -24,7 +24,6 @@ from pmp.ingestion import (
     open_source,
 )
 from pmp.ingestion.history import connections as connections_module
-from pmp.ingestion.history import http as http_module
 from pmp.ingestion.history.contract import averages
 from pmp.ingestion.history.iotdb import _quoted
 
@@ -69,7 +68,7 @@ class Server:
 
 @pytest.fixture
 def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
-    monkeypatch.setattr(http_module, "BACK_OFF_S", 0)
+    monkeypatch.setattr("pmp.core.jsonhttp.BACK_OFF_S", 0)
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     monkeypatch.setenv("HISTORY_PW", "s3cret")
     running = Server()

@@ -43,6 +43,26 @@ the separate database in decision 5.
 - TimescaleDB remains in use until the migration is complete and its results match the
   reference data.
 
+## Progress
+
+| Part | Content | State |
+| ---- | ------- | ----- |
+| 1 | Raw samples and their hourly roll-up in IoTDB, chosen with `PMP_IOTDB_URL` | Built |
+| 2 | Scores, sensor outputs and their roll-ups | Open |
+| 3 | Backup of both databases, copying existing data, removal of TimescaleDB | Open |
+
+Part 1 settled these points, each checked on IoTDB 1.3.2:
+
+- **REST service, not the native client.** Both stored 10,000 values in about half a second.
+  The 1.3 client requires SQLAlchemy 1.4, which this application has left behind.
+- **Samples are written before the PostgreSQL commit.** Writing the same tag and time again
+  replaces the value, so a sender that repeats a batch after a failure causes no duplicates.
+- **Time resolution is the server's,** normally one millisecond. Two values of one tag in the
+  same millisecond become one.
+- **The roll-up is calculated by IoTDB on PMP's request,** every five minutes and after
+  each import. Long trends and the history overview can therefore be five minutes behind, and
+  half an hour for samples that arrive more than two hours late.
+
 ## Responsibilities outside this repository
 
 The data pipeline team will address the following, as stated by the product owner:

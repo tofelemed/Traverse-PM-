@@ -352,6 +352,19 @@ uv run pmp retention set --raw-months 24 --aggregate-months 60
 uv run pmp retention run
 ```
 
+### Samples in Apache IoTDB
+
+With `PMP_IOTDB_URL` set, raw samples and their hourly roll-up are kept in Apache IoTDB 1.3
+through its REST service, and everything else stays in PostgreSQL
+([ADR-0001](docs/decisions/0001-storage-and-architecture.md)). Scores and sensor outputs
+follow in the next step; until then they stay in TimescaleDB either way. `pmp migrate`, or
+the web role's start, creates PMP's database. Existing samples are not copied over yet.
+
+```
+make iotdb-up                 # IoTDB 1.3.2 on localhost:18080 (user root, password root)
+PMP_TEST_IOTDB_URL=http://localhost:18080 make test-iotdb
+```
+
 ## Demo plant data (synthetic)
 
 A deterministic simulator of the demo plant (`pmp.demo`) produces realistic 1-minute data
