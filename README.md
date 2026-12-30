@@ -357,7 +357,7 @@ uv run pmp retention run
 With `PMP_IOTDB_URL` set, raw samples, scores, sensor outputs and their hourly roll-ups are kept in
 Apache IoTDB 1.3 through its REST service, and everything else stays in PostgreSQL
 ([ADR-0001](docs/decisions/0001-storage-and-architecture.md)). `pmp migrate`, or the web
-role's start, creates PMP's database. Existing time series are not copied over yet.
+role's start, creates PMP's database. Time series already in TimescaleDB are not copied over.
 
 ```
 make iotdb-up                 # IoTDB 1.3.2 on localhost:18080 (user root, password root)
@@ -487,7 +487,7 @@ reverse proxy (`make up`, then https://localhost).
 ## Running the full stack in containers
 
 One image runs every role (`pmp web`, `pmp worker`, `pmp backup`) behind a Caddy reverse
-proxy with TLS. To run proxy, database, web, worker and the nightly backup together:
+proxy with TLS. To run proxy, databases, web, worker and the nightly backup together:
 
 ```
 cp deploy/.env.example deploy/.env   # once; change every change-me
@@ -523,7 +523,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 lint, format check, type check, import contracts, unit and integration tests against a
 TimescaleDB service container, the 80% coverage gate on the analytics modules, a
 dependency audit (`make audit`), then builds the image, starts the stack and smoke-tests it
-through the proxy (`/healthz`, a deep link, the 5 MB batch limit, one backup), writes the
+through the proxy (`/healthz`, a deep link, the 5 MB batch limit, one backup and its restore), writes the
 image's SBOM and fails on a critical vulnerability that has a fix (both kept as the
 `image-reports` artifact).
 

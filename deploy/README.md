@@ -1,8 +1,10 @@
 # Deployment
 
 The production stack (ARC §10, plan 9.1): `compose.yaml` runs the Caddy reverse proxy, the
-web and worker roles and the nightly backup from one image (`Dockerfile`), with TimescaleDB.
-`compose.dev.yaml` is the development database and mail catcher only (`make db-up`).
+web and worker roles and the nightly backup from one image (`Dockerfile`), with PostgreSQL for
+the application and Apache IoTDB for time series
+([ADR-0001](../docs/decisions/0001-storage-and-architecture.md)). `compose.dev.yaml` is the
+development databases and mail catcher only (`make db-up`).
 
 | Service  | What it does                                                                   |
 | -------- | ------------------------------------------------------------------------------ |
@@ -10,7 +12,8 @@ web and worker roles and the nightly backup from one image (`Dockerfile`), with 
 | `web`    | `pmp web`: API, live events and the front end; runs migrations on start-up     |
 | `worker` | `pmp worker`: scoring scheduler, jobs (training, imports, re-scores), e-mails   |
 | `db`     | TimescaleDB (PostgreSQL 16), volume `pgdata`                                   |
-| `backup` | `pmp backup --at 02:30`: nightly database dump and artefact archive, volume `backups` |
+| `iotdb`  | Apache IoTDB 1.3.2, reached only on the stack's network, volume `iotdb`. Runs while `COMPOSE_PROFILES=iotdb` is set |
+| `backup` | `pmp backup --at 02:30`: nightly copy of both databases and the artefacts, volume `backups` |
 
 ## Install
 
@@ -21,6 +24,7 @@ PoC fleet (ARC §6).
    ```
    cp deploy/.env.example deploy/.env
    openssl rand -hex 32   # once for POSTGRES_PASSWORD, once for PMP_SECRET_KEY
+   openssl rand -hex 16   # for PMP_IOTDB_PASSWORD (IoTDB takes 32 characters at most)
    ```
 2. Address and certificate. `PMP_HOSTNAME` is the name users and the gateway use, and
    `PMP_PUBLIC_URL` is `https://` and that name (links in e-mails). For a trial, leave
@@ -28,19 +32,23 @@ PoC fleet (ARC §6).
    put the corporate-CA certificate and key in `deploy/certs/` as `pmp.crt` and `pmp.key`
    and set `PMP_TLS=/certs/pmp.crt /certs/pmp.key`.
 3. Sizing: `PMP_WEB_WORKERS` is 2 per vCPU, at most 8; `PMP_DB_SHARED_BUFFERS` a quarter
-   of the memory.
+   of the memory, and `PMP_IOTDB_MEMORY` another quarter.
 4. Notifications: set the `PMP_SMTP_*` lines for the plant's relay (587 with STARTTLS).
-5. Start, then create the first administrator:
+5. Time series: `.env.example` starts the stack's own IoTDB. To use a server the plant already
+   has, follow the comments there. Its version must be 1.3 (tested with 1.3.2).
+6. Start, then create the first administrator:
    ```
    make up
    docker compose -f deploy/compose.yaml exec -it web pmp user create admin --name "Plant admin" --role administrator
    ```
-6. Check: `https://<hostname>/healthz` answers `ok`; sign in; issue the gateway's `ingest`
+7. Check: `https://<hostname>/healthz` answers `ok`; sign in; issue the gateway's `ingest`
    API key under Administration → API keys.
 
 The database password is set only when the `pgdata` volume is first created. A volume
 left from an earlier stack keeps its old password: set `POSTGRES_PASSWORD` to that one,
 or, on a test machine only, start clean with `make down` and `docker volume rm pmp_pgdata`.
+The same holds for `PMP_IOTDB_PASSWORD` and the volume `pmp_iotdb`; the `iotdb` log then says
+"Cannot sign in as root".
 
 ## Monitoring (ARC §10.3)
 
@@ -68,7 +76,8 @@ of them; only `pmp_sse_clients` differs between processes.
 
 Every day at `PMP_BACKUP_AT` (UTC) the `backup` service writes into the `backups` volume a
 database dump (`pmp-<time>.dump`, pg_dump custom format) and the model artefacts
-(`pmp-<time>-artefacts.tar.gz`), then keeps the newest copy of each of the last 14 days and
+(`pmp-<time>-artefacts.tar.gz`) and the list of the time series
+(`pmp-<time>-series.json`), then keeps the newest copy of each of the last 14 days and
 of each of the last 8 weeks. Every run is recorded (`backup_run`); a failed one is retried
 the next night. Copy the volume off the host as the plant's backup policy requires:
 
@@ -77,20 +86,35 @@ docker compose -f deploy/compose.yaml run --rm --no-deps backup backup     # one
 docker run --rm -v pmp_backups:/b -v "$PWD":/out alpine cp -r /b /out/pmp-backups
 ```
 
+The time series themselves are Parquet files under `series/`, one for each day of samples,
+scores and sensor outputs and each 30 days of an hourly average. A backup writes only the
+days that changed since the last one, and several lists name the same file, so **always copy
+the whole volume, never single files**. The first backup of a long history takes far longer
+than the nightly ones. IoTDB keeps running throughout, and only PMP's own database on that
+server is copied.
+
 ## Restore into an empty database
 
-`pmp restore` refuses a database that has tables, so a running system is never overwritten.
+`pmp restore` refuses a database that has tables or time series, so a running system is never
+overwritten.
 
 ```
 docker compose -f deploy/compose.yaml stop web worker backup
 docker compose -f deploy/compose.yaml exec db dropdb -U pmp pmp
 docker compose -f deploy/compose.yaml exec db createdb -U pmp pmp
+docker compose -f deploy/compose.yaml exec iotdb bash -c \
+    'start-cli.sh -h 127.0.0.1 -u root -pw "$PMP_IOTDB_PASSWORD" -e "delete database root.pmp"'
 docker compose -f deploy/compose.yaml run --rm --no-deps backup \
     restore /data/backups/pmp-20261030T023000Z.dump
 docker compose -f deploy/compose.yaml up -d --wait
 ```
 
-The artefact archive next to the dump is unpacked too. The web role then applies any
+The artefact archive next to the dump is unpacked and its time series are loaded too, the
+newest first. If that stops part way, delete the database in IoTDB as above and run
+`restore-series /data/backups/pmp-<time>-series.json` in place of `restore`. Allow time for
+a long history: about 115,000 rows a second were loaded on a development machine, which is two
+minutes for each stored day of 5,000 scored tags at one minute. Four hours (the RTO) then
+cover about four months of such data, or proportionally more with fewer tags. The web role then applies any
 migrations newer than the backup.
 
 ## Upgrade (ARC §10.4)

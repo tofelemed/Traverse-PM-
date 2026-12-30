@@ -2,24 +2,29 @@
 
 `pmp backup` writes, under one time stamp, a pg_dump of the database in custom format and
 a gzip tar of the model artefacts, then keeps the newest copy of each of the last 14 days
-and of each of the last 8 ISO weeks and deletes the rest. Files are written under a
-temporary name and renamed when complete, so a half-written copy never counts. Every run
-is recorded in `backup_run` (its failure is an operational alert, ARC §10.3).
+and of each of the last 8 ISO weeks and deletes the rest. Time series kept in IoTDB are
+copied with them, by the period and only where they changed (`seriesbackup.py`). Files are
+written under a temporary name and renamed when complete, so a half-written copy never
+counts, and one backup runs at a time in a folder. Every run is recorded in `backup_run`
+(its failure is an operational alert, ARC §10.3).
 
 `pmp restore` loads a dump into an empty database (TimescaleDB's pre- and post-restore
-steps when the extension is available) and unpacks the artefacts. It refuses a database
-that already has tables, so a live system is never overwritten by mistake.
+steps when the extension is available), unpacks the artefacts and loads the time series
+that were copied with it. It refuses a database that already has tables or time series, so
+a live system is never overwritten by mistake.
 """
 
 from __future__ import annotations
 
+import fcntl
 import logging
 import os
 import re
 import shutil
 import subprocess
 import tarfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
@@ -29,11 +34,21 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core.db import Base, Database
+from pmp.core.retention import RetainedTable
+from pmp.core.seriesbackup import (
+    SUFFIX,
+    SeriesBackupError,
+    check_copy,
+    collect_unused,
+    load_series,
+    save_series,
+)
+from pmp.core.timeseries import TimeSeriesError, TimeSeriesStore
 
 logger = logging.getLogger(__name__)
 
 STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
-_NAME = re.compile(r"^pmp-(\d{8}T\d{6}Z)(\.dump|-artefacts\.tar\.gz)$")
+_NAME = re.compile(r"^pmp-(\d{8}T\d{6}Z)(\.dump|-artefacts\.tar\.gz|-series\.json)$")
 
 
 class BackupError(Exception):
@@ -59,6 +74,7 @@ class BackupResult:
     name: str  # "pmp-20261030T023000Z"
     dump: Path
     artefacts: Path
+    series: Path | None  # the list of the time series, when they are in IoTDB
     removed: list[str]
 
 
@@ -149,10 +165,50 @@ def run_backup(
     keep_daily: int = 14,
     keep_weekly: int = 8,
     now: datetime | None = None,
+    store: TimeSeriesStore | None = None,
+    tables: Sequence[RetainedTable] = (),
 ) -> BackupResult:
     """One backup (see the module docstring). Raises BackupError on failure, after
     recording it."""
     now = now or datetime.now(UTC)
+    with _only_one(target_dir):
+        return _backup(
+            database,
+            database_url,
+            artefact_dir,
+            target_dir,
+            (keep_daily, keep_weekly),
+            now,
+            store,
+            tables,
+        )
+
+
+@contextmanager
+def _only_one(target_dir: Path) -> Iterator[None]:
+    """A second backup would delete the files the first has not listed yet."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    folder = os.open(target_dir, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise BackupError(f"Another backup into {target_dir} is running") from None
+        yield
+    finally:
+        os.close(folder)  # and with it the lock
+
+
+def _backup(
+    database: Database,
+    database_url: str,
+    artefact_dir: Path,
+    target_dir: Path,
+    keep: tuple[int, int],
+    now: datetime,
+    store: TimeSeriesStore | None,
+    tables: Sequence[RetainedTable],
+) -> BackupResult:
     name = f"pmp-{now.strftime(STAMP_FORMAT)}"
     with database.session() as session:
         row = BackupRunRow(started_at=now, status="running", name=name, removed=0)
@@ -160,7 +216,6 @@ def run_backup(
         session.flush()
         run_id = row.id
     try:
-        target_dir.mkdir(parents=True, exist_ok=True)
         dump = target_dir / f"{name}.dump"
         archive = target_dir / f"{name}-artefacts.tar.gz"
         partial_dump = dump.with_suffix(".dump.partial")
@@ -171,7 +226,11 @@ def run_backup(
             if artefact_dir.exists():
                 tar.add(artefact_dir, arcname="artefacts")
         partial_archive.rename(archive)
-        removed = prune(target_dir, now, keep_daily, keep_weekly)
+        # After the dump: a score without its cycle's status is scored again, a status
+        # without its score would be a hole.
+        series = None if store is None else save_series(store, tables, target_dir, name)
+        removed = prune(target_dir, now, *keep)
+        removed += collect_unused(target_dir)
     except Exception as error:
         for leftover in target_dir.glob(f"{name}*.partial"):
             leftover.unlink()
@@ -192,11 +251,11 @@ def run_backup(
             done.dump_bytes, done.artefact_bytes = dump.stat().st_size, archive.stat().st_size
             done.removed = len(removed)
     logger.info("Backup %s written to %s; %d old files removed", name, target_dir, len(removed))
-    return BackupResult(name, dump, archive, removed)
+    return BackupResult(name, dump, archive, series, removed)
 
 
 def prune(target_dir: Path, now: datetime, daily: int, weekly: int) -> list[str]:
-    """Delete the copies `to_keep` does not keep (both files of a copy go together)."""
+    """Delete the copies `to_keep` does not keep (the files of a copy go together)."""
     files: dict[datetime, list[Path]] = {}
     for path in target_dir.iterdir():
         stamp = stamp_of(path.name)
@@ -271,10 +330,29 @@ def _timescale(database_url: str, statement: str) -> bool:
         probe.dispose()
 
 
+def series_beside(dump: Path) -> Path | None:
+    """The list of the time series copied with this dump, if there is one."""
+    beside = dump.with_name(dump.name.removesuffix(".dump") + SUFFIX)
+    return beside if beside.is_file() else None
+
+
+def restore_series(store: TimeSeriesStore, series: Path) -> int:
+    """Load the time series of a copy; returns the rows loaded."""
+    try:
+        return load_series(store, series)
+    except (SeriesBackupError, TimeSeriesError) as error:
+        raise BackupError(str(error)) from error
+
+
 def restore(
-    database_url: str, dump: Path, artefacts: Path | None, artefact_dir: Path
+    database_url: str,
+    dump: Path,
+    artefacts: Path | None,
+    artefact_dir: Path,
+    store: TimeSeriesStore | None = None,
 ) -> Mapping[str, object]:
-    """Load `dump` into the (empty) database and unpack `artefacts` into `artefact_dir`."""
+    """Load `dump` into the (empty) database and unpack `artefacts` into `artefact_dir`,
+    then load the time series copied with it into `store`."""
     if not dump.is_file():
         raise BackupError(f"No such dump: {dump}")
     if artefacts is not None and not artefacts.is_file():
@@ -284,6 +362,14 @@ def restore(
             "The database is not empty: restore only into a new, empty database "
             "(create one, point PMP_DATABASE_URL at it, then restore)"
         )
+    series = series_beside(dump)
+    if series is not None:  # found out before anything is written
+        if store is None:
+            raise BackupError(f"{series.name} holds time series: set PMP_IOTDB_URL")
+        try:
+            check_copy(store, series)
+        except (SeriesBackupError, TimeSeriesError) as error:
+            raise BackupError(str(error)) from error
     timescale = _timescale(database_url, "SELECT timescaledb_pre_restore()")
     try:
         _run(
@@ -311,4 +397,6 @@ def restore(
                     continue
                 tar.extract(member, artefact_dir, filter="data")
                 unpacked += 1
-    return {"tables": _table_count(database_url), "artefact_files": unpacked}
+    rows = 0 if series is None or store is None else restore_series(store, series)
+    tables = _table_count(database_url)
+    return {"tables": tables, "artefact_files": unpacked, "series_rows": rows}

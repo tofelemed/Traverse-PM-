@@ -173,7 +173,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | NFR-PERF-04 |   | Ingestion sustains 10,000 samples/s through the REST batch endpoint. | Met | plan 1.2, 9.2 |
 | NFR-REL-01 |   | Accepted samples are durable once 202 is returned. Jobs survive process restart. The scheduler resumes without… | Met | plan 0.2, 4.1 |
 | NFR-REL-02 |   | The gateway buffers data during application unavailability and back-fills on reconnection (gateway responsibil… | Client | plan client; Gateway buffering is the gateway owner's; PMP accepts 7 days of late data. |
-| NFR-REL-03 |   | Nightly backup of database and artefacts; documented restore achieves RPO 24 h and RTO 4 h for the PoC. | Met | plan 9.1 |
+| NFR-REL-03 |   | Nightly backup of database and artefacts; documented restore achieves RPO 24 h and RTO 4 h for the PoC. | Met | plan 9.1. The backup includes the time series in IoTDB (ADR-0001) |
 | NFR-SEC-01 |   | TLS 1.2 or higher on all external interfaces. Controls oriented to IEC 62443-3-3 security level 1 (identificat… | Met | plan 9.1 |
 | NFR-SEC-02 |   | No write path to control systems. OT integration is inbound-only for data; results are pulled by, or published… | Met | plan by design, 9.2 review |
 | NFR-SEC-03 |   | Web application meets OWASP ASVS level 1. Dependencies are scanned on every build; no known critical vulnerabi… | Met | plan 0.3, 6.1, 9.1, 9.2 |
