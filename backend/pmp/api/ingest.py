@@ -29,7 +29,7 @@ from pmp.ingestion import (
     MAX_SAMPLES,
     MQTT_TRANSPORT,
     BatchIn,
-    BrokerConfig,
+    broker_config,
     check_broker,
     count_rejections,
     get_transport,
@@ -204,6 +204,7 @@ class SourceHealthOut(BaseModel):
     tags: int
     stale: bool = Field(description="nothing received for more than 2 scan intervals")
     stale_after_s: int
+    topic: str | None = Field(default=None, description="where this source's messages arrive")
     skew_s: float | None = Field(description="receive time minus the newest sample time")
     skewed: bool = Field(description="clock skew above 60 s (ARC T-02)")
 
@@ -257,27 +258,13 @@ class BrokerTestOut(BaseModel):
     message: str
 
 
-def _broker(request: Request) -> BrokerConfig | None:
-    settings = settings_of(request)
-    if not settings.mqtt_url:
-        return None
-    return BrokerConfig(
-        url=settings.mqtt_url,
-        topic_prefix=settings.mqtt_topic_prefix,
-        username=settings.mqtt_username,
-        password=settings.mqtt_password.get_secret_value() if settings.mqtt_password else None,
-        ca_file=settings.mqtt_ca_file,
-        client_id=settings.mqtt_client_id,
-    )
-
-
 @router.get(
     "/health",
     response_model=IngestionHealthOut,
     summary="Ingestion health per source and tag (administrators, FR-ING-07)",
 )
 def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
-    config = _broker(request)
+    config = broker_config(settings_of(request))
     with database_of(request).session() as session:
         now = server_now(session)
         health = ingestion_health(session, user.actor, now)
@@ -303,6 +290,7 @@ def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
             SourceHealthOut(
                 **asdict(s),
                 stale_after_s=int(s.stale_after.total_seconds()),
+                topic=config.topic_of(s.source) if config else None,
             )
             for s in health.sources
         ],
@@ -329,7 +317,7 @@ def get_rejects(request: Request, user: User, limit: int = 100) -> list[RejectOu
 )
 def post_broker_test(request: Request, user: User) -> BrokerTestOut:
     authorize(user.actor, Permission.ADMINISTRATION, what="the broker test")
-    config = _broker(request)
+    config = broker_config(settings_of(request))
     if config is None:
         return BrokerTestOut(ok=False, message="No broker is configured (PMP_MQTT_URL)")
     ok, message = check_broker(config)

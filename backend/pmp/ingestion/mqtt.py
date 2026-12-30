@@ -6,17 +6,24 @@ REST batch, and acknowledged (PUBACK) only after the database commit, so a crash
 the commit makes the broker deliver it again. A message that cannot be read is kept in
 the reject log with its reason and acknowledged; the subscriber never stops on one bad
 message. The connection state is written for the ingestion-health screen.
+
+With the format `traverse` it reads the production OT gateway instead (pmp.ingestion.gateway):
+one value per message, stored in groups because the plant sends hundreds a second.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import queue
 import ssl
 import threading
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -24,14 +31,32 @@ from urllib.parse import urlparse
 from paho.mqtt import client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
 from pydantic import ValidationError
+from sqlalchemy.exc import OperationalError
 
-from pmp.core import Database
-from pmp.ingestion.domain import BatchIn
-from pmp.ingestion.service import ingest_batch, log_rejection, set_transport_state
+from pmp.core import Database, Settings
+from pmp.ingestion.domain import BatchIn, SampleIn
+from pmp.ingestion.gateway import DEFAULT_IGNORED, DEFAULT_TOPICS, Point, Refusal, parse_point
+from pmp.ingestion.service import (
+    ingest_batch,
+    log_rejection,
+    record_unmapped,
+    set_transport_state,
+)
+from pmp.registry import resolve_tag_ids
 
 logger = logging.getLogger(__name__)
 TRANSPORT = "mqtt"
 STATE_EVERY = timedelta(seconds=5)  # the last-message time is written at most this often
+MAX_GROUP = 500  # single-value messages stored in one transaction
+# The broker holds back new messages while too many wait for their acknowledgement (20 by
+# default in Mosquitto), so a group is stored as soon as no further message is at hand.
+GROUP_WAIT_S = 0.005
+RETRY_S = 5.0
+
+
+class MessageFormat(StrEnum):
+    BATCH = "batch"  # pmp/v1/<source>/samples, the JSON of the REST interface
+    TRAVERSE = "traverse"  # OT/<site>/.../<device>/<group>/<item>, one value per message
 
 
 @dataclass(frozen=True)
@@ -42,10 +67,26 @@ class BrokerConfig:
     password: str | None = None
     ca_file: Path | None = None
     client_id: str = "pmp-subscriber"
+    message_format: MessageFormat = MessageFormat.BATCH
+    topics: tuple[str, ...] = DEFAULT_TOPICS  # traverse format only
+    ignored_items: frozenset[str] = DEFAULT_IGNORED  # traverse format only
+
+    @property
+    def filters(self) -> tuple[str, ...]:
+        if self.message_format is MessageFormat.TRAVERSE:
+            return self.topics
+        return (f"{self.topic_prefix.rstrip('/')}/+/samples",)
 
     @property
     def topic(self) -> str:
-        return f"{self.topic_prefix.rstrip('/')}/+/samples"
+        """The subscribed topics, for the screen and the logs."""
+        return ", ".join(self.filters)
+
+    def topic_of(self, source: str) -> str:
+        """Where one source's messages arrive, for the screen."""
+        if self.message_format is MessageFormat.TRAVERSE:
+            return f"OT/{source}/#"
+        return f"{self.topic_prefix.rstrip('/')}/{source}/samples"
 
     @property
     def display_url(self) -> str:
@@ -64,6 +105,27 @@ class BrokerConfig:
     @property
     def host(self) -> str:
         return urlparse(self.url).hostname or "localhost"
+
+
+def broker_config(settings: Settings) -> BrokerConfig | None:
+    """The broker in the settings, or None when no URL is set."""
+    if not settings.mqtt_url:
+        return None
+    return BrokerConfig(
+        url=settings.mqtt_url,
+        topic_prefix=settings.mqtt_topic_prefix,
+        username=settings.mqtt_username,
+        password=settings.mqtt_password.get_secret_value() if settings.mqtt_password else None,
+        ca_file=settings.mqtt_ca_file,
+        client_id=settings.mqtt_client_id,
+        message_format=MessageFormat(settings.mqtt_format),
+        topics=_items(settings.mqtt_topics) or DEFAULT_TOPICS,
+        ignored_items=frozenset(_items(settings.mqtt_ignore_items)),
+    )
+
+
+def _items(text: str) -> tuple[str, ...]:
+    return tuple(part.strip() for part in text.split(",") if part.strip())
 
 
 def source_of(topic: str, prefix: str) -> str | None:
@@ -115,6 +177,56 @@ def handle_message(
     return result.accepted, len(result.rejected)
 
 
+def handle_points(
+    database: Database,
+    config: BrokerConfig,
+    messages: Sequence[tuple[str, bytes]],
+    *,
+    now: datetime,
+    late_window: timedelta,
+) -> tuple[int, int]:
+    """Store single-value messages in one transaction. Returns (accepted, refused).
+
+    A tag that is not registered is counted in the unmapped list, without a reject-log
+    entry: the plant sends every loop continuously, registered or not.
+    """
+    points: dict[str, list[SampleIn]] = {}
+    refusals: list[Refusal] = []
+    for topic, payload in messages:
+        parsed = parse_point(topic, payload, config.ignored_items)
+        if isinstance(parsed, Point):
+            points.setdefault(parsed.source, []).append(parsed.sample)
+        elif isinstance(parsed, Refusal):
+            refusals.append(parsed)
+    accepted, refused = 0, len(refusals)
+    if not points and not refusals:
+        return 0, 0
+    with database.session() as session:
+        for refusal in refusals:
+            log_rejection(
+                session,
+                source=refusal.source,
+                transport=TRANSPORT,
+                reason=refusal.reason,
+                now=now,
+                detail=refusal.detail,
+            )
+        for source, samples in sorted(points.items()):
+            known = resolve_tag_ids(session, source, {s.tag for s in samples})
+            unmapped = Counter(s.tag for s in samples if s.tag not in known)
+            if unmapped:
+                record_unmapped(session, source, unmapped, now)
+                refused += unmapped.total()
+            batch = BatchIn(source=source, samples=[s for s in samples if s.tag in known])
+            if batch.samples:
+                result = ingest_batch(
+                    session, batch, now=now, late_window=late_window, transport=TRANSPORT
+                )
+                accepted += result.accepted
+                refused += len(result.rejected)
+    return accepted, refused
+
+
 class Subscriber:
     """Subscribes and stores until stopped. One instance per process."""
 
@@ -132,6 +244,7 @@ class Subscriber:
         self.clock = clock
         self.stopping = threading.Event()
         self._last_state: datetime | None = None
+        self._waiting: queue.Queue[mqtt.MQTTMessage] = queue.Queue()
         self.client = make_client(config, clean_start=False)
         self.client.manual_ack_set(True)
         self.client.on_connect = self._on_connect
@@ -160,7 +273,7 @@ class Subscriber:
             logger.warning("MQTT connection refused: %s", reason)
             self._state(False, f"Connection refused: {reason}")
             return
-        client.subscribe(self.config.topic, qos=1)
+        client.subscribe([(topic, 1) for topic in self.config.filters])
         logger.info("Subscribed to %s on %s", self.config.topic, self.config.display_url)
         self._state(True)
 
@@ -170,6 +283,9 @@ class Subscriber:
         self._state(False, None if self.stopping.is_set() else f"Connection lost: {reason}")
 
     def _on_message(self, client: mqtt.Client, _u: Any, message: mqtt.MQTTMessage) -> None:
+        if self.config.message_format is MessageFormat.TRAVERSE:
+            self._waiting.put(message)  # stored and acknowledged by _store_groups
+            return
         now = self.clock()
         try:
             handle_message(
@@ -185,9 +301,77 @@ class Subscriber:
             logger.exception("Could not store an MQTT message on %s", message.topic)
             return
         client.ack(message.mid, message.qos)  # PUBACK only after the commit
+        self._note_message(now)
+
+    def _note_message(self, now: datetime) -> None:
         if self._last_state is None or now - self._last_state >= STATE_EVERY:
             self._last_state = now
             self._state(True, message=True)
+
+    def _next_group(self) -> list[mqtt.MQTTMessage]:
+        """The messages at hand, up to MAX_GROUP; empty when none arrives for a while."""
+        group: list[mqtt.MQTTMessage] = []
+        with contextlib.suppress(queue.Empty):
+            group.append(self._waiting.get(timeout=0.5))
+            while len(group) < MAX_GROUP:
+                group.append(self._waiting.get(timeout=GROUP_WAIT_S))
+        return group
+
+    def _store_groups(self) -> None:
+        while not self.stopping.is_set():
+            group = self._next_group()
+            if group:
+                self._store(group)
+
+    def _store(self, group: list[mqtt.MQTTMessage]) -> None:
+        """Store and acknowledge a group. While the database is away the group is tried
+        again; a message that fails for another reason is refused on its own, so one bad
+        message cannot hold up the plant's data."""
+        while not self.stopping.is_set():
+            now = self.clock()
+            try:
+                handle_points(
+                    self.database,
+                    self.config,
+                    [(m.topic, bytes(m.payload)) for m in group],
+                    now=now,
+                    late_window=self.late_window,
+                )
+            except OperationalError:
+                logger.exception("Database not available; %d messages wait", len(group))
+                self.stopping.wait(RETRY_S)
+                continue
+            except Exception as error:
+                if len(group) > 1:
+                    for message in group:
+                        self._store([message])
+                    return
+                logger.exception("Could not store an MQTT message on %s", group[0].topic)
+                if not self._refuse(group[0], now, error):
+                    self.stopping.wait(RETRY_S)
+                    continue
+            for message in group:
+                self.client.ack(message.mid, message.qos)
+            self._note_message(now)
+            return
+
+    def _refuse(self, message: mqtt.MQTTMessage, now: datetime, error: Exception) -> bool:
+        """Log a message that cannot be stored; False when the log cannot be written, so the
+        message is not acknowledged and nothing is lost without a trace."""
+        try:
+            with self.database.session() as session:
+                log_rejection(
+                    session,
+                    source=message.topic[:100],
+                    transport=TRANSPORT,
+                    reason="not_stored",
+                    now=now,
+                    detail=f"{message.topic[:200]}: {type(error).__name__}",
+                )
+        except Exception:
+            logger.exception("Could not log a refused message on %s", message.topic)
+            return False
+        return True
 
     def run(self) -> None:
         self.client.reconnect_delay_set(min_delay=1, max_delay=60)
@@ -200,7 +384,10 @@ class Subscriber:
                 self._state(False, f"Cannot reach the broker: {error}")
                 self.stopping.wait(10)
         self.client.loop_start()
-        self.stopping.wait()
+        if self.config.message_format is MessageFormat.TRAVERSE:
+            self._store_groups()
+        else:
+            self.stopping.wait()
         self.client.disconnect()
         self.client.loop_stop()
 

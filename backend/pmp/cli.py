@@ -109,11 +109,11 @@ from pmp.ingestion import (
     MAX_GRACE_S,
     BackfillError,
     BackfillOptions,
-    BrokerConfig,
     IngestError,
     Layout,
     OverlapMode,
     Subscriber,
+    broker_config,
     make_backfill_handler,
     run_backfill,
     set_source_grace,
@@ -716,17 +716,6 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
-def broker_config(settings: Settings) -> BrokerConfig:
-    return BrokerConfig(
-        url=settings.mqtt_url or "",
-        topic_prefix=settings.mqtt_topic_prefix,
-        username=settings.mqtt_username,
-        password=settings.mqtt_password.get_secret_value() if settings.mqtt_password else None,
-        ca_file=settings.mqtt_ca_file,
-        client_id=settings.mqtt_client_id,
-    )
-
-
 def _run_worker(settings: Settings) -> None:
     database = Database(settings.database_url.get_secret_value())
     registry = JobRegistry()
@@ -754,10 +743,11 @@ def _run_worker(settings: Settings) -> None:
         logger.info("Notifications are off: no SMTP host (PMP_SMTP_HOST)")
     configure_tuning(settings.notify_per_alert_minutes, settings.plant_timezone)
     subscriber = None
-    if settings.mqtt_url:
+    broker = broker_config(settings)
+    if broker is not None:
         subscriber = Subscriber(
             database,
-            broker_config(settings),
+            broker,
             late_window=timedelta(days=settings.late_data_days),
         )
         threads.append(threading.Thread(target=subscriber.run, name="mqtt", daemon=True))
