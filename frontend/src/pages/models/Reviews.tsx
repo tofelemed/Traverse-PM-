@@ -13,6 +13,7 @@ const SOURCE: Record<ModelReview["source"], string> = {
   case: "Case outcome",
   alert: "Alert shelved: operating condition not in training",
   user: "Asked for by hand",
+  drift: "Daily check: the model no longer fits the equipment",
 };
 
 /** What each request asks for (PHI-001 §13.2). */

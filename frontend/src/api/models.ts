@@ -200,7 +200,7 @@ export interface ModelReview {
   model_name: string | null;
   tag: string | null;
   action: ReviewAction;
-  source: "case" | "alert" | "user";
+  source: "case" | "alert" | "user" | "drift";
   case_id: number | null;
   alert_id: number | null;
   reason: string;

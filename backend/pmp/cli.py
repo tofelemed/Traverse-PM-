@@ -208,6 +208,7 @@ from pmp.registry import (
 )
 from pmp.retained import retention_plan
 from pmp.scoring import (
+    DRIFT_JOB,
     RECOVER_JOB,
     RESCORE_JOB,
     RETAINED_TABLES,
@@ -222,6 +223,7 @@ from pmp.scoring import (
     get_runtime_statuses,
     health_tree,
     latest_due_cycle,
+    make_drift_handler,
     make_rescore_handler,
     make_retention_handler,
     make_shadow_handler,
@@ -897,6 +899,7 @@ def _run_worker(settings: Settings) -> None:
     )
     registry.register(RESCORE_JOB, make_rescore_handler(database))
     registry.register(RECOVER_JOB, make_rescore_handler(database, only_missing=True))
+    registry.register(DRIFT_JOB, make_drift_handler(database))
     registry.register(SHADOW_JOB, make_shadow_handler(database))
     registry.register(
         TRAIN_JOB,

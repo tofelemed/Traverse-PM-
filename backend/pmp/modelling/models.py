@@ -104,7 +104,7 @@ class ModelReview(Base):
     model_id: Mapped[int | None] = mapped_column(ForeignKey("model.id", ondelete="RESTRICT"))
     tag_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"))
     action: Mapped[str] = mapped_column(String(10))  # limits, retrain or dq_rules
-    source: Mapped[str] = mapped_column(String(20))  # case, alert or user
+    source: Mapped[str] = mapped_column(String(20))  # case, alert, user or drift
     case_id: Mapped[int | None] = mapped_column(Integer)
     alert_id: Mapped[int | None] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(Text)

@@ -77,6 +77,7 @@ from pmp.scoring.series import score_store
 from pmp.scoring.store import OutputRecord, ScoreRecord
 
 logger = logging.getLogger(__name__)
+OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -223,7 +224,7 @@ def evaluate(
             low, high = limits_of_duty
             return (
                 RuntimeStatus.NOT_IN_OPERATING_MODE,
-                f"Outside the trained duty: {name} is not within {low:.4g} to {high:.4g}",
+                f"{OUTSIDE_DUTY}: {name} is not within {low:.4g} to {high:.4g}",
                 plain(RuntimeStatus.NOT_IN_OPERATING_MODE),
             )
 

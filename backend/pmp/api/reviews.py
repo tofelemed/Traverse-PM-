@@ -39,9 +39,9 @@ class ReviewOut(BaseModel):
         description="limits: review the alert limits and training coverage; retrain: add the "
         "condition to training and retrain; dq_rules: tune the sensor's data-quality rules"
     )
-    source: Literal["case", "alert", "user"] = Field(
+    source: Literal["case", "alert", "user", "drift"] = Field(
         description="case: a case closed with an outcome; alert: shelved as an operating "
-        "condition outside training; user: asked for by hand"
+        "condition outside training; user: asked for by hand; drift: found by the daily check"
     )
     case_id: int | None
     alert_id: int | None

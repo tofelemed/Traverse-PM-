@@ -9,6 +9,7 @@ what this file exports, never the module's internal files.
 
 from pmp.core import EVENT_CHANNEL
 from pmp.modelling import RANGE_FLOOR, SIGMA_FLOOR, ScaleError, SensorScale, scale_with_floors
+from pmp.scoring.drift import DRIFT_JOB, check_drift, make_drift_handler
 from pmp.scoring.outputs import (
     Band,
     Limits,
@@ -92,6 +93,7 @@ from pmp.scoring.trends import (
 )
 
 __all__ = [
+    "DRIFT_JOB",
     "EVENT_CHANNEL",
     "MAX_PX",
     "MAX_RESCORE_DAYS",
@@ -131,6 +133,7 @@ __all__ = [
     "TrendError",
     "UnusedPeriod",
     "band_for",
+    "check_drift",
     "compute_outputs",
     "cycle_outputs",
     "deployed_references",
@@ -142,6 +145,7 @@ __all__ = [
     "latest_cycle",
     "latest_due_cycle",
     "limits_for",
+    "make_drift_handler",
     "make_rescore_handler",
     "make_retention_handler",
     "make_shadow_handler",

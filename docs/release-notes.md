@@ -25,6 +25,9 @@
 - **Shadow operation**: a validated version that waits to be deployed is scored on live data
   once an hour, apart from the scores in service and without alerts or e-mails. Its page
   shows the alerts its limits would have raised, for the engineer who approves it.
+- **Drift check**: once a day each model in service is compared with its validation. When it
+  no longer fits the equipment, a request to retrain appears on Models with the reason
+  (migration 0036).
 - **Duty sensors** (`params.duty_sensors`, step 3 of the model builder): a cycle is not
   scored while the flow, speed or other duty chosen is outside the range seen in training, so
   an unusual load raises no false alerts. Existing models have none until they are chosen.
