@@ -44,6 +44,7 @@ PASSWORD = "check-the-api-speed"
 
 def _setup(db: Database, end: datetime) -> int:
     with db.session() as s:
+        s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
         s.execute(
             text(
                 "INSERT INTO asset (id, code, name, level, path, criticality) "
@@ -53,7 +54,7 @@ def _setup(db: Database, end: datetime) -> int:
         s.execute(
             text(
                 "INSERT INTO tag (source, source_name, asset_id, description, unit, range_lo, "
-                "range_hi, interval_s) SELECT 'gw', 'K1.T' || i, 1, '', 'u', 0, 100, 60 "
+                "range_hi, interval_s) SELECT 'gw', 'K1.T' || i, 1, '', '°C', 0, 100, 60 "
                 "FROM generate_series(1, :n) i"
             ),
             {"n": SENSORS},
