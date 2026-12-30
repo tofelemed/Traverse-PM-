@@ -96,6 +96,16 @@ CAUSE = {
     MachineFault.IMBALANCE: "Rotor imbalance from deposits: shaft vibration rises",
     MachineFault.OIL_COOLER: "Fouled lube oil cooler: oil and all bearings run warmer",
 }
+FAILURE_MODE = {  # codes of data/demo/library.json
+    MachineFault.BEARING: "de_bearing_wear",
+    MachineFault.CAVITATION: "cavitation",
+    MachineFault.IMPELLER: "impeller_wear",
+    MachineFault.MISALIGNMENT: "misalignment",
+    MachineFault.FOULING: "gas_path_fouling",
+    MachineFault.THRUST: "thrust_bearing_degradation",
+    MachineFault.IMBALANCE: "rotor_imbalance",
+    MachineFault.OIL_COOLER: "lube_oil_cooler_fouling",
+}
 INSTRUMENT_CAUSE = {
     InstrumentFault.DRIFT: "slow drift",
     InstrumentFault.FROZEN: "frozen value",
@@ -509,6 +519,7 @@ def machine_events(fleet: Sequence[Machine], start: datetime, end: datetime) -> 
                 start + d.start * period,
                 start + d.trip * period,
                 CAUSE[d.kind],
+                failure_mode=FAILURE_MODE[d.kind],
             )
         if (f := machine.failing) is not None:
             signal = next(s for s in SIGNALS[machine.kind] if s.role == f.role)

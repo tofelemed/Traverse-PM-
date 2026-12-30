@@ -99,7 +99,7 @@ def test_the_library_versions_only_real_changes_and_keeps_history(library: Datab
     with library.session() as s:
         before = int(s.scalar(select(func.max(AuditLog.id))) or 0)  # ids, not a count
         modes = {m.spec.code: m for m in list_modes(s, "centrifugal_compressor")}
-        assert len(modes) == 4
+        assert len(modes) == 6
         thrust = modes["thrust_bearing_degradation"]
         assert (thrust.version, thrust.spec.iso_code) == (1, "BRD")
         assert len(thrust.spec.tasks) == 4
@@ -122,7 +122,7 @@ def test_the_library_versions_only_real_changes_and_keeps_history(library: Datab
         assert "thrust_bearing_degradation" not in {
             m.spec.code for m in list_modes(s, "centrifugal_compressor")
         }
-        assert len(list_modes(s, "centrifugal_compressor", include_retired=True)) == 4
+        assert len(list_modes(s, "centrifugal_compressor", include_retired=True)) == 6
         actions = s.scalars(
             select(AuditLog.action)
             .where(AuditLog.entity == "failure_mode", AuditLog.id > before)

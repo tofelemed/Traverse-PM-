@@ -28,6 +28,12 @@
 - **Drift check**: once a day each model in service is compared with its validation. When it
   no longer fits the equipment, a request to retrain appears on Models with the reason
   (migration 0036).
+- **Diagnosis ranks by what a failure mode explains** as well as by its score, so a mode that
+  only shares a symptom no longer comes first late in a fault. The demo library has four more
+  modes (impeller wear and misalignment on pumps; gas path fouling and rotor imbalance on
+  compressors) and corrected symptoms; import `data/demo/library.json` to use them.
+  New command: `pmp library backtest`. On 15 simulated faults the right mode came first in
+  about 80 % of the cycles (33 % before) and among the first two in 95 % (53 %).
 - **Time to limit starts from the change** (ISO 13381-1) instead of fitting one curve to the
   whole window, and weighs several growth curves. For known growth curves the 80 % range now
   holds the true time in about 85 % of cases (17 % before); on simulated machines in about

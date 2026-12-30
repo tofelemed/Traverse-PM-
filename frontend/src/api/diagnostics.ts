@@ -56,6 +56,7 @@ export interface ModeMatch {
   mode: FailureMode;
   score: number | null; // 0 to 100: a relative match, not a probability
   insufficient_evidence: boolean;
+  explained: number; // 0 to 1: share of the equipment's deviation the mode accounts for
   evaluated_weight: number;
   total_weight: number;
   symptoms: SymptomMatch[];

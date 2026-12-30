@@ -246,6 +246,10 @@ class TrendPoint(BaseModel):
 class ModeMatchOut(BaseModel):
     mode: ModeOut
     score: float | None = Field(description="0 to 100, a relative match, not a probability")
+    explained: float = Field(
+        description="0 to 1: share of the equipment's deviation the mode's symptoms account "
+        "for; the modes are ordered by score x explained"
+    )
     insufficient_evidence: bool
     evaluated_weight: float
     total_weight: float
@@ -296,6 +300,7 @@ def get_diagnostics(
             ModeMatchOut(
                 mode=_out(d.mode),
                 score=None if d.match.score is None else round(d.match.score, 1),
+                explained=round(d.match.explained, 3),
                 insufficient_evidence=d.match.insufficient,
                 evaluated_weight=d.match.evaluated_weight,
                 total_weight=d.match.total_weight,

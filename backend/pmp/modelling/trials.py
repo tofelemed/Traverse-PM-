@@ -65,7 +65,7 @@ class Trial:
     deployable: DeployableLimits  # after Suggest limits, for the DI and every sensor
     times: pd.DatetimeIndex
     di: Array  # per cycle; NaN: not scored
-    sensor_z: Mapping[str, Array]  # |z| per cycle
+    sensor_z: Mapping[str, Array]  # z per cycle, signed
     nrmse: float  # mean over the sensors, on the hold-out
     following: float
     spillover: float
@@ -143,7 +143,7 @@ def _scores(
         di[scored] = deviation_index(rows, estimates, ranges)
         for name, s in result.sensors.items():
             residual = (rows[name] - estimates[name]).to_numpy(dtype=np.float64)
-            sensor_z[name][scored] = np.abs(residual) / s.scale.sigma
+            sensor_z[name][scored] = residual / s.scale.sigma
     return di, sensor_z
 
 

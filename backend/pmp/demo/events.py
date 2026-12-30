@@ -18,12 +18,14 @@ class Event:
     end: datetime
     description: str
     detectable: bool = True  # by a model of the equipment
+    failure_mode: str = ""  # its code in data/demo/library.json
 
 
 def write_events(events: Iterable[Event], path: Path) -> None:
     with path.open("w", encoding="utf-8", newline="") as out:
         writer = csv.writer(out)
-        writer.writerow(["asset", "start", "end", "description", "detectable"])
+        writer.writerow(["asset", "start", "end", "description", "detectable", "failure_mode"])
         for e in events:
             seen = "yes" if e.detectable else "no"
-            writer.writerow([e.asset, e.start.isoformat(), e.end.isoformat(), e.description, seen])
+            times = [e.start.isoformat(), e.end.isoformat()]
+            writer.writerow([e.asset, *times, e.description, seen, e.failure_mode])

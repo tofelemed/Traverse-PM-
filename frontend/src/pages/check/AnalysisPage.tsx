@@ -862,11 +862,17 @@ function DiagnosisTab({
             })}
             <p className="meta" style={{ margin: "8px 0 12px" }}>
               Score = weighted agreement of the observed residual signature with the mode&apos;s
-              defined symptoms; a relative ranking, not a calibrated probability.
+              defined symptoms, not a calibrated probability. Modes are ordered by the score and by
+              the share of the equipment&apos;s whole deviation that their symptoms explain.
             </p>
             {cur && (
               <>
-                <span className="pt">Symptoms: {cur.mode.name}</span>
+                <span className="pt">Symptoms: {cur.mode.name}</span>{" "}
+                {!cur.insufficient_evidence && (
+                  <span className="meta">
+                    explains {Math.round(cur.explained * 100)} % of the deviation
+                  </span>
+                )}
                 <div className="tw" style={{ marginTop: 8 }}>
                   <table className="tb">
                     <thead>

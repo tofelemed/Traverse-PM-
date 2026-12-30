@@ -139,7 +139,7 @@ def _verdict(
         if sensors:
             raised = alert_raises(trial.di, factor * trial.deployable.di)
             for name, z in trial.sensor_z.items():
-                raised += alert_raises(z, factor * trial.deployable.sensors[name])
+                raised += alert_raises(np.abs(z), factor * trial.deployable.sensors[name])
         else:
             raised = alert_raises(trial.di, factor * trial.limits.di_alert)
         for cycle in sorted(raised):

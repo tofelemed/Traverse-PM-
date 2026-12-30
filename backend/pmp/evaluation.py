@@ -75,6 +75,7 @@ class Event:
     end: datetime  # the failure, trip or work order: the moment an alert must precede
     description: str
     detectable: bool = True
+    failure_mode: str = ""  # its code in the failure-mode library, where known
 
 
 @dataclass(frozen=True)
@@ -138,7 +139,8 @@ class Evaluation:
 
 
 def read_events(path: Path, anchor: datetime) -> list[Event]:
-    """CSV with columns asset, start, end, description and optionally detectable (yes/no).
+    """CSV with columns asset, start, end, description and optionally detectable (yes/no)
+    and failure_mode (its code in the failure-mode library).
     Times are ISO 8601 with a time zone, or relative to `anchor` such as -21d, -10h or 0d."""
     try:
         with path.open(newline="", encoding="utf-8") as handle:
@@ -157,7 +159,12 @@ def read_events(path: Path, anchor: datetime) -> list[Event]:
         detectable = (row.get("detectable") or "yes").strip().lower() not in ("no", "false", "0")
         events.append(
             Event(
-                row["asset"].strip(), start, end, (row.get("description") or "").strip(), detectable
+                row["asset"].strip(),
+                start,
+                end,
+                (row.get("description") or "").strip(),
+                detectable,
+                (row.get("failure_mode") or "").strip(),
             )
         )
     return events
