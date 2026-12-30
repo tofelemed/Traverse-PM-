@@ -49,6 +49,7 @@ import {
 } from "./builderModel";
 import { FalseAlertPanel } from "./FalseAlerts";
 import { sameLimits } from "./modelsModel";
+import { ShadowSummary } from "./Shadow";
 import { ValidationReportTable } from "./ValidationReport";
 import { timeZoneLabel } from "../../app/timeRange";
 
@@ -1659,6 +1660,10 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
                 ? rules.sensors.map((r) => `${r.tag} ${r.warning}/${r.alert}`).join(", ")
                 : "None"}
             </td>
+          </tr>
+          <tr>
+            <th scope="row">Shadow operation</th>
+            <td>{latest.status === "Validated" ? <ShadowSummary version={latest} /> : "—"}</td>
           </tr>
           <tr>
             <th scope="row">In service now</th>

@@ -12,6 +12,7 @@ from pmp.modelling.acceptance import (
     LimitSuggestion,
     RuleCount,
     RuleShape,
+    count_on,
     estimate_false_alerts,
     require_acceptance,
     suggest_limits,
@@ -45,8 +46,10 @@ from pmp.modelling.lifecycle import (
     DeployCheck,
     ModelDeployed,
     ModelStatusChanged,
+    ShadowVersion,
     change_status,
     list_active_versions,
+    list_shadow_versions,
 )
 from pmp.modelling.loading import LoadedModel, ModelCache, load_version
 from pmp.modelling.reviews import (
@@ -150,6 +153,7 @@ __all__ = [
     "SensorChoice",
     "SensorScale",
     "SensorUse",
+    "ShadowVersion",
     "TemplateDraft",
     "TemplateOutcome",
     "TemplateView",
@@ -166,6 +170,7 @@ __all__ = [
     "change_status",
     "check_definition",
     "check_detector",
+    "count_on",
     "definition_from_dict",
     "delete_template",
     "estimate_false_alerts",
@@ -177,6 +182,7 @@ __all__ = [
     "list_active_versions",
     "list_models",
     "list_reviews",
+    "list_shadow_versions",
     "list_templates",
     "load_version",
     "make_training_failure_handler",

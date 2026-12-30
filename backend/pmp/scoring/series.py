@@ -3,7 +3,8 @@
 Under PMP's database, one aligned device per series:
 
 - `score.m<model>.v<version>` and its hourly roll-up `score_1h.m<model>.v<version>`;
-- `sensor_output.v<version>.t<tag>` and `sensor_output_1h.v<version>.t<tag>`.
+- `sensor_output.v<version>.t<tag>` and `sensor_output_1h.v<version>.t<tag>`;
+- the same four with the prefix `shadow_` for a version scored in shadow (pmp.scoring.shadow).
 
 A cycle is written here before the PostgreSQL transaction that holds its alerts and the
 model's runtime status. That status is the record of completion: a cycle counts once it is
@@ -69,18 +70,21 @@ _HOUR_S = 3600
 _QUARTER_S = 900
 
 
-def score_store(session: Session) -> SeriesScores:
-    return SeriesScores(session, series_of(session))
+def score_store(session: Session, *, shadow: bool = False) -> SeriesScores:
+    """The scores of versions in service, or those made in shadow. They are kept apart, so
+    a shadow score never reaches a screen, an alert or a report of the version in service."""
+    return SeriesScores(session, series_of(session), "shadow_" if shadow else "")
 
 
 class SeriesScores:
     """Cycles of one version are added oldest first, by one worker at a time."""
 
-    def __init__(self, session: Session, series: TimeSeriesStore) -> None:
+    def __init__(self, session: Session, series: TimeSeriesStore, prefix: str = "") -> None:
         self.session = session
         self.series = series
-        self.scores = f"{series.database}.score"
-        self.outputs = f"{series.database}.sensor_output"
+        self.prefix = prefix
+        self.scores = f"{series.database}.{prefix}score"
+        self.outputs = f"{series.database}.{prefix}sensor_output"
 
     # -------------------------------------------------------------- writing
 
@@ -231,7 +235,7 @@ class SeriesScores:
             targets = ", ".join(f"{c}_min, {c}_max" for c in columns)
             self.series.query(
                 f"select count({counted}), {values} "
-                f"into {self.series.database}.{name}_1h.${{{level}}}.::(n, {targets}) "
+                f"into {self.series.database}.{self.prefix}{name}_1h.${{{level}}}.::(n, {targets}) "
                 f"from {source} group by ([{low}, {high}), 1h) "
                 f"having count({counted}) > 0 align by device"
             )
@@ -462,6 +466,30 @@ class SeriesScores:
         )
         return [(self.series.moment(t), float(r[f"avg({column})"])) for t, _, r in rows]
 
+    def evaluated(
+        self, model_id: int, version_id: int, tag_ids: Sequence[int]
+    ) -> tuple[list[datetime], list[str], list[float], dict[int, list[float]]]:
+        """Every cycle of a version, oldest first: its time, status and DI, and |z| per
+        tag; NaN where there was nothing an alert rule could judge."""
+        rows = self._records(
+            f"select status, di from {self._score(model_id, version_id)} align by device"
+        )
+        place = {tick: i for i, (tick, _, _) in enumerate(rows)}
+        nan = math.nan
+        z = {t: [nan] * len(rows) for t in tag_ids}
+        for devices in _chunks(self._outputs([version_id], tag_ids, self.outputs), _NAMES):
+            for tick, names, r in self._records(
+                f"select z from {', '.join(devices)} where used = true align by device"
+            ):
+                if tick in place and r["z"] is not None:
+                    z[_id(names[-1])][place[tick]] = abs(r["z"])
+        return (
+            [self.series.moment(tick) for tick, _, _ in rows],
+            [r["status"] for _, _, r in rows],
+            [nan if r["di"] is None else float(r["di"]) for _, _, r in rows],
+            z,
+        )
+
     def latest_cycle(self, version_id: int, at: datetime | None, with_di: bool) -> datetime | None:
         """The newest cycle, at or before `at`, and with a DI if `with_di`."""
         name = f"max_time({'di' if with_di else 'status'})"
@@ -532,13 +560,18 @@ class _Values(dict[str, Any]):
 
 
 def refresh_scores(
-    database: Database, start: datetime, end: datetime, version: tuple[int, int] | None = None
+    database: Database,
+    start: datetime,
+    end: datetime,
+    version: tuple[int, int] | None = None,
+    *,
+    shadow: bool = False,
 ) -> None:
     """Bring the hourly roll-ups up to date for the hours from `start` to `end`: the
     worker's regular update, or after the cycles of `version` (model, version)
     were replaced."""
     with database.session() as session:
-        store = score_store(session)
+        store = score_store(session, shadow=shadow)
         if version is not None:
             store.forget_hours(*version, start, end)
         while start <= end:

@@ -153,10 +153,12 @@ def rescore_period(
     request: RescoreRequest,
     *,
     only_missing: bool = False,
+    shadow: bool = False,
     progress: Callable[..., None] = report_progress,
 ) -> RescoreResult:
     """Replace the version's outputs in [start, end) (see the module docstring), or with
-    `only_missing` add those of the cycles that have none."""
+    `only_missing` add those of the cycles that have none. With `shadow` they are the
+    version's shadow scores (pmp.scoring.shadow)."""
     with database.session() as session:
         try:
             model = ModelCache().get(session, request.version_id)
@@ -172,7 +174,7 @@ def rescore_period(
     while chunk_start < end:
         chunk_end = min(chunk_start + CHUNK, end)
         with database.session() as session:
-            store, records = score_store(session), []
+            store, records = score_store(session, shadow=shadow), []
             wanted = [c for c in cycles if chunk_start <= c < chunk_end]
             passed += len(wanted)
             if only_missing:
@@ -199,10 +201,11 @@ def rescore_period(
         progress(100 * passed / max(len(cycles), 1), cycles=done)
         chunk_start = chunk_end
     if end > request.start:
-        refresh_scores(database, request.start, end, (model.model_id, model.version_id))
+        version = (model.model_id, model.version_id)
+        refresh_scores(database, request.start, end, version, shadow=shadow)
     logger.info(
         "%s version %s from %s to %s: %s cycles",
-        "Added missed cycles of" if only_missing else "Re-scored",
+        "Scored in shadow" if shadow else "Added missed cycles of" if only_missing else "Re-scored",
         model.version_id,
         request.start,
         end,

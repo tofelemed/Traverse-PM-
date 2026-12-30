@@ -166,6 +166,10 @@ come together in one summary. Shelved alerts are not e-mailed.
    noisy rules, just far enough, and lists each change before you apply it. A sensor that
    needs a warning above |z| 5 is fitted poorly by the model; it is named so you can
    improve the model rather than rely on a rule that will rarely fire.
+   Once validated, the version runs **in shadow**: it is scored on live data once an hour,
+   beside the version in service, without alerts or e-mails, for up to 30 days. Its page
+   shows how long it has run, the alerts its limits would have raised and those the version
+   in service raised in the same time. At least 7 days are recommended before approval.
    A **second model engineer approves** a version before it is deployed. In step 6 choose
    **Request approval**; the version and its limits then show **Awaiting approval** on
    **Models**. The second engineer opens the version, reviews its training periods,

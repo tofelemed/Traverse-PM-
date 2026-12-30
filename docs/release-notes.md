@@ -22,6 +22,9 @@
   who built the version, and the audit log keeps the request and the approval. A plant with
   one model engineer sets `PMP_MODEL_APPROVAL=false`; `pmp model deploy` needs the approval
   too, or `--without-approval`, which the audit log records. Models in service stay in service.
+- **Shadow operation**: a validated version that waits to be deployed is scored on live data
+  once an hour, apart from the scores in service and without alerts or e-mails. Its page
+  shows the alerts its limits would have raised, for the engineer who approves it.
 - **Duty sensors** (`params.duty_sensors`, step 3 of the model builder): a cycle is not
   scored while the flow, speed or other duty chosen is outside the range seen in training, so
   an unusual load raises no false alerts. Existing models have none until they are chosen.

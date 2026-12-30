@@ -187,6 +187,7 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
       status = "Deployed";
       return json(route, model());
     }
+    if (path === "/versions/77/shadow") return json(route, null);
     if (path === "/models/500/scores") {
       const now = new Date().toISOString();
       return json(route, {

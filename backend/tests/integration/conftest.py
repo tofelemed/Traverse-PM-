@@ -76,6 +76,7 @@ def clear_scores(session: Session) -> None:
     series = series_of(session)
     for branch in ("score", "score_1h", "sensor_output", "sensor_output_1h"):
         _forget(series, f"{series.database}.{branch}.**")
+        _forget(series, f"{series.database}.shadow_{branch}.**")
 
 
 def _forget(series: TimeSeriesStore, everything: str) -> None:

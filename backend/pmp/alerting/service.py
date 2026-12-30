@@ -161,7 +161,7 @@ def require_di_rule(session: Session, model_id: int, version_id: int) -> None:
         )
 
 
-def _shape(spec: AlertRuleSpec) -> RuleShape:
+def rule_shape(spec: AlertRuleSpec) -> RuleShape:
     return RuleShape(
         warning=spec.warning,
         persistence_n=spec.persistence_n,
@@ -177,7 +177,7 @@ def estimate_rules(
 ) -> FalseAlertEstimate:
     """The false alerts the enabled rules would raise on the version's hold-out, in all
     and per rule (PHI-001 §7.6): what the limits screen shows and the deploy check uses."""
-    return estimate_false_alerts(session, version_id, [_shape(s) for s in specs if s.enabled])
+    return estimate_false_alerts(session, version_id, [rule_shape(s) for s in specs if s.enabled])
 
 
 def suggest_rules(
@@ -186,7 +186,7 @@ def suggest_rules(
     """The rules with their warning limits raised just enough to meet PHI-001 §7.6. An
     alert limit rises with its warning, keeping their ratio, so it stays above it."""
     enabled = [s for s in specs if s.enabled]
-    suggestion = suggest_limits(session, version_id, [_shape(s) for s in enabled])
+    suggestion = suggest_limits(session, version_id, [rule_shape(s) for s in enabled])
     raised = dict(zip((id(s) for s in enabled), suggestion.warnings, strict=True))
     out = []
     for spec in specs:

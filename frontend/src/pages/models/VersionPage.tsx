@@ -20,6 +20,7 @@ import { ApprovalPanel } from "./Approval";
 import { LifecycleActions } from "./LifecycleActions";
 import { canRescore } from "./modelsModel";
 import { RescorePanel } from "./RescorePanel";
+import { ShadowPanel } from "./Shadow";
 import { validationReport } from "./builderModel";
 import { ValidationReportTable } from "./ValidationReport";
 
@@ -135,6 +136,7 @@ export function VersionPage() {
         </p>
       )}
       <div className="version legacy">
+        <ShadowPanel key={`shadow-${version.id}`} model={m} version={version} />
         <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
         {isModelEngineer(me.data) && canRescore(version) && (
           <RescorePanel key={version.id} model={m} version={version} />

@@ -767,6 +767,16 @@ def alerts_raised_since(session: Session, since: datetime) -> dict[int, int]:
     return {int(m): int(n) for m, n in rows}
 
 
+def alerts_raised_between(session: Session, model_id: int, start: datetime, end: datetime) -> int:
+    """How many alerts a model raised in [start, end)."""
+    count = session.scalar(
+        select(func.count())
+        .select_from(Alert)
+        .where(Alert.model_id == model_id, Alert.raised_at >= start, Alert.raised_at < end)
+    )
+    return int(count or 0)
+
+
 def open_alerts_by_model(session: Session) -> dict[int, int]:
     """Open alerts per model, out of service left out (active-alert counts, SCR-01)."""
     rows = session.execute(

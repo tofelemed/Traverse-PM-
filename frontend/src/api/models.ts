@@ -95,6 +95,24 @@ export function requestApproval(
   });
 }
 
+/** How a version did in shadow: scored beside the version in service, without alerts. */
+export interface ShadowReport {
+  start: string;
+  end: string;
+  cycles: number;
+  running: number;
+  days: number; // of scored cycles
+  recommended_days: number;
+  enough: boolean;
+  alerts: FalseAlerts; // what the limits asked for, or the model's, would have raised
+  in_service_alerts: number;
+}
+
+/** Null before the version's first shadow score. */
+export function fetchShadow(versionId: number, signal?: AbortSignal): Promise<ShadowReport | null> {
+  return api<ShadowReport | null>(`/versions/${versionId}/shadow`, { signal });
+}
+
 /** Approve the request made at `requestedAt`: the one that was read. */
 export function approveVersion(
   versionId: number,

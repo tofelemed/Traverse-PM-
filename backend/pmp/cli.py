@@ -211,6 +211,7 @@ from pmp.scoring import (
     RECOVER_JOB,
     RESCORE_JOB,
     RETAINED_TABLES,
+    SHADOW_JOB,
     Band,
     CycleResult,
     NodeHealth,
@@ -223,6 +224,7 @@ from pmp.scoring import (
     latest_due_cycle,
     make_rescore_handler,
     make_retention_handler,
+    make_shadow_handler,
     refresh_scores,
     rescore_period,
     score_models,
@@ -895,6 +897,7 @@ def _run_worker(settings: Settings) -> None:
     )
     registry.register(RESCORE_JOB, make_rescore_handler(database))
     registry.register(RECOVER_JOB, make_rescore_handler(database, only_missing=True))
+    registry.register(SHADOW_JOB, make_shadow_handler(database))
     registry.register(
         TRAIN_JOB,
         make_training_handler(database, Path(settings.artefact_dir)),

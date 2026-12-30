@@ -171,6 +171,23 @@ def estimate_false_alerts(
     return _estimate(holdout, rules, [r.warning for r in rules])
 
 
+def count_on(
+    di: Sequence[float],
+    z: Mapping[int, Sequence[float]],
+    rules: Sequence[RuleShape],
+    days: float,
+) -> FalseAlertEstimate:
+    """The alerts the rules raise on a series other than the hold-out, such as the scores a
+    version made in shadow: DI and |z| per sensor tag id, over `days` of scored cycles."""
+    series = _Holdout(
+        di=np.asarray(di, dtype=np.float64),
+        z={t: np.asarray(v, dtype=np.float64) for t, v in z.items()},
+        weeks=days / 7,
+        days=round(days, 2),
+    )
+    return _estimate(series, rules, [r.warning for r in rules])
+
+
 # Suggest limits: each rule's warning is tried on steps of 5 % above where it starts, up to
 # 20 times it, each step rounded up to three significant figures.
 STEP, CEILING = 1.05, 20.0
