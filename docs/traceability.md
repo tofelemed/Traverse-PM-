@@ -191,7 +191,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 
 | UC | Main scenario | Alternate flows | Notes |
 | -- | ------------- | --------------- | ----- |
-| UC-01 Ingest live data | Met (1.2) | 2a, 2b, 3a, 5a, 5b met; MQTT alternative not built | |
+| UC-01 Ingest live data | Met (1.2) | 2a, 2b, 3a, 5a, 5b met; MQTT alternative built since (FR-ING-02) | |
 | UC-02 Load historical data | Met (1.3, 6.6) | 2a, 3a met | |
 | UC-03 Configure hierarchy and tags | Met (1.1, 6.6) | 1a, 2a met | |
 | UC-04 Configure data-quality rules | Met (2.1, 6.6) | 3a met | |
@@ -247,7 +247,7 @@ ticks, alert bar, forecast cone, synchronised cursor, server-side downsampling):
 Modular monolith with import contracts (0.1, CI), one image with web, worker and backup
 roles (0.3, 9.1), PostgreSQL with TimescaleDB, hypertables, aggregates and retention
 (0.2, 5.4), scoring leader with advisory locks (4.1), events through LISTEN/NOTIFY and SSE
-(5.3), interfaces §7.1–7.2 (1.2, 1.3, 8.7; MQTT not built), REST API §7.3 (5.2), security
+(5.3), interfaces §7.1–7.2 (1.2, 1.3, 8.7; MQTT added since), REST API §7.3 (5.2), security
 §9 with the role matrix (5.1, contract test), deployment, configuration, observability and
 upgrade §10 (9.1). Met, with the deviations listed above.
 

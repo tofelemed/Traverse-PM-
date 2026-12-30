@@ -80,9 +80,14 @@ e-mailed. A clock difference over 60 s between receive time and sample time is f
 
 ## 3. Live samples: MQTT (optional)
 
-Not built in release 0.1.0. ARC §7.1.2 describes it (PMP subscribes to
-`pmp/v1/<source>/samples` on the client's broker, QoS 1, TLS, the same JSON). **To
-confirm** whether it is needed (PRD OI-01); REST is the default.
+Built after release 0.1.0. When `PMP_MQTT_URL` is set, PMP subscribes to
+`pmp/v1/<source>/samples` on the client's broker with QoS 1 and a persistent session. The
+payload is the same JSON batch as REST, and a message is acknowledged only after it is
+stored. Use `mqtts://` for TLS; a plain `mqtt://` broker is shown as not encrypted on
+Ingestion health. `PMP_MQTT_TOPIC_PREFIX` changes the `pmp/v1` prefix.
+
+Other topic layouts and one-value messages, such as the Traverse gateway's
+`OT/<site>/...`, are not accepted yet and need an adapter.
 
 ## 4. History: backfill
 
@@ -123,7 +128,8 @@ raised time and forecast urgency.
 
 ## 6. Open items with the gateway owner
 
-1. Transport: REST only, or MQTT too.
+1. Transport: MQTT is confirmed for live data (30 December 2026,
+   [ADR-0001](decisions/0001-storage-and-architecture.md)). The topic layout is open.
 2. Source names and tag naming: the tag list per source for the registry import.
 3. Quality: OPC UA StatusCodes or the strings.
 4. Mutual TLS at the proxy: needed or not.

@@ -1,0 +1,59 @@
+# ADR-0001: Storage and application architecture
+
+| Item | Value |
+| ---- | ----- |
+| Status | Proposed; awaiting approval by the product owner |
+| Date | 30 December 2026 |
+| Affects | PMP-ARC-001 §6, ingestion, scoring, trends, retention, backup |
+
+## Context
+
+The platform stores samples, scores and sensor outputs in TimescaleDB hypertables. The other
+Traverse applications store time series in Apache IoTDB and application data in PostgreSQL.
+The product owner stated on 30 December 2026 that this platform is to follow the same
+arrangement and that all live data arrives through MQTT. Revision B of PMP-ARC-001 also
+describes a rebuild as eight services with Kafka.
+
+## Decision
+
+| # | Decision | Origin |
+| - | -------- | ------ |
+| 1 | Time series (samples, scores, sensor outputs) are stored in Apache IoTDB. | Product owner |
+| 2 | PostgreSQL holds configuration, models, alerts, cases, users and audit records. | Product owner |
+| 3 | Live data arrives through MQTT. The REST batch interface is retained for other gateways. | Product owner; retention of REST is proposed |
+| 4 | The present Python modular monolith is extended. It is not rebuilt as eight services. | Proposed |
+| 5 | The platform reads the loop data written by CPA and never writes to it. Its own results go to a separate IoTDB database, proposed as `root.<site>.pdm`, with its own retention period. | Proposed |
+| 6 | Raw values are the model inputs. Instrumental and CPA results are context only. | Proposed |
+| 7 | Control valves with their loops, and pumps and compressors, are developed in parallel. | Product owner |
+
+## Reference installation
+
+The CPA repository records IoTDB 1.3.2 (tree model) in production, with loop data at
+`root.<site>.cpm.<loop>.{pv,sp,op,vp,mode}` and 90 days' retention. In that version the
+retention period is set per database and databases cannot be nested, which is the reason for
+the separate database in decision 5.
+
+## Consequences
+
+- Scores and alerts are saved in one PostgreSQL transaction today. A transaction cannot span
+  IoTDB and PostgreSQL, so score writes must be repeatable, and a completion record in
+  PostgreSQL must mark each finished cycle.
+- The TimescaleDB hourly aggregates, compression and retention functions need replacements.
+- Backup and restore must cover two databases.
+- TimescaleDB remains in use until the migration is complete and its results match the
+  reference data.
+
+## Responsibilities outside this repository
+
+The data pipeline team will address the following, as stated by the product owner:
+
+- retention of raw data beyond 90 days, because model training needs 6 to 12 months;
+- unchanged values: the plant gateway publishes on change only, while this platform treats a
+  silent tag as stale. Unchanged values must reach the platform within the stale limit.
+
+## Alternatives considered
+
+- **Retain TimescaleDB:** the least work, but it would leave two time-series databases in the
+  Traverse product family.
+- **Rebuild as eight services with Kafka:** permits independent scaling, but no present
+  capacity limit requires it, and tested functions would have to be written again.
