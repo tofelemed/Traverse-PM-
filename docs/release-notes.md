@@ -1,0 +1,184 @@
+# Release notes
+
+## Unreleased: PHI-001 compliance
+
+Database migrations 0026 to 0033 (run `make migrate`). See the PHI-001 table in
+[traceability.md](traceability.md).
+
+- Tags carry DCS alarm limits; sensor forecasts use them, trend the load-corrected value at
+  the median (or P90) of the model's estimate over training, state the reference, and look
+  30 days ahead.
+- Cases: taking an alert into a case acknowledges it; a case closes only from Monitoring;
+  each outcome opens the matching request (limits, retrain, or a sensor's data-quality
+  rules); a true finding records the DCS alarm and failure times, which feed the library.
+- Models: at least 3 sensors; deployment is blocked above one estimated false alert per
+  model-week; the AAKR bandwidth minimises the mean relative deviation.
+- Registry: alarm limits on screen, API and workbook; re-imports keep values a blank cell
+  leaves out (`-` clears) and list each field change; tags in use by models cannot move and
+  unit changes need confirmation and are refused once a tag has history (register a new tag
+  for a signal in another unit); a single tag can be registered from Tags and mapping before
+  its data arrives; Add equipment is all or nothing; duplicate types and
+  roles are refused on screen.
+- One plant-wide role catalogue: a role means one measurement in one quantity on every
+  type. Units come from a units list grouped by quantity; equipment types carry their ISO
+  14224 class and failure modes their ISO 14224 code, both from a reference list. Run
+  `make migrate` (0027): roles move into the catalogue and the log lists anything to review.
+- Names and codes: asset codes, type codes and tag names are unique regardless of case; a
+  new role or type that looks like an existing one must be confirmed as different; tags
+  name a registered gateway source (Ingestion health, or a `sources` sheet in the registry
+  file). Migration 0028 registers the sources in use and stops if two entries differ only
+  in capitals.
+- The equipment library: equipment types and their sensor roles now ship with PMP and are
+  the same at every site. Nobody adds, edits or deletes them in a running system; a new
+  type or role comes with a PMP release. `make migrate` loads the library and stops,
+  listing them, if the database holds types or roles the library does not. Equipment
+  takes a library type; tags map to its roles. A site may retire a type (no new equipment
+  takes it) or a role (no new tag maps to it). The registry import no longer takes
+  `asset_types`, `roles` or `role_catalogue` sheets, and an equipment pack names a library
+  type rather than creating one. This release's library is a starter set (the demo
+  plant's six types), to be checked against ISO 14224:2016 Annex A. Gateway sources are
+  edited on Ingestion health. Migration 0029 adds retiring a type.
+- History is protected in the database too: deleting a type, an asset or a failure mode
+  can no longer remove failure-mode history, templates, roles or cases with it; alert rules
+  need a persistence of at least 2 cycles; a case's status, priority and outcome are
+  checked. Run `make migrate` (0030); if existing rows break a rule, it lists them and
+  stops without changing anything.
+- Moving work between sites: the library's roles export as CSV for preparing tag files;
+  the failure-mode library exports and imports as one file for every type (Failure modes screen, or
+  `pmp library export` / `pmp library import --preview`). Library imports are now checked
+  first and saved all or nothing, and report each mode as created, updated, unchanged or
+  refused. Models and alerts keep their history in the database too (migration 0031).
+- False alerts: one estimate everywhere. The validation report, the limits screen and the
+  deploy check count the same rules on the same hold-out (before, the report counted the
+  DI rule alone and could show 0 a week for limits the deploy check then refused). The
+  limits screen shows each rule's false alerts as you set them, and **Suggest limits**
+  raises only the noisy rules, just enough to meet PHI-001 §7.6, for you to apply or not.
+  Versions trained from now on report the proposed DI and sensor rules together.
+- Fixed: a registry file that registered a new gateway source failed when imported.
+- Evidence at the moment it was seen (PHI-001 §13.1): a case's snapshot, and diagnosis,
+  come from the last cycle that had usable data, and say when it was; when data has
+  stopped they no longer come back empty. Diagnosis can also be run at an open alert's
+  moment. A case says when most of its alert was outside the operating range the model
+  was trained on (PHI-001 §15).
+- Forecasts: only an alert's own forecast (its DI or most important sensor, or its sensor)
+  sets the alert's urgency; exploring another sensor no longer changes it. A sensor alert
+  opens the forecast on its sensor; a crossing under an hour away reads "under 1 h".
+- Loading is not "no data": the setup overview, historical data and the model builder say
+  they are checking stored data until it has arrived, instead of "No data stored" or
+  "No history". When scoring has stopped (gateways silent, or the scoring service down),
+  Overview and Sensor health say so with when the last cycle was; the Overview shows
+  that time with its date.
+- Fixed: the limits step showed the 15 / 25 % defaults, not the proposed limits, when the
+  engineer left the page while the model trained. Limits already saved are never replaced
+  by a proposal.
+- Fixed: a history file with a frozen (flatlined) sensor stopped the worker, and with it
+  scoring for the whole plant. The worker now survives any error around a job; a job
+  whose result cannot be stored fails at once with the reason; failed jobs show as an
+  operational alert; a check or import waiting to retry shows why on the upload page.
+- History imports warn about historian compression per tag.
+- Times leave the database in UTC whatever the database server's time zone is.
+- Equipment packs carry the type's ISO 14224 class and each role's quantity, and a pack from
+  another equipment-library release is refused; the import preview shows each changed
+  field before and after and what the change reaches at this site.
+- A case action's owner can mark it done without the case being assigned to them.
+- A password set by an administrator (new user, reset) is temporary: the user chooses their
+  own at the next sign-in before anything else. Everyone can change their password from the
+  account menu.
+- Sign-ins of known users, failed and refused ones included, and refused deployments are in
+  the audit trail; the audit filter lists every kind of record the trail holds.
+- A refusal says why: the role does not include the action, it covers another part of the
+  plant, or the case is not assigned to the user.
+- The administrator chooses the plant time zone on screen (System → Plant settings; PDS
+  §3.3). Every screen shows times in it and reads typed times in it, whatever the zone of
+  the viewer's computer; quiet hours and the daily digest follow it.
+- Cases show each linked alert's state now (the snapshot keeps the state at creation), and
+  status changes in the activity log read "from → to", with the reason.
+- Reports export as CSV; a case cycle under an hour shows in minutes. CSV exports keep
+  formula-like text as text.
+- History imports keep what they refused: one reject-log entry per reason and the unknown
+  tag names in the unmapped list, as for live data.
+- A failure mode is checked whole: the ISO code's problem is listed with the others.
+- Long table cells wrap, so pages fit a 1440-pixel screen; example values in empty fields
+  read "For example …"; date fields name the time zone they are read in.
+- Values the database cannot store (too long, out of range) and duplicates are answered
+  with 400 or 409 and the reason, not a server error; user names, display names and
+  e-mail addresses are checked first.
+- Training applies the flatline and spike rules against the training range, as runtime does:
+  steady signals such as pressures at constant load are no longer dropped as flatlined.
+- Large history imports no longer slow down as the table grows: the check for rows that
+  already exist looks each staged row up by its key.
+- The demo history is 430 days and the demo models train on a full year before the
+  hold-out, so every season is covered (PHI-001 §7.2).
+- Independent PHI-001 check, fixed: out-of-envelope flag at runtime; outliers judged within
+  each operating state, so a rare normal state such as turndown stays in training; a required confirmation that the training period was healthy;
+  a Reports screen with the five case-history indicators; Euclidean AAKR distance; x_ref
+  after calibration; forecasts re-run while viewed, 24 h / 3 d / 7 d windows; faulty-value
+  rules always on; persistence of at least two cycles; default sensor |z| rules counted in
+  the deploy estimate; refused REST batches logged; unencrypted brokers flagged.
+
+## PMP 0.1.0 (November 2026)
+
+The first release of the Predictive Maintenance Platform for Lean Automation FZE: PRD
+Release 1 and Release 2. Image `pmp:0.1.0`, database migrations 0001 to 0021.
+
+### What it does
+
+- **Data in:** live samples from the OT gateway over REST (API key, batches up to 10,000
+  samples, late data up to 7 days, OPC UA quality), history imports (CSV, Parquet), an
+  asset and tag registry with asset types and roles, and NE 107 data-quality rules per
+  sensor with manual exclusions. Ingestion health per source and tag, with stale-source and
+  clock-skew warnings.
+- **Models:** normal-behaviour models (AAKR by default, a median baseline) built in a
+  six-step wizard with data cleansing, validation and proposed limits; versions with a
+  lifecycle (deploy, pause, retire), asset-type templates to create many at once, and
+  re-scoring of past periods.
+- **Scoring:** every model every 60 s: Deviation Index, Health, band, per-sensor
+  contributions, operating modes and coverage, with the runtime status always visible.
+- **Alerts:** ISA-18.2 lifecycle with persistence, deadband, escalation, priority from
+  criticality and severity, acknowledge and shelve.
+- **Diagnosis and prognosis:** failure-mode library (ISO 14224 codes) with symptom
+  matching, and time-to-limit forecasts with an urgency.
+- **Work:** cases from alert to closed work with an evidence snapshot, actions,
+  attachments and outcomes; a false alert asks for a model review.
+- **People:** five roles scoped to the hierarchy, audit trail, e-mail notifications with
+  throttling and an hourly summary.
+- **Plant systems:** current health of every model in one call (`/results/health`).
+- **Operations:** Docker images behind a Caddy reverse proxy with TLS, nightly backups with
+  restore, Prometheus metrics, built-in operational alerts, SBOM and vulnerability scan
+  per build, a documented upgrade sequence.
+
+### Measured
+
+On the reference load (100 models, 5,000 tags, 60 s cycle): scoring 13.2 s per cycle,
+ingestion 37,600 samples/s, a new score in the browser within one cycle plus 4 s, a
+30-day trend of 20 sensors in 1.4 s from the API. Measured on a development machine;
+to be confirmed on the client's host. Details in [acceptance.md](acceptance.md).
+
+### Known limitations
+
+- **False alerts on the demo data:** 11.5 per model-week against a proposed 0.5, mostly
+  from per-sensor rules; detection was 5 of 5 faults with a median 2.9 days' warning. To
+  be tuned on the client's event history (AC-04).
+- **Passwords are not checked against breach lists** (ASVS 2.1.7): the host has no
+  internet access. Length and lockout rules apply.
+- **MQTT ingestion is not built**; REST is the transport until the gateway owner asks for
+  MQTT (OI-01).
+- **One scoring leader:** a second worker takes over if the first stops but does not share
+  the scoring.
+- **Missed cycles are not back-filled** automatically after an outage; re-score the period.
+- Accessibility: automated WCAG 2.1 AA checks pass; a screen-reader and zoom review is
+  still to do ([accessibility.md](accessibility.md)).
+
+### Not in this release
+
+Release 3 items: webhooks and the daily digest, single sign-on (OIDC), scheduled
+re-forecasts, case search, similar cases and fault trees, library proposals from closed
+cases, the PCA algorithm, alert KPIs and reports, asset comparison, calculated tags and
+publishing results over MQTT. Release 4 items are out of scope.
+
+### Before going live
+
+- Agree the gateway interface ([gateway-icd.md](gateway-icd.md), section 6).
+- Install on the client's host by [deploy/README.md](../deploy/README.md) (AC-08).
+- Import the registry, build the pilot models (AC-02) and run 7 days of live data (AC-01).
+- Run the evaluation on the client's event history and agree the alert targets (AC-04).

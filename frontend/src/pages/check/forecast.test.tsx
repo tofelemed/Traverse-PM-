@@ -1,0 +1,170 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Alert, ModelDetail, SensorNow } from "../../api/types";
+import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { ForecastTab } from "./AnalysisPage";
+
+const MODEL = { id: 1, in_service: { version: 1 } } as unknown as ModelDetail;
+const SENSOR = {
+  tag_id: 99,
+  source_name: "K101.TI1016.PV",
+  description: "Thrust pad temperature",
+  unit: "°C",
+} as SensorNow;
+const OTHER = { ...SENSOR, tag_id: 98, source_name: "K101.PI1002.PV", unit: "barg" };
+const DI_ALERT = ALERTS[0] as unknown as Alert;
+const SENSOR_ALERT = { ...ALERTS[1], kind: "sensor", tag_id: 99 } as unknown as Alert;
+
+function renderTab(alert: Alert, sensors: SensorNow[] = [SENSOR, OTHER]) {
+  const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 422, body: {} }) });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <ForecastTab model={MODEL} sensors={sensors} alert={alert} last={undefined} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { calls, user: userEvent.setup() };
+}
+
+const sent = (calls: { method: string; path: string; body: unknown }[]) =>
+  calls.find((c) => c.method === "POST" && c.path === "/forecasts")!.body as Record<
+    string,
+    unknown
+  >;
+
+describe("time-to-threshold forecast settings", () => {
+  it("sends a sensor limit with its direction", async () => {
+    const { calls, user } = renderTab(SENSOR_ALERT);
+    await user.selectOptions(screen.getByLabelText("Target"), "99");
+    await user.selectOptions(screen.getByLabelText("Limit type"), "down");
+    await user.type(screen.getByLabelText("Limit (°C)"), "40");
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(sent(calls)).toMatchObject({
+      target: "corrected",
+      tag_id: 99,
+      threshold_kind: "custom",
+      threshold: 40,
+      direction: "down",
+      alert_id: SENSOR_ALERT.id, // the alert is on this sensor
+    });
+  });
+
+  it("stores the most important sensor's forecast with the DI alert (PHI-001 §12)", async () => {
+    const { calls, user } = renderTab(DI_ALERT, [
+      { ...SENSOR, contribution: 0.2 },
+      { ...OTHER, contribution: 0.7 },
+    ]);
+    await user.type(screen.getByLabelText("Limit (barg)"), "12");
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(sent(calls)).toMatchObject({ tag_id: 98, direction: "up", alert_id: DI_ALERT.id });
+  });
+
+  it("keeps an exploratory forecast away from the alert's urgency", async () => {
+    const { calls, user } = renderTab(DI_ALERT, [
+      { ...SENSOR, contribution: 0.7 },
+      { ...OTHER, contribution: 0.2 },
+    ]);
+    await user.selectOptions(screen.getByLabelText("Target"), "98");
+    await user.type(screen.getByLabelText("Limit (barg)"), "12");
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(sent(calls)).toMatchObject({ tag_id: 98, alert_id: null });
+  });
+
+  it("opens on a sensor alert's own sensor", () => {
+    renderTab(SENSOR_ALERT);
+    expect(screen.getByLabelText<HTMLSelectElement>("Target").value).toBe("99");
+  });
+
+  it("opens on the sensor contributing most, else the DI", () => {
+    renderTab(DI_ALERT, [
+      { ...SENSOR, contribution: 0.2 },
+      { ...OTHER, contribution: 0.7 },
+    ]);
+    expect(screen.getByLabelText<HTMLSelectElement>("Target").value).toBe("98");
+  });
+
+  it("takes the tag's alarm limit and the chosen reference load", async () => {
+    const { calls, user } = renderTab(DI_ALERT, [{ ...SENSOR, alarm_hi: 95, contribution: 1 }]);
+    expect(screen.getByLabelText(/Alarm high of the tag: 95/)).toBeChecked();
+    await user.selectOptions(screen.getByLabelText("Reference load"), "p90");
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(sent(calls)).toMatchObject({
+      target: "corrected",
+      tag_id: 99,
+      threshold_kind: "alarm",
+      threshold: null,
+      direction: "up",
+      reference: "p90",
+    });
+  });
+
+  it("stores a DI forecast with the DI alert", async () => {
+    const { calls, user } = renderTab(DI_ALERT);
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(sent(calls)).toMatchObject({
+      target: "di",
+      threshold_kind: "alert",
+      direction: null,
+      alert_id: DI_ALERT.id,
+    });
+  });
+});
+
+describe("a forecast on screen is re-run each scoring cycle (PHI-001 §12.3)", () => {
+  it("asks again with the same settings a cycle later", async () => {
+    const forecast = {
+      id: 5,
+      model_id: 1,
+      target: "di",
+      tag_id: null,
+      tag: null,
+      threshold_kind: "alert",
+      threshold: 25,
+      direction: "up",
+      window_days: 7,
+      at: "2026-10-21T10:00:00Z",
+      fit: { method: null, params: {}, r2: null },
+      points: 0,
+      valid: false,
+      reason: "No trend to threshold",
+      median_h: null,
+      lower_h: null,
+      upper_h: null,
+      crossing_at: null,
+      urgency: "None",
+      summary: "No trend to threshold",
+      reference_basis: null,
+      reference_value: null,
+      series: [],
+      alert_id: null,
+      created_at: "2026-10-21T10:00:00Z",
+      created_by: null,
+    };
+    const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 201, body: forecast }) });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ForecastTab model={MODEL} sensors={[SENSOR]} alert={DI_ALERT} last={undefined} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.selectOptions(screen.getByLabelText("Target"), "di");
+      await user.click(screen.getByRole("button", { name: /run/i }));
+      await vi.waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(60_000);
+      const posts = calls.filter((c) => c.method === "POST");
+      expect(posts).toHaveLength(2);
+      expect(posts[1]!.body).toEqual(posts[0]!.body);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

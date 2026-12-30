@@ -1,0 +1,232 @@
+# Traverse PM user guide
+
+A guide to Traverse PM, the predictive maintenance platform, for the people who use it
+every day. Open it in a browser at the address your administrator gives you and sign in
+with your user name and password. What you can do depends on your role (section 9).
+
+## 1. The idea in one paragraph
+
+Each monitored piece of equipment has a model that learnt its normal behaviour from
+history. Every cycle the platform compares the live sensors with what the model expects.
+The difference becomes the **Deviation Index (DI)**, 0 % when the equipment behaves
+normally, and a **Health** score from 100 down to 0. The **band** sums it up: **Healthy**,
+**Watch** (DI past the warning limit), **Alert** (past the alert limit) or **Unknown** (the
+model cannot judge, for example because data is missing or the machine is stopped). A band
+always has a word and a shape as well as a colour.
+
+## 2. Finding your way
+
+The side bar follows the work, top to bottom:
+
+| Group | Screens |
+| ----- | ------- |
+| Find problems | Overview, Unit view, Equipment, Alerts |
+| Check equipment | Equipment analysis, Sensor health |
+| Act | Cases, Reports |
+| Set up | Setup overview, Plant hierarchy, Equipment types and roles, Equipment register, Tags and mapping, Historical data, Models, Failure modes, Data-quality rules |
+| System | Ingestion health, Notifications, Users and access, Retention, Audit log |
+
+- **Plant scope** (top bar) limits every screen to one site, area or unit.
+- **Search** (top bar) finds equipment by code or name and opens its analysis.
+- Each screen has a **How to read this view** note that explains its figures.
+- Links keep the screen's filters and time window, so a link you send shows the same thing.
+
+## 3. Finding problems
+
+- **Overview** opens first: the fleet figures, **Equipment needing attention** (worst first,
+  with the likely cause), the deviation trend of the selected row and **Recent events**.
+- **Unit view** shows one unit: its health, open alerts and cases, the Deviation Index of
+  each piece of equipment and the open alerts over time.
+- **Equipment** lists every piece of equipment with its band, deviation, criticality, open
+  alerts and coverage; filter by type and criticality.
+- A unit, area or site takes the worst band beneath it and the lowest Health beneath it,
+  so an alert on one pump is never hidden by healthy neighbours.
+
+## 4. Checking equipment (Equipment analysis)
+
+- **Window** (top of the page) sets the period: 1 hour to 90 days, or your own dates. The
+  time zone is shown with it: the plant time zone, which the administrator chooses under
+  **System → Plant settings**. Every time on screen is shown in it, and every time you type
+  is read in it, whatever the time zone of your own computer.
+- The **Deviation Index** and **Health** charts share one cursor and one zoom. Hover (or
+  focus a chart and use the arrow keys) to read every value at a moment; drag across a
+  chart, or use **+** and **−**, to zoom; the strip below shows where the zoom sits in the
+  whole window. Markers above the plot show alerts, cases and model changes; **What
+  happened in this period** lists them in words. Every chart has **View data**.
+- Shading on the charts:
+  - **Grey bands**: periods that were not scored normally (stopped, paused, out of
+    service) or where the machine ran outside the operating states seen in training.
+  - **Hatching** on a sensor chart: periods that sensor was not used in scoring, with the
+    reason.
+  - **Magenta ticks** on the time axis: bad data (a data-quality failure).
+- **Model version shown** picks which version's scores you see: all versions as they
+  scored at the time, or one version only.
+- **Top contributors** are the sensors that drive the deviation; the sensor table gives
+  each sensor's value, prediction, deviation and data quality.
+- **Diagnose** ranks likely failure modes by how well the symptoms match and lists their
+  recommended tasks. The score is a ranking, not a probability.
+- **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
+  sensor that matters most: an alert's own sensor, else the one contributing most to the
+  deviation. A sensor is trended **load-corrected** by default, at a reference load (the
+  median of the model's estimate over training, or its P90 for a high-load view); the
+  result states the reference used. The fit window is 24 hours, 3 days or 7 days, and the
+forecast on screen is re-run every scoring cycle. The limit is the tag's DCS alarm (high for a rising
+  value, low for a falling one) or a value you enter. Forecasts look 30 days ahead; beyond
+  that they read "not reached within 30 d". Run with an alert open, the forecast is stored
+  with that alert, whichever of its model's targets it is on, and sets its urgency
+  (Immediate, High, Medium, Low) from the earliest end of the range.
+- **Request review** asks the model engineers to review the alert limits or retrain the
+  model, with your reason (section 8).
+
+**Sensor health** lists each sensor's data-quality status (NE 107: Good, Failure, Out of
+specification, Maintenance required, Function check) and the rule behind it. Excluding a
+sensor puts it in Function check, out of every model, until the end you set.
+
+## 5. Alerts
+
+- An alert is raised when the DI or a sensor stays past its limit long enough. Its
+  **priority** (P1 highest to P4) comes from the equipment's criticality and the severity.
+- **Acknowledge** says you have seen it, with a comment.
+- **Shelve** silences it for a set time with a reason, for example during known work; it
+  comes back when the time ends. If the alert is an operating condition the model was not
+  trained on, tick the box to ask the model engineers to retrain.
+- Filter by priority, state, severity, equipment, forecast urgency or whether it has a
+  case; save filters you use often.
+- An alert returns to normal by itself when the condition clears; an unacknowledged one
+  stays in the list until it is acknowledged.
+
+## 6. Cases: from alert to recorded outcome
+
+1. **Create case** from an alert, the equipment analysis or a diagnosis. The case keeps a
+   snapshot of the evidence (trend, contributors, diagnosis, forecast) as it was, and
+   acknowledges its alerts.
+2. Assign it, set the priority and due date, and add the likely failure mode.
+3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
+   record what was found and done; attach photos or reports; add the work order number.
+   An action's owner can mark it done even when the case is assigned to someone else.
+4. When the work is done the case is under **Monitoring**; only then can it **Close**,
+   with the outcome. Each outcome asks the model engineers for something:
+   - **True finding**: the confirmed failure mode, and when the DCS alarm and the
+     functional failure came, if they did. These give the early-warning lead time shown
+     in the failure-mode library.
+   - **False alert**: review the model's alert limits and training coverage.
+   - **Known condition**: add the condition to the training data or operating mode, and
+     retrain.
+   - **Sensor issue**: tune the sensor's data-quality rules (choose the sensor).
+
+Maintenance users see and work on the cases assigned to them.
+
+**Reports** shows the indicators of PHI-001 from the case history, for the plant scope
+and a window you choose: false alerts per model-week (aim: at most one), early-warning lead
+time, diagnostic accuracy, case cycle time and avoided events. **Export CSV** saves the
+table with its scope and window.
+
+## 7. E-mail notifications
+
+**My notifications** (user menu, or the bell in the top bar): choose which events e-mail you (alert raised,
+escalated to Alert, case assigned to you, case overdue), the minimum priority and a part of
+the plant. At most one e-mail per alert every 30 minutes and 20 an hour are sent; the rest
+come together in one summary. Shelved alerts are not e-mailed.
+
+## 8. Setting up and models
+
+**Setup overview** walks through the order, each step building on the one before:
+
+1. **Plant hierarchy**: enterprise, site, area, unit and equipment positions (ISA-95).
+2. **Equipment**: add equipment with its type and criticality (A, B, C), or import the
+   register. Each piece of equipment takes a type from the **equipment library**: the
+   types and their sensor roles PMP ships with, classified to ISO 14224 and the same at
+   every site. **Equipment types and roles** and the **Role catalogue** show them; nobody
+   adds, renames or deletes them, and a new one comes with a PMP release. A site can
+   retire a type (no new equipment takes it) or a role (no new tag maps to it); what
+   already uses it is kept. The roles export as CSV for preparing tag files. **Failure
+   modes** exports and imports the whole library as one file; an import is checked first
+   and saved only when no mode is refused.
+3. **Tags**: the plant tags, imported or registered one at a time (**Register a tag** on
+   Tags and mapping), with their DCS alarm limits. A tag that models in service use cannot
+   move to other equipment; changing its unit needs confirming, and those models are asked
+   to retrain. Once a tag has history its unit is fixed: a signal in another unit is
+   registered as a new tag and mapped to the role.
+4. **Tag mapping**: each tag mapped to an equipment role.
+5. **Historical data**: upload history in four steps; it trains the models. Live data
+   then keeps arriving over MQTT (see **Ingestion health**). Files from another system
+   (other column names, a semicolon separator, a decimal comma, local times, its own tag
+   names or other units) are read with an **import profile** (below).
+6. **Models**: build one in the **Model builder** (Asset and sensors, Training period,
+   Cleanse data, Train and validate, Alert limits, Deploy), or apply a template to many
+   pieces of equipment of one type. A model needs at least 3 sensors. Drafts save as you
+   go. Before training you confirm the equipment was healthy in the training periods:
+   anything in training is learnt as normal. Training runs in the background and the
+   validation report proposes limits. Every sensor gets an alert rule at |z| 3 and 5
+   unless you change it; an alert is raised when 3 of the last 5 cycles are past its
+   limit. **Alert limits** counts, as you set them, the false alerts each rule would raise
+   on the validation period (normal operation), and deployment is refused above one a
+   week; a validation period under a week makes that estimate uncertain. On real plant
+   data the proposed limits often raise more than that: **Suggest limits** raises only the
+   noisy rules, just far enough, and lists each change before you apply it. A sensor that
+   needs a warning above |z| 5 is fitted poorly by the model; it is named so you can
+   improve the model rather than rely on a rule that will rarely fire.
+
+**Importing the registry again** updates records by code. A blank optional cell, or an
+optional column left out, keeps what is stored; `-` clears it. The check lists every field
+it would change. **History checks** warn when a tag's values look exported with historian
+compression; export interpolated 1-minute values instead.
+
+**Model templates** build the same model for every piece of equipment of a type. Make one
+on **Equipment types and roles** with **New template**: the roles the models use (required
+or optional), the training and validation periods in days before the day it is applied,
+the operating-mode filters written with roles in braces (`{motor_current} > 90`) and the
+alert limits. Or open a model version that works well and choose **Save as template**: its
+sensors become roles and its periods become relative; anything that cannot be carried over
+is listed. **Apply template** on **Models** then makes and trains the models.
+
+**Import profiles** (on **Historical data**) say how one data source writes its files: the
+columns, separator, decimal mark, time format, the time zone of times written without an
+offset, the file's names for tags (aliases) and the units it records them in. Values are
+converted to the tag's registry unit (°F to °C, psi to bar and so on, or a custom scale and
+offset). Pick the profile in the first step of **Upload history**. When a check finds tag
+names that are not registered, **Add these names** opens the profile with them listed, to
+map each one to its registry tag; the file is then checked again.
+
+**Equipment packs** carry an equipment type to another site: its roles, model templates,
+failure modes and role-level data-quality rules. **Export pack** on **Equipment types and
+roles** saves it as a file; **Import a pack** checks the file, lists every change (new,
+changed, unchanged or refused) and imports it only if nothing is refused. A changed item
+shows each field before and after, and what it reaches here: a role's data-quality rule
+reaches the tags mapped to that role on equipment of the type; a failure mode reaches
+diagnosis on that equipment. A pack from a site on another equipment-library release (a
+different ISO 14224 class, or a role measured in another quantity or unit) is refused.
+
+On **Models**, a **Review requested** label marks a model with open review requests, and
+**Fewer than 3 sensors** a model made before that minimum. The **Model version** page
+shows the version's definition, validation, scores, history and its **Review requests**:
+what to do (review the limits or retrain), who asked, why (a case outcome, an alert
+shelved for an untrained condition, or a request by hand) and the reason. Deploying a new
+version closes every open request; a model engineer can also close one with a note of what
+was done. Requests to tune a sensor's data-quality rules are on **Data-quality rules**, and
+close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
+
+**Failure modes** holds the library of failure modes per equipment type, with their
+symptoms and recommended tasks, and what closed cases have confirmed. **Data-quality
+rules** sets the checks run on every sample before any analytics. The stale, out-of-range
+and spike checks are always on; only their thresholds change. A genuinely constant sensor
+can be kept in scoring despite the flatline rule, with a reason and an end date.
+
+## 9. Roles
+
+| Role | Can |
+| ---- | --- |
+| Viewer | See everything in their part of the plant |
+| Reliability analyst | Also acknowledge and shelve alerts, run forecasts, exclude sensors, request model reviews, create and work on cases |
+| Maintenance | See everything; work on cases assigned to them |
+| Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
+| Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |
+
+Access can be limited to part of the plant. Five failed sign-ins lock an account for 15
+minutes.
+
+## 10. Help
+
+Something looks wrong (equipment stuck on Unknown, an alert that should not be there, a
+sensor reading nonsense): note the equipment, the time and what you expected, and tell
+your model engineer or administrator, or use **Request review** on its analysis.

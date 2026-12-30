@@ -1,0 +1,3 @@
+code,name,description
+gw-site-a-01,Site A OT gateway,Edge gateway for the Site A DCS
+gw-site-b-01,Site B OT gateway,Edge gateway for the Site B DCS

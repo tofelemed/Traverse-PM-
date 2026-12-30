@@ -1,0 +1,337 @@
+{
+  "kind": "pmp.equipment-library",
+  "format": 1,
+  "release": "2026.12-starter",
+  "note": "Equipment types and sensor roles PMP ships with; nobody can add to or change them in a running system (data governance G14). Starter set: the equipment types of the demonstration plant. Each type's ISO 14224 class is from the reference list; the type names are to be checked against ISO 14224:2016 Annex A before release.",
+  "roles": [
+    {
+      "code": "axial_displacement",
+      "name": "Axial displacement",
+      "quantity": "length",
+      "unit": "µm",
+      "description": ""
+    },
+    {
+      "code": "crankcase_temp",
+      "name": "Crankcase oil temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "crosshead_vibration",
+      "name": "Crosshead vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "de_bearing_temp",
+      "name": "Drive-end bearing temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "de_vibration",
+      "name": "Drive-end bearing vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "de_vibration_x",
+      "name": "Drive-end shaft vibration X",
+      "quantity": "length",
+      "unit": "µm",
+      "description": ""
+    },
+    {
+      "code": "de_vibration_y",
+      "name": "Drive-end shaft vibration Y",
+      "quantity": "length",
+      "unit": "µm",
+      "description": ""
+    },
+    {
+      "code": "discharge_pressure",
+      "name": "Discharge pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": ""
+    },
+    {
+      "code": "discharge_temp",
+      "name": "Discharge temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "drum_level",
+      "name": "Steam drum level",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": ""
+    },
+    {
+      "code": "flow",
+      "name": "Flow",
+      "quantity": "volume_flow",
+      "unit": "m³/h",
+      "description": ""
+    },
+    {
+      "code": "frame_vibration",
+      "name": "Frame vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "gas_inlet_temp",
+      "name": "Flue gas inlet temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "gas_outlet_temp",
+      "name": "Flue gas outlet temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "gearbox_vibration",
+      "name": "Gearbox vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "lube_oil_pressure",
+      "name": "Lube oil supply pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": ""
+    },
+    {
+      "code": "lube_oil_supply_temp",
+      "name": "Lube oil supply temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "main_bearing_temp",
+      "name": "Main bearing temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "motor_current",
+      "name": "Motor current",
+      "quantity": "current",
+      "unit": "A",
+      "description": ""
+    },
+    {
+      "code": "nde_bearing_temp",
+      "name": "Non-drive-end bearing temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "nde_vibration",
+      "name": "Non-drive-end bearing vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "nde_vibration_x",
+      "name": "Non-drive-end shaft vibration X",
+      "quantity": "length",
+      "unit": "µm",
+      "description": ""
+    },
+    {
+      "code": "nde_vibration_y",
+      "name": "Non-drive-end shaft vibration Y",
+      "quantity": "length",
+      "unit": "µm",
+      "description": ""
+    },
+    {
+      "code": "rod_drop",
+      "name": "Rod drop",
+      "quantity": "length",
+      "unit": "µm",
+      "description": ""
+    },
+    {
+      "code": "seal_gas_dp",
+      "name": "Seal gas differential pressure",
+      "quantity": "pressure_difference",
+      "unit": "bar",
+      "description": ""
+    },
+    {
+      "code": "speed",
+      "name": "Shaft speed",
+      "quantity": "rotational_speed",
+      "unit": "rpm",
+      "description": ""
+    },
+    {
+      "code": "steam_flow",
+      "name": "Steam flow",
+      "quantity": "mass_flow",
+      "unit": "t/h",
+      "description": ""
+    },
+    {
+      "code": "steam_pressure",
+      "name": "Steam drum pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": ""
+    },
+    {
+      "code": "suction_flow",
+      "name": "Suction flow",
+      "quantity": "standard_volume_flow",
+      "unit": "kNm³/h",
+      "description": ""
+    },
+    {
+      "code": "suction_mass_flow",
+      "name": "Suction mass flow",
+      "quantity": "mass_flow",
+      "unit": "t/h",
+      "description": ""
+    },
+    {
+      "code": "suction_pressure",
+      "name": "Suction pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": ""
+    },
+    {
+      "code": "suction_temp",
+      "name": "Suction temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "thrust_pad_temp",
+      "name": "Thrust pad temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    }
+  ],
+  "types": [
+    {
+      "code": "centrifugal_compressor",
+      "name": "Centrifugal compressor",
+      "description": "Single-shaft centrifugal compressor",
+      "iso_class": "CO",
+      "roles": [
+        "motor_current",
+        "discharge_pressure",
+        "suction_pressure",
+        "suction_temp",
+        "discharge_temp",
+        "suction_flow",
+        "speed",
+        "de_bearing_temp",
+        "nde_bearing_temp",
+        "thrust_pad_temp",
+        "axial_displacement",
+        "de_vibration_x",
+        "de_vibration_y",
+        "nde_vibration_x",
+        "nde_vibration_y",
+        "lube_oil_supply_temp",
+        "lube_oil_pressure",
+        "seal_gas_dp"
+      ]
+    },
+    {
+      "code": "reciprocating_compressor",
+      "name": "Reciprocating compressor",
+      "description": "Crosshead reciprocating compressor",
+      "iso_class": "CO",
+      "roles": [
+        "motor_current",
+        "suction_pressure",
+        "discharge_pressure",
+        "suction_mass_flow",
+        "discharge_temp",
+        "crosshead_vibration",
+        "rod_drop",
+        "main_bearing_temp"
+      ]
+    },
+    {
+      "code": "centrifugal_pump",
+      "name": "Centrifugal pump",
+      "description": "Motor-driven centrifugal pump",
+      "iso_class": "PU",
+      "roles": [
+        "motor_current",
+        "suction_pressure",
+        "discharge_pressure",
+        "flow",
+        "de_bearing_temp",
+        "nde_bearing_temp",
+        "de_vibration",
+        "nde_vibration"
+      ]
+    },
+    {
+      "code": "plunger_pump",
+      "name": "Plunger pump",
+      "description": "High-pressure plunger pump",
+      "iso_class": "PU",
+      "roles": [
+        "motor_current",
+        "suction_pressure",
+        "discharge_pressure",
+        "flow",
+        "crankcase_temp",
+        "frame_vibration"
+      ]
+    },
+    {
+      "code": "waste_heat_boiler",
+      "name": "Waste-heat boiler",
+      "description": "Waste-heat boiler with steam drum",
+      "iso_class": "HB",
+      "roles": [
+        "gas_inlet_temp",
+        "gas_outlet_temp",
+        "steam_pressure",
+        "steam_flow",
+        "drum_level"
+      ]
+    },
+    {
+      "code": "fan",
+      "name": "Fan",
+      "description": "Motor-driven fan with gearbox",
+      "iso_class": "BL",
+      "roles": [
+        "motor_current",
+        "gearbox_vibration",
+        "speed"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+import type { Forecast, Urgency } from "../../api/forecasts";
+import type { Point, TrendData } from "../../components/trendOptions";
+import type { Alert, SensorNow } from "../../api/types";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const STEPS = 60;
+
+export const WINDOW_CHOICES = [1, 3, 7] as const; // PHI-001 §12.2: 7 days, or 24 h and 3 days
+
+/** "18 h", "6.5 d": a median time to threshold. */
+export function medianText(hours: number): string {
+  if (hours < 1) return "now";
+  if (hours < 48) return `${Math.round(hours)} h`;
+  const days = hours / 24;
+  return `${days < 10 ? days.toFixed(1) : Math.round(days)} d`;
+}
+
+/** PHI-001 §12.2: forecasts look 30 days ahead. */
+export const HORIZON_H = 720;
+
+/** "4–9 d", "6–30 h", "18 h to beyond 30 d": an 80 % interval (wireframes 02 and 04). */
+export function intervalText(lower: number, upper: number | null): string {
+  if (upper === null || upper > HORIZON_H)
+    return `${medianText(lower)} to beyond ${medianText(HORIZON_H)}`;
+  if (upper < 1) return "under 1 h";
+  if (upper < 48)
+    return Math.round(lower) === Math.round(upper)
+      ? `about ${Math.round(upper)} h`
+      : `${Math.round(lower)}–${Math.round(upper)} h`;
+  return `${Math.floor(lower / 24)}–${Math.ceil(upper / 24)} d`;
+}
+
+/** The alert list's "Forecast urgency" ("High · 4–9 d"); "—" without a forecast. */
+export function urgencyText(
+  urgency: Urgency | null | undefined,
+  lower: number | null | undefined,
+  upper: number | null | undefined,
+  median?: number | null,
+): string {
+  if (!urgency) return "—";
+  if (urgency === "None") return "None";
+  // a valid trend whose median crossing is beyond the horizon, or never comes
+  if (median == null || median > HORIZON_H || lower == null)
+    return `${urgency} · not reached within ${medianText(HORIZON_H)}`;
+  return `${urgency} · ${intervalText(lower, upper ?? null)}`;
+}
+
+/** The fitted curve at `t` days from the forecast time. */
+export function fitValue(fit: Forecast["fit"], t: number): number {
+  const p = fit.params;
+  if (fit.method === "exponential") return p.c! + p.a! * Math.exp(p.b! * t);
+  return p.a! + p.b! * t;
+}
+
+/** "method: exponential fit, 7-day window, R² 0.91" (PDS §4.4). */
+export function methodText(f: Forecast): string {
+  const window = `${Number(f.window_days.toFixed(1))}-day window`;
+  if (!f.fit.method) return window;
+  const r2 = f.fit.r2 === null ? "" : `, R² ${f.fit.r2.toFixed(2)}`;
+  return `method: ${f.fit.method} fit, ${window}${r2}`;
+}
+
+/**
+ * The forecast chart (PDS §3.4 "Forecast", ForecastChart): the fitted history, a dashed
+ * projection from the forecast time to beyond the median crossing, the 80 % interval as a
+ * cone (the projection run faster to cross at the interval's lower bound and slower to
+ * cross at its upper bound), the threshold and a line at the median crossing.
+ */
+export function forecastChart(f: Forecast): { data: TrendData; from: number; to: number } {
+  const at = Date.parse(f.at);
+  const actual: Point[] = f.series.map((p) => [Date.parse(p.ts), p.value]);
+  const from = actual.length ? actual[0]![0] : at - f.window_days * DAY;
+  const limits =
+    f.threshold_kind === "warning" ? { warning: [f.threshold] } : { alert: [f.threshold] };
+  if (!f.valid || f.median_h === null || !f.fit.method) {
+    return { data: { actual, limits }, from, to: at };
+  }
+  const median = f.median_h;
+  const horizon = Math.max(median * 1.3, Math.min(f.upper_h ?? median * 2, median * 2), 1);
+  const now = fitValue(f.fit, 0);
+  const span = Math.abs(f.threshold - now) || 1;
+  const up = f.direction === "up";
+  const clamp = (v: number) =>
+    up
+      ? Math.min(Math.max(v, now - span), f.threshold + span / 2)
+      : Math.max(Math.min(v, now + span), f.threshold - span / 2);
+  const predicted: Point[] = [];
+  const band: [number, number, number][] = [];
+  for (let i = 0; i <= STEPS; i += 1) {
+    const hours = (horizon * i) / STEPS;
+    const t = at + hours * HOUR;
+    const days = hours / 24;
+    predicted.push([t, clamp(fitValue(f.fit, days))]);
+    const fast =
+      f.lower_h && f.lower_h > 0 ? fitValue(f.fit, (days * median) / f.lower_h) : f.threshold;
+    const slow = f.upper_h ? fitValue(f.fit, (days * median) / f.upper_h) : now;
+    const a = clamp(fast);
+    const b = clamp(slow);
+    band.push([t, Math.min(a, b), Math.max(a, b)]);
+  }
+  return {
+    data: {
+      actual,
+      predicted,
+      band,
+      limits,
+      markers: [{ t: at + median * HOUR, name: "Median crossing" }],
+    },
+    from,
+    to: at + horizon * HOUR,
+  };
+}
+
+/**
+ * The target a forecast opens on (PHI-001 §12.3): the last forecast's; else a sensor alert's
+ * own sensor; else the sensor contributing most to the latest cycle; else the DI.
+ */
+export function defaultTarget(
+  sensors: readonly SensorNow[],
+  alert: Alert | undefined,
+  last: Forecast | undefined,
+): string {
+  // the alert being looked at comes first: a sensor alert forecasts its own sensor
+  if (alert?.kind === "sensor" && sensors.some((s) => s.tag_id === alert.tag_id))
+    return String(alert.tag_id);
+  if (last) return last.target === "di" ? "di" : String(last.tag_id);
+  const top = topContributor(sensors);
+  return top ? String(top.tag_id) : "di";
+}
+
+function topContributor(sensors: readonly SensorNow[]): SensorNow | undefined {
+  return [...sensors]
+    .filter((s) => (s.contribution ?? 0) > 0)
+    .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))[0];
+}
+
+/**
+ * The alert a forecast is stored with, setting its urgency (PHI-001 §12): only that alert's
+ * own forecast. A DI alert's is on the DI or on its most important sensor (the top
+ * contributor); a sensor alert's is on its sensor. Any other forecast is exploratory: it is
+ * sent with no alert, and the server stores it only with an alert on the same target.
+ */
+export function forecastAlertId(
+  alert: Alert | undefined,
+  modelId: number,
+  target: string,
+  sensors: readonly SensorNow[],
+): number | null {
+  if (!alert || alert.model_id !== modelId) return null;
+  if (alert.kind === "sensor") return target === String(alert.tag_id) ? alert.id : null;
+  const top = topContributor(sensors);
+  return target === "di" || (top && target === String(top.tag_id)) ? alert.id : null;
+}

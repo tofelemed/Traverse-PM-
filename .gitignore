@@ -1,0 +1,43 @@
+# OS and editors
+.DS_Store
+.idea/
+Claude outputs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv
+.venv.nosync/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+frontend/dist/
+
+# Environment and local data
+backend/.artefacts/
+.env
+.env.*
+!.env.example
+
+# Playwright
+frontend/playwright-report/
+frontend/test-results/
+
+# TLS certificates and keys for the reverse proxy (deploy/certs)
+*.crt
+*.key
+*.pem
+
+# Image reports (make sbom, make scan): the top-level reports/ folder only
+/reports/

@@ -1,0 +1,202 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+
+import { type ImportReport, importRegistry } from "../../api/registry";
+import { useAnnounce } from "../../app/liveContext";
+import { Problems } from "./common";
+import { countText } from "./registryModel";
+
+const SHEETS = ["sources", "assets", "tags"];
+
+/**
+ * UC-03: import the registry from CSV files or one workbook. The files are validated first
+ * (nothing is changed) and the report lists every problem by sheet, line and column; only
+ * a clean validation can be imported, all or nothing.
+ */
+export function ImportTab({ editable }: { editable: boolean }) {
+  const client = useQueryClient();
+  const announce = useAnnounce();
+  const inputId = useId();
+  const [files, setFiles] = useState<File[]>([]);
+  const [report, setReport] = useState<ImportReport | null>(null);
+  const run = useMutation({
+    mutationFn: (dryRun: boolean) => importRegistry(files, dryRun),
+    onSuccess: (result) => {
+      setReport(result);
+      if (result.committed) {
+        announce("Registry imported");
+        void client.invalidateQueries({
+          predicate: (q) =>
+            [
+              "assets",
+              "tags",
+              "asset-types",
+              "roles",
+              "gateway-sources",
+              "fleet",
+              "unmapped",
+            ].includes(String(q.queryKey[0])),
+        });
+      } else {
+        announce(
+          result.problems.length
+            ? `${result.problems.length} problems found; nothing was changed`
+            : "The files are valid",
+        );
+      }
+    },
+  });
+
+  if (!editable)
+    return <p className="sec">Model Engineers and Administrators import the registry.</p>;
+  const valid = report && report.dry_run && !report.problems.length;
+
+  return (
+    <section className="pnl" aria-labelledby="import-title">
+      <h2 id="import-title" className="pt">
+        Registry import
+      </h2>
+      <p className="sec s13">
+        CSV files named after their sheet (<code>sources.csv</code>, <code>assets.csv</code>,{" "}
+        <code>tags.csv</code>), or one Excel workbook with those sheets. Each asset names an
+        equipment type, and each tag a role, from the equipment library. Existing rows are updated
+        by code; nothing is deleted. On an existing row, a blank optional cell, or an optional
+        column left out, keeps what is stored; <code>-</code> clears it.
+      </p>
+      <div className="builder-row">
+        <label className="fld" htmlFor={inputId}>
+          <span>Files</span>
+          <input
+            id={inputId}
+            className="in"
+            type="file"
+            multiple
+            accept=".csv,.xlsx"
+            onChange={(e) => {
+              setFiles([...(e.target.files ?? [])]);
+              setReport(null);
+            }}
+          />
+        </label>
+        <span className="lifecycle">
+          <button
+            type="button"
+            className="btn btn-s"
+            disabled={!files.length || run.isPending}
+            onClick={() => run.mutate(true)}
+          >
+            Validate
+          </button>
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled={!valid || run.isPending}
+            onClick={() => run.mutate(false)}
+          >
+            Import
+          </button>
+        </span>
+      </div>
+      <Problems error={run.error} />
+      {report && <ReportView report={report} />}
+    </section>
+  );
+}
+
+function ReportView({ report }: { report: ImportReport }) {
+  const sheets = [
+    ...SHEETS.filter((s) => s in report.counts),
+    ...Object.keys(report.counts).filter((s) => !SHEETS.includes(s)),
+  ];
+  return (
+    <div className="registry-report">
+      <p role="status">
+        <strong>
+          {report.problems.length
+            ? `Rejected: ${report.problems.length} problem${report.problems.length === 1 ? "" : "s"}. Nothing was changed.`
+            : report.committed
+              ? "Imported."
+              : "Valid. Nothing has been changed yet: Import applies it."}
+        </strong>
+      </p>
+      {report.problems.length > 0 ? (
+        <table className="tb">
+          <caption>Validation report</caption>
+          <thead>
+            <tr>
+              <th scope="col">Sheet</th>
+              <th scope="col" className="num">
+                Line
+              </th>
+              <th scope="col">Column</th>
+              <th scope="col">Problem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.problems.map((p, i) => (
+              <tr key={i}>
+                <td>{p.sheet}</td>
+                <td className="num">{p.line || "—"}</td>
+                <td className="mono">{p.column || "—"}</td>
+                <td>{p.message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <>
+          {sheets.length > 0 && (
+            <table className="tb">
+              <caption>
+                {report.committed ? "Changes made" : "Changes the import will make"}
+              </caption>
+              <tbody>
+                {sheets.map((s) => (
+                  <tr key={s}>
+                    <th scope="row">{s}</th>
+                    <td>{countText(report.counts[s] ?? {})}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {(report.changes ?? []).length > 0 ? (
+            <table className="tb">
+              <caption>
+                {report.committed
+                  ? "Fields changed on existing records"
+                  : "Fields the import will change on existing records"}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sheet</th>
+                  <th scope="col" className="num">
+                    Line
+                  </th>
+                  <th scope="col">Record</th>
+                  <th scope="col">Field</th>
+                  <th scope="col">Stored</th>
+                  <th scope="col">From the file</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.changes.map((c, i) => (
+                  <tr key={i}>
+                    <td>{c.sheet}</td>
+                    <td className="num">{c.line}</td>
+                    <td className="mono">{c.item}</td>
+                    <td className="mono">{c.column}</td>
+                    <td>{c.before || "(blank)"}</td>
+                    <td>{c.after || "(blank)"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="sec s13">No stored field on an existing record changes.</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
