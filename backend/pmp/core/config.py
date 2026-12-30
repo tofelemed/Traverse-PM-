@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     mqtt_password: SecretStr | None = None
     mqtt_ca_file: Path | None = None  # the broker's CA; the system's trust store if unset
     mqtt_client_id: str = "pmp-subscriber"
+    # Direct history retrieval: a TOML file of connections (docs/gateway-icd.md §4.1). None:
+    # no historian, history arrives as uploaded files and from the live feed.
+    history_file: Path | None = None
     backup_dir: Path = Path("/data/backups")  # pg_dump files and artefact archives (9.1)
     backup_keep_daily: int = Field(default=14, ge=1)
     backup_keep_weekly: int = Field(default=8, ge=0)
@@ -85,7 +88,7 @@ class Settings(BaseSettings):
     # The built front end (frontend/dist); the web role serves it when the folder exists.
     frontend_dir: Path | None = None
 
-    @field_validator("artefact_dir", "frontend_dir", "backup_dir")
+    @field_validator("artefact_dir", "frontend_dir", "backup_dir", "history_file")
     @classmethod
     def _anchor_relative_dir(cls, value: Path | None) -> Path | None:
         if value is None:

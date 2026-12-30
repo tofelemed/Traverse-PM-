@@ -102,7 +102,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | -- | -------- | ------------------- | ------ | ------------------ |
 | FR-ING-01 | Must R1 | Accept time-series samples from the OT gateway through an authenticated REST batch endpoint. Each sample carri… | Met | plan 1.2 |
 | FR-ING-02 | Should R1 | Optionally subscribe to an MQTT broker topic namespace carrying the same sample schema (JSON). Sparkplug B dec… | Met | JSON over MQTT and REST both built; the broker is set by `PMP_MQTT_URL`. The Traverse gateway's one-value messages are read with `PMP_MQTT_FORMAT=traverse`. Sparkplug B decoding is Phase 5. |
-| FR-ING-03 | Must R1 | Load historical data in bulk for training, through file upload (CSV, Parquet) in the UI and a backfill API. | Met | plan 1.3, 6.6 |
+| FR-ING-03 | Must R1 | Load historical data in bulk for training, through file upload (CSV, Parquet) in the UI and a backfill API. | Met | plan 1.3, 6.6. Direct retrieval from AVEVA PI, IoTDB, SQL or a plug-in: gateway ICD §4.1 |
 | FR-ING-04 | Must R1 | Writes are idempotent on (tag, timestamp). Late and out-of-order samples are accepted within a configurable wi… | Met | plan 1.2, 1.3 |
 | FR-ING-05 | Must R1 | Preserve the source quality code and map it to Good, Uncertain or Bad using OPC UA status-code semantics. | Met | plan 1.2 |
 | FR-ING-06 | Must R1 | Reject samples for unregistered tags with a per-item reason. Record them in an "unmapped tags" list that can b… | Met | plan 1.2, 6.6 |

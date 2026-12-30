@@ -134,6 +134,78 @@ It is checked and imported as a background job; the answer gives a job ID, and
 | `naive_as_utc` | false | Treat times without an offset as UTC (otherwise they are refused). |
 | `ts_column`, `tag_column`, `value_column`, `quality_column` | ts, tag, value, quality | Column names in a long file. |
 
+### 4.1 Direct retrieval from a historian or another system
+
+PMP can fetch history itself. It reads through one interface, so a site connects whichever
+system it has, and the import is the same for all of them:
+
+| `kind` | System | Averages by |
+| ------ | ------ | ----------- |
+| `pi_web_api` | AVEVA PI through PI Web API; Basic or bearer sign-in (Kerberos is not supported) | PI, time-weighted |
+| `iotdb` | Apache IoTDB 1.x (tree model) through its REST service version 2 | IoTDB |
+| `sql` | Any database with a history table. PostgreSQL and TimescaleDB work as installed; others need their SQLAlchemy driver in the image | PMP, mean of the Good values |
+| a plug-in's name | A Python package with an entry point in the group `pmp.history_sources` that meets `HistorySource` in `pmp/ingestion/history/contract.py` | the plug-in |
+| none | The file upload above, and the history that builds up from the live feed | |
+
+The system administrator lists the connections in a TOML file on the server and names it in
+`PMP_HISTORY_FILE`. With the shipped Compose file, put it at `deploy/config/history.toml` and set
+`PMP_HISTORY_FILE=/config/history.toml`; the web and worker containers both read that folder. Passwords stay out of
+the file: `password_env`, `token_env` and `url_env` name the environment variable to read.
+
+```toml
+[plant-pi]
+kind = "pi_web_api"
+source = "SITE-A"                          # the registry source its tags belong to
+url = "https://pi.plant.example/piwebapi"
+data_server = "PISRV01"
+username = "pmp-reader"
+password_env = "PMP_HISTORY_PI_PASSWORD"
+ca_file = "/config/plant-ca.pem"           # only for a private certificate authority
+
+[plant-pi.tags]                            # names that do not follow tag_pattern
+"FIC1001.PV" = "SITEA:FIC1001.PV"
+
+[loops]
+kind = "iotdb"
+source = "SITE-A"
+url = "https://iotdb.plant.example:18080"  # plain http needs allow_http = true
+username = "pmp_reader"
+password_env = "PMP_HISTORY_IOTDB_PASSWORD"
+tag_pattern = "root.plant.cpm.{device}.{item_lower}"  # FIC1001.PV -> ...FIC1001.pv
+
+[archive]
+kind = "sql"
+source = "SITE-A"
+url_env = "PMP_HISTORY_SQL_URL"
+query = """SELECT ts, value, quality FROM history
+           WHERE tag = :tag AND ts >= :start AND ts < :end ORDER BY ts"""
+find_query = "SELECT tag, unit, description FROM tags WHERE tag LIKE :pattern ORDER BY tag"
+```
+
+`tag_pattern` may use `{tag}`, `{device}`, `{item}` and `{item_lower}`; the default is the
+registry name itself. Use a read-only account in every system.
+
+```text
+pmp history list
+pmp history check plant-pi
+pmp history tags plant-pi "FIC10*"
+pmp history import plant-pi --from 2026-01-01 --to 2026-07-01 --every 60 --preview
+```
+
+The same is available to registry editors under `/api/v1/ingest/history-connections`, where
+an import runs as a background job.
+
+- The period includes its start and excludes its end. A repeated import adds nothing twice.
+- `--every` asks for averages, stamped with the start of each interval; intervals fall on whole
+  minutes or hours. Do not average
+  controller modes or other states, and do not average data meant for valve-stiction
+  analysis, which needs the recorded values.
+- Values must be in the unit registered for the tag; the historian's unit is shown by
+  `pmp history tags` and is not converted.
+- A tag that cannot be read is reported and the others load. When the system does not
+  answer, nothing is stored and the job is tried again.
+- IoTDB holds no quality, so its values are stored as Good.
+
 ## 5. Results for plant systems
 
 `GET /api/v1/results/health?scope=<asset code>` with a `results-read` key returns every

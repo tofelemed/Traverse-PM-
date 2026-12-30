@@ -37,6 +37,26 @@ from pmp.ingestion.health import (
     ingestion_health,
     source_health,
 )
+from pmp.ingestion.history.connections import (
+    find_connection,
+    load_connections,
+    open_source,
+)
+from pmp.ingestion.history.contract import (
+    Connection,
+    FoundTag,
+    HistoryError,
+    HistorySource,
+    HistoryUnavailableError,
+    Reading,
+)
+from pmp.ingestion.history.importer import (
+    HISTORY_JOB,
+    HistoryReport,
+    HistoryRequest,
+    make_history_handler,
+    run_history_import,
+)
 from pmp.ingestion.mqtt import (
     TRANSPORT as MQTT_TRANSPORT,
 )
@@ -97,6 +117,7 @@ from pmp.ingestion.units import UnitError, conversion, known_units, normalise_un
 
 __all__ = [
     "BACKFILL_JOB",
+    "HISTORY_JOB",
     "MAX_BODY_BYTES",
     "MAX_GRACE_S",
     "MAX_SAMPLES",
@@ -109,6 +130,13 @@ __all__ = [
     "BackfillReport",
     "BatchIn",
     "BrokerConfig",
+    "Connection",
+    "FoundTag",
+    "HistoryError",
+    "HistoryReport",
+    "HistoryRequest",
+    "HistorySource",
+    "HistoryUnavailableError",
     "IngestError",
     "IngestResult",
     "IngestionHealth",
@@ -119,6 +147,7 @@ __all__ = [
     "ProfileSettings",
     "ProfileView",
     "Quality",
+    "Reading",
     "RejectReason",
     "RejectView",
     "Rejection",
@@ -140,6 +169,7 @@ __all__ = [
     "count_rejections",
     "count_samples",
     "delete_profile",
+    "find_connection",
     "get_profile",
     "get_transport",
     "handle_message",
@@ -150,16 +180,20 @@ __all__ = [
     "list_profiles",
     "list_rejections",
     "list_unmapped_tags",
+    "load_connections",
     "log_rejection",
     "make_backfill_handler",
+    "make_history_handler",
     "map_quality",
     "normalise_unit",
+    "open_source",
     "promote_unmapped_tag",
     "read_last_samples",
     "read_last_samples_many",
     "read_samples",
     "resolve_profile",
     "run_backfill",
+    "run_history_import",
     "samples_since",
     "save_profile",
     "server_now",

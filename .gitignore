@@ -41,3 +41,7 @@ frontend/test-results/
 
 # Image reports (make sbom, make scan): the top-level reports/ folder only
 /reports/
+
+# Site configuration (deploy/config)
+deploy/config/*
+!deploy/config/README.md

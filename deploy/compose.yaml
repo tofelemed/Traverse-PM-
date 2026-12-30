@@ -15,6 +15,7 @@ x-app: &app
     PMP_DATABASE_URL: *database-url
   volumes:
     - artefacts:/data/artefacts
+    - ./config:/config:ro
   restart: unless-stopped
 
 services:
