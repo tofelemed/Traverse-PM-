@@ -1,0 +1,59 @@
+"""`pmp compare` on a simulated pump: every algorithm on the same stored data."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from pmp.comparison import compare
+from pmp.core import Actor, Database
+from pmp.demo import (
+    FLEET,
+    draft_machine_models,
+    load_machines,
+    register_machines,
+    write_events,
+)
+from pmp.evaluation import read_events
+from pmp.modelling import Candidate, ModelError, get_model
+from pmp.registry import sync_library
+
+pytestmark = pytest.mark.integration
+
+END = datetime(2026, 9, 1, tzinfo=UTC)
+DAYS = 45
+
+
+def test_candidates_are_compared_and_nothing_is_stored(
+    clean_ingestion: Database, tmp_path: Path
+) -> None:
+    db = clean_ingestion
+    pump = next(m for m in FLEET if m.code == "P-14")  # misalignment
+    with db.session() as s:
+        sync_library(s)
+    with db.session() as s:
+        register_machines(s, Actor.system(), [pump])
+    loaded = load_machines(db, [pump], END, DAYS, seed=1)
+    with db.session() as s:
+        draft_machine_models(s, Actor.system(), [pump], END, DAYS)
+    write_events(loaded.events, tmp_path / "events.csv")
+    events = read_events(tmp_path / "events.csv", END)
+
+    candidates = [Candidate("aakr"), Candidate("pca", {"variance": 0.99}), Candidate("boosted")]
+    models = [(pump.asset, "main")]
+    result = compare(db, models, candidates, events, END)
+
+    assert [f.description for f in result.faults] == [loaded.events[0].description]
+    for r in result.results:
+        assert r.with_sensor_rules.found == 1, r.candidate.label
+        assert 0 <= r.trials[0].following <= 1
+        assert r.trials[0].times[0] >= result.results[0].trials[0].times[0]
+    boosted = result.results[2].trials[0]
+    assert boosted.following == 0  # a virtual sensor never sees its own value
+    with db.session() as s:
+        versions = get_model(s, pump.asset, "main").versions
+    assert [v.status.value for v in versions] == ["Draft"]
+    with pytest.raises(ModelError, match="nothing to score"):
+        compare(db, models, candidates, events, loaded.events[0].start.replace(year=2025))

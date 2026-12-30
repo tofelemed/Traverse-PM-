@@ -51,6 +51,7 @@ from pmp.alerting import (
     unshelve,
 )
 from pmp.api import create_app
+from pmp.comparison import compare, format_comparison
 from pmp.core import (
     RETENTION_JOB,
     Actor,
@@ -111,6 +112,7 @@ from pmp.demo import (
     PlantSimulator,
     blind_fleet,
     demo_tags,
+    draft_machine_models,
     export_history,
     fetch_rig,
     load_history,
@@ -155,9 +157,13 @@ from pmp.modelling import (
     TRAIN_JOB,
     Action,
     ActiveVersion,
+    Candidate,
+    DetectorError,
+    MedianDetector,
     ModelCache,
     ModelError,
     ModelView,
+    TrainingError,
     apply_template,
     available_detectors,
     change_status,
@@ -660,6 +666,31 @@ def build_parser() -> argparse.ArgumentParser:
         type=_when,
         help="end of the period and the reference for relative event times "
         "(default: just after the newest sample)",
+    )
+
+    compare_parser = commands.add_parser(
+        "compare",
+        help="train several algorithms on the same models and compare what they find; "
+        "stores nothing and raises no alert",
+    )
+    compare_parser.add_argument("events", type=Path, help="CSV as for `pmp evaluate`")
+    compare_parser.add_argument(
+        "--candidate",
+        dest="candidates",
+        action="append",
+        type=_candidate,
+        metavar="ALGORITHM[:JSON]",
+        help="e.g. aakr or 'pca:{\"variance\": 0.99}' (repeat; default: every algorithm)",
+    )
+    compare_parser.add_argument(
+        "--asset", dest="assets", action="append", help="(repeat; default: every asset)"
+    )
+    compare_parser.add_argument("--model", default="main", help="name of the models (main)")
+    compare_parser.add_argument(
+        "--start", type=_when, help="score from here (default: the end of each hold-out)"
+    )
+    compare_parser.add_argument(
+        "--end", type=_when, help="score until here (default: just after the newest sample)"
     )
 
     user = commands.add_parser("user", help="user accounts and roles (UC-17)")
@@ -1864,6 +1895,58 @@ def _run_evaluate(settings: Settings, args: argparse.Namespace) -> int:
         database.dispose()
 
 
+def _candidate(text: str) -> Candidate:
+    """ALGORITHM or ALGORITHM:{parameters as JSON}."""
+    algorithm, _, params = text.partition(":")
+    try:
+        values = json.loads(params) if params else {}
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{text!r}: not valid JSON ({error})") from None
+    if not algorithm or not isinstance(values, dict):
+        raise argparse.ArgumentTypeError(f"{text!r} is not ALGORITHM or ALGORITHM:{{...}}")
+    return Candidate(algorithm, values)
+
+
+def _run_compare(settings: Settings, args: argparse.Namespace) -> int:
+    database = open_database(settings)
+    try:
+        newest = args.end or latest_sample_time(database)
+        if newest is None:
+            print("Error: no data to compare on", file=sys.stderr)
+            return 1
+        end = args.end or newest.replace(second=0, microsecond=0) + timedelta(minutes=1)
+        with database.session() as session:
+            models = [
+                (m.asset_code, m.name)
+                for m in list_models(session)
+                if m.name == args.model and (not args.assets or m.asset_code in args.assets)
+            ]
+        if not models:
+            print(f"Error: no model named {args.model!r} on these assets", file=sys.stderr)
+            return 1
+        candidates = args.candidates or [
+            Candidate(d.name)
+            for d in available_detectors()
+            if d.enabled and d.name != MedianDetector.name
+        ]
+        result = compare(
+            database,
+            models,
+            candidates,
+            read_events(args.events, end),
+            end,
+            args.start,
+            progress=lambda asset: print(f"  {asset} done", file=sys.stderr),
+        )
+    except (EvaluationError, ModelError, TrainingError, DetectorError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    finally:
+        database.dispose()
+    print("\n".join(format_comparison(result)))
+    return 0
+
+
 def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
     if args.testdata_command == "publish":
         config = BrokerConfig(
@@ -1906,6 +1989,8 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
         elif args.testdata_command == "machines":
             seed = args.seed if blind is None else blind
             loaded = load_machines(database, fleet, end, args.days, seed)
+            with database.session() as session:
+                draft_machine_models(session, Actor.system(), fleet, end, args.days)
         else:
             loaded = load_loops(database, end, args.days, args.seed)
     except (DataSetError, RegistryError, BackfillError) as error:
@@ -2084,6 +2169,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(_run_forecast(settings, args))
     elif args.command == "evaluate":
         sys.exit(_run_evaluate(settings, args))
+    elif args.command == "compare":
+        sys.exit(_run_compare(settings, args))
     elif args.command == "audit":
         sys.exit(_run_audit(settings, args))
     elif args.command == "user":

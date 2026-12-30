@@ -54,6 +54,7 @@ from pmp.ingestion import (
     make_client,
     run_backfill,
 )
+from pmp.modelling import ModelDefinition, Period, SensorChoice, save_draft
 from pmp.registry import (
     AssetLevel,
     AssetSpec,
@@ -474,6 +475,35 @@ def load_machines(
         _load(database, MACHINE_SOURCE, machine_frames(fleet, start, end, seed)),
         list(machine_events(fleet, start, end)),
     )
+
+
+MODEL_NAME = "main"
+MODEL_CYCLE_S = 600
+RUNNING_ABOVE = {Kind.PUMP: 90, Kind.COMPRESSOR: 150}  # motor current, A
+
+
+def draft_machine_models(
+    session: Session, actor: Actor, fleet: Sequence[Machine], end: datetime, days: float
+) -> None:
+    """A draft model on every sensor of each machine: trained on the first 40 % of the
+    period and held out to 53 %. Every fault starts later."""
+    start, period = end - timedelta(days=days), timedelta(days=days)
+    for machine in fleet:
+        tags = [f"{machine.device(s)}.PV" for s in SIGNALS[machine.kind]]
+        save_draft(
+            session,
+            actor,
+            ModelDefinition(
+                asset_code=machine.asset,
+                name=MODEL_NAME,
+                sensors=tuple(SensorChoice(t) for t in tags),
+                training_periods=(Period(start, start + 0.40 * period),),
+                validation_period=Period(start + 0.40 * period, start + 0.53 * period),
+                mode_filters=(f"{tags[0]} > {RUNNING_ABOVE[machine.kind]}",),
+                params={"cycle_s": MODEL_CYCLE_S},
+                description="Simulated machine",
+            ),
+        )
 
 
 # --- loading -------------------------------------------------------------------------------

@@ -453,6 +453,29 @@ uv run pmp evaluate ../data/demo/events.csv   # share of events alerted, lead ti
 The report lists every alert raised, each counted every time it is raised, for a
 reliability engineer to classify.
 
+### Comparing algorithms
+
+`pmp compare` trains several algorithms on the same model definitions, scores the period after
+each hold-out and compares the alerts they would have raised with a fault history. It stores
+nothing and raises no alert, so it can run beside models in service.
+
+```
+uv run pmp testdata machines --events faults.csv     # ten machines, each with a draft model "main"
+uv run pmp compare faults.csv                        # every built-in algorithm
+uv run pmp compare faults.csv --asset TEST-P-11A --candidate aakr --candidate 'pca:{"variance": 0.99}'
+```
+
+| Algorithm | What it is |
+| --- | --- |
+| `aakr` | Auto-associative kernel regression, the default |
+| `pca` | Principal components: residual (SPE) as the Deviation Index, T² as the envelope |
+| `boosted` | Virtual sensors: gradient-boosted trees predict each sensor from the others, or only from those named in `inputs` |
+
+The report gives, for each algorithm: faults found, warning time and false alerts at the limits
+training proposes; the same at equal false alerts; the error on normal operation; how far a
+single wrong instrument misleads it; and computing time. To use an algorithm for a model, set
+`algorithm` in its definition file.
+
 ### Detect › Diagnose › Act › Close (AC-06 rehearsal)
 
 With the demo plant scored and the worker running (above), sign in as a user with the

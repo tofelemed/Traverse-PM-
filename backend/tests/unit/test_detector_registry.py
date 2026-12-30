@@ -68,7 +68,8 @@ def test_aakr_is_the_default_and_the_placeholder_stays_available() -> None:
 @pytest.mark.usefixtures("plugins")
 def test_plugins_that_pass_are_enabled_and_others_refused() -> None:
     found = {d.name: d for d in available_detectors()}
-    assert set(found) == {"aakr", "median", "good", "bad", "misnamed", "missing"}
+    built_in = {"aakr", "boosted", "median", "pca"}
+    assert set(found) == built_in | {"good", "bad", "misnamed", "missing"}
     assert found["good"].enabled
     assert found["good"].version == "1.2.0"
     assert get_detector("good") is GoodPlugin

@@ -62,6 +62,9 @@ export interface BuilderDraft {
   training: DraftPeriod[];
   validation: DraftPeriod;
   cycleS: number;
+  /** Not shown here: kept from the latest version, so editing a model does not reset them. */
+  algorithm?: string;
+  params?: Record<string, unknown>;
   modeFilters: string[];
   /** Periods left out of training, picked on the trend (UC-05 step 5). */
   exclusions: DraftPeriod[];
@@ -136,6 +139,8 @@ export function draftFromModel(model: ModelDetail, now = new Date()): BuilderDra
       : base.training,
     validation: latest?.validation_period ? periodInput(latest.validation_period) : base.validation,
     cycleS: Number(latest?.params.cycle_s ?? 60),
+    algorithm: latest?.algorithm,
+    params: latest?.params,
     modeFilters: latest?.mode_filters ?? [],
     exclusions: (latest?.exclusion_periods ?? []).map(periodInput),
     di: di
@@ -277,7 +282,8 @@ export function toDefinition(draft: BuilderDraft, withRules: boolean): ModelDefi
       start: iso(p.start),
       end: iso(p.end),
     })),
-    params: { cycle_s: draft.cycleS },
+    ...(draft.algorithm ? { algorithm: draft.algorithm } : {}),
+    params: { ...draft.params, cycle_s: draft.cycleS },
     ...(withRules ? { alert_rules: alertRules(draft) } : {}),
   };
 }

@@ -143,7 +143,9 @@ describe("builder rules (UC-05)", () => {
     expect(definition.training_periods).toEqual([
       { start: "2026-05-01T00:00:00.000Z", end: "2026-08-01T00:00:00.000Z" },
     ]);
-    expect(definition.params).toEqual({ cycle_s: 30 });
+    expect(definition.params).toEqual({ cycle_s: 30, seed: 42 });
+    expect(definition.algorithm).toBe("median");
+    expect(toDefinition(newDraft("K-101", NOW), false)).not.toHaveProperty("algorithm");
     expect(definition).not.toHaveProperty("alert_rules");
     expect(toDefinition(draft, true).alert_rules).toEqual(alertRules(draft));
   });

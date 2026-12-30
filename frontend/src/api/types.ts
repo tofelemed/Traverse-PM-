@@ -253,6 +253,7 @@ export interface ModelDefinitionIn {
   validation_period: Period;
   mode_filters: string[];
   exclusion_periods?: Period[];
+  algorithm?: string;
   params?: Record<string, unknown>;
   alert_rules?: AlertRulesIn;
 }

@@ -445,7 +445,7 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "demo and evaluation use other modules only through their public interface"
 type = "forbidden"
-source_modules = ["pmp.demo", "pmp.evaluation"]
+source_modules = ["pmp.demo", "pmp.evaluation", "pmp.comparison"]
 forbidden_modules = [
     "pmp.core.**",
     "pmp.ingestion.**",

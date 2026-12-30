@@ -141,6 +141,17 @@ class TrainingResult:
     # Each sensor's |z| per hold-out cycle (NaN: not usable), for the sensor rules' share.
     holdout_z: dict[str, tuple[float, ...]] = field(default_factory=dict)
 
+    def scaled(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """Sensor values as the detector takes them."""
+        out = {n: (frame[n] - s.median) / s.scale.range for n, s in self.sensors.items()}
+        return pd.DataFrame(out, index=frame.index)
+
+    def estimate(self, frame: pd.DataFrame) -> pd.DataFrame:
+        """What the model expects for each cycle, in engineering units."""
+        predicted = self.detector.predict(self.scaled(frame))
+        out = {n: predicted[n] * s.scale.range + s.median for n, s in self.sensors.items()}
+        return pd.DataFrame(out, index=frame.index)
+
     def scaling(self) -> dict[str, Any]:
         return {
             "sensor_order": list(self.sensors),
