@@ -144,15 +144,15 @@ def _scores(
 
 def _sensitivity(result: TrainingResult, holdout: pd.DataFrame) -> tuple[float, float]:
     """Following and spillover (see the module notes), each a mean over the sensors."""
-    x = result.scaled(holdout.dropna())
-    if x.empty:
-        return float("nan"), float("nan")
-    x = x.iloc[:: max(len(x) // SENSITIVITY_ROWS, 1)]
-    before = result.detector.predict(x).to_numpy(dtype=np.float64)
+    x = result.scaled(holdout)
     following, spillover = [], []
     for i, column in enumerate(x.columns):
-        wrong = x.copy()
-        wrong[column] += STEP
+        rows = x[x[column].notna()]  # a sensor may be unusable for part of the hold-out
+        if rows.empty:
+            continue
+        rows = rows.iloc[:: max(len(rows) // SENSITIVITY_ROWS, 1)]
+        before = result.detector.predict(rows).to_numpy(dtype=np.float64)
+        wrong = rows.assign(**{column: rows[column] + STEP})
         after = result.detector.predict(wrong).to_numpy(dtype=np.float64)
         moved = np.abs(after - before).mean(axis=0) / STEP
         following.append(moved[i])

@@ -975,6 +975,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "scikit-learn" },
     { name = "sqlalchemy" },
+    { name = "threadpoolctl" },
     { name = "uvicorn" },
 ]
 
@@ -1008,6 +1009,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "sqlalchemy", specifier = ">=2.0.30" },
+    { name = "threadpoolctl", specifier = ">=3.1" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
 
