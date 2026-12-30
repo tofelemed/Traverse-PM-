@@ -1,8 +1,4 @@
-"""Time-series storage and retention (plan 5.4; ARC §6.3, NFR-DATA-01, FR-RUN-03).
-
-The compression and continuous-aggregate checks need the real TimescaleDB extension (the
-development database in Docker and CI); they are skipped on a plain PostgreSQL.
-"""
+"""Time-series storage and retention (plan 5.4; ARC §6.3, NFR-DATA-01, FR-RUN-03)."""
 
 from __future__ import annotations
 
@@ -31,13 +27,6 @@ from tests.integration.stored import store_scores, stored_scores
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
-
-
-def _timescale(db: Database) -> bool:
-    with db.session() as s:
-        return bool(
-            s.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'add_compression_policy'"))
-        )
 
 
 @pytest.fixture
@@ -101,39 +90,3 @@ def test_long_trends_read_the_hourly_aggregates(db: Database) -> None:
     assert len(long.ts) == 40
     assert min(v for v in long.min["di"] if v is not None) == 10
     assert max(v for v in long.max["di"] if v is not None) == 33
-
-
-def test_compression_chunks_and_aggregates_follow_arc_6_3(db: Database) -> None:
-    if not _timescale(db):
-        pytest.skip("needs the TimescaleDB extension")
-    with db.session() as s:
-        compressed: dict[str, bool] = dict(
-            s.execute(
-                text(
-                    "SELECT hypertable_name, compression_enabled "
-                    "FROM timescaledb_information.hypertables"
-                )
-            ).all()
-        )
-        policies = s.execute(
-            text(
-                "SELECT hypertable_name, proc_name FROM timescaledb_information.jobs "
-                "WHERE proc_name IN ('policy_compression', 'policy_refresh_continuous_aggregate')"
-            )
-        ).all()
-        score_chunk = s.scalar(
-            text(
-                "SELECT time_interval FROM timescaledb_information.dimensions "
-                "WHERE hypertable_name = 'score'"
-            )
-        )
-        aggregates = (
-            s.execute(text("SELECT view_name FROM timescaledb_information.continuous_aggregates"))
-            .scalars()
-            .all()
-        )
-    for table in ("sample", "score", "sensor_output"):
-        assert compressed[table] is True
-    assert len([p for p in policies if p[1] == "policy_compression"]) == 3
-    assert score_chunk == timedelta(days=7)
-    assert set(aggregates) == {"sample_1h", "score_1h", "sensor_output_1h"}

@@ -1,12 +1,10 @@
-"""The time series in IoTDB are copied and come back the same (ADR-0001, NFR-REL-03). Needs
-PMP_TEST_IOTDB_URL; the pipeline runs it against the version used in production."""
+"""The time series in IoTDB are copied and come back the same (ADR-0001, NFR-REL-03)."""
 
 from __future__ import annotations
 
 import fcntl
 import os
 import shutil
-from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,7 +21,6 @@ from pmp.core import (
     restore,
     restore_series,
     run_backup,
-    series_of,
 )
 from pmp.core.timeseries import TimeSeriesStore
 from pmp.scoring import RETAINED_TABLES
@@ -41,26 +38,6 @@ NOW = datetime(2026, 9, 20, 2, 30, tzinfo=UTC)
 HOUR, DAY = timedelta(hours=1), timedelta(days=1)
 SAMPLE = [("value", "DOUBLE"), ("quality", "INT32"), ("code", "INT64")]
 BRANCHES = ("sample", "score", "score_1h", "sensor_output", "sensor_output_1h")
-
-
-@pytest.fixture
-def series(clean_models: Database) -> TimeSeriesStore:
-    with clean_models.session() as session:
-        found = series_of(session)
-    if found is None:
-        pytest.skip("needs an IoTDB server: PMP_TEST_IOTDB_URL")
-    return found
-
-
-@pytest.fixture
-def other(series: TimeSeriesStore) -> Iterator[TimeSeriesStore]:
-    """A second, empty database on the same server, to restore into."""
-    target = TimeSeriesStore(series.client, "root.pmp_test_restored")
-    target.prepare()
-    target.execute(f"delete database {target.database}")
-    yield target
-    target.prepare()
-    target.execute(f"delete database {target.database}")
 
 
 def _sample(series: TimeSeriesStore, tag: int, at: datetime, value: float) -> None:
@@ -180,8 +157,6 @@ def test_a_restore_is_refused_before_anything_is_written(
         with admin.connect() as connection:
             connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
             connection.execute(text(f"CREATE DATABASE {name}"))
-        with pytest.raises(BackupError, match="set PMP_IOTDB_URL"):
-            restore(empty, made.dump, None, tmp_path / "a")
         with pytest.raises(BackupError, match="already has time series"):
             restore(empty, made.dump, None, tmp_path / "a", series)
         lost = folder / sorted(_files(folder))[0]
@@ -216,11 +191,13 @@ def test_a_store_that_fails_makes_the_backup_fail(
     assert run.status == "failed"
 
 
-def test_one_backup_at_a_time(database: Database, database_url: str, tmp_path: Path) -> None:
+def test_one_backup_at_a_time(
+    database: Database, database_url: str, series: TimeSeriesStore, tmp_path: Path
+) -> None:
     folder = os.open(tmp_path, os.O_RDONLY)
     try:
         fcntl.flock(folder, fcntl.LOCK_EX)
         with pytest.raises(BackupError, match="is running"):
-            run_backup(database, database_url, tmp_path / "none", tmp_path)
+            _backup(database, database_url, series, NOW, tmp_path)
     finally:
         os.close(folder)

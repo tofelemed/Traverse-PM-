@@ -7,12 +7,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from sqlalchemy import text
 
 from pmp import cli
 from pmp.core import Actor, Database, get_settings
 from pmp.demo import PlantSimulator, demo_tags, load_history
 from pmp.registry import import_files, sync_library
+from tests.integration.conftest import clear_samples
 
 pytestmark = pytest.mark.integration
 DATA = Path(__file__).resolve().parents[3] / "data" / "demo"
@@ -31,7 +31,7 @@ def k101_file(
     monkeypatch.setenv("PMP_ARTEFACT_DIR", str(tmp_path / "artefacts"))
     get_settings.cache_clear()
     with clean_models.session() as s:
-        s.execute(text("TRUNCATE sample"))
+        clear_samples(s)
         sync_library(s)  # as `pmp migrate` leaves the database
         import_files(s, Actor.system(), [DATA / "registry" / "registry.xlsx"])
     with clean_models.session() as s:

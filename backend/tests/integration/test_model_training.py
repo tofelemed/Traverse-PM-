@@ -32,6 +32,7 @@ from pmp.modelling import (
 )
 from pmp.modelling.artefacts import folder_digest
 from pmp.registry import import_files, sync_library
+from tests.integration.conftest import clear_samples
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -60,7 +61,7 @@ def plant(database: Database, tmp_path_factory: pytest.TempPathFactory) -> Datab
     """The demo registry and 6 days of history, loaded once for this module."""
     with database.session() as s:
         s.execute(text("TRUNCATE tag_role_map, tag, asset, type_role, asset_type CASCADE"))
-        s.execute(text("TRUNCATE sample"))
+        clear_samples(s)
         sync_library(s)  # as `pmp migrate` leaves the database
         import_files(s, ACTOR, [DATA / "registry" / "registry.xlsx"])
     with database.session() as s:

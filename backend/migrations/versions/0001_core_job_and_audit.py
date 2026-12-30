@@ -18,7 +18,12 @@ depends_on: str | None = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
+    # Used by migrations 0003 to 0011 where the server offers it. Since 0034 nothing needs it.
+    offered = op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_available_extensions WHERE name = 'timescaledb'")
+    )
+    if offered:
+        op.execute("CREATE EXTENSION IF NOT EXISTS timescaledb")
 
     op.create_table(
         "job",

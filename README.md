@@ -2,7 +2,7 @@
 
 PMP learns the normal behaviour of plant equipment from sensor data, compares live values with that behaviour, and turns the difference into a Deviation Index and a 0–100 Health Score. It raises managed alerts before fixed alarm limits are reached, explains which sensors and failure modes are involved, forecasts time to a limit, and carries the response through a case to a recorded outcome.
 
-Architecture: a modular monolith (Python back end, React front end, PostgreSQL with TimescaleDB), one container image running a web role and a worker role. The specification pack is PMP-PRD-001, PMP-UCS-001, PMP-PDS-001, PMP-ARC-001 and PMP-GAP-001 (Rev A). Build progress follows [`docs/implementation-plan.md`](docs/implementation-plan.md).
+Architecture: a modular monolith (Python back end, React front end, PostgreSQL, Apache IoTDB for time series), one container image running a web role and a worker role. The specification pack is PMP-PRD-001, PMP-UCS-001, PMP-PDS-001, PMP-ARC-001 and PMP-GAP-001 (Rev A). Build progress follows [`docs/implementation-plan.md`](docs/implementation-plan.md).
 
 ## Repository layout
 
@@ -16,7 +16,7 @@ docs/       implementation plan and project documents
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (installs and manages Python 3.12)
-- Docker Desktop (PostgreSQL 16 with TimescaleDB, from phase 0.2)
+- Docker Desktop (PostgreSQL 16 and Apache IoTDB 1.3.2)
 - Node.js (front end, from phase 6)
 
 ## Getting started
@@ -28,7 +28,7 @@ cd backend
 uv sync                      # creates backend/.venv with Python 3.12 and all tools
 cp .env.example .env         # local settings (never committed)
 cd ..
-make db-up                   # PostgreSQL 16 + TimescaleDB on localhost:5433
+make db-up                   # PostgreSQL 16 on localhost:5433, IoTDB on localhost:18080
 make check                   # lint, format, types, import contracts, unit + integration tests
 ```
 
@@ -340,28 +340,18 @@ browser half, rendering 20 sensors over 30 days in under 3 s, is a Playwright jo
 
 ## Storage and retention
 
-Samples, scores and sensor outputs are TimescaleDB hypertables, compressed after 7 days
-(PMP-ARC-001 §6.3). Hourly aggregates (`sample_1h`, `score_1h`, `sensor_output_1h`) serve
-trends longer than 30 days. Raw data is kept 24 months and aggregates 60 months by default;
-the worker applies the policy once a day.
+Samples, scores, sensor outputs and their hourly roll-ups are kept in Apache IoTDB 1.3, reached
+through its REST service; everything else is in PostgreSQL
+([ADR-0001](docs/decisions/0001-storage-and-architecture.md)). `pmp migrate`, or the web role's
+start, creates PMP's database there (`PMP_IOTDB_DATABASE`). The roll-ups serve trends longer
+than 30 days. Raw data is kept 24 months and roll-ups 60 months by default; the worker applies
+the policy once a day.
 
 ```
 cd backend
 uv run pmp retention show
 uv run pmp retention set --raw-months 24 --aggregate-months 60
 uv run pmp retention run
-```
-
-### Time series in Apache IoTDB
-
-With `PMP_IOTDB_URL` set, raw samples, scores, sensor outputs and their hourly roll-ups are kept in
-Apache IoTDB 1.3 through its REST service, and everything else stays in PostgreSQL
-([ADR-0001](docs/decisions/0001-storage-and-architecture.md)). `pmp migrate`, or the web
-role's start, creates PMP's database. Time series already in TimescaleDB are not copied over.
-
-```
-make iotdb-up                 # IoTDB 1.3.2 on localhost:18080 (user root, password root)
-PMP_TEST_IOTDB_URL=http://localhost:18080 make test-iotdb
 ```
 
 ## Demo plant data (synthetic)
@@ -520,8 +510,8 @@ write its software bill of materials and vulnerability report to `reports/`.
 ## Continuous integration
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
-lint, format check, type check, import contracts, unit and integration tests against a
-TimescaleDB service container, the 80% coverage gate on the analytics modules, a
+lint, format check, type check, import contracts, unit and integration tests against
+PostgreSQL and IoTDB service containers, the 80% coverage gate on the analytics modules, a
 dependency audit (`make audit`), then builds the image, starts the stack and smoke-tests it
 through the proxy (`/healthz`, a deep link, the 5 MB batch limit, one backup and its restore), writes the
 image's SBOM and fails on a critical vulnerability that has a fix (both kept as the

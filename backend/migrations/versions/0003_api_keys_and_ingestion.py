@@ -50,7 +50,10 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("tag_id", "ts"),
         sa.CheckConstraint("quality IN (0, 1, 2)", name="quality_valid"),
     )
-    op.execute("SELECT create_hypertable('sample', by_range('ts', INTERVAL '1 day'))")
+    if op.get_bind().scalar(
+        sa.text("SELECT count(*) FROM pg_proc WHERE proname = 'create_hypertable'")
+    ):
+        op.execute("SELECT create_hypertable('sample', by_range('ts', INTERVAL '1 day'))")
 
     op.create_table(
         "unmapped_tag",

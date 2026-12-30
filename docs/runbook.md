@@ -83,12 +83,12 @@ have leaked. Key use is logged in the security log.
 
 ## 7. Disk and capacity
 
-Data grows by about 0.35 GB a day per 5,000 tags at 60 s, compressed after 7 days
-(ARC §6). Watch the `pgdata`, `iotdb` and `backups` volumes: `docker system df -v`. Retention
+ARC §6 expects 0.35 GB a day per 5,000 tags at 60 s. That was estimated for TimescaleDB; measure
+it on the site's IoTDB in the first weeks. Watch the `pgdata`, `iotdb` and `backups` volumes: `docker system df -v`. Retention
 deletes raw data older than the policy once a day. Backups keep 14 daily and 8 weekly
 copies; copy them off the host as the site's policy requires.
 
-### Time series in Apache IoTDB (`PMP_IOTDB_URL`)
+### Time series in Apache IoTDB
 
 | Point | What to know |
 | ----- | ------------ |

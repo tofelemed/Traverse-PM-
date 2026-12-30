@@ -1,20 +1,17 @@
 """Where raw samples and their hourly roll-ups are kept (ADR-0001).
 
-Two implementations of one interface: PostgreSQL with TimescaleDB, and Apache IoTDB for
-sessions that carry a time-series store. The rest of the module does not know which.
+One aligned device per tag in Apache IoTDB: `<database>.sample.t<tag id>` with value, quality
+and code, and `<database>.sample_1h.t<tag id>` with the hourly roll-up.
 """
 
 from __future__ import annotations
 
-import io
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
 
 import pandas as pd
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from pmp.core import RetainedTable, SeriesRows, TimeSeriesStore, series_of
@@ -46,240 +43,12 @@ class TagCoverage:
     gaps: int
 
 
-class SampleStore(Protocol):
-    def write(self, rows: Sequence[SampleRow], *, overwrite: bool = True) -> None:
-        """Store rows keyed on (tag_id, ts); the last of two equal keys wins."""
-        ...
-
-    def write_frame(self, frame: pd.DataFrame, *, overwrite: bool) -> tuple[int, int]:
-        """Store a frame of FRAME_COLUMNS, unique on (tag_id, ts). Returns how many were
-        new and how many existed; those are replaced with `overwrite`, else left alone."""
-        ...
-
-    def existing(self, frame: pd.DataFrame) -> int:
-        """How many of the frame's (tag_id, ts) are stored. Writes nothing."""
-        ...
-
-    def read(self, tag_id: int, start: datetime, end: datetime) -> list[Point]:
-        """One tag in [start, end), oldest first."""
-        ...
-
-    def last(self, tag_id: int, at: datetime, limit: int) -> list[Point]:
-        """The latest `limit` samples at or before `at`, oldest first."""
-        ...
-
-    def last_many(self, tag_ids: Sequence[int], at: datetime, limit: int) -> dict[int, list[Point]]:
-        """`last` for many tags; every tag asked for has an entry."""
-        ...
-
-    def counts(self, since: datetime, until: datetime | None = None) -> dict[int, int]:
-        """Samples per tag from `since` up to and including `until`."""
-        ...
-
-    def total(self, tag_ids: Sequence[int] | None) -> int: ...
-
-    def newest(self) -> datetime | None: ...
-
-    def with_history(self, tag_ids: Sequence[int]) -> set[int]: ...
-
-    def trend(
-        self, tag_id: int, start: datetime, end: datetime, hours: int
-    ) -> list[tuple[datetime, float]]:
-        """Means over `hours` hours from the hourly roll-up, for hours in [start, end)."""
-        ...
-
-    def coverage(self) -> list[TagCoverage]:
-        """Read from the hourly roll-up, so it stays quick however much is stored."""
-        ...
-
-
 FRAME_COLUMNS = ["tag_id", "ts", "value", "quality", "quality_code"]
 
 
-def store_of(session: Session) -> SampleStore:
-    series = series_of(session)
-    return PostgresSamples(session) if series is None else IotdbSamples(series)
+def store_of(session: Session) -> Samples:
+    return Samples(series_of(session))
 
-
-# ------------------------------------------------------------------ PostgreSQL
-
-
-class PostgresSamples:
-    """The hypertable `sample` and its continuous aggregate `sample_1h`.
-
-    Rows are bulk-loaded with COPY into a staging table and then upserted, which keeps
-    10,000-sample batches fast. They are part of the session's transaction."""
-
-    def __init__(self, session: Session) -> None:
-        self.session = session
-
-    def write(self, rows: Sequence[SampleRow], *, overwrite: bool = True) -> None:
-        self._stage()
-        with self._copy() as copy:
-            for r in rows:
-                copy.write_row((r.tag_id, r.ts, r.value, int(r.quality), r.quality_code))
-        self._merge(overwrite)
-
-    def write_frame(self, frame: pd.DataFrame, *, overwrite: bool) -> tuple[int, int]:
-        self._stage_frame(frame)
-        found = self._staged_existing()
-        self._merge(overwrite)
-        return len(frame) - found, found
-
-    def existing(self, frame: pd.DataFrame) -> int:
-        self._stage_frame(frame)
-        return self._staged_existing()
-
-    def _stage(self) -> None:
-        self.session.execute(
-            text(
-                "CREATE TEMP TABLE IF NOT EXISTS sample_stage "
-                "(tag_id integer, ts timestamptz, value double precision, quality smallint, "
-                "quality_code bigint) ON COMMIT DELETE ROWS"
-            )
-        )
-        self.session.execute(text("TRUNCATE sample_stage"))
-
-    def _copy(self) -> Any:
-        raw = self.session.connection().connection.driver_connection
-        assert raw is not None
-        return raw.cursor().copy(f"COPY sample_stage ({', '.join(FRAME_COLUMNS)}) FROM STDIN")
-
-    def _stage_frame(self, frame: pd.DataFrame) -> None:
-        buffer = io.StringIO()
-        frame.to_csv(
-            buffer, sep="\t", header=False, index=False, na_rep="\\N", columns=FRAME_COLUMNS
-        )
-        self._stage()
-        with self._copy() as copy:
-            copy.write(buffer.getvalue())
-
-    def _staged_existing(self) -> int:
-        """Staged rows already stored.
-
-        Each staged row is looked up on the sample key. Rows written earlier in the same
-        import are not yet in the table statistics, so a join over the time range can be
-        planned as if the range were empty and rescan the staging table for every stored
-        row; an EXISTS lookup per staged row keeps the cost to the size of the batch. The
-        time bounds let TimescaleDB look only at the chunks the batch touches.
-        """
-        self.session.execute(text("ANALYZE sample_stage"))
-        low, high = self.session.execute(text("SELECT min(ts), max(ts) FROM sample_stage")).one()
-        return int(
-            self.session.scalar(
-                text(
-                    "SELECT count(*) FROM sample_stage s WHERE EXISTS ("
-                    "SELECT 1 FROM sample t WHERE t.tag_id = s.tag_id AND t.ts = s.ts "
-                    "AND t.ts BETWEEN :low AND :high)"
-                ),
-                {"low": low, "high": high},
-            )
-            or 0
-        )
-
-    def _merge(self, overwrite: bool) -> None:
-        action = (
-            "DO UPDATE SET value = EXCLUDED.value, quality = EXCLUDED.quality, "
-            "quality_code = EXCLUDED.quality_code"
-            if overwrite
-            else "DO NOTHING"
-        )
-        self.session.execute(
-            text(
-                "INSERT INTO sample (tag_id, ts, value, quality, quality_code) "
-                "SELECT tag_id, ts, value, quality, quality_code FROM sample_stage "
-                f"ON CONFLICT (tag_id, ts) {action}"
-            )
-        )
-
-    def read(self, tag_id: int, start: datetime, end: datetime) -> list[Point]:
-        rows = self.session.execute(
-            text(
-                "SELECT ts, value, quality FROM sample "
-                "WHERE tag_id = :tag AND ts >= :start AND ts < :end ORDER BY ts"
-            ),
-            {"tag": tag_id, "start": start, "end": end},
-        )
-        return [(ts, value, Quality(q)) for ts, value, q in rows]
-
-    def last(self, tag_id: int, at: datetime, limit: int) -> list[Point]:
-        return self.last_many([tag_id], at, limit)[tag_id]
-
-    def last_many(self, tag_ids: Sequence[int], at: datetime, limit: int) -> dict[int, list[Point]]:
-        result: dict[int, list[Point]] = {t: [] for t in tag_ids}
-        if not tag_ids:
-            return result
-        rows = self.session.execute(
-            text(
-                "SELECT t.tag_id, s.ts, s.value, s.quality "
-                "FROM unnest(CAST(:ids AS integer[])) AS t(tag_id) "
-                "CROSS JOIN LATERAL (SELECT ts, value, quality FROM sample "
-                "  WHERE sample.tag_id = t.tag_id AND ts <= :at ORDER BY ts DESC LIMIT :limit) s "
-                "ORDER BY t.tag_id, s.ts"
-            ),
-            {"ids": list(tag_ids), "at": at, "limit": limit},
-        )
-        for tag_id, ts, value, quality in rows:
-            result[int(tag_id)].append((ts, value, Quality(quality)))
-        return result
-
-    def counts(self, since: datetime, until: datetime | None = None) -> dict[int, int]:
-        rows = self.session.execute(
-            text(
-                "SELECT tag_id, count(*) FROM sample WHERE ts >= :since "
-                "AND ts <= coalesce(:until, 'infinity'::timestamptz) GROUP BY tag_id"
-            ),
-            {"since": since, "until": until},
-        )
-        return {int(tag_id): int(n) for tag_id, n in rows}
-
-    def total(self, tag_ids: Sequence[int] | None) -> int:
-        where = "" if tag_ids is None else " WHERE tag_id = ANY(:ids)"
-        params = {} if tag_ids is None else {"ids": list(tag_ids)}
-        return int(self.session.scalar(text(f"SELECT count(*) FROM sample{where}"), params) or 0)
-
-    def newest(self) -> datetime | None:
-        found: datetime | None = self.session.scalar(text("SELECT max(ts) FROM sample"))
-        return found
-
-    def with_history(self, tag_ids: Sequence[int]) -> set[int]:
-        rows = self.session.execute(
-            text(
-                "SELECT t.id FROM unnest(CAST(:ids AS integer[])) AS t(id) "
-                "WHERE EXISTS (SELECT 1 FROM sample WHERE tag_id = t.id)"
-            ),
-            {"ids": list(tag_ids)},
-        )
-        return {int(r[0]) for r in rows}
-
-    def trend(
-        self, tag_id: int, start: datetime, end: datetime, hours: int
-    ) -> list[tuple[datetime, float]]:
-        rows = self.session.execute(
-            text(
-                "SELECT date_bin(make_interval(hours => :h), bucket, "
-                "TIMESTAMPTZ '2000-01-01') AS t, "
-                "sum(value_mean * n) / nullif(sum(n), 0) FROM sample_1h "
-                "WHERE tag_id = :tag AND bucket >= :start AND bucket < :end GROUP BY t ORDER BY t"
-            ),
-            {"h": hours, "tag": tag_id, "start": start, "end": end},
-        ).all()
-        return [(r[0], float(r[1])) for r in rows if r[1] is not None]
-
-    def coverage(self) -> list[TagCoverage]:
-        rows = self.session.execute(
-            text(
-                "SELECT tag_id, min(bucket), max(bucket) + interval '1 hour', sum(n), "
-                "count(*) FILTER (WHERE gap > interval '1 hour') FROM ("
-                "  SELECT tag_id, bucket, n, bucket - lag(bucket) OVER "
-                "  (PARTITION BY tag_id ORDER BY bucket) - interval '1 hour' AS gap "
-                "  FROM sample_1h) AS hours GROUP BY tag_id"
-            )
-        ).all()
-        return [TagCoverage(int(r[0]), r[1], r[2], int(r[3]), int(r[4])) for r in rows]
-
-
-# ------------------------------------------------------------------ Apache IoTDB
 
 MEASUREMENTS = (("value", "DOUBLE"), ("quality", "INT32"), ("code", "INT64"))
 HOUR = timedelta(hours=1)
@@ -292,11 +61,8 @@ _REACH = (timedelta(seconds=10), timedelta(minutes=1), timedelta(minutes=6))
 _READERS = 8
 
 
-class IotdbSamples:
-    """One aligned device per tag: `<database>.sample.t<tag id>` with value, quality and
-    code, and `<database>.sample_1h.t<tag id>` with the hourly roll-up.
-
-    Times are kept to the server's precision, normally the millisecond."""
+class Samples:
+    """Times are kept to the server's precision, normally the millisecond."""
 
     def __init__(self, series: TimeSeriesStore) -> None:
         self.series = series
@@ -306,6 +72,7 @@ class IotdbSamples:
     # -------------------------------------------------------------- writing
 
     def write(self, rows: Sequence[SampleRow], *, overwrite: bool = True) -> None:
+        """Store rows keyed on (tag_id, ts); the last of two equal keys wins."""
         frame = pd.DataFrame(
             {
                 "tag_id": [r.tag_id for r in rows],
@@ -318,6 +85,8 @@ class IotdbSamples:
         self._insert(frame if overwrite else frame[~self._stored(frame)])
 
     def write_frame(self, frame: pd.DataFrame, *, overwrite: bool) -> tuple[int, int]:
+        """Store a frame of FRAME_COLUMNS, unique on (tag_id, ts). Returns how many were
+        new and how many existed; those are replaced with `overwrite`, else left alone."""
         ticked = self._ticked(frame)
         stored = self._stored(ticked)
         self._insert(ticked if overwrite else ticked[~stored])
@@ -325,6 +94,7 @@ class IotdbSamples:
         return new, len(frame) - new
 
     def existing(self, frame: pd.DataFrame) -> int:
+        """How many of the frame's (tag_id, ts) are stored. Writes nothing."""
         ticked = self._ticked(frame)
         return len(frame) - int((~self._stored(ticked)).sum())
 
@@ -380,10 +150,12 @@ class IotdbSamples:
     # -------------------------------------------------------------- reading
 
     def read(self, tag_id: int, start: datetime, end: datetime) -> list[Point]:
+        """One tag in [start, end), oldest first."""
         low, high = self.series.tick_after(start), self.series.tick_after(end)
         return self._points(tag_id, f"time >= {low} and time < {high}")
 
     def last(self, tag_id: int, at: datetime, limit: int) -> list[Point]:
+        """The latest `limit` samples at or before `at`, oldest first."""
         where = f"time <= {self.series.tick(at)} order by time desc limit {int(limit)}"
         return self._points(tag_id, where)[::-1]
 
@@ -400,6 +172,7 @@ class IotdbSamples:
         ]
 
     def last_many(self, tag_ids: Sequence[int], at: datetime, limit: int) -> dict[int, list[Point]]:
+        """`last` for many tags; every tag asked for has an entry."""
         result: dict[int, list[Point]] = {t: [] for t in tag_ids}
         if limit == 1:
             for ids in _chunks(tag_ids, _TAGS):
@@ -452,6 +225,7 @@ class IotdbSamples:
         return out
 
     def counts(self, since: datetime, until: datetime | None = None) -> dict[int, int]:
+        """Samples per tag from `since` up to and including `until`."""
         where = f"time >= {self.series.tick_after(since)}"
         if until is not None:
             where += f" and time <= {self.series.tick(until)}"
@@ -484,6 +258,7 @@ class IotdbSamples:
     def trend(
         self, tag_id: int, start: datetime, end: datetime, hours: int
     ) -> list[tuple[datetime, float]]:
+        """Means over `hours` hours from the hourly roll-up, for hours in [start, end)."""
         device = f"{self.hourly}.t{int(tag_id)}"
         low, high = self.series.tick_after(start), self.series.tick_after(end)
         rows = self.series.query(
@@ -502,6 +277,7 @@ class IotdbSamples:
 
     def coverage(self) -> list[TagCoverage]:
         # Hours more than two apart have at least two whole hours without a sample between.
+        """Read from the hourly roll-up, so it stays quick however much is stored."""
         rows = self.series.query(
             f"select sum(n), min_time(n), max_time(n) from {self.hourly}.* "
             "group by session(2h) align by device"

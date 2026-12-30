@@ -11,7 +11,7 @@ development databases and mail catcher only (`make db-up`).
 | `proxy`  | TLS on 443 (HTTP on 80 redirects), HTTP/2, 5 MB limit on gateway batches, live events unbuffered (`Caddyfile`) |
 | `web`    | `pmp web`: API, live events and the front end; runs migrations on start-up     |
 | `worker` | `pmp worker`: scoring scheduler, jobs (training, imports, re-scores), e-mails   |
-| `db`     | TimescaleDB (PostgreSQL 16), volume `pgdata`                                   |
+| `db`     | PostgreSQL 16, volume `pgdata`                                                 |
 | `iotdb`  | Apache IoTDB 1.3.2, reached only on the stack's network, volume `iotdb`. Runs while `COMPOSE_PROFILES=iotdb` is set |
 | `backup` | `pmp backup --at 02:30`: nightly copy of both databases and the artefacts, volume `backups` |
 
@@ -116,6 +116,33 @@ a long history: about 115,000 rows a second were loaded on a development machine
 minutes for each stored day of 5,000 scored tags at one minute. Four hours (the RTO) then
 cover about four months of such data, or proportionally more with fewer tags. The web role then applies any
 migrations newer than the backup.
+
+## From TimescaleDB to IoTDB (once)
+
+Versions before migration 0034 kept time series in PostgreSQL with TimescaleDB. PMP does not copy
+them: the migration stops, and changes nothing, while the tables still hold samples or scores.
+The plain PostgreSQL image cannot open the old `pgdata` volume either, so an installation that
+only holds configuration moves like this. The steps were tested one by one, not on a running
+stack:
+
+```
+# 1. Back up as usual, stop the application and leave the old database running
+docker compose -f deploy/compose.yaml stop proxy web worker backup
+# 2. Get the new version. Add the IoTDB lines of .env.example to deploy/.env, then
+docker compose -f deploy/compose.yaml up -d --wait iotdb
+# 3. Migrate the old database, remove the extension and dump it
+docker compose -f deploy/compose.yaml run --rm --no-deps web migrate
+docker compose -f deploy/compose.yaml exec db psql -U pmp pmp -c 'DROP EXTENSION timescaledb'
+docker compose -f deploy/compose.yaml exec -T db pg_dump -U pmp -Fc pmp > pmp-move.dump
+# 4. A new volume with the new image (this deletes the old one: keep the dump and the backup)
+docker compose -f deploy/compose.yaml rm --stop --force db
+docker volume rm pmp_pgdata
+docker compose -f deploy/compose.yaml up -d --wait db
+docker compose -f deploy/compose.yaml exec -T db pg_restore -U pmp --no-owner -d pmp < pmp-move.dump
+docker compose -f deploy/compose.yaml up -d --wait
+```
+
+With nothing to keep, delete the old volume (`docker volume rm pmp_pgdata`) and install anew.
 
 ## Upgrade (ARC §10.4)
 

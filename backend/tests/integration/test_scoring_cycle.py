@@ -58,7 +58,6 @@ from pmp.scoring import (
     score_models,
 )
 from pmp.scoring.series import SeriesScores
-from pmp.scoring.store import PostgresScores
 from tests.integration.conftest import clear_samples, clear_scores
 from tests.integration.stored import stored_scores
 
@@ -289,8 +288,7 @@ def test_a_cycle_that_could_not_be_stored_is_scored_on_the_next_tick(
     kept as an Error, and it is not lost either."""
     scheduler = Scheduler(deployed, clock=Clock(LIVE + timedelta(minutes=2, seconds=30)))
     with monkeypatch.context() as away:
-        for store in (PostgresScores, SeriesScores):
-            away.setattr(store, "add", _not_reached)
+        away.setattr(SeriesScores, "add", _not_reached)
         with pytest.raises(TimeSeriesError):
             scheduler.tick()
     assert _scores(deployed) == []

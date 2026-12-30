@@ -1,24 +1,21 @@
-"""Both places scores can be kept give the same answers (ADR-0001). The IoTDB half needs
-PMP_TEST_IOTDB_URL; the pipeline runs it against the version used in production."""
+"""Scores, sensor outputs and their hourly roll-ups in IoTDB (ADR-0001)."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.orm import Session
 
-from pmp.core import Database, RetainedTable, apply_retention, refresh_hourly, series_of
+from pmp.core import Database, RetainedTable, apply_retention
 from pmp.scoring.scheduler import SCORE_TABLES
-from pmp.scoring.series import SeriesScores, refresh_scores
+from pmp.scoring.series import SeriesScores, refresh_scores, score_store
 from pmp.scoring.store import (
     OutputRecord,
-    PostgresScores,
     ScoreRecord,
-    ScoreStore,
     StatusRun,
     UnusedRun,
 )
@@ -31,33 +28,16 @@ MODEL, V1, V2 = 7, 70, 71
 STOPPED = 'Required sensor not usable: it\'s "T1"'
 
 
-@pytest.fixture(params=["timescaledb", "iotdb"])
-def store(request: pytest.FixtureRequest, clean_models: Database) -> Iterator[ScoreStore]:
+@pytest.fixture
+def store(clean_models: Database) -> Iterator[SeriesScores]:
     with clean_models.session() as session:
         clear_scores(session)
-    if request.param == "timescaledb":
-        with Session(clean_models.engine) as session:  # not begun, so a test can commit
-            yield PostgresScores(session)
-        return
-    with clean_models.session() as session:
-        series = series_of(session)
-        if series is None:
-            pytest.skip("needs an IoTDB server: PMP_TEST_IOTDB_URL")
-        yield SeriesScores(session, series)
+        yield score_store(session)
 
 
 @pytest.fixture
-def refresh(store: ScoreStore, clean_models: Database) -> Callable[..., None]:
-    def run(start: datetime, end: datetime, version: tuple[int, int] | None = None) -> None:
-        if isinstance(store, SeriesScores):
-            refresh_scores(clean_models, start, end, version)
-            return
-        assert isinstance(store, PostgresScores)
-        store.session.commit()  # the roll-up is calculated on another connection
-        for table in SCORE_TABLES:
-            refresh_hourly(clean_models, table.hourly, start, end)
-
-    return run
+def refresh(clean_models: Database) -> Callable[..., None]:
+    return partial(refresh_scores, clean_models)
 
 
 def _output(tag: int, value: float | None, rule: str | None = None) -> OutputRecord:
@@ -92,13 +72,13 @@ def _stopped(ts: datetime, reason: str | None = STOPPED) -> ScoreRecord:
     )
 
 
-def _fill(store: ScoreStore, records: list[ScoreRecord]) -> int:
+def _fill(store: SeriesScores, records: list[ScoreRecord]) -> int:
     first, last = min(r.ts for r in records), max(r.ts for r in records)
     model, version = records[0].model_id, records[0].version_id
     return store.replace(model, version, first, last + MINUTE, records)
 
 
-def test_a_cycle_reads_back_as_written(store: ScoreStore) -> None:
+def test_a_cycle_reads_back_as_written(store: SeriesScores) -> None:
     record, stopped = _score(T0, 4.0), _stopped(T0 + MINUTE)
     assert store.add(record)
     assert store.add(stopped)
@@ -113,7 +93,7 @@ def test_a_cycle_reads_back_as_written(store: ScoreStore) -> None:
     assert store.scores_at([]) == {}
 
 
-def test_replacing_leaves_nothing_of_what_was_there(store: ScoreStore) -> None:
+def test_replacing_leaves_nothing_of_what_was_there(store: SeriesScores) -> None:
     """A value that was there must not show through where the new cycle has none."""
     _fill(store, [_score(T0 + i * MINUTE, float(i)) for i in range(5)])
     new = [replace(_stopped(T0 + i * MINUTE), outputs=()) for i in (1, 2)]
@@ -127,13 +107,11 @@ def test_replacing_leaves_nothing_of_what_was_there(store: ScoreStore) -> None:
     assert store.latest_cycle(V1, None, False) is None
 
 
-def test_a_cycle_whose_transaction_failed_is_stored_again(store: ScoreStore) -> None:
+def test_a_cycle_whose_transaction_failed_is_stored_again(store: SeriesScores) -> None:
     """IoTDB is written before the transaction, so the failed attempt is still there: the
     second must replace all of it, also where it has no value."""
     kept = _score(T0, 4.0)
     assert store.add(kept)
-    if isinstance(store, PostgresScores):
-        store.session.rollback()
     second = replace(_stopped(T0), outputs=(_output(1, None, "stale"),))
     assert store.is_new(MODEL, V1, T0)  # no runtime status says that it was completed
     assert store.add(second)
@@ -141,7 +119,7 @@ def test_a_cycle_whose_transaction_failed_is_stored_again(store: ScoreStore) -> 
     assert store.outputs_at(V1, T0) == list(second.outputs)
 
 
-def test_trends_join_the_versions_of_a_model(store: ScoreStore) -> None:
+def test_trends_join_the_versions_of_a_model(store: SeriesScores) -> None:
     _fill(store, [_score(T0 + i * MINUTE, float(i)) for i in range(10)])
     _fill(store, [_score(T0 + i * MINUTE, 100.0 + i, V2) for i in range(10, 20)])
     both = store.score_rows(MODEL, None, T0, T0 + HOUR, None, False)
@@ -168,7 +146,7 @@ def test_trends_join_the_versions_of_a_model(store: ScoreStore) -> None:
 
 
 def test_a_bucket_without_a_value_is_kept_and_one_without_a_cycle_is_not(
-    store: ScoreStore,
+    store: SeriesScores,
 ) -> None:
     _fill(store, [_score(T0), _stopped(T0 + 10 * MINUTE), _score(T0 + 30 * MINUTE)])
     rows = store.score_rows(MODEL, V1, T0, T0 + HOUR, 600, False)
@@ -180,7 +158,7 @@ def test_a_bucket_without_a_value_is_kept_and_one_without_a_cycle_is_not(
 
 
 def test_the_hourly_roll_up_agrees_and_follows_a_replacement(
-    store: ScoreStore, refresh: Callable[..., None]
+    store: SeriesScores, refresh: Callable[..., None]
 ) -> None:
     _fill(store, [_score(T0 + i * 10 * MINUTE, float(i)) for i in range(12)])
     refresh(T0, T0 + 2 * HOUR)
@@ -204,7 +182,7 @@ def test_the_hourly_roll_up_agrees_and_follows_a_replacement(
     assert extremes(True)[0] == (T0, None, None, None, None)
 
 
-def test_status_runs_end_at_a_change_a_running_cycle_or_a_pause(store: ScoreStore) -> None:
+def test_status_runs_end_at_a_change_a_running_cycle_or_a_pause(store: SeriesScores) -> None:
     def at(minute: int) -> datetime:
         return T0 + minute * MINUTE
 
@@ -231,7 +209,7 @@ def test_status_runs_end_at_a_change_a_running_cycle_or_a_pause(store: ScoreStor
     assert [(r.first, r.last) for r in one] == [(at(4), at(4)), (at(6), at(6))]
 
 
-def test_unused_runs_end_at_a_used_cycle_or_another_reason(store: ScoreStore) -> None:
+def test_unused_runs_end_at_a_used_cycle_or_another_reason(store: SeriesScores) -> None:
     rules = [None, "stale", "stale", None, "stale", "range", "range", None, "stale"]
     _fill(
         store,
@@ -251,7 +229,7 @@ def test_unused_runs_end_at_a_used_cycle_or_another_reason(store: ScoreStore) ->
     }
 
 
-def test_values_for_diagnosis_and_forecasts(store: ScoreStore) -> None:
+def test_values_for_diagnosis_and_forecasts(store: SeriesScores) -> None:
     records = [_score(T0 + i * 5 * MINUTE, float(i)) for i in range(25)]
     records[4] = _stopped(records[4].ts)  # 00:20: no DI, sensor 1 unused, sensor 2 is 3
     _fill(store, records)
@@ -275,7 +253,7 @@ def test_values_for_diagnosis_and_forecasts(store: ScoreStore) -> None:
     assert store.quarter_hours(V1, "di", None, T0 + DAY, T0 + 2 * DAY) == []
 
 
-def test_the_newest_cycle_and_counts(store: ScoreStore) -> None:
+def test_the_newest_cycle_and_counts(store: SeriesScores) -> None:
     flags = [True, False, False, True, None, None]
     records = [replace(_score(T0 + i * MINUTE), envelope_flag=flag) for i, flag in enumerate(flags)]
     _fill(store, [*records, _stopped(T0 + 6 * MINUTE)])
@@ -290,7 +268,7 @@ def test_the_newest_cycle_and_counts(store: ScoreStore) -> None:
     assert store.outside_share(V1, T0 + 4 * MINUTE, T0 + HOUR) is None
 
 
-def test_a_detector_without_an_envelope_and_no_data_at_all(store: ScoreStore) -> None:
+def test_a_detector_without_an_envelope_and_no_data_at_all(store: SeriesScores) -> None:
     """Fields that never held a value, and versions that were never scored."""
     assert store.outside_share(V1, T0, T0 + HOUR) is None
     assert store.status_runs(MODEL, None, T0, T0 + HOUR, 120, 500) == []
@@ -306,7 +284,7 @@ def test_a_detector_without_an_envelope_and_no_data_at_all(store: ScoreStore) ->
 
 
 def test_expired_cycles_go_and_their_roll_ups_stay(
-    store: ScoreStore, refresh: Callable[..., None], clean_models: Database
+    store: SeriesScores, refresh: Callable[..., None], clean_models: Database
 ) -> None:
     now = T0 + 800 * DAY  # scores are kept two years, roll-ups five
     _fill(store, [_score(T0), _score(now - HOUR)])
@@ -316,8 +294,6 @@ def test_expired_cycles_go_and_their_roll_ups_stay(
         apply_retention(s, now, 24, (), scores=tables)
         # This run lies in the future: it would keep other tests' retention from being due.
         s.execute(text("DELETE FROM retention_policy"))
-    if isinstance(store, PostgresScores):
-        store.session.rollback()
     raw = store.score_rows(MODEL, None, T0, now, None, False)
     assert [r["ts"] for r in raw] == [now - HOUR]
     hourly = store.score_rows(MODEL, None, T0, now, 86400, True)

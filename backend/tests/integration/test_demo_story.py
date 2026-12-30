@@ -17,7 +17,7 @@ from pmp.demo import PlantSimulator, demo_tags, load_history, scenarios
 from pmp.demo_story import back_score
 from pmp.modelling import find_model
 from pmp.registry import import_files, sync_library
-from tests.integration.conftest import clear_scores
+from tests.integration.conftest import clear_samples, clear_scores
 from tests.integration.stored import stored_scores
 
 pytestmark = pytest.mark.integration
@@ -45,9 +45,10 @@ def models_folder(
     monkeypatch.setenv("PMP_ARTEFACT_DIR", str(tmp_path / "artefacts"))
     get_settings.cache_clear()
     with clean_models.session() as s:
-        s.execute(text("TRUNCATE sample, alert, alert_event, alert_rule_state CASCADE"))
+        s.execute(text("TRUNCATE alert, alert_event, alert_rule_state CASCADE"))
         # Score rows have no foreign key to their model, so the registry and model clean-ups
         # leave them: the previous test file's last cycle would be counted below.
+        clear_samples(s)
         clear_scores(s)
         s.execute(text("TRUNCATE runtime_status"))
         sync_library(s)  # as `pmp migrate` leaves the database

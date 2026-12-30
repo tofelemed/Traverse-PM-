@@ -13,6 +13,7 @@ from pmp.core.config import BACKEND_DIR
 REQUIRED = {
     "PMP_DATABASE_URL": "postgresql+psycopg://u:secret-db-pw@localhost/db",
     "PMP_SECRET_KEY": "secret-key-value",
+    "PMP_IOTDB_URL": "https://iotdb.example:18080",
 }
 
 
@@ -53,6 +54,7 @@ def test_missing_required_settings_are_rejected(monkeypatch: pytest.MonkeyPatch)
     message = str(error.value)
     assert "database_url" in message
     assert "secret_key" in message
+    assert "iotdb_url" in message
 
 
 def test_invalid_values_are_rejected(env: pytest.MonkeyPatch) -> None:

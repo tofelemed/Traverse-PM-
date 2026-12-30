@@ -1,4 +1,4 @@
-"""History import against PostgreSQL/TimescaleDB (UC-02, FR-ING-03, ARC §7.1.3)."""
+"""History import against PostgreSQL and IoTDB (UC-02, FR-ING-03, ARC §7.1.3)."""
 
 from __future__ import annotations
 

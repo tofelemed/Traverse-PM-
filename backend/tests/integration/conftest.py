@@ -1,10 +1,9 @@
 """Integration tests run against the development database (make db-up).
 
 A fresh `pmp_test` database is created once per test run and migrated to head, so
-tests exercise the real migrations, TimescaleDB extension and triggers.
-
-With PMP_TEST_IOTDB_URL set, time series are kept in that IoTDB server instead, in the database
-root.pmp_test, which is emptied before every test.
+tests exercise the real migrations and triggers. Time series go to the IoTDB server at
+PMP_TEST_IOTDB_URL (the development one by default), into the database root.pmp_test, which is
+emptied before every test.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ ADMIN_URL = os.environ.get(
 TEST_DB = "pmp_test"
 # Set for the code under test too, so that a developer's own .env never decides where the
 # tests write.
-os.environ["PMP_IOTDB_URL"] = os.environ.get("PMP_TEST_IOTDB_URL", "")
+os.environ["PMP_IOTDB_URL"] = os.environ.get("PMP_TEST_IOTDB_URL", "http://localhost:18080")
 os.environ["PMP_IOTDB_DATABASE"] = "root.pmp_test"
 os.environ["PMP_IOTDB_USERNAME"] = "root"
 os.environ["PMP_IOTDB_PASSWORD"] = "root"
@@ -60,9 +59,7 @@ def database_url() -> str:
 @pytest.fixture(scope="session")
 def database(database_url: str) -> Iterator[Database]:
     settings = Settings(database_url=SecretStr(database_url), secret_key=SecretStr("t"))
-    store = time_series_store(settings)
-    if store is not None:
-        store.prepare()
+    time_series_store(settings).prepare()
     db = open_database(settings)
     yield db
     db.dispose()
@@ -76,13 +73,9 @@ def clean_jobs(database: Database) -> Database:
 
 
 def clear_scores(session: Session) -> None:
-    session.execute(text("TRUNCATE score, sensor_output"))
-    if session.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'drop_chunks'")):
-        session.execute(text("TRUNCATE score_1h, sensor_output_1h"))
     series = series_of(session)
-    if series is not None:
-        for branch in ("score", "score_1h", "sensor_output", "sensor_output_1h"):
-            _forget(series, f"{series.database}.{branch}.**")
+    for branch in ("score", "score_1h", "sensor_output", "sensor_output_1h"):
+        _forget(series, f"{series.database}.{branch}.**")
 
 
 def _forget(series: TimeSeriesStore, everything: str) -> None:
@@ -91,14 +84,25 @@ def _forget(series: TimeSeriesStore, everything: str) -> None:
 
 
 def clear_samples(session: Session) -> None:
-    session.execute(text("TRUNCATE sample"))
-    # TimescaleDB keeps the hours it has calculated when the samples go; a plain view does not.
-    if session.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'drop_chunks'")):
-        session.execute(text("TRUNCATE sample_1h"))
     series = series_of(session)
-    if series is None:
-        return
     _forget(series, f"{series.database}.**")
+
+
+@pytest.fixture
+def series(database: Database) -> TimeSeriesStore:
+    with database.session() as session:
+        return series_of(session)
+
+
+@pytest.fixture
+def other(series: TimeSeriesStore) -> Iterator[TimeSeriesStore]:
+    """A second, empty database on the same server, to restore into."""
+    target = TimeSeriesStore(series.client, f"{series.database}_restored")
+    target.prepare()
+    target.execute(f"delete database {target.database}")
+    yield target
+    target.prepare()
+    target.execute(f"delete database {target.database}")
 
 
 REGISTRY_TABLES = "tag_role_map, tag, asset, type_role, role, asset_type, gateway_source"

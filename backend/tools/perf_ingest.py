@@ -22,28 +22,14 @@ import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import create_engine, text
-from sqlalchemy.engine import make_url
+from perf_database import new_database  # tools/ is the script directory
+from sqlalchemy import text
 
-from pmp.core import Actor, ApiKeyScope, Database, issue_api_key, run_migrations
+from pmp.core import Actor, ApiKeyScope, issue_api_key, open_database
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
 
 ASSETS, TAGS_PER_ASSET, SECONDS, CLIENTS, TARGET = 100, 50, 30.0, 6, 10_000
 ACTOR = Actor.system()
-
-
-def _url(name: str) -> str:
-    admin_url = os.environ.get(
-        "PMP_DATABASE_URL", "postgresql+psycopg://pmp:pmp@localhost:5433/pmp"
-    )
-    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with admin.connect() as connection:
-        connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-        connection.execute(text(f"CREATE DATABASE {name}"))
-    admin.dispose()
-    url = make_url(admin_url).set(database=name).render_as_string(hide_password=False)
-    run_migrations(url)
-    return url
 
 
 def free_port() -> int:
@@ -80,8 +66,8 @@ def start_web(url: str, port: int, workers: int, **extra: str) -> subprocess.Pop
 
 
 def main() -> int:
-    url = _url("pmp_perf_ingest")
-    db = Database(url)
+    settings = new_database("pmp_perf_ingest")
+    url, db = settings.database_url.get_secret_value(), open_database(settings)
     names: list[str] = []
     with db.session() as s:
         s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
