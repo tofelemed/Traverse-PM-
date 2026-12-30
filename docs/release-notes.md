@@ -11,6 +11,7 @@
   `pmp restore` loads them again. New command: `pmp restore-series`.
 - **Scoring cycles missed during an outage are added afterwards**, for up to 7 days, without
   late alerts or e-mails (runbook, section 6). Re-scores run about five times faster.
+- **Retention keeps the training data of models in service**, however old it is.
 - Dependencies with published vulnerabilities upgraded: `filelock` 4.7.0,
   `react-router-dom` 7.18.8, and the build tools `vite` 8.3.8 and `typescript-eslint` 8.79.0.
 - [ADR-0001](decisions/0001-storage-and-architecture.md) records the move of time series to

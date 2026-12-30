@@ -78,7 +78,7 @@ have leaked. Key use is logged in the security log.
 | Import history | Administration → Registry and import → History import (preview first; see the ICD) |
 | Re-score a period (after a fix to data or limits) | Model version page → Re-score…, or `pmp score rescore <asset> <model> --days 30`. Replaces scores only: no alerts, no e-mails. |
 | Scores after an outage | Nothing to do. When scoring runs again after five minutes or more without it, one job per model adds the missed cycles, ten minutes later so that gateways can first send what they kept. It raises no alerts and sends no e-mails for that time. A model of 50 sensors takes about 15 s per missed day. At most the last 7 days are added; for a longer outage, or data that arrived after the job, re-score the period. |
-| Change retention | Administration → Retention (default 24 months raw, 60 months hourly) |
+| Change retention | Administration → Retention (default 24 months raw, 60 months hourly). The samples that models in service were trained and validated on stay beyond that, until the version is replaced or retired; the run's summary counts them. |
 | Pause a model during an outage of its equipment | Model management → Pause (open alerts go out of service; resume afterwards) |
 | Exclude a faulty sensor | Asset analysis → sensor table → Exclude… (with a reason and an end) |
 

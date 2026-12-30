@@ -269,6 +269,7 @@ def make_retention_handler(
                 scores=plan.scores,
                 records=plan.records,
                 files=plan.files,
+                kept=plan.kept(session),
             )
         return {"summary": summary}
 

@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import calendar
 import logging
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -24,12 +25,13 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from pmp.core.access import Permission, authorize
 from pmp.core.audit import Actor, audit_change
 from pmp.core.db import Base
-from pmp.core.timeseries import series_of
+from pmp.core.timeseries import TimeSeriesStore, series_of
 
 logger = logging.getLogger(__name__)
 RETENTION_JOB = "retention"
 DEFAULT_AGGREGATE_MONTHS = 60
 RUN_EVERY = timedelta(days=1)
+_SERIES = 500  # series named in one statement
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,21 @@ class RetainedFiles:
 
 
 @dataclass(frozen=True)
+class KeptPeriod:
+    """A time series still in use for [start, end): the clean-up leaves that period, in the
+    raw branch and its roll-up, however old it is."""
+
+    raw: str  # RetainedTable.raw
+    series: str  # the device under it
+    start: datetime
+    end: datetime
+
+
+def _nothing(_: Session) -> Sequence[KeptPeriod]:
+    return ()
+
+
+@dataclass(frozen=True)
 class RetentionPlan:
     """Everything the clean-up looks after, gathered from the modules that own it."""
 
@@ -71,6 +88,7 @@ class RetentionPlan:
     scores: Sequence[RetainedTable] = ()  # scores and sensor outputs and their roll-ups
     records: Sequence[RetainedRecords] = ()
     files: Sequence[RetainedFiles] = ()
+    kept: Callable[[Session], Sequence[KeptPeriod]] = _nothing
 
 
 @dataclass(frozen=True)
@@ -84,10 +102,11 @@ class Period:
 
 
 YEAR = 365
+_NOTE_RAW = "1-minute values per tag; the training data of models in service stays"
 _NOTE_ALERTS = "ISA-18.2 record keeping; only closed alerts are removed"
 _NOTE_CASES = "Only closed and cancelled cases; they feed the failure-mode library"
 PERIODS: tuple[Period, ...] = (
-    Period("raw", "Raw samples", 730, 90, "days", "1-minute values per tag; models train on them"),
+    Period("raw", "Raw samples", 730, 90, "days", _NOTE_RAW),
     Period("hourly", "Hourly roll-ups", 5 * YEAR, YEAR, "years", "Min, max, mean and count"),
     Period(
         "scores", "Scores and sensor outputs", 2 * YEAR, 400, "years", "Re-scoring replaces rows"
@@ -289,6 +308,36 @@ def months_before(now: datetime, months: int) -> datetime:
     return now.replace(year=year, month=month0 + 1, day=day)
 
 
+def _delete_before(
+    store: TimeSeriesStore, branch: str, cutoff: datetime, kept: Sequence[KeptPeriod]
+) -> int:
+    """Delete a branch's rows before `cutoff`, except the kept periods. Returns how many
+    series keep older rows."""
+    root, limit = f"{store.database}.{branch}", store.tick_after(cutoff)
+    spans: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for k in kept:
+        if k.start < cutoff:
+            spans[k.series].append((store.tick_after(k.start), store.tick_after(k.end)))
+    if not spans:
+        store.execute(f"delete from {root}.** where time < {limit}")
+        return 0
+    devices = store.query(f"show devices {root}.*").columns.get("Device", [])
+    names = {str(d).rsplit(".", 1)[1] for d in devices}
+    rest = sorted(names - set(spans))
+    for i in range(0, len(rest), _SERIES):
+        paths = ", ".join(f"{root}.{name}.*" for name in rest[i : i + _SERIES])
+        store.execute(f"delete from {paths} where time < {limit}")
+    for name in sorted(names & set(spans)):
+        low: int | None = None
+        for start, end in [*sorted(spans[name]), (limit, limit)]:
+            stop = min(start, limit)
+            if low is None or low < stop:
+                after = "" if low is None else f"time >= {low} and "
+                store.execute(f"delete from {root}.{name}.* where {after}time < {stop}")
+            low = end if low is None else max(low, end)
+    return len(names & set(spans))
+
+
 def apply_retention(
     session: Session,
     now: datetime,
@@ -298,22 +347,26 @@ def apply_retention(
     scores: Sequence[RetainedTable] = (),
     records: Sequence[RetainedRecords] = (),
     files: Sequence[RetainedFiles] = (),
+    kept: Sequence[KeptPeriod] = (),
 ) -> str:
     """Remove what is older than its period: raw samples and their roll-ups (`tables`),
     scores and sensor outputs (`scores`), records of other kinds and uploaded files.
-    Returns a summary; the number of rows and files removed is kept with it."""
+    The `kept` periods of samples stay. Returns a summary; the number of rows and files
+    removed is stored with it."""
     row = _row(session, default_raw_months)
     days = _days(row)
     cutoff = {kind: now - timedelta(days=d) for kind, d in days.items()}
     removed: list[str] = []
+    still: list[str] = []
     count = 0
     store = series_of(session)
     for table, raw in [*((t, "raw") for t in tables), *((t, "scores") for t in scores)]:
         for name, kind in ((table.raw, raw), (table.hourly, "hourly")):
-            store.execute(
-                f"delete from {store.database}.{name}.** "
-                f"where time < {store.tick_after(cutoff[kind])}"
+            in_use = _delete_before(
+                store, name, cutoff[kind], [k for k in kept if k.raw == table.raw]
             )
+            if in_use:
+                still.append(f"{name}: {in_use} series")
         removed.append(table.raw)
     # Lets the audit log's append-only trigger accept deletes of rows past their minimum.
     session.execute(text("SELECT set_config('pmp.retention', 'on', true)"))
@@ -340,6 +393,7 @@ def apply_retention(
     summary = (
         f"raw before {cutoff['raw']:%Y-%m-%d}, roll-ups before {cutoff['hourly']:%Y-%m-%d}: "
         + (", ".join(removed) or "nothing to remove")
+        + (f"; older data still in use kept ({', '.join(still)})" if still else "")
     )
     row.last_run_at, row.last_result, row.last_removed = now, summary, count
     logger.info("Retention applied: %s", summary)

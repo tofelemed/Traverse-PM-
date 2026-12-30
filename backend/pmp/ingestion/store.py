@@ -19,6 +19,12 @@ from pmp.ingestion.domain import Quality
 
 SAMPLES = RetainedTable("sample", "sample_1h", counted="value")  # the module's time series
 
+
+def series_name(tag_id: int) -> str:
+    """The device that holds a tag, in both branches of SAMPLES."""
+    return f"t{int(tag_id)}"
+
+
 type Point = tuple[datetime, float, Quality]
 
 

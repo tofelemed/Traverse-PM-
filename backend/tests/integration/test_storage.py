@@ -11,6 +11,7 @@ from pmp.core import (
     AccessDeniedError,
     Actor,
     Database,
+    KeptPeriod,
     Principal,
     RetentionError,
     Role,
@@ -19,7 +20,7 @@ from pmp.core import (
     get_retention,
     set_retention,
 )
-from pmp.ingestion import Quality, SampleRow, read_samples, write_samples
+from pmp.ingestion import SAMPLES, Quality, SampleRow, read_samples, write_samples
 from pmp.scoring import RETAINED_TABLES, refresh_scores, score_trend
 from pmp.scoring.store import ScoreRecord
 from tests.integration.conftest import clear_samples, clear_scores
@@ -64,6 +65,36 @@ def test_retention_removes_only_expired_data(db: Database) -> None:
     assert policy.raw_months == 24
     assert policy.last_run_at == NOW
     assert "raw before 2024-10-20" in summary  # 24 months = 731 days
+
+
+def test_retention_leaves_the_periods_still_in_use(db: Database) -> None:
+    start = NOW - timedelta(days=1000)
+    days = [start + timedelta(days=d) for d in range(0, 1000, 10)]
+    limit = NOW - timedelta(days=731)
+
+    def day(d: int) -> datetime:
+        return start + timedelta(days=d)
+
+    with db.session() as s:
+        write_samples(s, [SampleRow(t, ts, 1.0, Quality.GOOD, None) for t in (1, 2) for ts in days])
+        summary = apply_retention(
+            s,
+            NOW,
+            24,
+            (SAMPLES,),
+            kept=[
+                KeptPeriod("sample", "t1", day(200), day(400)),  # reaches past the limit
+                KeptPeriod("sample", "t1", day(50), day(80)),
+                KeptPeriod("sample", "t1", day(60), day(70)),  # inside the one before
+                KeptPeriod("sample", "t2", day(500), day(600)),  # not old yet
+                KeptPeriod("sample", "t9", day(0), day(10)),  # nothing stored
+                KeptPeriod("score", "t2", day(0), day(100)),  # another kind of series
+            ],
+        )
+        first, second = ([ts for ts, _, _ in read_samples(s, t, start, NOW)] for t in (1, 2))
+    assert first == [d for d in days if day(50) <= d < day(80) or d >= day(200)]
+    assert second == [d for d in days if d >= limit]
+    assert "older data still in use kept (sample: 1 series)" in summary
 
 
 def test_only_administrators_change_retention(db: Database) -> None:
