@@ -1,0 +1,85 @@
+"""The settling time after a start: live scoring, a re-score and training leave it out."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import pytest
+from sqlalchemy import text
+
+from pmp.core import Database
+from pmp.modelling import Period, get_model
+from pmp.modelling.service import data_sources
+from pmp.scoring import RescoreRequest, Scheduler, rescore_period
+from pmp.scoring.store import ScoreRecord
+from tests.integration.conftest import clear_samples
+from tests.integration.stored import stored_scores
+from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
+    LIVE,
+    T0,
+    Clock,
+    _write,
+    deployed,
+)
+
+pytestmark = pytest.mark.integration
+
+STOPPED = range(5, 10)  # minutes after LIVE; the last one is 9
+SETTLED = 19  # ten minutes after the last stopped cycle
+REASON = "Settling after a start (10 min)"
+
+
+def _at(minute: int) -> datetime:
+    return LIVE + timedelta(minutes=minute)
+
+
+@pytest.fixture
+def plant(deployed: Database) -> Database:  # noqa: F811
+    """A motor that stops for five minutes, and a model that settles for ten."""
+    with deployed.session() as s:
+        with_settling = """params::jsonb || '{"settle_s": 600}'"""
+        s.execute(text(f"UPDATE model_version SET params = ({with_settling})::json"))
+        clear_samples(s)
+    _write(deployed, T0, 4 * 1440 + 5)
+    _write(deployed, _at(5), 5, **{"EQ1.MOTOR": lambda i: 0.0})
+    _write(deployed, _at(10), 60)
+    return deployed
+
+
+def _reasons(records: list[ScoreRecord]) -> dict[int, str | None]:
+    return {round((r.ts - LIVE) / timedelta(minutes=1)): r.reason for r in records}
+
+
+def test_live_and_past_cycles_soon_after_a_start_are_not_scored(plant: Database) -> None:
+    clock = Clock(LIVE)
+    scheduler = Scheduler(plant, clock=clock)
+    minutes = (4, 7, 12, SETTLED - 1, SETTLED, SETTLED + 1)
+    for minute in minutes:
+        clock.now = _at(minute) + timedelta(seconds=30)
+        scheduler.tick()
+    live = stored_scores(plant)
+    assert _reasons(live) == {
+        4: None,
+        7: "Outside the operating-mode filter",
+        12: REASON,
+        SETTLED - 1: REASON,
+        SETTLED: None,
+        SETTLED + 1: None,
+    }
+    assert [r.di is None for r in live] == [False, True, True, True, False, False]
+
+    # The re-score starts within the settling time and must still know of the stop.
+    version = live[0].version_id
+    rescore_period(plant, RescoreRequest(version, _at(12), _at(SETTLED + 1)))
+    again = {m: r for m, r in _reasons(stored_scores(plant)).items() if 12 <= m <= SETTLED}
+    assert again == {**dict.fromkeys(range(12, SETTLED), REASON), SETTLED: None}
+
+
+def test_training_data_leaves_the_same_cycles_out(plant: Database) -> None:
+    with plant.session() as s:
+        view = get_model(s, "EQ-1", "main").versions[-1]
+        sources = data_sources(s, "EQ-1", view)
+        # Two periods, the second beginning just after the start.
+        data, _ = sources.gather(s, [Period(_at(0), _at(8)), Period(_at(11), _at(30))])
+    kept = [round((t - LIVE) / timedelta(minutes=1)) for t in data.frame.index[data.in_mode]]
+    assert kept == [*range(5), *range(SETTLED, 30)]

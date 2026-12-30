@@ -122,6 +122,12 @@ describe("builder rules (UC-05)", () => {
       "Training period 1 needs a start and an end",
     ]);
     expect(stepProblems(2, draft)).toEqual([]);
+    expect(stepProblems(3, { ...draft, settleMin: 60 })).toEqual([
+      "A settling time needs an operating-mode filter that tells a start",
+    ]);
+    expect(stepProblems(3, { ...draft, settleMin: -1, modeFilters: ["M > 1"] })).toEqual([
+      "The settling time must be from 0 minutes to 7 days",
+    ]);
     expect(stepProblems(5, { ...draft, di: { warning: 30, alert: 20, n: 4, m: 3 } })).toEqual([
       "DI limits need 0 < warning < alert",
       "Persistence needs whole numbers with 2 ≤ n ≤ m",
@@ -143,7 +149,10 @@ describe("builder rules (UC-05)", () => {
     expect(definition.training_periods).toEqual([
       { start: "2026-05-01T00:00:00.000Z", end: "2026-08-01T00:00:00.000Z" },
     ]);
-    expect(definition.params).toEqual({ cycle_s: 30, seed: 42 });
+    expect(definition.params).toEqual({ cycle_s: 30, seed: 42, settle_s: 0 });
+    expect(toDefinition({ ...draft, settleMin: 90 }, false).params).toMatchObject({
+      settle_s: 5400,
+    });
     expect(definition.algorithm).toBe("median");
     expect(toDefinition(newDraft("K-101", NOW), false)).not.toHaveProperty("algorithm");
     expect(definition).not.toHaveProperty("alert_rules");

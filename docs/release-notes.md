@@ -14,6 +14,9 @@
 - **Retention keeps the training data of models in service**, however old it is.
 - **Simulated pumps and compressors** with developing equipment and instrument faults, as
   history or live, and a blind set for comparing models (`pmp testdata machines`).
+- **Settling time after a start** (`params.settle_s`, step 3 of the model builder): cycles
+  this soon after the equipment started are neither trained on nor scored, so a warm-up
+  raises no false alerts. Existing models keep none until it is set.
 - **Two more algorithms**, principal components (`pca`) and boosted virtual sensors
   (`boosted`), and `pmp compare`, which tries algorithms on the same models and fault history.
   AAKR stays the default.

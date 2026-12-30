@@ -31,6 +31,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
+from threadpoolctl import threadpool_limits
 
 from pmp.modelling.algorithms.contract import DetectorError
 
@@ -138,7 +139,10 @@ class BoostedDetector:
                 early_stopping=False,
                 random_state=seed,
             )
-            model.fit(seen[np.ix_(known, chosen)], values[known, i])
+            # One thread: more gain nothing at this size, and they wait for each other in a
+            # busy loop when another process (scoring, say) has the processor.
+            with threadpool_limits(1, user_api="openmp"):
+                model.fit(seen[np.ix_(known, chosen)], values[known, i])
             forests.append(_Forest.of(model))
         self._columns, self._inputs, self._forests = columns, inputs, forests
 

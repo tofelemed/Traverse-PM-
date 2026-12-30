@@ -97,3 +97,20 @@ def test_the_report_names_what_was_missed_and_a_target_out_of_reach() -> None:
     assert "the false-alert target is not met at any limit tried" in text
     assert "0/1" in text
     assert "missed" in text
+
+
+def test_a_sensor_without_values_leaves_the_sensitivity_of_the_others() -> None:
+    from pmp.modelling.scaling import SensorScale
+    from pmp.modelling.training import SensorStats, TrainingResult
+    from pmp.modelling.trials import _sensitivity
+
+    class Mean:
+        """Every sensor is expected at the mean of the usable ones."""
+
+        def predict(self, x: pd.DataFrame) -> pd.DataFrame:
+            return pd.DataFrame({c: x.mean(axis=1) for c in x.columns})
+
+    stats = SensorStats(0.0, -1, 1, 1, 1, SensorScale(1.0, 1.0), 10, 0.0, 0.0)
+    result = TrainingResult(Mean(), dict.fromkeys("abc", stats), 9, 9, 9, 9)  # type: ignore[arg-type]
+    holdout = pd.DataFrame({"a": [0.0, 1.0], "b": [1.0, 0.0], "c": [np.nan, np.nan]})
+    assert _sensitivity(result, holdout) == pytest.approx((0.5, 0.5))

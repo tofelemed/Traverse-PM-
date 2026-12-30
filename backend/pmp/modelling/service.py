@@ -12,7 +12,7 @@ import json
 import logging
 import platform
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as package_version
@@ -48,6 +48,7 @@ from pmp.modelling.definitions import (
 )
 from pmp.modelling.expressions import Expression, ExpressionError, parse_expression
 from pmp.modelling.models import ModeFilter, Model, ModelSensor, ModelVersion, TrainingPeriod
+from pmp.modelling.settling import settling
 from pmp.modelling.training import (
     Assembled,
     SensorInfo,
@@ -583,10 +584,12 @@ def _gather(
     cycle_s: int,
     sensors: Sequence[SensorInfo],
     tag_ids: Mapping[str, int],
-    filters: Sequence[Any],
+    filters: Sequence[Expression],
+    settle_s: int,
     references: Mapping[int, Reference] | None = None,
 ) -> tuple[Assembled, dict[int, Reference]]:
-    """The periods on the cycle grid, with the data-quality rules applied. Without
+    """The periods on the cycle grid, with the data-quality rules applied and the settling
+    time after each start counted as outside the operating mode. Without
     `references` (training) each tag's own range and spread over the periods are used and
     returned, so the hold-out can be assessed against them as runtime would be."""
     grids = [cycle_grid(p.start, p.end, cycle_s) for p in periods]
@@ -595,7 +598,11 @@ def _gather(
     values = {name: assessed[tag_id].values for name, tag_id in tag_ids.items()}
     usable = {name: assessed[tag_id].usable for name, tag_id in tag_ids.items()}
     used = {t: a.reference for t, a in assessed.items() if a.reference is not None}
-    return assemble(cycle_ns, sensors, values, usable, filters), used
+    data = assemble(cycle_ns, sensors, values, usable, filters)
+    if settle_s:
+        warm = [settling(session, filters, tag_ids, grid, cycle_s, settle_s) for grid in grids]
+        data = replace(data, in_mode=data.in_mode & ~np.concatenate(warm))
+    return data, used
 
 
 @dataclass(frozen=True)
@@ -615,7 +622,14 @@ class DataSources:
         references: Mapping[int, Reference] | None = None,
     ) -> tuple[Assembled, dict[int, Reference]]:
         return _gather(
-            session, periods, self.cycle_s, self.sensors, self.tag_ids, self.filters, references
+            session,
+            periods,
+            self.cycle_s,
+            self.sensors,
+            self.tag_ids,
+            self.filters,
+            int(self.params.get("settle_s", 0)),
+            references,
         )
 
 
@@ -696,7 +710,10 @@ def preview_training_data(
     names = {s.name for s in sensors}.union(*(f.names for f in filters))
     tag_ids = {n: resolved[n].id for n in sorted(names)}
     cycle_s = int(definition.params.get("cycle_s", DEFAULT_CYCLE_S))
-    data, _ = _gather(session, definition.training_periods, cycle_s, sensors, tag_ids, filters)
+    settle_s = int(definition.params.get("settle_s", 0))
+    data, _ = _gather(
+        session, definition.training_periods, cycle_s, sensors, tag_ids, filters, settle_s
+    )
 
     cleansing = cleanse(
         data.frame,

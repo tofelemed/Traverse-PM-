@@ -7,11 +7,13 @@ model's status changes (deploy, pause, resume, retire, supersede), as ARC §8.2 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from sqlalchemy.orm import Session
 
 from pmp.core import EventBus
@@ -24,6 +26,7 @@ from pmp.modelling.lifecycle import ModelStatusChanged
 from pmp.modelling.models import Model, ModelVersion
 from pmp.modelling.scaling import ScaleError, SensorScale
 from pmp.modelling.service import _version_view
+from pmp.modelling.settling import settling
 from pmp.registry import get_asset_by_id, list_tags
 
 
@@ -52,6 +55,18 @@ class LoadedModel:
     # Median and P90 of the model's estimate over training, per sensor; None for artefacts
     # written before they were stored.
     estimate_reference: Mapping[str, tuple[float, float] | None] = field(default_factory=dict)
+    settle_s: int = 0  # cycles this soon after a start are not scored
+
+    def settling(self, session: Session, cycles: Sequence[datetime]) -> set[datetime]:
+        """Those of `cycles` (oldest first) that are within the settling time."""
+        if not self.settle_s or not cycles:
+            return set()
+        filters = [parse_expression(f) for f in self.mode_filters]
+        cycle_ns = np.array([int(c.timestamp()) * 1_000_000_000 for c in cycles], dtype=np.int64)
+        within = settling(
+            session, filters, self.filter_tag_ids, cycle_ns, self.cycle_s, self.settle_s
+        )
+        return {c for c, unsettled in zip(cycles, within, strict=True) if unsettled}
 
 
 def _scales(
@@ -123,6 +138,7 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         filter_tag_ids={n: asset_tags[n] for n in filter_names if n in asset_tags},
         cycle_s=int((row.params or {}).get("cycle_s", 60)),
         sha256=row.artefact_sha256,
+        settle_s=int((row.params or {}).get("settle_s", 0)),
     )
 
 

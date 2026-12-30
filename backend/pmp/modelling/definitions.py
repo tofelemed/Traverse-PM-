@@ -16,6 +16,7 @@ from enum import StrEnum
 from typing import Any
 
 from pmp.modelling.expressions import ExpressionError, parse_expression
+from pmp.modelling.settling import MAX_SETTLE_S
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,99}")
 _RELATIVE = re.compile(r"-(\d+)d")
@@ -125,6 +126,19 @@ def check_definition(
             f"Scoring cycle (params.cycle_s) must be a whole number of seconds, at least "
             f"{MIN_CYCLE_S} (FR-RUN-01; default 60)"
         )
+
+    settle_s = definition.params.get("settle_s", 0)
+    if (
+        isinstance(settle_s, bool)
+        or not isinstance(settle_s, int)
+        or not 0 <= settle_s <= MAX_SETTLE_S
+    ):
+        problems.append(
+            "Settling time (params.settle_s) must be a whole number of seconds from 0 to "
+            f"{MAX_SETTLE_S} (7 days)"
+        )
+    elif settle_s and not definition.mode_filters:
+        problems.append("A settling time needs an operating-mode filter that tells a start")
 
     if not definition.training_periods:
         problems.append("Select at least one training period")

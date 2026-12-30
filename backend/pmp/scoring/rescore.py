@@ -178,10 +178,13 @@ def rescore_period(
             if only_missing:
                 there = store.scored(model.model_id, model.version_id, chunk_start, chunk_end)
                 wanted = [c for c in wanted if c not in there]
+            settling = model.settling(session, wanted)
             for cycle, readings in read_sensors_over(
                 session, wanted, tag_ids, references=references
             ):
-                status, reason, output = evaluate(model, readings, limits)
+                status, reason, output = evaluate(
+                    model, readings, limits, settling=cycle in settling
+                )
                 result = CycleResult(
                     model.model_id, model.version_id, cycle, status, reason, output, False
                 )
