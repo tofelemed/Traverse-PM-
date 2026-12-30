@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased: maintenance
+
+- Dependencies with published vulnerabilities upgraded: `filelock` 4.7.0,
+  `react-router-dom` 7.18.8, and the build tools `vite` 8.3.8 and `typescript-eslint` 8.79.0.
+- [ADR-0001](decisions/0001-storage-and-architecture.md) proposes the move of time series to
+  Apache IoTDB. TimescaleDB remains in use until that work is complete.
+
 ## Unreleased: PHI-001 compliance
 
 Database migrations 0026 to 0033 (run `make migrate`). See the PHI-001 table in
@@ -161,8 +168,8 @@ to be confirmed on the client's host. Details in [acceptance.md](acceptance.md).
   be tuned on the client's event history (AC-04).
 - **Passwords are not checked against breach lists** (ASVS 2.1.7): the host has no
   internet access. Length and lockout rules apply.
-- **MQTT ingestion is not built**; REST is the transport until the gateway owner asks for
-  MQTT (OI-01).
+- **MQTT ingestion is not built** in this release; REST is the transport. It was added
+  afterwards (see [gateway-icd.md](gateway-icd.md) §3).
 - **One scoring leader:** a second worker takes over if the first stops but does not share
   the scoring.
 - **Missed cycles are not back-filled** automatically after an outage; re-score the period.
