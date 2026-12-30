@@ -82,8 +82,8 @@ def test_registry_import_runs_and_exits_with_the_report_status(
     calls: dict[str, Any] = {}
 
     class FakeDatabase:
-        def __init__(self, url: str) -> None:
-            calls["url"] = url
+        def __init__(self, settings: Any) -> None:
+            calls["url"] = settings.database_url
 
         @contextmanager
         def session(self) -> Any:
@@ -96,7 +96,7 @@ def test_registry_import_runs_and_exits_with_the_report_status(
         calls.update(session=session, paths=list(paths), dry_run=dry_run)
         return ImportReport()
 
-    monkeypatch.setattr(cli, "Database", FakeDatabase)
+    monkeypatch.setattr(cli, "open_database", FakeDatabase)
     monkeypatch.setattr(cli, "import_files", fake_import)
 
     with pytest.raises(SystemExit) as exit_info:
@@ -145,7 +145,7 @@ def test_replay_explains_when_the_web_role_is_not_running(
     from datetime import UTC, datetime
 
     class FakeDatabase:
-        def __init__(self, url: str) -> None:
+        def __init__(self, settings: Any) -> None:
             pass
 
         @contextmanager
@@ -164,7 +164,7 @@ def test_replay_explains_when_the_web_role_is_not_running(
     def refused(*args: Any, **kwargs: Any) -> Any:
         raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
 
-    monkeypatch.setattr(cli, "Database", FakeDatabase)
+    monkeypatch.setattr(cli, "open_database", FakeDatabase)
     monkeypatch.setattr(cli, "demo_tags", lambda session: ["tag"])
     monkeypatch.setattr(cli, "PlantSimulator", FakeSimulator)
     monkeypatch.setattr(cli, "replay", refused)

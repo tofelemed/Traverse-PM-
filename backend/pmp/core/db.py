@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from enum import IntEnum
+from typing import Any
 
 from sqlalchemy import Connection, Engine, MetaData, create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -36,13 +37,14 @@ class LockKey(IntEnum):
 class Database:
     """Owns the connection pool and hands out transactional sessions."""
 
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, *, info: Mapping[str, Any] | None = None) -> None:
+        """`info` is available as `session.info` in every session."""
         # Times leave the database in UTC whatever the server's own time zone is: day buckets
         # and API timestamps must not move with the database host's setting.
         self.engine: Engine = create_engine(
             url, pool_pre_ping=True, connect_args={"options": "-c timezone=UTC"}
         )
-        self._sessions = sessionmaker(self.engine, expire_on_commit=False)
+        self._sessions = sessionmaker(self.engine, expire_on_commit=False, info=dict(info or {}))
 
     @contextmanager
     def session(self) -> Iterator[Session]:

@@ -18,7 +18,7 @@ from pmp.ingestion.history.contract import (
     Reading,
     number,
 )
-from pmp.ingestion.history.http import JsonClient
+from pmp.ingestion.history.http import client_for
 
 INTERVALS = 5_000  # averages asked for at a time
 _NODE = re.compile(r"[^`.\x00-\x1f]+")
@@ -31,7 +31,7 @@ class IotdbSource:
     kind = "iotdb"
 
     def __init__(self, connection: Connection) -> None:
-        self.client = JsonClient(connection)
+        self.client = client_for(connection)
         self.page = int(connection.options.get("page_size", 10_000))
         precision = connection.options.get("time_precision", "ms")
         if self.page < 1 or precision not in _TICKS:

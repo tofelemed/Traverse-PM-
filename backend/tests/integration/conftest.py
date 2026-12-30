@@ -2,6 +2,9 @@
 
 A fresh `pmp_test` database is created once per test run and migrated to head, so
 tests exercise the real migrations, TimescaleDB extension and triggers.
+
+With PMP_TEST_IOTDB_URL set, samples are kept in that IoTDB server instead, in the database
+root.pmp_test, which is emptied before every test.
 """
 
 from __future__ import annotations
@@ -10,17 +13,26 @@ import os
 from collections.abc import Iterator
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
-from pmp.core import Database, run_migrations
+from pmp.core import Database, Settings, open_database, run_migrations, series_of, time_series_store
 from pmp.registry import sync_library
 
 ADMIN_URL = os.environ.get(
     "PMP_TEST_DATABASE_URL", "postgresql+psycopg://pmp:pmp@localhost:5433/pmp"
 )
 TEST_DB = "pmp_test"
+# Set for the code under test too, so that a developer's own .env never decides where the
+# tests write.
+os.environ["PMP_IOTDB_URL"] = os.environ.get("PMP_TEST_IOTDB_URL", "")
+os.environ["PMP_IOTDB_DATABASE"] = "root.pmp_test"
+os.environ["PMP_IOTDB_USERNAME"] = "root"
+os.environ["PMP_IOTDB_PASSWORD"] = "root"
+os.environ["PMP_IOTDB_ALLOW_HTTP"] = "true"
 
 
 @pytest.fixture(scope="session")
@@ -46,7 +58,11 @@ def database_url() -> str:
 
 @pytest.fixture(scope="session")
 def database(database_url: str) -> Iterator[Database]:
-    db = Database(database_url)
+    settings = Settings(database_url=SecretStr(database_url), secret_key=SecretStr("t"))
+    store = time_series_store(settings)
+    if store is not None:
+        store.prepare()
+    db = open_database(settings)
     yield db
     db.dispose()
 
@@ -58,6 +74,19 @@ def clean_jobs(database: Database) -> Database:
     return database
 
 
+def clear_samples(session: Session) -> None:
+    session.execute(text("TRUNCATE sample"))
+    # TimescaleDB keeps the hours it has calculated when the samples go; a plain view does not.
+    if session.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'drop_chunks'")):
+        session.execute(text("TRUNCATE sample_1h"))
+    series = series_of(session)
+    if series is None:
+        return
+    everything = f"{series.database}.**"
+    if series.query(f"show devices {everything} limit 1").columns.get("Device"):
+        series.execute(f"delete timeseries {everything}")
+
+
 REGISTRY_TABLES = "tag_role_map, tag, asset, type_role, role, asset_type, gateway_source"
 # The gateways the tests' tags use; tags need a registered source (G3).
 TEST_SOURCES = ("gw", "gw-1", "gw-2", "gw-site-a-01", "gw-site-b-01", "gw-site-b")
@@ -67,7 +96,7 @@ TEST_SOURCES = ("gw", "gw-1", "gw-2", "gw-site-a-01", "gw-site-b-01", "gw-site-b
 def clean_registry(database: Database) -> Database:
     with database.session() as session:
         session.execute(text(f"TRUNCATE {REGISTRY_TABLES} RESTART IDENTITY CASCADE"))
-        session.execute(text("TRUNCATE sample"))  # tag ids restart, so old history must go
+        clear_samples(session)  # tag ids restart, so old history must go
         session.execute(text("DELETE FROM plant_setting"))  # the installation's default zone
         for source in TEST_SOURCES:
             session.execute(
@@ -91,7 +120,7 @@ INGESTION_TABLES = "unmapped_tag, ingest_source, api_key"
 @pytest.fixture
 def clean_ingestion(clean_registry: Database) -> Database:
     with clean_registry.session() as session:
-        session.execute(text("TRUNCATE sample"))  # hypertable: truncated on its own
+        clear_samples(session)
         session.execute(text(f"TRUNCATE {INGESTION_TABLES} RESTART IDENTITY"))
     return clean_registry
 

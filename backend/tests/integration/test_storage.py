@@ -23,7 +23,9 @@ from pmp.core import (
     get_retention,
     set_retention,
 )
+from pmp.ingestion import Quality, SampleRow, read_samples, write_samples
 from pmp.scoring import RETAINED_TABLES, score_trend
+from tests.integration.conftest import clear_samples
 
 pytestmark = pytest.mark.integration
 NOW = datetime(2026, 10, 21, 12, tzinfo=UTC)
@@ -39,7 +41,8 @@ def _timescale(db: Database) -> bool:
 @pytest.fixture
 def db(database: Database) -> Database:
     with database.session() as s:
-        s.execute(text("TRUNCATE sample, score, sensor_output"))
+        clear_samples(s)
+        s.execute(text("TRUNCATE score, sensor_output"))
         s.execute(text("DELETE FROM retention_policy"))
     return database
 
@@ -59,17 +62,13 @@ def _scores(db: Database, start: datetime, hours: int, every: timedelta) -> None
 def test_retention_removes_only_expired_data(db: Database) -> None:
     old, recent = NOW - timedelta(days=30 * 26), NOW - timedelta(days=1)
     with db.session() as s:
-        for ts in (old, recent):
-            s.execute(
-                text("INSERT INTO sample (tag_id, ts, value, quality) VALUES (1, :ts, 1, 0)"),
-                {"ts": ts},
-            )
+        write_samples(s, [SampleRow(1, ts, 1.0, Quality.GOOD, None) for ts in (old, recent)])
     _scores(db, old, 1, timedelta(minutes=1))
     _scores(db, recent, 1, timedelta(minutes=1))
     with db.session() as s:
         summary = apply_retention(s, NOW, 24, RETAINED_TABLES)
         policy = get_retention(s)
-        samples = s.execute(text("SELECT ts FROM sample ORDER BY ts")).scalars().all()
+        samples = [ts for ts, _, _ in read_samples(s, 1, old, NOW)]
         scores = s.execute(text("SELECT min(ts) FROM score")).scalar_one()
     assert samples == [recent]
     assert scores >= recent

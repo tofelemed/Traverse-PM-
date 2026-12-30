@@ -9,7 +9,6 @@ what this file exports, never the module's internal files.
 
 from pmp.ingestion.backfill import (
     BACKFILL_JOB,
-    SAMPLES,
     BackfillError,
     BackfillOptions,
     BackfillReport,
@@ -83,13 +82,13 @@ from pmp.ingestion.profiles import (
     resolve_profile,
     save_profile,
 )
+from pmp.ingestion.rollup import keep_rollup
 from pmp.ingestion.service import (
     MAX_GRACE_S,
     IngestError,
     IngestResult,
     Rejection,
     RejectView,
-    SampleRow,
     SourceStats,
     TransportView,
     UnmappedTagView,
@@ -100,6 +99,7 @@ from pmp.ingestion.service import (
     list_rejections,
     list_unmapped_tags,
     log_rejection,
+    newest_sample_time,
     promote_unmapped_tag,
     read_last_samples,
     read_last_samples_many,
@@ -114,6 +114,7 @@ from pmp.ingestion.service import (
     tag_trend,
     write_samples,
 )
+from pmp.ingestion.store import SAMPLES, SampleRow, TagCoverage
 from pmp.ingestion.units import UnitError, conversion, known_units, normalise_unit
 
 __all__ = [
@@ -158,6 +159,7 @@ __all__ = [
     "SourceHealth",
     "SourceStats",
     "Subscriber",
+    "TagCoverage",
     "TagHealth",
     "TransportView",
     "UnitError",
@@ -177,6 +179,7 @@ __all__ = [
     "handle_points",
     "ingest_batch",
     "ingestion_health",
+    "keep_rollup",
     "known_units",
     "list_profiles",
     "list_rejections",
@@ -187,6 +190,7 @@ __all__ = [
     "make_client",
     "make_history_handler",
     "map_quality",
+    "newest_sample_time",
     "normalise_unit",
     "open_source",
     "promote_unmapped_tag",

@@ -19,6 +19,7 @@ from pmp.ingestion import (
     make_history_handler,
     run_history_import,
 )
+from tests.integration.stored import stored_samples
 from tests.integration.test_ingest_api import SOURCE, setup  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.integration
@@ -106,9 +107,8 @@ def test_averages_are_stored_at_the_start_of_the_interval(plant: dict[str, Any])
     run_history_import(
         plant["db"], plant["file"], _request(start=begin, every=timedelta(minutes=1))
     )
-    with plant["db"].session() as s:
-        rows = s.execute(text("SELECT ts, value FROM sample ORDER BY ts LIMIT 3")).all()
-    assert [(ts, value) for ts, value in rows] == [
+    (rows,) = stored_samples(plant["db"]).values()
+    assert [(ts, value) for ts, value, _ in rows[:3]] == [
         (T0, 0.5),
         (T0 + timedelta(minutes=1), 2.0),  # the missing value is left out
         (T0 + timedelta(minutes=2), 5.0),  # and so is the Bad one

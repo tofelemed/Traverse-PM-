@@ -33,7 +33,7 @@ from paho.mqtt.enums import CallbackAPIVersion
 from pydantic import ValidationError
 from sqlalchemy.exc import OperationalError
 
-from pmp.core import Database, Settings
+from pmp.core import Database, Settings, TimeSeriesError
 from pmp.ingestion.domain import BatchIn, SampleIn
 from pmp.ingestion.gateway import DEFAULT_IGNORED, DEFAULT_TOPICS, Point, Refusal, parse_point
 from pmp.ingestion.service import (
@@ -337,8 +337,8 @@ class Subscriber:
                     now=now,
                     late_window=self.late_window,
                 )
-            except OperationalError:
-                logger.exception("Database not available; %d messages wait", len(group))
+            except (OperationalError, TimeSeriesError):
+                logger.exception("Storage not available; %d messages wait", len(group))
                 self.stopping.wait(RETRY_S)
                 continue
             except Exception as error:

@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
+from pmp.core import RemoteNotFoundError
 from pmp.ingestion.history.contract import (
     Connection,
     FoundTag,
@@ -19,7 +20,7 @@ from pmp.ingestion.history.contract import (
     number,
     utc_text,
 )
-from pmp.ingestion.history.http import JsonClient, NotFoundError
+from pmp.ingestion.history.http import client_for
 
 INTERVALS = 5_000  # averages asked for at a time
 
@@ -28,7 +29,7 @@ class PiWebApiSource:
     kind = "pi_web_api"
 
     def __init__(self, connection: Connection) -> None:
-        self.client = JsonClient(connection)
+        self.client = client_for(connection)
         self.server = connection.text("data_server")
         # PI Web API refuses more than its configured maximum (150,000 as installed)
         self.page = int(connection.options.get("page_size", 10_000))
@@ -44,7 +45,7 @@ class PiWebApiSource:
     def _server(self) -> dict[str, Any]:
         try:
             found: dict[str, Any] = self.client.get("/dataservers", [("name", self.server)])
-        except NotFoundError:
+        except RemoteNotFoundError:
             raise HistoryError(f"PI Web API does not know data server {self.server!r}") from None
         if not found.get("WebId"):
             raise HistoryError(f"PI Web API does not know data server {self.server!r}")
@@ -78,7 +79,7 @@ class PiWebApiSource:
             path = f"\\\\{self.server}\\{name}"
             try:
                 self._ids[name] = str(self.client.get("/points", [("path", path)])["WebId"])
-            except NotFoundError:
+            except RemoteNotFoundError:
                 raise HistoryError(f"{name}: not a PI point on {self.server}") from None
         return self._ids[name]
 

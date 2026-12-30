@@ -23,7 +23,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from pmp.alerting import (
@@ -36,6 +35,7 @@ from pmp.alerting import (
     set_alert_rules,
 )
 from pmp.core import Actor, Database
+from pmp.ingestion import newest_sample_time
 from pmp.modelling import (
     Action,
     ModelCache,
@@ -221,8 +221,7 @@ class BackScoreResult:
 
 def latest_sample_time(database: Database) -> datetime | None:
     with database.session() as session:
-        found: datetime | None = session.execute(text("SELECT max(ts) FROM sample")).scalar()
-    return found
+        return newest_sample_time(session)
 
 
 def back_score(

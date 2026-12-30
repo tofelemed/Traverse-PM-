@@ -1,9 +1,7 @@
 """Ingestion services (UC-01, FR-ING-01, -04, -05, -06, NFR-PERF-04, NFR-REL-01).
 
-A batch is written in the caller's transaction, so once the caller commits (before the
-202 response) accepted samples are durable. Samples are bulk-loaded with COPY into a
-temporary staging table and then upserted, which keeps 10,000-sample batches fast and
-makes resending a batch harmless.
+A batch is written before the caller commits (and the 202 response), and resending it is
+harmless. Where the samples themselves are kept is pmp.ingestion.store's concern.
 """
 
 from __future__ import annotations
@@ -38,6 +36,7 @@ from pmp.ingestion.domain import (
     map_quality,
     to_utc,
 )
+from pmp.ingestion.store import SampleRow, TagCoverage, store_of
 from pmp.registry import RegistryError, TagSpec, find_asset, resolve_tag_ids, upsert_tag
 
 
@@ -224,15 +223,6 @@ class IngestResult:
 
 
 @dataclass(frozen=True)
-class SampleRow:
-    tag_id: int
-    ts: datetime
-    value: float
-    quality: Quality
-    quality_code: int | None
-
-
-@dataclass(frozen=True)
 class UnmappedTagView:
     source: str
     source_name: str
@@ -302,96 +292,11 @@ def ingest_batch(
     return result
 
 
-def _prepare_stage(session: Session) -> None:
-    session.execute(
-        text(
-            "CREATE TEMP TABLE IF NOT EXISTS sample_stage "
-            "(tag_id integer, ts timestamptz, value double precision, quality smallint, "
-            "quality_code bigint) ON COMMIT DELETE ROWS"
-        )
-    )
-    session.execute(text("TRUNCATE sample_stage"))
-
-
-def _copy_sql() -> str:
-    return "COPY sample_stage (tag_id, ts, value, quality, quality_code) FROM STDIN"
-
-
-def stage_rows(session: Session, rows: Iterable[SampleRow]) -> None:
-    """Load rows into the per-transaction staging table with COPY."""
-    _prepare_stage(session)
-    raw = session.connection().connection.driver_connection
-    assert raw is not None
-    with raw.cursor() as cursor, cursor.copy(_copy_sql()) as copy:
-        for row in rows:
-            copy.write_row((row.tag_id, row.ts, row.value, int(row.quality), row.quality_code))
-
-
-def stage_text(session: Session, data: str) -> None:
-    """Load tab-separated rows (tag_id, ts, value, quality, quality_code; \\N for null)."""
-    _prepare_stage(session)
-    raw = session.connection().connection.driver_connection
-    assert raw is not None
-    with raw.cursor() as cursor, cursor.copy(_copy_sql()) as copy:
-        copy.write(data)
-
-
-def count_staged_existing(session: Session, low: datetime, high: datetime) -> int:
-    """Staged rows already stored, for staged times within [low, high].
-
-    Each staged row is looked up on the sample key. Rows written earlier in the same
-    import are not yet in the table statistics, so a join over the time range can be
-    planned as if the range were empty and rescan the staging table for every stored
-    row; an EXISTS lookup per staged row keeps the cost to the size of the batch.
-    """
-    session.execute(text("ANALYZE sample_stage"))
-    return int(
-        session.scalar(
-            text(
-                "SELECT count(*) FROM sample_stage s WHERE EXISTS ("
-                "SELECT 1 FROM sample t WHERE t.tag_id = s.tag_id AND t.ts = s.ts "
-                "AND t.ts BETWEEN :low AND :high)"
-            ),
-            {"low": low, "high": high},
-        )
-        or 0
-    )
-
-
-def merge_staged(session: Session, *, overwrite: bool) -> tuple[int, int]:
-    """Upsert the staged rows into sample. Returns (new rows, rows that already existed).
-
-    With overwrite the existing rows are replaced; otherwise they are left alone. The
-    time bounds let TimescaleDB look only at the chunks the batch touches.
-    """
-    bounds = session.execute(text("SELECT min(ts), max(ts), count(*) FROM sample_stage")).one()
-    low, high, total = bounds
-    if not total:
-        return 0, 0
-    existing = count_staged_existing(session, low, high)
-    action = (
-        "DO UPDATE SET value = EXCLUDED.value, quality = EXCLUDED.quality, "
-        "quality_code = EXCLUDED.quality_code"
-        if overwrite
-        else "DO NOTHING"
-    )
-    session.execute(
-        text(
-            "INSERT INTO sample (tag_id, ts, value, quality, quality_code) "
-            "SELECT tag_id, ts, value, quality, quality_code FROM sample_stage "
-            f"ON CONFLICT (tag_id, ts) {action}"
-        )
-    )
-    return int(total) - int(existing), int(existing)
-
-
 def write_samples(session: Session, rows: Iterable[SampleRow], *, overwrite: bool = True) -> int:
     """Bulk upsert samples keyed on (tag_id, ts). Returns the number of rows staged."""
     rows = list(rows)
-    if not rows:
-        return 0
-    stage_rows(session, rows)
-    merge_staged(session, overwrite=overwrite)
+    if rows:
+        store_of(session).write(rows, overwrite=overwrite)
     return len(rows)
 
 
@@ -446,28 +351,14 @@ def read_samples(
     session: Session, tag_id: int, start: datetime, end: datetime
 ) -> list[tuple[datetime, float, Quality]]:
     """Raw samples for one tag in [start, end), oldest first."""
-    rows = session.execute(
-        text(
-            "SELECT ts, value, quality FROM sample "
-            "WHERE tag_id = :tag AND ts >= :start AND ts < :end ORDER BY ts"
-        ),
-        {"tag": tag_id, "start": start, "end": end},
-    )
-    return [(ts, value, Quality(q)) for ts, value, q in rows]
+    return store_of(session).read(tag_id, start, end)
 
 
 def read_last_samples(
     session: Session, tag_id: int, at: datetime, limit: int
 ) -> list[tuple[datetime, float, Quality]]:
     """The latest `limit` samples for one tag at or before `at`, oldest first."""
-    rows = session.execute(
-        text(
-            "SELECT ts, value, quality FROM sample "
-            "WHERE tag_id = :tag AND ts <= :at ORDER BY ts DESC LIMIT :limit"
-        ),
-        {"tag": tag_id, "at": at, "limit": limit},
-    ).all()
-    return [(ts, value, Quality(q)) for ts, value, q in reversed(rows)]
+    return store_of(session).last(tag_id, at, limit)
 
 
 def read_last_samples_many(
@@ -475,40 +366,16 @@ def read_last_samples_many(
 ) -> dict[int, list[tuple[datetime, float, Quality]]]:
     """The latest `limit` samples at or before `at` for many tags in one query, oldest
     first per tag (the scoring cycle reads thousands of tags)."""
-    ids = sorted(set(tag_ids))
-    result: dict[int, list[tuple[datetime, float, Quality]]] = {t: [] for t in ids}
-    if not ids:
-        return result
-    rows = session.execute(
-        text(
-            "SELECT t.tag_id, s.ts, s.value, s.quality "
-            "FROM unnest(CAST(:ids AS integer[])) AS t(tag_id) "
-            "CROSS JOIN LATERAL (SELECT ts, value, quality FROM sample "
-            "  WHERE sample.tag_id = t.tag_id AND ts <= :at ORDER BY ts DESC LIMIT :limit) s "
-            "ORDER BY t.tag_id, s.ts"
-        ),
-        {"ids": ids, "at": at, "limit": limit},
-    )
-    for tag_id, ts, value, quality in rows:
-        result[int(tag_id)].append((ts, value, Quality(quality)))
-    return result
+    return store_of(session).last_many(sorted(set(tag_ids)), at, limit)
 
 
 def samples_since(session: Session, since: datetime) -> int:
     """Samples whose timestamp is at or after `since` (what arrived live in that span)."""
-    return int(
-        session.scalar(text("SELECT count(*) FROM sample WHERE ts >= :t"), {"t": since}) or 0
-    )
+    return sum(store_of(session).counts(since).values())
 
 
 def count_samples(session: Session, tag_ids: Iterable[int] | None = None) -> int:
-    if tag_ids is None:
-        return session.scalar(text("SELECT count(*) FROM sample")) or 0
-    ids = list(tag_ids)
-    return (
-        session.scalar(text("SELECT count(*) FROM sample WHERE tag_id = ANY(:ids)"), {"ids": ids})
-        or 0
-    )
+    return store_of(session).total(None if tag_ids is None else list(tag_ids))
 
 
 def list_unmapped_tags(session: Session, source: str | None = None) -> list[UnmappedTagView]:
@@ -528,33 +395,13 @@ def list_unmapped_tags(session: Session, source: str | None = None) -> list[Unma
     ]
 
 
-@dataclass(frozen=True)
-class TagCoverage:
-    """How much stored data one tag has: the span, the number of samples and the gaps
-    longer than an hour (whole hours with no sample, such as a shutdown or an outage)."""
-
-    tag_id: int
-    first_ts: datetime
-    last_ts: datetime
-    samples: int
-    gaps: int
-
-
 def tag_trend(
     session: Session, tag_id: int, start: datetime, end: datetime, points: int = 400
 ) -> list[tuple[datetime, float]]:
     """A tag's stored values between `start` and `end` as at most `points` means, read from
     the hourly roll-up (the model builder's period chart)."""
     hours = max(1, int((end - start).total_seconds() // 3600 // max(points, 1)) + 1)
-    rows = session.execute(
-        text(
-            "SELECT date_bin(make_interval(hours => :h), bucket, TIMESTAMPTZ '2000-01-01') AS t, "
-            "sum(value_mean * n) / nullif(sum(n), 0) FROM sample_1h "
-            "WHERE tag_id = :tag AND bucket >= :start AND bucket < :end GROUP BY t ORDER BY t"
-        ),
-        {"h": hours, "tag": tag_id, "start": start, "end": end},
-    ).all()
-    return [(r[0], float(r[1])) for r in rows if r[1] is not None]
+    return store_of(session).trend(tag_id, start, end, hours)
 
 
 def has_history(session: Session, tag_id: int) -> bool:
@@ -564,31 +411,13 @@ def has_history(session: Session, tag_id: int) -> bool:
 
 def tags_with_history(session: Session, tag_ids: Sequence[int]) -> set[int]:
     """The tags among `tag_ids` that have any sample stored."""
-    if not tag_ids:
-        return set()
-    rows = session.execute(
-        text(
-            "SELECT t.id FROM unnest(CAST(:ids AS integer[])) AS t(id) "
-            "WHERE EXISTS (SELECT 1 FROM sample WHERE tag_id = t.id)"
-        ),
-        {"ids": list(tag_ids)},
-    )
-    return {int(r[0]) for r in rows}
+    return store_of(session).with_history(list(tag_ids)) if tag_ids else set()
 
 
 def tag_coverage(session: Session) -> list[TagCoverage]:
     """Stored data per tag, for the historical-data and register screens. Read from the
     hourly roll-up, so it stays quick however much history is stored."""
-    rows = session.execute(
-        text(
-            "SELECT tag_id, min(bucket), max(bucket) + interval '1 hour', sum(n), "
-            "count(*) FILTER (WHERE gap > interval '1 hour') FROM ("
-            "  SELECT tag_id, bucket, n, bucket - lag(bucket) OVER "
-            "  (PARTITION BY tag_id ORDER BY bucket) - interval '1 hour' AS gap "
-            "  FROM sample_1h) AS hours GROUP BY tag_id"
-        )
-    ).all()
-    return [TagCoverage(int(r[0]), r[1], r[2], int(r[3]), int(r[4])) for r in rows]
+    return store_of(session).coverage()
 
 
 def promote_unmapped_tag(
@@ -655,6 +484,11 @@ def source_graces(session: Session) -> dict[str, int]:
         select(IngestSource.source, IngestSource.grace_s).where(IngestSource.grace_s.is_not(None))
     ).all()
     return {str(source): int(grace) for source, grace in rows if grace is not None}
+
+
+def newest_sample_time(session: Session) -> datetime | None:
+    """The time of the latest sample of any tag."""
+    return store_of(session).newest()
 
 
 def server_now(session: Session) -> datetime:

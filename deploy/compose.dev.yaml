@@ -20,6 +20,17 @@ services:
       timeout: 3s
       retries: 30
 
+  iotdb:
+    # Only for work on the IoTDB store (ADR-0001): `make iotdb-up`. The version in production.
+    image: apache/iotdb:1.3.2-standalone@sha256:fedbedbf12b43ee857cc37dc41a1029adb9056994869373b89aea76d47db8ba8
+    profiles: ["iotdb"]
+    environment:
+      enable_rest_service: "true"
+    ports:
+      - "127.0.0.1:18080:18080"
+    volumes:
+      - iotdb:/iotdb/data
+
   mail:
     # Mailpit: accepts any e-mail on port 1025 and shows it at http://localhost:8025.
     # Pinned by version; pin the digest too after the first `docker pull` (as for db).
@@ -30,3 +41,4 @@ services:
 
 volumes:
   pgdata:
+  iotdb:

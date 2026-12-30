@@ -14,7 +14,6 @@ timestamps more than 5 minutes in the future are still rejected.
 
 from __future__ import annotations
 
-import io
 import math
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
@@ -28,24 +27,20 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from pmp.core import Database, RetainedTable, refresh_hourly, report_progress
+from pmp.core import Database, report_progress
 from pmp.ingestion.domain import FUTURE_TOLERANCE, map_quality
+from pmp.ingestion.rollup import refresh_rollup
 from pmp.ingestion.service import (
-    count_staged_existing,
     log_rejection,
-    merge_staged,
     record_unmapped,
     server_now,
-    stage_text,
 )
+from pmp.ingestion.store import store_of
 from pmp.registry import get_tags, resolve_tag_ids
 
 CHUNK_CELLS = 200_000  # samples per chunk: bounds memory and transaction size
 MAX_PROBLEMS = 100
 _OFFSET = r"(?:[Zz]|[+-]\d{2}(?::?\d{2})?)$"
-
-
-SAMPLES = RetainedTable("sample", "sample_1h")  # the module's time series (ARC §6.3)
 
 
 class Layout(StrEnum):
@@ -507,7 +502,7 @@ def run_backfill(
             }
     if not preview and report.loaded and report.first_ts and report.last_ts:
         # history lands behind the hourly aggregate's refresh window (ARC §6.3)
-        refresh_hourly(database, SAMPLES.hourly, report.first_ts, report.last_ts)
+        refresh_rollup(database, report.first_ts, report.last_ts)
     if not preview:
         _keep_refusals(database, path.name, options.source, report)
     return report
@@ -712,21 +707,12 @@ def _store_chunk(
     report.first_ts = min(report.first_ts, low) if report.first_ts else low
     report.last_ts = max(report.last_ts, high) if report.last_ts else high
 
-    buffer = io.StringIO()
-    staged.to_csv(
-        buffer,
-        sep="\t",
-        header=False,
-        index=False,
-        na_rep="\\N",
-        columns=["tag_id", "ts", "value", "quality", "quality_code"],
-    )
     with database.session() as session:
-        stage_text(session, buffer.getvalue())
+        store = store_of(session)
         if preview:  # count what already exists; nothing is written
-            report.overlap += repeated + count_staged_existing(session, low, high)
+            report.overlap += repeated + store.existing(staged)
             return
-        new, existing = merge_staged(session, overwrite=options.mode is OverlapMode.OVERWRITE)
+        new, existing = store.write_frame(staged, overwrite=options.mode is OverlapMode.OVERWRITE)
     report.loaded += new
     report.duplicates += existing + repeated
 

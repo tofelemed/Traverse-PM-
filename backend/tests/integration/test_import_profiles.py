@@ -21,6 +21,7 @@ from pmp.ingestion import (
     save_profile,
 )
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
+from tests.integration.stored import stored_samples
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -79,14 +80,11 @@ def _options(db: Database, profile_id: int) -> BackfillOptions:
 
 
 def _samples(db: Database) -> list[tuple[str, datetime, float]]:
-    with db.session() as s:
-        rows = s.execute(
-            text(
-                "SELECT t.source_name, s.ts, s.value FROM sample s JOIN tag t ON t.id = s.tag_id "
-                "ORDER BY t.source_name, s.ts"
-            )
-        )
-        return [(r[0], r[1], round(r[2], 3)) for r in rows]
+    return [
+        (name, ts, round(value, 3))
+        for name, rows in sorted(stored_samples(db).items())
+        for ts, value, _ in rows
+    ]
 
 
 def test_a_dcs_export_loads_through_its_profile(db: Database, tmp_path: Path) -> None:

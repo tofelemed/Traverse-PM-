@@ -76,6 +76,7 @@ from pmp.core import (
     issue_api_key,
     list_api_keys,
     list_users,
+    open_database,
     query_audit,
     reset_password,
     restore,
@@ -87,6 +88,7 @@ from pmp.core import (
     set_active,
     set_retention,
     set_roles,
+    time_series_store,
 )
 from pmp.dataquality import (
     DEFAULTS,
@@ -134,6 +136,7 @@ from pmp.ingestion import (
     Subscriber,
     broker_config,
     find_connection,
+    keep_rollup,
     load_connections,
     make_backfill_handler,
     make_history_handler,
@@ -694,6 +697,10 @@ def _migrate(settings: Settings) -> None:
     url = settings.database_url.get_secret_value()
     run_migrations(url)
     _sync_library(url)
+    store = time_series_store(settings)
+    if store is not None:
+        store.prepare()
+        logger.info("Time series: %s", store.check())
 
 
 def _sync_library(url: str) -> None:
@@ -793,7 +800,7 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_worker(settings: Settings) -> None:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     registry = JobRegistry()
     uploads = Path(settings.artefact_dir) / "uploads"
     registry.register(BACKFILL_JOB, make_backfill_handler(database, uploads))
@@ -830,6 +837,14 @@ def _run_worker(settings: Settings) -> None:
         threads.append(threading.Thread(target=subscriber.run, name="mqtt", daemon=True))
     else:
         logger.info("Live MQTT subscription is off: no broker (PMP_MQTT_URL)")
+    threads.append(
+        threading.Thread(
+            target=keep_rollup,
+            args=(database, timedelta(days=settings.late_data_days), stop),
+            name="rollup",
+            daemon=True,
+        )
+    )
     scheduler = Scheduler(
         database, grace_s=settings.scoring_grace_s, retention_months=settings.retention_months
     )
@@ -859,7 +874,7 @@ def _run_worker(settings: Settings) -> None:
 
 
 def _run_registry_import(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     report: ImportReport
     try:
         with database.session() as session:
@@ -908,7 +923,7 @@ def _ask_password(username: str) -> str:
 
 
 def _run_user(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     actor = Actor.system()  # the command line is trusted: whoever runs it runs the server
     try:
         with database.session() as session:
@@ -954,7 +969,7 @@ def _run_user(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_audit(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             user_id = get_user(session, args.user).id if args.user else None
@@ -977,7 +992,7 @@ def _run_audit(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_retention(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     default = settings.retention_months
     try:
         with database.session() as session:
@@ -1017,7 +1032,7 @@ def _run_retention(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_apikey(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     actor = Actor.system()
     try:
         with database.session() as session:
@@ -1056,7 +1071,7 @@ def _run_grace(settings: Settings, args: argparse.Namespace) -> int:
     if seconds is not None and not seconds.isdigit():
         print(f"Error: give whole seconds (0 to {MAX_GRACE_S}) or 'default'", file=sys.stderr)
         return 2
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             set_source_grace(
@@ -1073,7 +1088,7 @@ def _run_grace(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_backfill(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     options = BackfillOptions(
         source=args.source,
         layout=Layout(args.layout) if args.layout else None,
@@ -1133,7 +1148,7 @@ def _import_history(settings: Settings, args: argparse.Namespace) -> int:
         timedelta(seconds=args.every) if args.every is not None else None,
         OverlapMode(args.mode),
     )
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         report = run_history_import(database, settings.history_file, request, preview=args.preview)
     finally:
@@ -1173,7 +1188,7 @@ def _scope(tags: Sequence[TagView], args: argparse.Namespace) -> RuleScope:
 
 
 def _run_dq(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             references = deployed_references(session, ModelCache())
@@ -1302,7 +1317,7 @@ def _print_model(session: Session, model: ModelView) -> None:
 
 
 def _run_model(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     actor = Actor.system()
     try:
         with database.session() as session:
@@ -1437,7 +1452,7 @@ def _print_node(node: NodeHealth, depth: int = 0) -> None:
 
 
 def _run_health(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             roots = health_tree(session, args.asset)
@@ -1455,7 +1470,7 @@ def _run_health(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_alert(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     actor = Actor.system()
     now = datetime.now(UTC)
     try:
@@ -1519,7 +1534,7 @@ def _run_alert(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_score(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             if args.score_command == "status":
@@ -1587,7 +1602,7 @@ def _rescore(
 
 
 def _run_library(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             if args.library_command == "import":
@@ -1625,7 +1640,7 @@ def _run_library(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_diagnose(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             model = find_model(session, args.asset, args.name)
@@ -1651,7 +1666,7 @@ def _run_diagnose(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_template(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     actor = Actor.system()
     try:
         with database.session() as session:
@@ -1711,7 +1726,7 @@ def _run_notify(settings: Settings, args: argparse.Namespace) -> int:
             return 1
         print(f"Sent a test e-mail to {args.to} through {settings.smtp_host}:{settings.smtp_port}")
         return 0
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         result = Notifier(database, sender, settings.public_url).run_once()
     finally:
@@ -1724,7 +1739,7 @@ def _run_notify(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_forecast(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             model = find_model(session, args.asset, args.name)
@@ -1778,7 +1793,7 @@ def _run_forecast(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_evaluate(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         anchor = args.anchor
         if anchor is None:
@@ -1821,7 +1836,7 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
             return 1
         print(f"Published {sent:,} messages.")
         return 0
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     end = datetime.now(UTC).replace(second=0, microsecond=0)
     try:
         if args.testdata_command == "pump-rig":
@@ -1846,7 +1861,7 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _run_demo_story(settings: Settings, args: argparse.Namespace) -> int:
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         if args.demo_command == "models":
             files = sorted(args.folder.glob("*.json"))
@@ -1877,7 +1892,7 @@ def _run_demo_story(settings: Settings, args: argparse.Namespace) -> int:
 def _run_demo(settings: Settings, args: argparse.Namespace) -> int:
     if args.demo_command in {"models", "score"}:
         return _run_demo_story(settings, args)
-    database = Database(settings.database_url.get_secret_value())
+    database = open_database(settings)
     try:
         with database.session() as session:
             tags = demo_tags(session)

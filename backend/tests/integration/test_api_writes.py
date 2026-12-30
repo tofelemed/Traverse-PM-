@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
+from pmp.ingestion.rollup import refresh_rollup
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -214,8 +215,9 @@ def test_every_response_carries_the_security_headers(api: Any) -> None:
     assert "Content-Security-Policy" not in docs.headers  # Swagger UI loads its own assets
 
 
-def test_stored_history_is_reported_per_tag(api: Any) -> None:
+def test_stored_history_is_reported_per_tag(api: Any, deployed: Database) -> None:  # noqa: F811
     client, h = api
+    refresh_rollup(deployed, T0, LIVE)  # as the worker does every few minutes
     coverage = client.get("/api/v1/tags/coverage", headers=h["vera"])
     assert coverage.status_code == 200
     rows = coverage.json()
