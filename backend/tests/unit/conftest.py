@@ -4,4 +4,4 @@ from __future__ import annotations
 
 import os
 
-os.environ.setdefault("PMP_IOTDB_URL", "http://iotdb.invalid:18080")
+os.environ.setdefault("PMP_IOTDB_URL", "https://iotdb.invalid:18080")
