@@ -164,6 +164,15 @@ def test_an_ingest_key_reads_only_its_own_history_jobs(env: dict[str, Any]) -> N
     assert client.get(f"/api/v1/jobs/{training_id}", headers=env["headers"]).status_code == 404
 
 
+def _imports_audited(env: dict[str, Any]) -> int:
+    with env["db"].session() as s:
+        return int(
+            s.execute(
+                text("SELECT count(*) FROM audit_log WHERE entity = 'history_import'")
+            ).scalar_one()
+        )
+
+
 def test_a_model_engineer_previews_and_imports_history_signed_in(env: dict[str, Any]) -> None:
     """Plan 6.6: the registry screen imports history with the user's sign-in (ARC §9.2)."""
     client = env["client"]
@@ -185,6 +194,7 @@ def test_a_model_engineer_previews_and_imports_history_signed_in(env: dict[str, 
         ).json()["access_token"]
         return {"Authorization": f"Bearer {token}"}
 
+    audited_before = _imports_audited(env)  # the audit log outlives other tests
     files = {"file": ("h.csv", env["csv"], "text/csv")}
     form = {"source": SOURCE, "preview": "true"}
     refused = client.post("/api/v1/ingest/backfill", headers=bearer("vera"), files=files, data=form)
@@ -206,8 +216,4 @@ def test_a_model_engineer_previews_and_imports_history_signed_in(env: dict[str, 
     assert load.status_code == 202
     env["worker"].run_once()
     assert _count(env) == 10
-    with env["db"].session() as s:
-        audited = s.execute(
-            text("SELECT count(*) FROM audit_log WHERE entity = 'history_import'")
-        ).scalar_one()
-    assert audited == 1
+    assert _imports_audited(env) == audited_before + 1  # the import, not the preview
