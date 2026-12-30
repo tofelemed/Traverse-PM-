@@ -76,6 +76,9 @@ def clean_jobs(database: Database) -> Database:
 
 def clear_samples(session: Session) -> None:
     session.execute(text("TRUNCATE sample"))
+    # TimescaleDB keeps the hours it has calculated when the samples go; a plain view does not.
+    if session.scalar(text("SELECT count(*) FROM pg_proc WHERE proname = 'drop_chunks'")):
+        session.execute(text("TRUNCATE sample_1h"))
     series = series_of(session)
     if series is None:
         return

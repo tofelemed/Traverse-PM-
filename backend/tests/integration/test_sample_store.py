@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pandas as pd
 import pytest
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from pmp.core import Database, JsonClient, TimeSeriesError, TimeSeriesStore, series_of
 from pmp.ingestion import Quality, SampleRow, TagCoverage
@@ -24,10 +25,11 @@ G, U, B = Quality.GOOD, Quality.UNCERTAIN, Quality.BAD
 
 @pytest.fixture(params=["timescaledb", "iotdb"])
 def store(request: pytest.FixtureRequest, clean_ingestion: Database) -> Iterator[SampleStore]:
-    with clean_ingestion.session() as session:
-        if request.param == "timescaledb":
+    if request.param == "timescaledb":
+        with Session(clean_ingestion.engine) as session:  # not begun, so a test can commit
             yield PostgresSamples(session)
-            return
+        return
+    with clean_ingestion.session() as session:
         series = series_of(session)
         if series is None:
             pytest.skip("needs an IoTDB server: PMP_TEST_IOTDB_URL")
@@ -36,11 +38,12 @@ def store(request: pytest.FixtureRequest, clean_ingestion: Database) -> Iterator
 
 @pytest.fixture
 def refresh(store: SampleStore, clean_ingestion: Database) -> Callable[[datetime, datetime], None]:
-    """Bring the roll-up up to date; TimescaleDB calculates what is missing when read."""
+    """Bring the roll-up up to date, as after a history import."""
 
     def run(start: datetime, end: datetime) -> None:
-        if isinstance(store, IotdbSamples):
-            refresh_rollup(clean_ingestion, start, end)
+        if isinstance(store, PostgresSamples):
+            store.session.commit()  # the roll-up is calculated on another connection
+        refresh_rollup(clean_ingestion, start, end)
 
     return run
 
