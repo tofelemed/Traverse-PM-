@@ -176,9 +176,14 @@ def _usable_value(reading: SensorReading | None) -> float | None:
 
 
 def evaluate(
-    model: LoadedModel, readings: Mapping[int, SensorReading], limits: Limits
+    model: LoadedModel,
+    readings: Mapping[int, SensorReading],
+    limits: Limits,
+    *,
+    settling: bool = False,
 ) -> tuple[RuntimeStatus, str | None, ModelOutput]:
-    """Steps 2 to 4 for one model. Pure: no database."""
+    """Steps 2 to 4 for one model. Pure: no database. `settling`: the cycle is within the
+    settling time after a start and is not scored (pmp.modelling.settling)."""
     by_name = {name: readings.get(tag_id) for name, tag_id in model.tag_ids.items()}
     usable = {name: _usable_value(r) for name, r in by_name.items()}
 
@@ -204,10 +209,12 @@ def evaluate(
         )
         return RuntimeStatus.INSUFFICIENT_DATA, reason, plain(RuntimeStatus.INSUFFICIENT_DATA)
 
-    if not in_mode:
+    if not in_mode or settling:
         return (
             RuntimeStatus.NOT_IN_OPERATING_MODE,
-            "Outside the operating-mode filter",
+            f"Settling after a start ({model.settle_s / 60:g} min)"
+            if in_mode
+            else "Outside the operating-mode filter",
             plain(RuntimeStatus.NOT_IN_OPERATING_MODE),
         )
 
@@ -411,7 +418,8 @@ def _score_one_logged(
     try:
         with database.session() as session:
             limits = limits_for(session, model)
-            status, reason, output = evaluate(model, readings, limits)
+            settling = cycle in model.settling(session, [cycle])
+            status, reason, output = evaluate(model, readings, limits, settling=settling)
             result = CycleResult(
                 model.model_id, model.version_id, cycle, status, reason, output, False
             )

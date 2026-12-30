@@ -478,7 +478,7 @@ def load_machines(
 
 
 MODEL_NAME = "main"
-MODEL_CYCLE_S = 600
+MODEL_PARAMS = {"cycle_s": 600, "settle_s": 4 * 3600}  # bearings are warm after four hours
 RUNNING_ABOVE = {Kind.PUMP: 90, Kind.COMPRESSOR: 150}  # motor current, A
 
 
@@ -500,7 +500,7 @@ def draft_machine_models(
                 training_periods=(Period(start, start + 0.40 * period),),
                 validation_period=Period(start + 0.40 * period, start + 0.53 * period),
                 mode_filters=(f"{tags[0]} > {RUNNING_ABOVE[machine.kind]}",),
-                params={"cycle_s": MODEL_CYCLE_S},
+                params=MODEL_PARAMS,
                 description="Simulated machine",
             ),
         )

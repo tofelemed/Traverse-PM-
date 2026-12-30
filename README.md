@@ -166,6 +166,10 @@ defined from a JSON file; times can be ISO 8601 or relative (`-60d` is 60 days b
 00:00 UTC). Filters compare tags (by source name) with numbers, e.g. `K101.II1001.PV > 120`,
 combined with `and`, `or`, `not` and brackets; they are parsed safely, never executed.
 
+With `"settle_s": 14400` in `params`, cycles less than four hours after the filters were last
+not met are left out of training and scoring, so a machine that warms up raises no false
+alert. The default is 0.
+
 ```
 cd backend
 uv run pmp model create ../data/demo/models/k101.json   # create, or update the draft
@@ -475,6 +479,9 @@ The report gives, for each algorithm: faults found, warning time and false alert
 training proposes; the same at equal false alerts; the error on normal operation; how far a
 single wrong instrument misleads it; and computing time. To use an algorithm for a model, set
 `algorithm` in its definition file.
+
+The models of the simulated machines use a settling time (`params.settle_s`, see Models): the
+first four hours after a start are neither trained on nor scored.
 
 ### Detect › Diagnose › Act › Close (AC-06 rehearsal)
 

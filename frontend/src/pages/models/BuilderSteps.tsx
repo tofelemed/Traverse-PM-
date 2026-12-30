@@ -27,6 +27,7 @@ import {
   type BuilderDraft,
   DEFAULT_SENSOR,
   type DraftPeriod,
+  MAX_SETTLE_MIN,
   MIN_CYCLE_S,
   alertRules,
   applyTemplate,
@@ -655,23 +656,21 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
 
 export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
   const client = useQueryClient();
-  const [applied, setApplied] = useState(draft.modeFilters);
+  const mode = { modeFilters: draft.modeFilters, settleMin: draft.settleMin ?? 0 };
+  const [applied, setApplied] = useState(mode);
   const [sensor, setSensor] = useState<string | null>(null);
   const tags = useQuery({
     queryKey: ["tags", draft.asset],
     queryFn: ({ signal }) => fetchAssetTags(draft.asset, signal),
   });
-  const definition = useMemo(
-    () => toDefinition({ ...draft, modeFilters: applied }, false),
-    [draft, applied],
-  );
+  const definition = useMemo(() => toDefinition({ ...draft, ...applied }, false), [draft, applied]);
   const preview = useQuery({
     queryKey: ["training-data", JSON.stringify(definition)],
     queryFn: ({ signal }) => previewTrainingData(definition, 600, signal),
     staleTime: Infinity,
     retry: false,
   });
-  const dirty = JSON.stringify(applied) !== JSON.stringify(draft.modeFilters);
+  const dirty = JSON.stringify(applied) !== JSON.stringify(mode);
   const train = useMutation({
     mutationFn: async () => {
       const withRules = !inService(model);
@@ -769,11 +768,28 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
             type="button"
             className="btn btn-s btn-sm"
             disabled={!dirty}
-            onClick={() => setApplied(draft.modeFilters)}
+            onClick={() => setApplied(mode)}
           >
             Apply filters
           </button>
         </div>
+        <div className="builder-row">
+          <label className="fld fld-inline">
+            <span>Settling time after a start (minutes)</span>
+            <input
+              className="in"
+              type="number"
+              min={0}
+              max={MAX_SETTLE_MIN}
+              value={draft.settleMin ?? 0}
+              onChange={(e) => setDraft({ ...draft, settleMin: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+        <p className="sec s13">
+          Cycles this soon after the filters were last not met are neither trained on nor scored, so
+          bearings and oil can reach their running temperature.
+        </p>
       </fieldset>
 
       {preview.isPending ? (
@@ -828,7 +844,9 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                 </tr>
                 <tr>
                   <th scope="row">Operating mode</th>
-                  <td className="mono">{applied.length ? applied.join(" and ") : "None"}</td>
+                  <td className="mono">
+                    {applied.modeFilters.length ? applied.modeFilters.join(" and ") : "None"}
+                  </td>
                   <td className="num">{share(data.mode_removed, data.cycles)} removed</td>
                 </tr>
                 <tr>
@@ -1575,6 +1593,10 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
           <tr>
             <th scope="row">Operating mode</th>
             <td className="mono">{draft.modeFilters.join(" and ") || "None"}</td>
+          </tr>
+          <tr>
+            <th scope="row">Settling time after a start</th>
+            <td>{draft.settleMin ? `${draft.settleMin} min` : "None"}</td>
           </tr>
           <tr>
             <th scope="row">DI limits</th>

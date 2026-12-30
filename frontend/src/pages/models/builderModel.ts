@@ -36,6 +36,7 @@ export function withDefaultRules(draft: BuilderDraft): BuilderDraft {
 }
 export const DEFAULT_PERSISTENCE = { n: 3, m: 5 };
 export const MIN_CYCLE_S = 10; // FR-RUN-01
+export const MAX_SETTLE_MIN = 7 * 24 * 60;
 const DAY = 86_400_000;
 
 export interface SensorPick {
@@ -62,6 +63,8 @@ export interface BuilderDraft {
   training: DraftPeriod[];
   validation: DraftPeriod;
   cycleS: number;
+  /** Minutes after a start that are neither trained on nor scored. */
+  settleMin?: number;
   /** Not shown here: kept from the latest version, so editing a model does not reset them. */
   algorithm?: string;
   params?: Record<string, unknown>;
@@ -139,6 +142,7 @@ export function draftFromModel(model: ModelDetail, now = new Date()): BuilderDra
       : base.training,
     validation: latest?.validation_period ? periodInput(latest.validation_period) : base.validation,
     cycleS: Number(latest?.params.cycle_s ?? 60),
+    settleMin: Number(latest?.params.settle_s ?? 0) / 60,
     algorithm: latest?.algorithm,
     params: latest?.params,
     modeFilters: latest?.mode_filters ?? [],
@@ -216,6 +220,11 @@ export function stepProblems(step: number, draft: BuilderDraft): string[] {
       problems.push(`The scoring cycle must be a whole number of seconds, at least ${MIN_CYCLE_S}`);
   }
   if (step === 3) {
+    const settle = draft.settleMin ?? 0;
+    if (!(settle >= 0 && settle <= MAX_SETTLE_MIN))
+      problems.push("The settling time must be from 0 minutes to 7 days");
+    else if (settle > 0 && !draft.modeFilters.length)
+      problems.push("A settling time needs an operating-mode filter that tells a start");
     draft.modeFilters.forEach((f, i) => {
       if (!f.trim()) problems.push(`Operating-mode filter ${i + 1} is empty`);
     });
@@ -283,7 +292,11 @@ export function toDefinition(draft: BuilderDraft, withRules: boolean): ModelDefi
       end: iso(p.end),
     })),
     ...(draft.algorithm ? { algorithm: draft.algorithm } : {}),
-    params: { ...draft.params, cycle_s: draft.cycleS },
+    params: {
+      ...draft.params,
+      cycle_s: draft.cycleS,
+      settle_s: Math.round((draft.settleMin ?? 0) * 60),
+    },
     ...(withRules ? { alert_rules: alertRules(draft) } : {}),
   };
 }
