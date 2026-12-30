@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { Forecast } from "../../api/forecasts";
 import type { Alert, SensorNow } from "../../api/types";
-import { defaultTarget, forecastAlertId, intervalText } from "./forecastModel";
+import {
+  defaultTarget,
+  fitValue,
+  forecastAlertId,
+  intervalText,
+  urgencyText,
+} from "./forecastModel";
 
 const SENSORS = [
   { tag_id: 11, contribution: 0.2 },
@@ -34,5 +40,32 @@ describe("which alert a forecast sets the urgency of (PHI-001 §12)", () => {
     expect(intervalText(0, 0.4)).toBe("under 1 h");
     expect(intervalText(5.2, 5.4)).toBe("about 5 h");
     expect(intervalText(6, 30)).toBe("6–30 h");
+  });
+});
+
+describe("the forecast curve and its wording", () => {
+  it("is flat until the change, then grows", () => {
+    const params = { level: 20, size: 30, age_days: 3, rate: 1 };
+    const fit = { method: "linear", params, r2: 0.9 } as Forecast["fit"];
+    expect(fitValue(fit, -5)).toBe(20);
+    expect(fitValue(fit, 0)).toBe(50);
+    expect(fitValue(fit, 3)).toBeCloseTo(80);
+    const levelling = {
+      ...fit,
+      method: "levelling",
+      params: { ...params, rate: -5 },
+    } as typeof fit;
+    expect(fitValue(levelling, 30)).toBeLessThan(50.3);
+  });
+
+  it("still draws forecasts stored before the change was located", () => {
+    const old = { method: "exponential", params: { c: 1, a: 2, b: 0 }, r2: 0.9 } as Forecast["fit"];
+    expect(fitValue(old, 4)).toBe(3);
+  });
+
+  it("gives the earliest time when the limit is more likely not reached", () => {
+    expect(urgencyText("High", 60, null, null)).toBe("High · 2.5 d at the earliest");
+    expect(urgencyText("Low", null, null, null)).toBe("Low · not reached within 30 d");
+    expect(urgencyText("High", 60, 120, 90)).toBe("High · 2–5 d");
   });
 });

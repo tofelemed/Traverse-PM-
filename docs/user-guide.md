@@ -70,7 +70,11 @@ The side bar follows the work, top to bottom:
   deviation. A sensor is trended **load-corrected** by default, at a reference load (the
   median of the model's estimate over training, or its P90 for a high-load view); the
   result states the reference used. The fit window is 24 hours, 3 days or 7 days, and the
-forecast on screen is re-run every scoring cycle. The limit is the tag's DCS alarm (high for a rising
+  forecast on screen is re-run every scoring cycle. The forecast starts from the moment the
+  change began, which it states, and weighs straight, accelerating and levelling-off growth
+  by how well each explains the data. The range is where the crossing falls with 80 %
+  probability if the change goes on in the same way; early in a fault it is wide. "At the
+  earliest" means that the limit is more likely not reached within 30 days. The limit is the tag's DCS alarm (high for a rising
   value, low for a falling one) or a value you enter. Forecasts look 30 days ahead; beyond
   that they read "not reached within 30 d". Run with an alert open, the forecast is stored
   with that alert, whichever of its model's targets it is on, and sets its urgency

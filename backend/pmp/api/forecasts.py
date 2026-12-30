@@ -73,9 +73,14 @@ class ForecastIn(BaseModel):
 
 
 class FitOut(BaseModel):
-    method: str | None = Field(description="linear or exponential; null without data")
+    method: str | None = Field(
+        description="linear, power, exponential or levelling (a change that has settled); null "
+        "without a trend"
+    )
     params: dict[str, float] = Field(
-        description="linear y = a + b·t; exponential y = c + a·e^(b·t); t in days from `at`"
+        description="y = level + size·g(u), u = 1 + t / age_days, 0 before the change; t in "
+        "days from `at`; g = u^rate (linear, power) or (e^(rate·u) - 1) / (e^rate - 1). "
+        "Forecasts without age_days are older: linear y = a + b·t; exponential y = c + a·e^(b·t)"
     )
     r2: float | None
 
@@ -106,6 +111,9 @@ class ForecastOut(BaseModel):
     lower_h: float | None = Field(description="10th percentile (80 % interval)")
     upper_h: float | None = Field(description="90th percentile; null: beyond reach")
     crossing_at: datetime | None
+    onset_at: datetime | None = Field(
+        description="when the change began; null: before the window, or no trend"
+    )
     urgency: str = Field(description="Immediate, High, Medium, Low or None")
     summary: str
     reference_basis: str | None = Field(
@@ -140,6 +148,7 @@ def forecast_out(v: ForecastView, horizon_h: float) -> ForecastOut:
         lower_h=v.lower_h,
         upper_h=v.upper_h,
         crossing_at=v.crossing_at,
+        onset_at=v.onset_at,
         urgency=v.urgency,
         summary=describe(v, horizon_h=horizon_h),
         reference_basis=None if v.reference_basis is None else v.reference_basis.value,
