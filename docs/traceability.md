@@ -39,8 +39,6 @@ Phase 1"). Status values:
 
 ## Not built and out of scope
 
-- FR-MOD-05 and UCS §6.3.2 PCA (Should R2): AAKR is the default and the UCS's main
-  algorithm; PCA would be a second detector behind the existing contract.
 - Release 3: FR-MOD-09, -11, ALM-05, DIA-04, -05, PRG-03, ADV-02, CAS-04, NOT-02, -03,
   VIS-04, -05, SEC-03, and the screen parts that depend on them (SCR-04 similar cases and
   scheduled re-forecast, SCR-05 and SCR-12 library proposals, SCR-15 reports, UC-13 step 3
@@ -120,7 +118,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-MOD-02 | Must R1 | Cleanse training data: automatic robust outlier removal, data-quality filtering, and manual exclusion of perio… | Met | plan 7.2 |
 | FR-MOD-03 | Must R1 | Define operating-mode filters as condition expressions (for example "II-1001 \> 120") applied to training and… | Met | plan 3.1, 4.1, 7.2 |
 | FR-MOD-04 | Must R1 | Train a normal-behaviour model with the default algorithm (auto-associative kernel regression with a cluster-b… | Met | plan 7.1 |
-| FR-MOD-05 | Should R2 | Provide an alternative built-in algorithm (principal component reconstruction). | Not built (Should) | AAKR is built and the default; PCA would be a second detector behind the same contract. |
+| FR-MOD-05 | Should R2 | Provide an alternative built-in algorithm (principal component reconstruction). | Built | `pmp/modelling/algorithms/pca.py`, and boosted virtual sensors in `boosted.py`; `tests/unit/test_candidates.py`. AAKR stays the default. |
 | FR-MOD-06 | Must R1 | Validate by playback over a hold-out period. Report per-sensor fit, Deviation Index distribution and alert cou… | Met | plan 3.2, 7.3, 6.5 |
 | FR-MOD-07 | Must R1 | Version every trained model; support deploy, pause, resume, supersede and retire. Only one version per model i… | Met | plan 3.3, 6.5 |
 | FR-MOD-08 | Must R2 | Create models for all assets of a type in one action, from an asset-type model template. | Met | plan 8.6 |

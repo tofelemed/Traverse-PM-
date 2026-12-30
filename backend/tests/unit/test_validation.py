@@ -11,7 +11,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from pmp.modelling.validation import (
-    _count_alerts_by_cycle,
+    _raises_by_cycle,
+    alert_raises,
     count_alerts,
     deviation_index,
     di_histogram,
@@ -108,7 +109,7 @@ def test_the_array_count_is_the_cycle_by_cycle_count(
     give exactly the cycle-by-cycle answer, gaps (NaN) and the deadband included."""
     n, m, clear = rule
     series = np.asarray(values, dtype=np.float64)
-    fast = count_alerts(
+    fast = alert_raises(
         series, limit, persistence_n=n, persistence_m=m, deadband=deadband, clear_cycles=clear
     )
-    assert fast == _count_alerts_by_cycle(series, limit, n, m, deadband, clear)
+    assert fast == _raises_by_cycle(series, limit, n, m, deadband, clear)

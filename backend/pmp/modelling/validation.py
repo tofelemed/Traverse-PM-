@@ -102,19 +102,39 @@ def count_alerts(
     deadband: float = DEADBAND,
     clear_cycles: int = CLEAR_CYCLES,
 ) -> int:
-    """Alerts a rule raises on a series: n of the last m cycles at or above the limit
-    raises; clear after `clear_cycles` cycles below limit x (1 - deadband). A cycle without
-    a value (NaN) counts as below and does not clear.
+    """How many alerts a rule raises on a series (see alert_raises)."""
+    return len(
+        alert_raises(
+            di,
+            limit,
+            persistence_n=persistence_n,
+            persistence_m=persistence_m,
+            deadband=deadband,
+            clear_cycles=clear_cycles,
+        )
+    )
+
+
+def alert_raises(
+    di: Sequence[float] | npt.NDArray[np.float64],
+    limit: float,
+    *,
+    persistence_n: int = PERSISTENCE_N,
+    persistence_m: int = PERSISTENCE_M,
+    deadband: float = DEADBAND,
+    clear_cycles: int = CLEAR_CYCLES,
+) -> list[int]:
+    """The cycles at which a rule raises an alert on a series: n of the last m cycles at or
+    above the limit raises; clear after `clear_cycles` cycles below limit x (1 - deadband).
+    A cycle without a value (NaN) counts as below and does not clear.
 
     Counted with arrays rather than cycle by cycle, so a limit can be tried many times
-    (Suggest limits). It gives the cycle-by-cycle count exactly: after a clear the last
+    (Suggest limits). It gives the cycle-by-cycle result exactly: after a clear the last
     `clear_cycles` cycles were all below the limit, so when m <= clear_cycles the window
-    restarts empty, as the rule says. Otherwise the cycle-by-cycle count is used."""
+    restarts empty, as the rule says. Otherwise the cycles are taken one by one."""
     values = np.asarray(di, dtype=np.float64)
     if persistence_m > clear_cycles or len(values) == 0:
-        return _count_alerts_by_cycle(
-            values, limit, persistence_n, persistence_m, deadband, clear_cycles
-        )
+        return _raises_by_cycle(values, limit, persistence_n, persistence_m, deadband, clear_cycles)
     finite = ~np.isnan(values)
     above = finite & (values >= limit)
     in_window = np.convolve(above.astype(np.int64), np.ones(persistence_m, np.int64))
@@ -124,46 +144,47 @@ def count_alerts(
     last_break = np.maximum.accumulate(np.where(low, -1, index))
     run = np.where(low, index - last_break, 0)  # cycles below in a row, ending here
     clears = np.flatnonzero(run == clear_cycles)
-    count, start = 0, 0
+    found: list[int] = []
+    start = 0
     while True:
         at = np.searchsorted(raises, start)
         if at == len(raises):
-            return count
+            return found
         raised = int(raises[at])
-        count += 1
+        found.append(raised)
         after = np.searchsorted(clears, raised, side="right")
         if after == len(clears):
-            return count
+            return found
         start = int(clears[after]) + 1
 
 
-def _count_alerts_by_cycle(
+def _raises_by_cycle(
     di: npt.NDArray[np.float64],
     limit: float,
     persistence_n: int,
     persistence_m: int,
     deadband: float,
     clear_cycles: int,
-) -> int:
-    """Alerts a rule raises on a DI series: n of the last m cycles at or above the limit
-    raises; clear after `clear_cycles` cycles below limit x (1 - deadband). A cycle without
-    a DI (NaN) counts as below and does not clear."""
+) -> list[int]:
+    """alert_raises, one cycle after another."""
     window: list[bool] = []
-    raised, below, count = False, 0, 0
-    for value in di:
+    raised, below = False, 0
+    found: list[int] = []
+    for cycle, value in enumerate(di):
         finite = not math.isnan(float(value))
         above = finite and value >= limit
         window = [*window[-(persistence_m - 1) :], above]
         if not raised:
             if sum(window) >= persistence_n:
-                raised, below, count = True, 0, count + 1
+                raised, below = True, 0
+                found.append(cycle)
         elif finite and value < limit * (1 - deadband):
             below += 1
             if below >= clear_cycles:
                 raised, window = False, []
         else:
             below = 0
-    return count
+    return found
 
 
 HISTOGRAM_BINS = 30

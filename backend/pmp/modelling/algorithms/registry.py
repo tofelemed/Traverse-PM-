@@ -13,9 +13,11 @@ from importlib.metadata import EntryPoint, entry_points
 from typing import Any
 
 from pmp.modelling.algorithms.aakr import AakrDetector
+from pmp.modelling.algorithms.boosted import BoostedDetector
 from pmp.modelling.algorithms.checks import check_detector
 from pmp.modelling.algorithms.contract import Detector, DetectorError
 from pmp.modelling.algorithms.median import MedianDetector
+from pmp.modelling.algorithms.pca import PcaDetector
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,8 @@ DEFAULT_DETECTOR = "aakr"  # plan 7.4; "median" stays available as a baseline
 BUILT_IN: dict[str, type[Any]] = {
     MedianDetector.name: MedianDetector,
     AakrDetector.name: AakrDetector,
+    PcaDetector.name: PcaDetector,
+    BoostedDetector.name: BoostedDetector,
 }
 
 

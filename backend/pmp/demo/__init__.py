@@ -18,6 +18,7 @@ from pmp.demo.machines import FLEET, blind_fleet
 from pmp.demo.model import DemoTag
 from pmp.demo.testdata import (
     DataSetError,
+    draft_machine_models,
     fetch_rig,
     load_loops,
     load_machines,
@@ -39,6 +40,7 @@ __all__ = [
     "blind_fleet",
     "default_anchor",
     "demo_tags",
+    "draft_machine_models",
     "export_history",
     "fetch_rig",
     "load_history",

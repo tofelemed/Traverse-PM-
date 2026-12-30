@@ -103,8 +103,10 @@ from pmp.modelling.templates import (
     template_from_version,
 )
 from pmp.modelling.templates import Outcome as TemplateOutcome
+from pmp.modelling.training import TrainingError
 from pmp.modelling.training_data import TrainingData, training_data_in_service
-from pmp.modelling.validation import MAX_FALSE_PER_WEEK
+from pmp.modelling.trials import Candidate, Trial, run_trials
+from pmp.modelling.validation import MAX_FALSE_PER_WEEK, alert_raises
 
 __all__ = [
     "DEFAULT_DETECTOR",
@@ -118,6 +120,7 @@ __all__ = [
     "ActiveVersion",
     "ArtefactError",
     "AssetResult",
+    "Candidate",
     "ContractReport",
     "DeployCheck",
     "Detector",
@@ -151,8 +154,11 @@ __all__ = [
     "TemplateView",
     "TrainingData",
     "TrainingDataPreview",
+    "TrainingError",
+    "Trial",
     "VersionStatus",
     "VersionView",
+    "alert_raises",
     "apply_template",
     "asset_path",
     "available_detectors",
@@ -185,6 +191,7 @@ __all__ = [
     "require_acceptance",
     "resolve_review",
     "run_training",
+    "run_trials",
     "save_draft",
     "save_template",
     "scale_with_floors",

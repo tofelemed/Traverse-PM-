@@ -46,7 +46,7 @@ from pmp.modelling.definitions import (
     VersionStatus,
     check_definition,
 )
-from pmp.modelling.expressions import ExpressionError, parse_expression
+from pmp.modelling.expressions import Expression, ExpressionError, parse_expression
 from pmp.modelling.models import ModeFilter, Model, ModelSensor, ModelVersion, TrainingPeriod
 from pmp.modelling.training import (
     Assembled,
@@ -598,6 +598,49 @@ def _gather(
     return assemble(cycle_ns, sensors, values, usable, filters), used
 
 
+@dataclass(frozen=True)
+class DataSources:
+    """What a version's training, hold-out and trial data are read from."""
+
+    sensors: list[SensorInfo]
+    filters: list[Expression]
+    tag_ids: dict[str, int]  # sensors and the tags the filters name
+    params: dict[str, Any]
+    cycle_s: int
+
+    def gather(
+        self,
+        session: Session,
+        periods: Sequence[Period],
+        references: Mapping[int, Reference] | None = None,
+    ) -> tuple[Assembled, dict[int, Reference]]:
+        return _gather(
+            session, periods, self.cycle_s, self.sensors, self.tag_ids, self.filters, references
+        )
+
+
+def data_sources(session: Session, asset_code: str, view: VersionView) -> DataSources:
+    tags = {t.source_name: t for t in list_tags(session, asset_code)}
+    filters = [parse_expression(f) for f in view.mode_filters]
+    sensors = [
+        SensorInfo(
+            s.source_name,
+            s.required,
+            tags[s.source_name].range_hi - tags[s.source_name].range_lo,
+        )
+        for s in view.sensors
+    ]
+    names = {s.name for s in sensors}.union(*(f.names for f in filters))
+    params = dict(view.params or {})
+    return DataSources(
+        sensors=sensors,
+        filters=filters,
+        tag_ids={n: tags[n].id for n in sorted(names)},
+        params=params,
+        cycle_s=int(params.get("cycle_s", DEFAULT_CYCLE_S)),
+    )
+
+
 FLAGGED_BELOW = 0.9  # a sensor usable in less than 90 % of in-mode cycles is flagged
 
 
@@ -749,28 +792,12 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
             view = _version_view(session, version)
             if view.validation_period is None:
                 raise TrainingError("The version has no validation period")
-            asset_tags = {t.source_name: t for t in list_tags(session, asset_code)}
-            filters = [parse_expression(f) for f in view.mode_filters]
-            sensors = [
-                SensorInfo(
-                    s.source_name,
-                    s.required,
-                    asset_tags[s.source_name].range_hi - asset_tags[s.source_name].range_lo,
-                )
-                for s in view.sensors
-            ]
-            names = {s.name for s in sensors}.union(*(f.names for f in filters))
-            tag_ids = {n: asset_tags[n].id for n in sorted(names)}
-            params = dict(version.params or {})
-            cycle_s = int(params.get("cycle_s", DEFAULT_CYCLE_S))
+            sources = data_sources(session, asset_code, view)
+            sensors, cycle_s, params = sources.sensors, sources.cycle_s, sources.params
 
-            training_data, references = _gather(
-                session, view.training_periods, cycle_s, sensors, tag_ids, filters
-            )
+            training_data, references = sources.gather(session, view.training_periods)
             report_progress(40)
-            validation_data, _ = _gather(
-                session, [view.validation_period], cycle_s, sensors, tag_ids, filters, references
-            )
+            validation_data, _ = sources.gather(session, [view.validation_period], references)
             report_progress(60)
             detector_cls = get_detector(version.algorithm)
             result = train(

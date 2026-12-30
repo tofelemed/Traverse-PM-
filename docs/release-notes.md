@@ -14,6 +14,9 @@
 - **Retention keeps the training data of models in service**, however old it is.
 - **Simulated pumps and compressors** with developing equipment and instrument faults, as
   history or live, and a blind set for comparing models (`pmp testdata machines`).
+- **Two more algorithms**, principal components (`pca`) and boosted virtual sensors
+  (`boosted`), and `pmp compare`, which tries algorithms on the same models and fault history.
+  AAKR stays the default.
 - Dependencies with published vulnerabilities upgraded: `filelock` 4.7.0,
   `react-router-dom` 7.18.8, and the build tools `vite` 8.3.8 and `typescript-eslint` 8.79.0.
 - [ADR-0001](decisions/0001-storage-and-architecture.md) records the move of time series to
