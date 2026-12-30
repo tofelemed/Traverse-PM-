@@ -1,5 +1,6 @@
 # The production stack (ARC §10.1, plan 9.1): reverse proxy, web and worker roles from one
-# image, TimescaleDB and the nightly backup. Needs deploy/.env (copy .env.example).
+# image, the databases (PostgreSQL, and IoTDB for time series: ADR-0001) and the nightly
+# backup. Needs deploy/.env (copy .env.example).
 # Start with `make up`; users and the gateway reach https://$PMP_HOSTNAME through the proxy.
 name: pmp
 
@@ -56,6 +57,33 @@ services:
       retries: 30
     restart: unless-stopped
 
+  iotdb:
+    # The version of the acceptance tests, and the image of compose.dev.yaml. Started by the
+    # profile in deploy/.env, so a site with its own IoTDB server leaves it out.
+    image: apache/iotdb:1.3.2-standalone@sha256:fedbedbf12b43ee857cc37dc41a1029adb9056994869373b89aea76d47db8ba8
+    profiles: ["iotdb"]
+    command: ["bash", "/iotdb-start.sh"]
+    environment:
+      enable_rest_service: "true"
+      PMP_IOTDB_PASSWORD: ${PMP_IOTDB_PASSWORD:-}
+      DATANODE_MEMORY: ${PMP_IOTDB_MEMORY:-4G}
+    volumes:
+      - ./iotdb-start.sh:/iotdb-start.sh:ro
+      - iotdb:/iotdb/data
+    healthcheck:
+      # Healthy once PMP's password is accepted, not merely when the port answers.
+      test:
+        - CMD-SHELL
+        - >-
+          curl --silent --max-time 5 --user "root:$$PMP_IOTDB_PASSWORD"
+          -H 'Content-Type: application/json' --data '{"sql":"show version"}'
+          http://127.0.0.1:18080/rest/v2/query | grep -q '"1\.'
+      interval: 5s
+      timeout: 6s
+      retries: 30
+    stop_grace_period: 60s
+    restart: unless-stopped
+
   web:
     <<: *app
     command: ["web"]
@@ -67,6 +95,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      iotdb:
+        condition: service_healthy
+        required: false
     healthcheck:
       test:
         - CMD
@@ -97,6 +128,7 @@ services:
 
 volumes:
   pgdata:
+  iotdb:
   artefacts:
   backups:
   caddy-data:

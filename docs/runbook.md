@@ -84,7 +84,7 @@ have leaked. Key use is logged in the security log.
 ## 7. Disk and capacity
 
 Data grows by about 0.35 GB a day per 5,000 tags at 60 s, compressed after 7 days
-(ARC §6). Watch the `pgdata` and `backups` volumes: `docker system df -v`. Retention
+(ARC §6). Watch the `pgdata`, `iotdb` and `backups` volumes: `docker system df -v`. Retention
 deletes raw data older than the policy once a day. Backups keep 14 daily and 8 weekly
 copies; copy them off the host as the site's policy requires.
 
@@ -98,7 +98,7 @@ copies; copy them off the host as the site's policy requires.
 | Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are not scored afterwards, but can be with a re-score. |
 | Re-score | An hour of scores is replaced at a time. If the store fails in the middle of one, that hour is incomplete until the job runs again (three attempts). |
 | Power failure | IoTDB confirms a write before its log reaches the disk (`wal_mode=ASYNC`, flushed within about a second). Set `wal_mode=SYNC` if that second matters. |
-| Backup | `pmp backup` covers PostgreSQL and the artefacts only. Back up IoTDB's data directory or a TsFile export separately. |
+| Backup | `pmp backup` copies PMP's database there with the rest, while the server runs ([deploy/README.md](../deploy/README.md)). A server the plant shares needs no other backup for PMP. |
 
 ## 8. Monitoring from outside
 

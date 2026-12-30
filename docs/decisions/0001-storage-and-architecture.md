@@ -49,7 +49,8 @@ the separate database in decision 5.
 | ---- | ------- | ----- |
 | 1 | Raw samples and their hourly roll-up in IoTDB, chosen with `PMP_IOTDB_URL` | Built |
 | 2 | Scores, sensor outputs and their roll-ups, with the same setting | Built |
-| 3 | Backup of both databases, copying existing data, removal of TimescaleDB | Open |
+| 3 | IoTDB in the production stack; backup and restore of both databases | Built |
+| 4 | Removal of TimescaleDB | Open |
 
 Part 1 settled these points, each checked on IoTDB 1.3.2:
 
@@ -77,6 +78,17 @@ Part 2 settled these, checked in the same way:
 - **Speed** on one development machine, IoTDB against TimescaleDB: scoring 100 models with
   5,000 tags took 8.6 s against 6.7 s (limit 30 s). For one year of scores and 60 days of 20
   sensors at one minute, trends took between 9 and 409 ms against 8 and 673 ms.
+
+Part 3 settled these:
+
+- **The backup reads through the REST service.** IoTDB's own backup tool requires the server to be
+  stopped and copies all of it, which a server shared with other applications does not allow.
+- **Only periods that changed are written.** The server calculates the count and the sums of each
+  day, and a day is written again only when they differ from the last copy.
+- **PostgreSQL is copied first.** A score without its cycle's status is scored again; a status
+  without its score would leave a gap.
+- **Existing data is not copied** from TimescaleDB to IoTDB: no installation with field data
+  is recorded in this repository.
 
 ## Responsibilities outside this repository
 

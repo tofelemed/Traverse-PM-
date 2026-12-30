@@ -35,7 +35,7 @@ criterion that needs them says so. Rerun the commands to reproduce a result.
 | NFR-PERF-03 (plan 5.2): 1,000 alerts filtered under 1 s | 0.07 s | `make perf-api`, MacBook Air |
 | Plan 6.2: fleet overview of 500 assets under 2 s | API reads 0.50 s; screen ready in the browser under 2 s | `make perf-api`, MacBook Air; Playwright |
 | NFR-PERF-04: 10,000 samples/s through REST | 37,600 samples/s | `make perf-ingest`, sandbox |
-| NFR-REL-03: nightly backup, tested restore | Backup restores into an empty database with the same rows and artefacts | `backend/tests/integration/test_backup_restore.py`; CI runs a backup from the stack |
+| NFR-REL-03: nightly backup, tested restore | Backup restores into an empty database with the same rows and artefacts | `backend/tests/integration/test_backup_restore.py` and `test_series_backup.py`; CI runs a backup from the stack and restores it |
 | NFR-SEC: OWASP ASVS level 1 | Met except one item, with a reason | [security-asvs-l1.md](security-asvs-l1.md) |
 | NFR-USE: WCAG 2.1 AA | No axe violations on 12 screens, light and dark | [accessibility.md](accessibility.md) |
 

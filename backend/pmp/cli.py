@@ -80,6 +80,7 @@ from pmp.core import (
     query_audit,
     reset_password,
     restore,
+    restore_series,
     revoke_api_key,
     rotate_api_key,
     run_backup,
@@ -195,6 +196,7 @@ from pmp.registry import (
 from pmp.retained import retention_plan
 from pmp.scoring import (
     RESCORE_JOB,
+    RETAINED_TABLES,
     Band,
     CycleResult,
     NodeHealth,
@@ -278,19 +280,25 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser("worker", help="run the worker role (jobs; scheduler from phase 4)")
     commands.add_parser("migrate", help="upgrade the database to the latest migration")
     backup = commands.add_parser(
-        "backup", help="pg_dump and artefact archive; keeps 14 daily and 8 weekly copies"
+        "backup",
+        help="database, artefacts and time series; keeps 14 daily and 8 weekly copies",
     )
     backup.add_argument("--dir", type=Path, help="where to write (default: PMP_BACKUP_DIR)")
     backup.add_argument(
         "--at", help="keep running and back up every day at HH:MM UTC (the backup service)"
     )
     restore_cmd = commands.add_parser(
-        "restore", help="load a backup into an empty database and unpack its artefacts"
+        "restore",
+        help="load a backup into an empty database, with its artefacts and time series",
     )
     restore_cmd.add_argument("dump", type=Path, help="a pmp-<time>.dump file")
     restore_cmd.add_argument(
         "--artefacts", type=Path, help="its pmp-<time>-artefacts.tar.gz (default: alongside)"
     )
+    commands.add_parser(
+        "restore-series",
+        help="load only a backup's time series, after a restore that stopped part way",
+    ).add_argument("list", type=Path, help="a pmp-<time>-series.json file")
 
     registry = commands.add_parser("registry", help="asset and tag registry")
     registry_commands = registry.add_subparsers(dest="registry_command", required=True)
@@ -752,13 +760,16 @@ def _backup_once(settings: Settings, target: Path) -> int:
             target,
             keep_daily=settings.backup_keep_daily,
             keep_weekly=settings.backup_keep_weekly,
+            store=time_series_store(settings),
+            tables=RETAINED_TABLES,
         )
     except BackupError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     finally:
         database.dispose()
-    print(f"Backed up to {result.dump} and {result.artefacts}; {len(result.removed)} removed")
+    files = [str(f) for f in (result.dump, result.artefacts, result.series) if f is not None]
+    print(f"Backed up to {', '.join(files)}; {len(result.removed)} removed")
     return 0
 
 
@@ -788,15 +799,34 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
         artefacts = beside if beside.exists() else None
     try:
         result = restore(
-            settings.database_url.get_secret_value(), dump, artefacts, settings.artefact_dir
+            settings.database_url.get_secret_value(),
+            dump,
+            artefacts,
+            settings.artefact_dir,
+            time_series_store(settings),
         )
     except BackupError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     print(
-        f"Restored {result['tables']} tables and {result['artefact_files']} artefact files. "
+        f"Restored {result['tables']} tables, {result['artefact_files']} artefact files and "
+        f"{result['series_rows']} rows of time series. "
         "Start the web role: it applies any newer migrations."
     )
+    return 0
+
+
+def _run_restore_series(settings: Settings, args: argparse.Namespace) -> int:
+    store = time_series_store(settings)
+    if store is None:
+        print("Error: no time-series store (PMP_IOTDB_URL)", file=sys.stderr)
+        return 1
+    try:
+        rows = restore_series(store, args.list)
+    except BackupError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    print(f"Restored {rows} rows of time series.")
     return 0
 
 
@@ -1981,6 +2011,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(_run_backup(settings, args))
     elif args.command == "restore":
         sys.exit(_run_restore(settings, args))
+    elif args.command == "restore-series":
+        sys.exit(_run_restore_series(settings, args))
     elif args.command == "web":
         _run_web(settings, args)
     elif args.command == "worker":
