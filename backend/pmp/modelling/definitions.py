@@ -81,7 +81,7 @@ class ModelDefinition:
     description: str = ""
     # Periods the engineer excluded on the training trend (UC-05 step 5, plan 7.2).
     exclusion_periods: tuple[Period, ...] = ()
-    algorithm: str = "aakr"  # the default detector (plan 7.4)
+    algorithm: str = ""  # empty: the default for the equipment type (plan 7.4)
     params: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -104,7 +104,7 @@ def check_definition(
     problems: list[str] = []
     if not _NAME.fullmatch(definition.name.strip()):
         problems.append("Model name must be 1 to 100 letters, digits, spaces, '.', '_' or '-'")
-    if definition.algorithm not in algorithms:
+    if definition.algorithm and definition.algorithm not in algorithms:
         problems.append(f"Unknown or refused algorithm {definition.algorithm!r}")
 
     names = [s.tag for s in definition.sensors]
@@ -247,7 +247,7 @@ def definition_from_dict(data: Mapping[str, Any], now: datetime) -> ModelDefinit
                 for i, p in enumerate(data.get("exclusion_periods", []), start=1)
             ),
             description=str(data.get("description", "")),
-            algorithm=str(data.get("algorithm", "aakr")),
+            algorithm=str(data.get("algorithm") or ""),
             params=dict(params),
         )
     except KeyError as missing:

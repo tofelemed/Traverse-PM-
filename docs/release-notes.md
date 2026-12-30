@@ -34,6 +34,8 @@
   compressors) and corrected symptoms; import `data/demo/library.json` to use them.
   New command: `pmp library backtest`. On 15 simulated faults the right mode came first in
   about 80 % of the cycles (33 % before) and among the first two in 95 % (53 %).
+- **New models of control valves use `pca`**, unless the definition names another algorithm;
+  all other equipment keeps `aakr`. Existing model versions keep the algorithm they have.
 - **Control valves**: the equipment library has roles for hourly loop results (control error,
   demand travel and reversals, oscillation regularity, stiction index) and supply pressure, and
   the demo failure-mode library has five valve faults and two loop problems that are not the
@@ -56,7 +58,7 @@
   running cycles, as live scoring does. Retrain a model to benefit.
 - **Two more algorithms**, principal components (`pca`) and boosted virtual sensors
   (`boosted`), and `pmp compare`, which tries algorithms on the same models and fault history.
-  AAKR stays the default.
+  AAKR stays the default except for control valves.
 - Dependencies with published vulnerabilities upgraded: `filelock` 4.7.0,
   `react-router-dom` 7.18.8, and the build tools `vite` 8.3.8 and `typescript-eslint` 8.79.0.
 - [ADR-0001](decisions/0001-storage-and-architecture.md) records the move of time series to

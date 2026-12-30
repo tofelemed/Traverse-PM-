@@ -496,7 +496,8 @@ The report gives, for each algorithm: faults found, warning time and false alert
 training proposes; the same with the rule on every sensor, at the limits Suggest limits gives;
 the same at equal false alerts; the error on normal operation; how far a
 single wrong instrument misleads it; and computing time. To use an algorithm for a model, set
-`algorithm` in its definition file.
+`algorithm` in its definition file; without it, a control valve gets `pca` and any other
+equipment `aakr`.
 
 The models of the simulated machines use a settling time (`params.settle_s`, see Models): the
 first four hours after a start are neither trained on nor scored. Their flow is a duty sensor.

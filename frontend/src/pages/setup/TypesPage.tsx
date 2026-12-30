@@ -221,7 +221,7 @@ export function TypesPage() {
                               <b>{t.name}</b>
                               {t.description && <div className="meta">{t.description}</div>}
                             </td>
-                            <td className="mono">{def.algorithm ?? "aakr"}</td>
+                            <td className="mono">{def.algorithm ?? "default"}</td>
                             <td>
                               {used === type.roles.length
                                 ? `All ${used} roles`

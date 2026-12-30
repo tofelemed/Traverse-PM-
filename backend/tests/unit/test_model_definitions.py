@@ -104,7 +104,7 @@ def test_definition_files_accept_relative_and_absolute_times() -> None:
         datetime(2026, 8, 20, tzinfo=UTC), datetime(2026, 9, 19, tzinfo=UTC)
     )
     assert definition.sensors == (SensorChoice("T1", True), SensorChoice("T2"))
-    assert definition.algorithm == "aakr"  # the default (plan 7.4)
+    assert definition.algorithm == ""  # the default for the equipment type, once saved
     assert definition.params == {"seed": 1}
     assert definition.exclusion_periods == (
         Period(datetime(2026, 5, 22, tzinfo=UTC), datetime(2026, 5, 23, tzinfo=UTC)),

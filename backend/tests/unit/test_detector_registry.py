@@ -16,6 +16,7 @@ from pmp.modelling import (
     DetectorError,
     MedianDetector,
     available_detectors,
+    default_detector,
     get_detector,
 )
 from pmp.modelling.algorithms import registry
@@ -58,6 +59,8 @@ def plugins(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 def test_aakr_is_the_default_and_the_placeholder_stays_available() -> None:
     assert DEFAULT_DETECTOR == "aakr"  # plan 7.4
+    assert default_detector("centrifugal_pump") == default_detector(None) == "aakr"
+    assert default_detector("control_valve") == "pca"
     assert get_detector() is AakrDetector
     for name in ("aakr", "median"):
         found = next(d for d in available_detectors() if d.name == name)

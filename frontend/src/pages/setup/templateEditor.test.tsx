@@ -121,7 +121,6 @@ describe("template editor", () => {
       model_name: "main",
       description: "",
       definition: {
-        algorithm: "aakr",
         sensors: [
           { role: "motor_current", required: true },
           { role: "de_bearing_temp", required: false },
