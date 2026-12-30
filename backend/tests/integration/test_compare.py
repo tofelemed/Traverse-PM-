@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,7 +18,9 @@ from pmp.demo import (
     register_machines,
     write_events,
 )
+from pmp.diagnostics import import_library
 from pmp.evaluation import read_events
+from pmp.library_backtest import backtest_library
 from pmp.modelling import Candidate, ModelError, get_model
 from pmp.registry import sync_library
 
@@ -24,6 +28,7 @@ pytestmark = pytest.mark.integration
 
 END = datetime(2026, 9, 1, tzinfo=UTC)
 DAYS = 45
+LIBRARY = Path(__file__).parents[3] / "data" / "demo" / "library.json"
 
 
 def test_candidates_are_compared_and_nothing_is_stored(
@@ -52,6 +57,18 @@ def test_candidates_are_compared_and_nothing_is_stored(
         assert r.trials[0].times[0] >= result.results[0].trials[0].times[0]
     boosted = result.results[2].trials[0]
     assert boosted.following == 0  # a virtual sensor never sees its own value
+
+    # the library names the fault, and reports a mode it does not hold
+    library = json.loads(LIBRARY.read_text(encoding="utf-8"))
+    with db.session() as s:
+        import_library(s, Actor.system(), library, "test")
+    tested = backtest_library(db, models, Candidate("aakr"), events, END)
+    assert [r.event.failure_mode for r in tested.results] == ["misalignment"]
+    assert tested.results[0].cycles > 100
+    assert tested.results[0].among_two > 0.8
+    other = [replace(events[0], failure_mode="no_such_mode")]
+    assert backtest_library(db, models, Candidate("aakr"), other, END).unknown == tuple(other)
+
     with db.session() as s:
         versions = get_model(s, pump.asset, "main").versions
     assert [v.status.value for v in versions] == ["Draft"]

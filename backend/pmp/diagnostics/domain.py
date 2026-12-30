@@ -9,7 +9,14 @@ For each symptom whose sensor is usable:
 
 z_ref is the sensor's warning limit (default 3). Symptoms without a usable sensor are
 "not evaluated" and left out of both sums; below half of the mode's total weight the
-score is "insufficient evidence". The score ranks modes; it is not a probability.
+score is "insufficient evidence". It is not a probability.
+
+The score stops at the warning limit, so late in a fault every mode that shares a symptom
+with it reaches 100. Ranking therefore also asks what a mode leaves unexplained:
+
+    Explained = Σ |z| / z_ref over the mode's agreeing symptoms / the same over all sensors
+
+and orders by score x explained. Deviations below half a warning limit are not counted.
 """
 
 from __future__ import annotations
@@ -20,6 +27,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 DEFAULT_Z_REF = 3.0
+COUNTS_FROM = 0.5  # |z| / z_ref from which a sensor's deviation needs explaining
 MATCH_AT, MAX_TASKS, MAX_SYMPTOMS = 0.5, 20, 30
 _CODE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
 
@@ -128,6 +136,19 @@ class ModeMatch:
     evaluated_weight: float
     total_weight: float
     symptoms: tuple[SymptomMatch, ...]
+    explained: float = 1.0  # share of the equipment's deviation the mode accounts for
+
+
+def _explained(results: Sequence[SymptomMatch], readings: Mapping[str, Reading]) -> float:
+    deviating = {
+        role: size
+        for role, r in readings.items()
+        if r.usable and r.z is not None and (size := abs(r.z) / r.z_ref) >= COUNTS_FROM
+    }
+    if not deviating:
+        return 1.0
+    agreeing = (m.symptom.role for m in results if m.g)
+    return sum(deviating.get(role, 0.0) for role in agreeing) / sum(deviating.values())
 
 
 def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
@@ -152,18 +173,26 @@ def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
         results.append(SymptomMatch(s, reading, g, result))
     total = sum(s.weight for s in spec.symptoms)
     score = 100.0 * weighted / evaluated if evaluated > 0 else None
-    return ModeMatch(spec, score, evaluated < total / 2, evaluated, total, tuple(results))
+    return ModeMatch(
+        spec,
+        score,
+        evaluated < total / 2,
+        evaluated,
+        total,
+        tuple(results),
+        _explained(results, readings),
+    )
 
 
 def rank(matches: Sequence[ModeMatch]) -> list[ModeMatch]:
-    """Highest score first; insufficient evidence and unscored modes after the rest. On an
-    equal score the mode with more matched evidence (Σ w·g) comes first: all of a mode with
-    four symptoms matching says more than all of a mode with two."""
+    """Highest score x explained first; insufficient evidence and unscored modes after the
+    rest. On an equal result the mode with more matched evidence (Σ w·g) comes first: all of
+    a mode with four symptoms matching says more than all of a mode with two."""
     return sorted(
         matches,
         key=lambda m: (
             m.insufficient or m.score is None,
-            -(m.score or 0.0),
+            -round((m.score or 0.0) * m.explained, 6),
             -(m.score or 0.0) * m.evaluated_weight,
             m.spec.name,
         ),

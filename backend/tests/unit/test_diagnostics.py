@@ -98,6 +98,35 @@ def test_an_equal_score_ranks_the_mode_with_more_matched_evidence_first() -> Non
     assert [m.spec.code for m in ranked] == ["b_large", "a_small"]
 
 
+def test_what_a_mode_leaves_unexplained_puts_it_behind() -> None:
+    """Late in a fault every shared symptom is at its limit, so the scores are equal."""
+    thrust = ModeSpec("thrust", "Thrust", (Symptom("pad", UP, 3), Symptom("axial", UP, 3)))
+    shaft = ModeSpec("shaft", "Shaft", (Symptom("vib_x", UP, 1), Symptom("vib_y", UP, 1)))
+    readings = {
+        "pad": Reading(90.0, True),
+        "axial": Reading(90.0, True),
+        "vib_x": Reading(9.0, True),
+        "vib_y": Reading(9.0, True),
+        "speed": Reading(1.4, True),  # under half its limit: nothing to explain
+        "flow": Reading(-60.0, False),  # excluded sensors say nothing
+    }
+    first, second = rank([match_mode(m, readings) for m in (shaft, thrust)])
+    assert (first.score, second.score) == (100.0, 100.0)
+    assert first.spec.code == "thrust"
+    assert first.explained == pytest.approx(180 / 198)
+    assert second.explained == pytest.approx(18 / 198)
+
+
+def test_without_a_deviation_nothing_is_left_unexplained() -> None:
+    assert match_mode(THRUST, {"de_bearing_temp": Reading(0.3, True)}).explained == 1.0
+
+
+def test_a_symptom_moving_the_wrong_way_explains_nothing() -> None:
+    mode = ModeSpec("m", "M", (Symptom("a", UP, 1), Symptom("b", UP, 1)))
+    match = match_mode(mode, {"a": Reading(-6.0, True), "b": Reading(6.0, True)})
+    assert match.explained == pytest.approx(0.5)
+
+
 def test_a_mode_needs_known_roles_and_positive_weights() -> None:
     bad = ModeSpec(
         "Bad Code",

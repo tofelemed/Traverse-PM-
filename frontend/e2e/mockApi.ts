@@ -405,6 +405,7 @@ export async function mockApi(
                 mode,
                 score: 82,
                 insufficient_evidence: false,
+                explained: 0.8,
                 evaluated_weight: 1,
                 total_weight: 1,
                 symptoms: [

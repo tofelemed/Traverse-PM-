@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -41,6 +42,9 @@ def _sim(machine: Machine) -> MachineSimulator:
 @cache
 def _values(machine: Machine) -> dict[str, np.ndarray]:
     return _sim(machine).values()
+
+
+DEMO_DATA = Path(__file__).parents[3] / "data" / "demo"
 
 
 def _phases(machine: Machine) -> tuple[np.ndarray, np.ndarray]:
@@ -153,6 +157,9 @@ def test_the_events_tell_equipment_from_instruments(tmp_path: Path) -> None:
     assert [(e.asset, e.start, e.end) for e in read] == [(e.asset, e.start, e.end) for e in events]
     assert sum(e.detectable for e in read) == sum(m.defect is not None for m in FLEET) == 8
     assert all(e.description.startswith("Instrument") for e in read if not e.detectable)
+    library = json.loads((DEMO_DATA / "library.json").read_text(encoding="utf-8"))
+    known = {m["code"] for m in library["modes"]}
+    assert all(e.failure_mode in known for e in read if e.detectable)
     assert min(e.start for e in read) > START + 0.5 * (END - START)  # healthy to train on
 
 

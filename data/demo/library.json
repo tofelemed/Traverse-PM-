@@ -14,17 +14,17 @@
         },
         {
           "role": "axial_displacement",
-          "direction": "up",
+          "direction": "any",
           "weight": 3
         },
         {
           "role": "de_bearing_temp",
           "direction": "up",
-          "weight": 2
+          "weight": 1
         },
         {
           "role": "lube_oil_supply_temp",
-          "direction": "any",
+          "direction": "up",
           "weight": 1
         }
       ],
@@ -61,6 +61,11 @@
           "role": "thrust_pad_temp",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "lube_oil_pressure",
+          "direction": "down",
+          "weight": 1
         }
       ],
       "tasks": [
@@ -78,22 +83,22 @@
       "symptoms": [
         {
           "role": "de_vibration_x",
-          "direction": "any",
+          "direction": "up",
           "weight": 2
         },
         {
           "role": "de_vibration_y",
-          "direction": "any",
+          "direction": "up",
           "weight": 2
         },
         {
           "role": "nde_vibration_x",
-          "direction": "any",
+          "direction": "up",
           "weight": 1
         },
         {
           "role": "nde_vibration_y",
-          "direction": "any",
+          "direction": "up",
           "weight": 1
         },
         {
@@ -130,6 +135,74 @@
         "Check seal gas filter differential pressure",
         "Verify primary vent flow",
         "Inspect the seal gas supply regulator"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "gas_path_fouling",
+      "name": "Gas path fouling",
+      "iso_code": "LOO",
+      "description": "Deposits in the gas path lower the efficiency: the discharge runs hotter for less pressure ratio.",
+      "symptoms": [
+        {
+          "role": "discharge_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "discharge_pressure",
+          "direction": "down",
+          "weight": 2
+        },
+        {
+          "role": "suction_flow",
+          "direction": "down",
+          "weight": 1
+        },
+        {
+          "role": "motor_current",
+          "direction": "any",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Calculate polytropic efficiency and compare with the last clean run",
+        "Check the inlet filter and separator",
+        "Plan an online or offline wash"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "rotor_imbalance",
+      "name": "Rotor imbalance",
+      "iso_code": "VIB",
+      "description": "Deposits or lost material unbalance the rotor: shaft vibration rises at both bearings. Overall vibration alone cannot tell it from misalignment; the 1x component and its phase can.",
+      "symptoms": [
+        {
+          "role": "de_vibration_x",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "de_vibration_y",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "nde_vibration_x",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "nde_vibration_y",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        "Review vibration spectra for a 1x running-speed component and its phase",
+        "Check whether the vibration follows the speed",
+        "Plan inspection and balancing of the rotor"
       ]
     },
     {
@@ -215,17 +288,17 @@
       "description": "Rolling-element bearing wear at the drive end.",
       "symptoms": [
         {
-          "role": "de_bearing_temp",
+          "role": "de_vibration",
           "direction": "up",
           "weight": 3
         },
         {
-          "role": "de_vibration",
-          "direction": "any",
+          "role": "de_bearing_temp",
+          "direction": "up",
           "weight": 2
         },
         {
-          "role": "nde_bearing_temp",
+          "role": "nde_vibration",
           "direction": "up",
           "weight": 1
         }
@@ -246,12 +319,22 @@
         {
           "role": "suction_pressure",
           "direction": "down",
-          "weight": 2
+          "weight": 3
         },
         {
           "role": "de_vibration",
-          "direction": "any",
-          "weight": 2
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_vibration",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "discharge_pressure",
+          "direction": "down",
+          "weight": 1
         },
         {
           "role": "flow",
@@ -263,6 +346,64 @@
         "Check suction strainer differential pressure",
         "Verify NPSH available against required",
         "Check suction valve position"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "impeller_wear",
+      "name": "Impeller and wear-ring wear",
+      "iso_code": "LOO",
+      "description": "Worn impeller vanes or wear rings recirculate liquid: the pump gives less head at the same flow.",
+      "symptoms": [
+        {
+          "role": "discharge_pressure",
+          "direction": "down",
+          "weight": 3
+        },
+        {
+          "role": "flow",
+          "direction": "down",
+          "weight": 1
+        },
+        {
+          "role": "motor_current",
+          "direction": "any",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Compare head and flow with the pump curve at the same speed",
+        "Check wear-ring clearance at the next opening",
+        "Inspect the impeller for erosion and corrosion"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "misalignment",
+      "name": "Misalignment",
+      "iso_code": "VIB",
+      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end.",
+      "symptoms": [
+        {
+          "role": "de_vibration",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "nde_vibration",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "de_bearing_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Review vibration spectra for 2x running-speed components",
+        "Check coupling alignment, hot and cold",
+        "Inspect pipe strain, foundation bolts and soft foot"
       ]
     },
     {

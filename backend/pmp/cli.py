@@ -155,6 +155,7 @@ from pmp.ingestion import (
     run_history_import,
     set_source_grace,
 )
+from pmp.library_backtest import backtest_library, format_backtest
 from pmp.modelling import (
     TRAIN_JOB,
     Action,
@@ -529,6 +530,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     library_export.add_argument("file", type=Path)
     library_export.add_argument("--type", dest="asset_type", help="only this asset type")
+    library_backtest = library_commands.add_parser(
+        "backtest",
+        help="how often the library names the right failure mode for known faults; stores nothing",
+    )
+    library_backtest.add_argument(
+        "events", type=Path, help="CSV as for `pmp evaluate`, with a failure_mode column"
+    )
+    library_backtest.add_argument(
+        "--candidate", type=_candidate, default=Candidate("aakr"), metavar="ALGORITHM[:JSON]"
+    )
+    library_backtest.add_argument("--model", default="main", help="name of the models (main)")
+    library_backtest.add_argument(
+        "--end", type=_when, help="score until here (default: just after the newest sample)"
+    )
     library_list = library_commands.add_parser("list", help="current failure modes")
     library_list.add_argument("--type", dest="asset_type", help="only this asset type")
 
@@ -1714,9 +1729,38 @@ def _rescore(
     return 0
 
 
+def _run_library_backtest(database: Database, args: argparse.Namespace) -> int:
+    newest = args.end or latest_sample_time(database)
+    if newest is None:
+        print("Error: no data to test on", file=sys.stderr)
+        return 1
+    end = args.end or newest.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    try:
+        with database.session() as session:
+            models = [(m.asset_code, m.name) for m in list_models(session) if m.name == args.model]
+        result = backtest_library(
+            database,
+            models,
+            args.candidate,
+            read_events(args.events, end),
+            end,
+            progress=lambda asset: print(f"  {asset} done", file=sys.stderr),
+        )
+    except (EvaluationError, ModelError, TrainingError, DetectorError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    if not result.results and not result.unknown:
+        print("Error: no detectable event names a failure mode on these models", file=sys.stderr)
+        return 1
+    print("\n".join(format_backtest(result)))
+    return 0
+
+
 def _run_library(settings: Settings, args: argparse.Namespace) -> int:
     database = open_database(settings)
     try:
+        if args.library_command == "backtest":
+            return _run_library_backtest(database, args)
         with database.session() as session:
             if args.library_command == "import":
                 try:

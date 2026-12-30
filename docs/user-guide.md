@@ -63,7 +63,8 @@ The side bar follows the work, top to bottom:
   scored at the time, or one version only.
 - **Top contributors** are the sensors that drive the deviation; the sensor table gives
   each sensor's value, prediction, deviation and data quality.
-- **Diagnose** ranks likely failure modes by how well the symptoms match and lists their
+- **Diagnose** ranks likely failure modes by how well the symptoms match, and by how much of
+  the equipment's whole deviation those symptoms explain, and lists their
   recommended tasks. The score is a ranking, not a probability.
 - **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
   sensor that matters most: an alert's own sensor, else the one contributing most to the
