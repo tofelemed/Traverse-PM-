@@ -193,6 +193,10 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/ingest/backfill"): Permission.REGISTRY,  # or an ingest key
     ("GET", "/api/v1/ingest/backfill"): Permission.REGISTRY,
     ("POST", "/api/v1/ingest/backfill/{upload_id}/load"): Permission.REGISTRY,
+    ("GET", "/api/v1/ingest/history-connections"): Permission.REGISTRY,
+    ("POST", "/api/v1/ingest/history-connections/{name}/test"): Permission.REGISTRY,
+    ("GET", "/api/v1/ingest/history-connections/{name}/tags"): Permission.REGISTRY,
+    ("POST", "/api/v1/ingest/history-connections/{name}/import"): Permission.REGISTRY,
     ("GET", "/api/v1/import-profiles"): V,
     ("GET", "/api/v1/import-profiles/units"): V,
     ("POST", "/api/v1/import-profiles"): Permission.REGISTRY,
@@ -271,6 +275,21 @@ class Recorder:
         assert not errors, f"{method} {template}: {errors[0].message}"
 
 
+def _history_file(directory: Path) -> Path:
+    path = directory / "history.toml"
+    path.write_text(
+        """
+[archive]
+kind = "sql"
+source = "gw-1"
+url_env = "HISTORY_URL"
+query = "SELECT now(), 1.0 WHERE :tag = '' AND now() BETWEEN :start AND :end"
+find_query = "SELECT 'EQ1.T1', 'bar' WHERE 'EQ1.T1' LIKE :pattern"
+"""
+    )
+    return path
+
+
 @pytest.fixture
 def api(
     request: pytest.FixtureRequest, database_url: str, tmp_path: Path
@@ -288,8 +307,13 @@ def api(
             assignments=[RoleAssignment(Role.ADMINISTRATOR), RoleAssignment(Role.MODEL_ENGINEER)],
         )
     settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
+        database_url=database_url,
+        secret_key="t",
+        artefact_dir=tmp_path,
+        history_file=_history_file(tmp_path),
+        _env_file=None,
     )
+    request.getfixturevalue("monkeypatch").setenv("HISTORY_URL", database_url)
     with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
         schema = client.get("/api/v1/openapi.json").json()
         yield Recorder(client, schema), db, tmp_path
@@ -596,6 +620,16 @@ def test_every_operation_is_exercised_and_matches_its_schema(
         params={"start": "2026-01-01T00:00:00Z", "end": "2026-01-02T00:00:00Z"},
     )
     call("GET", f"{v1}/ingest/backfill", 200)
+    archive = f"{v1}/ingest/history-connections/archive"
+    listed = call("GET", f"{v1}/ingest/history-connections", 200).json()
+    assert listed == [{"name": "archive", "kind": "sql", "source": "gw-1"}]
+    assert call("POST", f"{archive}/test", 200).json()["ok"] is True
+    call("POST", f"{v1}/ingest/history-connections/none/test", 404)
+    found = call("GET", f"{archive}/tags", 200, params={"pattern": "EQ1*"}).json()
+    assert found[0]["unit"] == "bar"
+    period = {"start": "2026-01-01T00:00:00Z", "end": "2026-02-01T00:00:00Z"}
+    call("POST", f"{archive}/import", 202, json=period)
+    call("POST", f"{archive}/import", 400, json={**period, "end": period["start"]})
     call(
         "POST",
         f"{v1}/unmapped-tags/promote",

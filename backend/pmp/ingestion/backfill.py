@@ -440,8 +440,10 @@ def run_backfill(
     *,
     preview: bool = False,
     on_progress: Callable[[float], None] | None = None,
+    progress_from: float = 0.0,
 ) -> BackfillReport:
-    """Import (or preview) one file. File-level problems raise BackfillError."""
+    """Import (or preview) one file. File-level problems raise BackfillError. The progress
+    starts at `progress_from` percent, for a caller that had work before this."""
     columns = _columns(path, options.delimiter)
     layout = detect_layout(columns, options)
     report = BackfillReport(layout=layout, preview=preview)
@@ -494,7 +496,7 @@ def run_backfill(
             )
         _store_chunk(database, staged, options, report, preview)
         done += len(frame)
-        percent = min(100.0, 100.0 * done / total)
+        percent = progress_from + (100.0 - progress_from) * min(1.0, done / total)
         report_progress(percent, rows_read=report.rows_read, loaded=report.loaded)
         if on_progress is not None:
             on_progress(percent)

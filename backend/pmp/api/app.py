@@ -28,6 +28,7 @@ from pmp.api import (
     dq,
     events,
     forecasts,
+    history,
     ingest,
     models,
     notifications,
@@ -281,6 +282,7 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
     app.include_router(results.router)
     app.include_router(ops.router)
     app.include_router(backfill.router)
+    app.include_router(history.router)
     app.include_router(reviews.router)
     app.include_router(profiles.router)
     app.include_router(packs.router)

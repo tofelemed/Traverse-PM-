@@ -106,16 +106,24 @@ from pmp.diagnostics import diagnose, export_library, import_library, list_modes
 from pmp.evaluation import EvaluationError, evaluate, format_report, read_events
 from pmp.ingestion import (
     BACKFILL_JOB,
+    HISTORY_JOB,
     MAX_GRACE_S,
     BackfillError,
     BackfillOptions,
+    HistoryError,
+    HistoryRequest,
     IngestError,
     Layout,
     OverlapMode,
     Subscriber,
     broker_config,
+    find_connection,
+    load_connections,
     make_backfill_handler,
+    make_history_handler,
+    open_source,
     run_backfill,
+    run_history_import,
     set_source_grace,
 )
 from pmp.modelling import (
@@ -205,7 +213,7 @@ def _when(value: str) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-_TIME_OPTIONS = ("--from", "--at")
+_TIME_OPTIONS = ("--from", "--to", "--at")
 _RELATIVE = re.compile(r"-\d+[mhd]")
 
 
@@ -293,6 +301,33 @@ def build_parser() -> argparse.ArgumentParser:
         "--naive-as-utc", action="store_true", help="read timestamps without an offset as UTC"
     )
     backfill.add_argument("--preview", action="store_true", help="validate only; store nothing")
+    history = commands.add_parser(
+        "history", help="read history from a historian or another connected system"
+    )
+    history_commands = history.add_subparsers(dest="history_command", required=True)
+    history_commands.add_parser("list", help="the connections in PMP_HISTORY_FILE")
+    check = history_commands.add_parser("check", help="sign in to a connection and report")
+    check.add_argument("connection")
+    find = history_commands.add_parser("tags", help="search the system's tags")
+    find.add_argument("connection")
+    find.add_argument("pattern", help="with * as the wildcard, in the system's own naming")
+    find.add_argument("--limit", type=int, default=50)
+    take = history_commands.add_parser("import", help="import a period of history")
+    take.add_argument("connection")
+    take.add_argument("--from", dest="start", type=_when, required=True, help="ISO 8601 or -90d")
+    take.add_argument("--to", dest="end", type=_when, required=True, help="ISO 8601 or -1h")
+    take.add_argument("--tag", action="append", default=[], help="default: every tag")
+    take.add_argument(
+        "--every", type=float, metavar="SECONDS", help="averages per interval (default: raw)"
+    )
+    take.add_argument(
+        "--mode",
+        choices=[m.value for m in OverlapMode],
+        default=OverlapMode.SKIP.value,
+        help="what to do with samples that already exist (default: skip)",
+    )
+    take.add_argument("--preview", action="store_true", help="read and validate; store nothing")
+
     grace = ingest_commands.add_parser(
         "grace", help="how long scoring waits for a source's late samples (ARC §5.1)"
     )
@@ -721,6 +756,7 @@ def _run_worker(settings: Settings) -> None:
     registry = JobRegistry()
     uploads = Path(settings.artefact_dir) / "uploads"
     registry.register(BACKFILL_JOB, make_backfill_handler(database, uploads))
+    registry.register(HISTORY_JOB, make_history_handler(database, settings.history_file))
     registry.register(
         RETENTION_JOB, make_retention_handler(database, retention_plan(settings.artefact_dir))
     )
@@ -1019,6 +1055,50 @@ def _run_backfill(settings: Settings, args: argparse.Namespace) -> int:
         database.dispose()
     print(report.summary())
     return 0 if report.reconciles else 1
+
+
+def _run_history(settings: Settings, args: argparse.Namespace) -> int:
+    try:
+        if args.history_command == "list":
+            connections = load_connections(settings.history_file)
+            for c in connections.values():
+                print(f"{c.name}  {c.kind}  source {c.source}")
+            if not connections:
+                print("No history connection is configured (PMP_HISTORY_FILE).")
+        elif args.history_command == "import":
+            return _import_history(settings, args)
+        else:
+            system = open_source(find_connection(settings.history_file, args.connection))
+            try:
+                if args.history_command == "check":
+                    print(f"Connected: {system.check()}")
+                else:
+                    for tag in system.find(args.pattern, args.limit):
+                        print("  ".join(x for x in (tag.name, tag.unit, tag.description) if x))
+            finally:
+                system.close()
+    except (HistoryError, BackfillError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _import_history(settings: Settings, args: argparse.Namespace) -> int:
+    request = HistoryRequest(
+        args.connection,
+        args.start,
+        args.end,
+        tuple(args.tag),
+        timedelta(seconds=args.every) if args.every is not None else None,
+        OverlapMode(args.mode),
+    )
+    database = Database(settings.database_url.get_secret_value())
+    try:
+        report = run_history_import(database, settings.history_file, request, preview=args.preview)
+    finally:
+        database.dispose()
+    print(report.summary())
+    return 1 if report.failed_tags or (report.load and not report.load.reconciles) else 0
 
 
 def _pairs(items: Sequence[str]) -> dict[str, str]:
@@ -1806,6 +1886,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         _run_worker(settings)
     elif args.command == "registry" and args.registry_command == "import":
         sys.exit(_run_registry_import(settings, args))
+    elif args.command == "history":
+        sys.exit(_run_history(settings, args))
     elif args.command == "ingest" and args.ingest_command == "backfill":
         sys.exit(_run_backfill(settings, args))
     elif args.command == "ingest" and args.ingest_command == "grace":

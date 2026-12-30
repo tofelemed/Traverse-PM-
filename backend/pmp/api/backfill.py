@@ -45,6 +45,7 @@ from pmp.core import (
 )
 from pmp.ingestion import (
     BACKFILL_JOB,
+    HISTORY_JOB,
     BackfillError,
     BackfillOptions,
     Layout,
@@ -284,7 +285,7 @@ def _user_sees_job(
     """ARC §9.2 scope: a training job is seen by users who may see its model's asset; a
     history import by users who may import (it can hold any tag); others by all."""
     principal = user.session.principal
-    if job_type == BACKFILL_JOB:
+    if job_type in (BACKFILL_JOB, HISTORY_JOB):
         return principal.grant(Permission.REGISTRY, None)
     if job_type == TRAIN_JOB and "version_id" in payload:
         try:
@@ -315,7 +316,9 @@ def list_imports(request: Request) -> list[ImportOut]:
     user = resolve_user(request)
     authorize(user.actor, Permission.REGISTRY, what="history imports")
     with database_of(request).session() as session:
-        jobs = [j for j in list_jobs(session, BACKFILL_JOB, 100) if not j.payload.get("preview")]
+        found = list_jobs(session, BACKFILL_JOB, 100) + list_jobs(session, HISTORY_JOB, 100)
+    jobs = [j for j in found if not j.payload.get("preview")]
+    jobs.sort(key=lambda j: j.created_at, reverse=True)
     return [
         ImportOut(
             job_id=j.id,
