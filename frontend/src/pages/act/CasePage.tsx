@@ -22,6 +22,8 @@ import {
 import { errorMessages } from "../../api/client";
 import { fetchLibrary } from "../../api/diagnostics";
 import { formatDateTime, fromZoneInput } from "../../app/format";
+import { useCan } from "../../app/permissions";
+import { useMe } from "../../app/session";
 import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
 import { diZones } from "../../components/chartModel";
 import { Chart } from "../../components/Chart";
@@ -78,6 +80,8 @@ export function CasePage() {
   });
   const [closing, setClosing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const may = useCan();
+  const me = useMe().data;
   const act = useMutation({
     mutationFn: (run: () => Promise<CaseDetail>) => run(),
     onSuccess: (c) => {
@@ -92,6 +96,10 @@ export function CasePage() {
   if (detail.isError) return <Problems messages={errorMessages(detail.error)} />;
   if (!c) return <p className="sec s13">Loading…</p>;
   const open = c.status !== "Closed" && c.status !== "Cancelled";
+  // A maintenance user works on the cases assigned to them, or that hold an action of theirs.
+  const assigned = !!me && c.assignee_id === me.id;
+  const manages = open && may("manage_cases", assigned);
+  const works = open && may("work_on_cases", assigned);
   const created = c.activities.find((a) => a.type === "created");
   const step = c.status === "Cancelled" ? -1 : FLOW.indexOf(c.status);
   const move = (to: Exclude<CaseStatus, "Open" | "Closed">) =>
@@ -116,7 +124,7 @@ export function CasePage() {
           </span>
         }
         actions={
-          open ? (
+          manages ? (
             <>
               {c.status !== "Open" && (
                 <button className="btn btn-g" type="button" onClick={() => setCancelling(true)}>
@@ -166,6 +174,7 @@ export function CasePage() {
         key={`${c.id}-${c.updated_at}`}
         c={c}
         people={people.data ?? []}
+        editable={manages}
         onSave={(patch) => act.mutate(() => updateCase(id, patch))}
         saving={act.isPending}
       />
@@ -200,13 +209,13 @@ export function CasePage() {
       <div className="two">
         <ActivityPanel
           c={c}
-          open={open}
+          open={works}
           people={people.data ?? []}
           onRun={(run) => act.mutate(run)}
           busy={act.isPending}
         />
         <div className="col">
-          <ActionsPanel c={c} open={open} onRun={(run) => act.mutate(run)} />
+          <ActionsPanel c={c} open={works} caseOpen={open} onRun={(run) => act.mutate(run)} />
           <Panel title={`Linked alert${c.snapshot.alerts.length === 1 ? "" : "s"}`}>
             {c.snapshot.alerts.map((a) => (
               <div key={a.id} className="li">
@@ -248,11 +257,13 @@ export function CasePage() {
 function Fields({
   c,
   people,
+  editable,
   onSave,
   saving,
 }: {
   c: CaseDetail;
   people: { id: number; username: string; display_name: string }[];
+  editable: boolean;
   onSave: (patch: {
     priority?: string;
     assignee_id?: number | null;
@@ -265,7 +276,6 @@ function Fields({
   const [assignee, setAssignee] = useState<number | null>(c.assignee_id);
   const [due, setDue] = useState(c.due ?? "");
   const [wo, setWo] = useState(c.work_order ?? "");
-  const open = c.status !== "Closed" && c.status !== "Cancelled";
   const changed =
     priority !== c.priority ||
     assignee !== c.assignee_id ||
@@ -281,7 +291,7 @@ function Fields({
             className="sl"
             style={{ width: 120 }}
             value={priority}
-            disabled={!open}
+            disabled={!editable}
             onChange={(e) => setPriority(e.target.value)}
           >
             {["P1", "P2", "P3", "P4"].map((p) => (
@@ -296,7 +306,7 @@ function Fields({
             className="sl"
             style={{ width: 220 }}
             value={assignee ?? ""}
-            disabled={!open}
+            disabled={!editable}
             onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}
           >
             <option value="">Unassigned</option>
@@ -315,7 +325,7 @@ function Fields({
             type="date"
             style={{ width: 170 }}
             value={due}
-            disabled={!open}
+            disabled={!editable}
             onChange={(e) => setDue(e.target.value)}
           />
         </div>
@@ -327,7 +337,7 @@ function Fields({
             style={{ width: 160 }}
             value={wo}
             maxLength={40}
-            disabled={!open}
+            disabled={!editable}
             placeholder="WO-"
             onChange={(e) => setWo(e.target.value)}
           />
@@ -339,7 +349,7 @@ function Fields({
             Overdue
           </span>
         )}
-        {open && (
+        {editable && (
           <button
             className="btn btn-s"
             type="button"
@@ -495,13 +505,20 @@ function ActivityPanel({
 
 function ActionsPanel({
   c,
+  caseOpen,
   open,
   onRun,
 }: {
   c: CaseDetail;
+  caseOpen: boolean;
   open: boolean;
   onRun: (run: () => Promise<CaseDetail>) => void;
 }) {
+  const may = useCan();
+  const me = useMe().data;
+  // The owner of an action may mark it done even when the case is someone else's.
+  const owns = (a: CaseDetail["actions"][number]) =>
+    caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
   const modes = (c.snapshot.models[0]?.diagnosis ?? [])
     .filter((d) => d.mode_id && !d.insufficient_evidence)
@@ -531,7 +548,7 @@ function ActionsPanel({
               <span className="d" />
               Done {a.done_at ? formatDateTime(new Date(a.done_at)).slice(0, 6) : ""}
             </span>
-          ) : open ? (
+          ) : open || owns(a) ? (
             <button
               className="btn btn-s btn-sm"
               type="button"

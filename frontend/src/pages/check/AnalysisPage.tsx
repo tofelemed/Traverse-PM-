@@ -25,6 +25,7 @@ import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from ".
 import { chartEvents } from "../../app/chartEvents";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { useScope } from "../../app/scope";
 import { NE107_CODE, alertState, plainDescription, shortTag } from "../../app/words";
@@ -139,6 +140,7 @@ export function AnalysisPage() {
     enabled: !!asset.data,
   });
   const allCases = useCases(false);
+  const may = useCan();
   const forecasts = useQuery({
     queryKey: ["forecasts", modelId],
     queryFn: ({ signal }) => fetchForecasts(modelId!, 5, signal),
@@ -211,27 +213,31 @@ export function AnalysisPage() {
             <button className="btn btn-s" type="button" onClick={() => setTab("diagnosis")}>
               Diagnose →
             </button>
-            <button
-              className="btn btn-s"
-              type="button"
-              disabled={!unack.length}
-              onClick={() => setDialog("ack")}
-            >
-              Acknowledge ({unack.length})
-            </button>
+            {may("alert_actions") && (
+              <button
+                className="btn btn-s"
+                type="button"
+                disabled={!unack.length}
+                onClick={() => setDialog("ack")}
+              >
+                Acknowledge ({unack.length})
+              </button>
+            )}
             {openCase ? (
               <Link className="btn btn-p" to={`/cases/${openCase.id}`}>
                 Open {openCase.number}
               </Link>
             ) : (
-              <button
-                className="btn btn-p"
-                type="button"
-                disabled={!caseCandidates.length}
-                onClick={() => setDialog("case")}
-              >
-                Create case
-              </button>
+              may("manage_cases") && (
+                <button
+                  className="btn btn-p"
+                  type="button"
+                  disabled={!caseCandidates.length}
+                  onClick={() => setDialog("case")}
+                >
+                  Create case
+                </button>
+              )
             )}
           </>
         }
@@ -761,6 +767,7 @@ function DiagnosisTab({
   // The latest cycle with data, or the alert's moment (PHI-001 §13.1: the evidence is
   // what was seen when it happened). The server matches the newest cycle with a DI at or
   // before the time asked, and says which cycle it was.
+  const may = useCan();
   const [when, setWhen] = useState<"latest" | "alert">("latest");
   const at = when === "alert" && alert ? alert.raised_at : null;
   const diag = useQuery({
@@ -780,9 +787,11 @@ function DiagnosisTab({
       <Panel
         title="Failure-mode match"
         actions={
-          <button className="btn btn-s btn-sm" type="button" onClick={onCase}>
-            Create case
-          </button>
+          may("manage_cases") && (
+            <button className="btn btn-s btn-sm" type="button" onClick={onCase}>
+              Create case
+            </button>
+          )
         }
       >
         {alert && (
@@ -833,6 +842,11 @@ function DiagnosisTab({
                     <b>{mm.mode.name}</b>{" "}
                     <span className="meta">ISO 14224: {mm.mode.iso_code}</span>
                   </span>
+                  {!mm.insufficient_evidence && (
+                    <span className="meta" style={{ width: 92, textAlign: "right" }}>
+                      explains {Math.round(mm.explained * 100)} %
+                    </span>
+                  )}
                   {mm.insufficient_evidence ? (
                     // PHI-001 §11.1: under half the mode's weight could be evaluated
                     <span className="meta" style={{ width: 200, textAlign: "right" }}>
@@ -862,8 +876,9 @@ function DiagnosisTab({
             })}
             <p className="meta" style={{ margin: "8px 0 12px" }}>
               Score = weighted agreement of the observed residual signature with the mode&apos;s
-              defined symptoms, not a calibrated probability. Modes are ordered by the score and by
-              the share of the equipment&apos;s whole deviation that their symptoms explain.
+              defined symptoms, not a calibrated probability. The order is the score multiplied by
+              the share of the equipment&apos;s whole deviation that the mode&apos;s symptoms
+              explain, so a mode with a slightly lower score can stand first.
             </p>
             {cur && (
               <>
@@ -1007,6 +1022,7 @@ export function ForecastTab({
   const [series, setSeries] = useState<"corrected" | "actual" | "residual">("corrected");
   const [reference, setReference] = useState<Reference>("median");
   const [limit, setLimit] = useState("");
+  const mayRun = useCan()("run_forecasts");
   const onSensor = target !== "di";
   const sensor = sensors.find((s) => String(s.tag_id) === target);
   const [direction, setDirection] = useState<"up" | "down">(() =>
@@ -1262,19 +1278,21 @@ export function ForecastTab({
           </div>
           {f && <p className="meta">Method: {methodText(f).replace(/^method: /, "")}.</p>}
           <Problems messages={run.isError ? errorMessages(run.error) : []} />
-          <button
-            className="btn btn-p"
-            type="button"
-            disabled={
-              run.isPending ||
-              !model.in_service ||
-              (onSensor && !useAlarm && (limit.trim() === "" || !Number.isFinite(Number(limit))))
-            }
-            onClick={() => run.mutate(settings())}
-            style={{ alignSelf: "flex-start" }}
-          >
-            {run.isPending ? "Running…" : "Run forecast"}
-          </button>
+          {mayRun && (
+            <button
+              className="btn btn-p"
+              type="button"
+              disabled={
+                run.isPending ||
+                !model.in_service ||
+                (onSensor && !useAlarm && (limit.trim() === "" || !Number.isFinite(Number(limit))))
+              }
+              onClick={() => run.mutate(settings())}
+              style={{ alignSelf: "flex-start" }}
+            >
+              {run.isPending ? "Running…" : "Run forecast"}
+            </button>
+          )}
         </div>
       </Panel>
     </div>
@@ -1283,6 +1301,7 @@ export function ForecastTab({
 
 function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow[] }) {
   const health = useSensorHealth();
+  const mayExclude = useCan()("sensor_exclusion");
   const client = useQueryClient();
   const [excluding, setExcluding] = useState<SensorNow | null>(null);
   const end = useMutation({
@@ -1357,7 +1376,7 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
                     >
                       Chart
                     </Link>{" "}
-                    {exclusion ? (
+                    {!mayExclude ? null : exclusion ? (
                       <button
                         className="btn btn-s btn-sm"
                         type="button"

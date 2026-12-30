@@ -24,12 +24,15 @@ from pmp.api.deps import (
 )
 from pmp.api.problems import ProblemError
 from pmp.core import (
+    Grant,
     NewSession,
+    Permission,
     RoleAssignment,
     SignInError,
     UserError,
     change_own_password,
     get_user,
+    grants_of,
     sign_in,
     sign_out,
 )
@@ -53,6 +56,10 @@ class UserOut(BaseModel):
     display_name: str
     email: str | None
     roles: list[RoleOut]
+    permissions: dict[Permission, Grant] = Field(
+        description="what the roles allow, somewhere in the plant: yes, or assigned (only on "
+        "cases assigned to the user); a permission that is not named is not granted",
+    )
     must_change_password: bool = Field(
         default=False,
         description="the password was set by an administrator: change it before anything else",
@@ -104,6 +111,7 @@ def _user_out(new: NewSession) -> UserOut:
         display_name=user.display_name,
         email=user.email,
         roles=_roles(user.assignments),
+        permissions=grants_of(user.assignments),
         must_change_password=user.must_change_password,
     )
 
@@ -156,6 +164,7 @@ def me(request: Request, user: Annotated[SignedIn, Depends(signed_in)]) -> Sessi
         display_name=view.display_name,
         email=view.email,
         roles=_roles(view.assignments),
+        permissions=grants_of(view.assignments),
         must_change_password=view.must_change_password,
     )
     return SessionOut(user=out, csrf_token=user.session.csrf_token)

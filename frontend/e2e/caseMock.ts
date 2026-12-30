@@ -59,6 +59,15 @@ export async function mockCases(page: Page, alerts: Alerts) {
           display_name: "Ana Analyst",
           email: null,
           roles: [{ role: "analyst", scope_asset_id: null }],
+          permissions: {
+            view: "yes",
+            own_subscriptions: "yes",
+            alert_actions: "yes",
+            run_forecasts: "yes",
+            manage_cases: "yes",
+            work_on_cases: "yes",
+            sensor_exclusion: "yes",
+          },
         },
         csrf_token: "csrf",
       });

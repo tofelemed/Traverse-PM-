@@ -3,6 +3,8 @@
  * that matters lives in the URL so notifications and case records open the exact view.
  */
 
+import type { Permission } from "../api/auth";
+
 export type NavKey =
   | "ov"
   | "pl"
@@ -34,6 +36,8 @@ export interface Screen {
   path: string; // React Router pattern
   title: string;
   nav: NavKey;
+  /** The server refuses this screen's data or its purpose without this permission. */
+  needs?: Permission;
 }
 
 export const SCREENS: readonly Screen[] = [
@@ -53,21 +57,57 @@ export const SCREENS: readonly Screen[] = [
   { id: "types", path: "/setup/types", title: "Equipment types and roles", nav: "at" },
   { id: "roles", path: "/setup/roles", title: "Role catalogue", nav: "at" },
   { id: "register", path: "/setup/equipment", title: "Equipment register", nav: "er" },
-  { id: "add-equipment", path: "/setup/equipment/new", title: "Add equipment", nav: "er" },
+  {
+    id: "add-equipment",
+    path: "/setup/equipment/new",
+    title: "Add equipment",
+    nav: "er",
+    needs: "registry",
+  },
   { id: "tags", path: "/setup/tags", title: "Tags and mapping", nav: "tg" },
-  { id: "history", path: "/setup/history", title: "Historical data", nav: "hd" },
-  { id: "upload", path: "/setup/history/upload", title: "Upload history", nav: "hd" },
+  { id: "history", path: "/setup/history", title: "Historical data", nav: "hd", needs: "registry" },
+  {
+    id: "upload",
+    path: "/setup/history/upload",
+    title: "Upload history",
+    nav: "hd",
+    needs: "registry",
+  },
   { id: "models", path: "/models", title: "Models", nav: "mo" },
-  { id: "builder", path: "/models/:modelId/build/:step", title: "New model", nav: "mo" },
+  {
+    id: "builder",
+    path: "/models/:modelId/build/:step",
+    title: "New model",
+    nav: "mo",
+    needs: "models",
+  },
   { id: "version", path: "/models/:modelId/versions/:version", title: "Model version", nav: "mo" },
   { id: "library", path: "/library", title: "Failure modes", nav: "fm" },
   { id: "dq", path: "/setup/data-quality", title: "Data-quality rules", nav: "dq" },
-  { id: "ingestion", path: "/system/ingestion", title: "Ingestion health", nav: "ig" },
+  {
+    id: "ingestion",
+    path: "/system/ingestion",
+    title: "Ingestion health",
+    nav: "ig",
+    needs: "administration",
+  },
   { id: "notifications", path: "/system/notifications", title: "Notifications", nav: "nt" },
-  { id: "users", path: "/system/users", title: "Users and access", nav: "us" },
-  { id: "retention", path: "/system/retention", title: "Retention", nav: "re" },
+  {
+    id: "users",
+    path: "/system/users",
+    title: "Users and access",
+    nav: "us",
+    needs: "administration",
+  },
+  {
+    id: "retention",
+    path: "/system/retention",
+    title: "Retention",
+    nav: "re",
+    needs: "administration",
+  },
   { id: "plant", path: "/system/plant", title: "Plant settings", nav: "pl" },
-  { id: "audit", path: "/system/audit", title: "Audit log", nav: "au" },
+  { id: "audit", path: "/system/audit", title: "Audit log", nav: "au", needs: "audit_log" },
   { id: "coverage", path: "/coverage", title: "Use-case coverage", nav: "cf" },
 ];
 
@@ -208,6 +248,14 @@ export const NAV: readonly NavGroup[] = [
     ],
   },
 ];
+
+/** The menu without the entries whose screen the user may not open. */
+export function menuFor(may: (permission: Permission) => boolean): NavGroup[] {
+  const refused = new Set(SCREENS.filter((s) => s.needs && !may(s.needs)).map((s) => s.path));
+  return NAV.map((g) => ({ ...g, links: g.links.filter((l) => !refused.has(l.to)) })).filter(
+    (g) => g.links.length > 0,
+  );
+}
 
 /** Paths of the previous navigation, kept so bookmarks and e-mailed links still open. */
 export const REDIRECTS: Readonly<Record<string, string>> = {

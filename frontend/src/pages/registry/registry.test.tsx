@@ -3,8 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { Asset } from "../../api/assets";
-import type { User } from "../../api/auth";
-import { ADMIN, ASSETS, type Call, fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { asRole, ASSETS, type Call, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { TREE as SCOPE_TREE } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { canEditRegistry } from "./registryModel";
@@ -15,7 +14,7 @@ const TREE = [...assets, SITE];
 
 describe("registry rules", () => {
   it("lets Model Engineers and Administrators change the registry", () => {
-    const as = (role: string) => ({ ...ADMIN, roles: [{ role, scope_asset_id: null }] }) as User;
+    const as = asRole;
     expect(canEditRegistry(as("administrator"))).toBe(true);
     expect(canEditRegistry(as("model_engineer"))).toBe(true);
     expect(canEditRegistry(as("analyst"))).toBe(false);
@@ -181,7 +180,7 @@ describe("SCR-13 registry and import", () => {
     routes["GET /auth/me"] = () => ({
       status: 200,
       body: {
-        user: { ...ADMIN, roles: [{ role: "viewer", scope_asset_id: null }] },
+        user: asRole("viewer"),
         csrf_token: "c",
       },
     });

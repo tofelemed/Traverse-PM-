@@ -19,6 +19,7 @@ import { ModeForm } from "../library/LibraryPage";
 import { LibraryImportDialog } from "./LibraryImport";
 import { useTypes } from "./setupModel";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 
 const DIRECTION: Record<string, string> = { up: "Rise", down: "Fall", any: "Any" };
 const stamp = (iso: string) => formatDateTime(new Date(iso));
@@ -35,6 +36,7 @@ function evidenceText(m: FailureMode): string {
 }
 
 export function FailureModesPage() {
+  const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
   const me = useMe();
   const may = canEditLibrary(me.data);
@@ -48,6 +50,7 @@ export function FailureModesPage() {
   const users = useQuery({
     queryKey: ["users"],
     queryFn: ({ signal }) => fetchUsers(signal),
+    enabled: seesUsers,
     retry: false,
   });
   const [editing, setEditing] = useState<Editing>(null);

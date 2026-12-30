@@ -1,15 +1,16 @@
 import { ROLES } from "../../api/admin";
 import type { User } from "../../api/auth";
+import { can } from "../../app/permissions";
 import type { AuditEntry } from "../../api/types";
 
 /** ARC §9.2: users, keys, retention and the audit log are for Administrators. */
 export function isAdministrator(user: User | null | undefined): boolean {
-  return !!user?.roles.some((r) => r.role === "administrator");
+  return can(user, "administration");
 }
 
 /** Data-quality rules and models: Model Engineers and Administrators. */
 export function isModelEngineer(user: User | null | undefined): boolean {
-  return !!user?.roles.some((r) => r.role === "model_engineer" || r.role === "administrator");
+  return can(user, "models");
 }
 
 export function roleLabel(role: string): string {

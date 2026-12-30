@@ -1,12 +1,20 @@
-import { type ComponentType, type LazyExoticComponent, Suspense, lazy } from "react";
+import {
+  type ComponentType,
+  type LazyExoticComponent,
+  type ReactNode,
+  Suspense,
+  lazy,
+} from "react";
 import { Navigate, type RouteObject, useLocation } from "react-router-dom";
 
 import { AppShell } from "../layout/AppShell";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { Placeholder } from "../pages/Placeholder";
+import { NotAllowedPage } from "../pages/NotAllowedPage";
 import { SignInPage } from "../pages/SignInPage";
 import { RequireAuth } from "./auth";
-import { REDIRECTS, SCREENS } from "./screens";
+import { useCan } from "./permissions";
+import { REDIRECTS, SCREENS, type Screen } from "./screens";
 
 type Page = LazyExoticComponent<ComponentType>;
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): Page =>
@@ -48,6 +56,12 @@ const PAGES: Record<string, Page> = {
   audit: page(() => import("../pages/system/AuditPage"), "AuditPage"),
 };
 
+/** A screen the user's role does not include says so, instead of showing empty data. */
+function Allowed({ screen, children }: { screen: Screen; children: ReactNode }) {
+  const may = useCan();
+  return screen.needs && !may(screen.needs) ? <NotAllowedPage screen={screen} /> : children;
+}
+
 /** Old links (the previous navigation) open their new place. */
 function Redirector() {
   const location = useLocation();
@@ -74,9 +88,11 @@ export const routes: RouteObject[] = [
         return {
           path: screen.path,
           element: (
-            <Suspense fallback={<p className="sec s13">Loading…</p>}>
-              {Component ? <Component /> : <Placeholder title={screen.title} />}
-            </Suspense>
+            <Allowed screen={screen}>
+              <Suspense fallback={<p className="sec s13">Loading…</p>}>
+                {Component ? <Component /> : <Placeholder title={screen.title} />}
+              </Suspense>
+            </Allowed>
           ),
         };
       }),

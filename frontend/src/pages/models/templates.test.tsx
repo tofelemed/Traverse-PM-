@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN, type Call, MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { asRole, type Call, MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { TREE as SCOPE_TREE } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
@@ -51,7 +51,7 @@ describe("Apply template (UC-07)", () => {
     r["GET /auth/me"] = () => ({
       status: 200,
       body: {
-        user: { ...ADMIN, roles: [{ role: "model_engineer", scope_asset_id: null }] },
+        user: asRole("model_engineer"),
         csrf_token: "c",
       },
     });

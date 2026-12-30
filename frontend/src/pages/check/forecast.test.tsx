@@ -5,7 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Alert, ModelDetail, SensorNow } from "../../api/types";
-import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { ADMIN, ALERTS, fakeApi } from "../../test/fakeApi";
+import { ME_KEY } from "../../app/queryClient";
 import { ForecastTab } from "./AnalysisPage";
 
 const MODEL = { id: 1, in_service: { version: 1 } } as unknown as ModelDetail;
@@ -19,10 +20,16 @@ const OTHER = { ...SENSOR, tag_id: 98, source_name: "K101.PI1002.PV", unit: "bar
 const DI_ALERT = ALERTS[0] as unknown as Alert;
 const SENSOR_ALERT = { ...ALERTS[1], kind: "sensor", tag_id: 99 } as unknown as Alert;
 
+function signedIn(user = ADMIN) {
+  const client = new QueryClient();
+  client.setQueryData(ME_KEY, user);
+  return client;
+}
+
 function renderTab(alert: Alert, sensors: SensorNow[] = [SENSOR, OTHER]) {
   const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 422, body: {} }) });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={signedIn()}>
       <MemoryRouter>
         <ForecastTab model={MODEL} sensors={sensors} alert={alert} last={undefined} />
       </MemoryRouter>
@@ -147,7 +154,7 @@ describe("a forecast on screen is re-run each scoring cycle (PHI-001 §12.3)", (
     };
     const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 201, body: forecast }) });
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={signedIn()}>
         <MemoryRouter>
           <ForecastTab model={MODEL} sensors={[SENSOR]} alert={DI_ALERT} last={undefined} />
         </MemoryRouter>

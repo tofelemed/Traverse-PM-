@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import type { User } from "../../api/auth";
+import { asRole } from "../../test/fakeApi";
 import { isAdministrator, isModelEngineer } from "../admin/adminModel";
 import { canEditRegistry } from "../registry/registryModel";
 import { canEditLibrary } from "./diagnosticsModel";
 
-const as = (role: string): User =>
-  ({ id: 1, username: role, display_name: role, roles: [{ role, scope_asset_id: null }] }) as User;
+const as = asRole;
 
 describe("screen permissions follow the ARC §9.2 matrix", () => {
   it("an Administrator may do everything an engineer may", () => {

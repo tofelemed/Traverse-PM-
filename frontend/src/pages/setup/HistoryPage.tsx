@@ -36,6 +36,7 @@ import { ReadSettingsFields } from "./ReadSettingsFields";
 import { DEFAULT_SETTINGS, detectDelimiter, splitLine } from "./profileForm";
 import { useEquipmentSetup } from "./setupModel";
 import { formatDateTime, formatDay } from "../../app/format";
+import { useCan } from "../../app/permissions";
 
 const DAY = 86_400_000;
 const short = (iso: string) => formatDay(new Date(iso));
@@ -533,6 +534,7 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function HistoryPage() {
+  const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -544,6 +546,7 @@ export function HistoryPage() {
   const users = useQuery({
     queryKey: ["users"],
     queryFn: ({ signal }) => fetchUsers(signal),
+    enabled: seesUsers,
     retry: false,
   });
   const upload = params.get("upload") === "1" || location.pathname.endsWith("/upload");

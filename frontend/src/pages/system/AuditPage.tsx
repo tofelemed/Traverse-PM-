@@ -8,7 +8,8 @@ import {
   fetchAuditPage,
   fetchUsers,
 } from "../../api/admin";
-import { Badge, Loading, PageHeader, Panel } from "../../components/ui";
+import { errorMessages } from "../../api/client";
+import { Badge, Loading, PageHeader, Panel, Problems } from "../../components/ui";
 import { changedFields } from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
 
@@ -131,6 +132,8 @@ export function AuditPage() {
         </div>
         {pages.isPending ? (
           <Loading what="the audit log" />
+        ) : pages.isError ? (
+          <Problems messages={errorMessages(pages.error)} />
         ) : (
           <div className="tw">
             <table className="tb">

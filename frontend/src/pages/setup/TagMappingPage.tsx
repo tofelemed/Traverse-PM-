@@ -32,6 +32,7 @@ import {
   useUnmapped,
 } from "./setupModel";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { downloadCsv } from "../../app/csv";
 
 type Choice = { kind: "tag"; tag: Tag } | { kind: "unmapped"; item: Unmapped };
@@ -412,6 +413,7 @@ function alarmText(t: Tag): string {
 }
 
 export function TagMappingPage() {
+  const editable = useCan()("registry");
   const [params, setParams] = useSearchParams();
   const { rows, loading, tags } = useEquipmentSetup();
   const unmapped = useUnmapped();
@@ -485,12 +487,16 @@ export function TagMappingPage() {
             <button className="btn btn-s" type="button" onClick={exportCsv}>
               Export mapping
             </button>
-            <button className="btn btn-s" type="button" onClick={() => setRegister("new")}>
-              Register a tag
-            </button>
-            <Link className="btn btn-s" to="/setup/hierarchy?import=1">
-              Import workbook
-            </Link>
+            {editable && (
+              <>
+                <button className="btn btn-s" type="button" onClick={() => setRegister("new")}>
+                  Register a tag
+                </button>
+                <Link className="btn btn-s" to="/setup/hierarchy?import=1">
+                  Import workbook
+                </Link>
+              </>
+            )}
           </>
         }
       />
@@ -557,7 +563,7 @@ export function TagMappingPage() {
                   className="btn btn-s btn-sm"
                   to={`/setup/types${row.type ? `?type=${row.type.code}` : ""}`}
                 >
-                  Edit roles
+                  {editable ? "Edit roles" : "See roles"}
                 </Link>
               }
             >
@@ -589,7 +595,7 @@ export function TagMappingPage() {
                           <td className="mono">
                             {tag ? (
                               tag.source_name
-                            ) : (
+                            ) : editable ? (
                               <button
                                 className="btn btn-s btn-sm"
                                 type="button"
@@ -597,6 +603,8 @@ export function TagMappingPage() {
                               >
                                 Choose tag
                               </button>
+                            ) : (
+                              "n/a"
                             )}
                           </td>
                           <td className="num" style={{ textAlign: "right" }}>
@@ -613,7 +621,7 @@ export function TagMappingPage() {
                             )}
                           </td>
                           <td style={{ textAlign: "right" }}>
-                            {tag && (
+                            {tag && editable && (
                               <button
                                 className="btn btn-s btn-sm"
                                 type="button"
@@ -642,14 +650,16 @@ export function TagMappingPage() {
                           <Pill tone="unknown">No role</Pill>
                         </td>
                         <td style={{ textAlign: "right" }}>
-                          <button
-                            className="btn btn-s btn-sm"
-                            type="button"
-                            aria-label={`Edit tag ${t.source_name}`}
-                            onClick={() => setEditing(t)}
-                          >
-                            Edit
-                          </button>
+                          {editable && (
+                            <button
+                              className="btn btn-s btn-sm"
+                              type="button"
+                              aria-label={`Edit tag ${t.source_name}`}
+                              onClick={() => setEditing(t)}
+                            >
+                              Edit
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -691,9 +701,15 @@ export function TagMappingPage() {
                     {u.source}, first seen {formatDateTime(new Date(u.first_seen))},{" "}
                     {u.count.toLocaleString()} samples
                   </span>
-                  <button className="btn btn-p btn-sm" type="button" onClick={() => setRegister(u)}>
-                    Register and map
-                  </button>
+                  {editable && (
+                    <button
+                      className="btn btn-p btn-sm"
+                      type="button"
+                      onClick={() => setRegister(u)}
+                    >
+                      Register and map
+                    </button>
+                  )}
                 </div>
               ))
             )}

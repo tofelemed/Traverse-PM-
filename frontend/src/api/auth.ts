@@ -5,12 +5,33 @@ export interface Role {
   scope_asset_id: number | null;
 }
 
+/** The permissions of ARC §9.2, as the server names them. */
+export type Permission =
+  | "view"
+  | "alert_actions"
+  | "run_forecasts"
+  | "manage_cases"
+  | "work_on_cases"
+  | "sensor_exclusion"
+  | "registry"
+  | "data_quality_rules"
+  | "models"
+  | "failure_modes"
+  | "administration"
+  | "audit_log"
+  | "own_subscriptions";
+
+/** "assigned": only on cases assigned to the user. */
+export type Grant = "yes" | "assigned";
+
 export interface User {
   id: number;
   username: string;
   display_name: string;
   email: string | null;
   roles: Role[];
+  /** What the roles allow somewhere in the plant; a permission not named is not granted. */
+  permissions: Partial<Record<Permission, Grant>>;
   /** The password was set by an administrator: the user changes it before anything else. */
   must_change_password?: boolean;
 }

@@ -2,10 +2,12 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Badge, HowTo, ICONS, Kpis, Loading, PageHeader, Panel, Pill } from "../../components/ui";
+import { useCan } from "../../app/permissions";
 import { locations } from "../../app/places";
 import { READINESS, type Readiness, useEquipmentSetup } from "./setupModel";
 
 export function EquipmentRegisterPage() {
+  const may = useCan();
   const { rows, loading, scope } = useEquipmentSetup();
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
@@ -39,12 +41,16 @@ export function EquipmentRegisterPage() {
               role the model template needs has no tag. Model waiting for review: a trained version
               has not been deployed. Cannot score: the deployed model is not running.
             </HowTo>
-            <Link className="btn btn-s" to="/setup/hierarchy?import=1">
-              Import workbook
-            </Link>
-            <Link className="btn btn-p" to="/setup/equipment/new">
-              Add equipment
-            </Link>
+            {may("registry") && (
+              <>
+                <Link className="btn btn-s" to="/setup/hierarchy?import=1">
+                  Import workbook
+                </Link>
+                <Link className="btn btn-p" to="/setup/equipment/new">
+                  Add equipment
+                </Link>
+              </>
+            )}
           </>
         }
       />

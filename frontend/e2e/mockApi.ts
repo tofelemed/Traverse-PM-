@@ -80,6 +80,23 @@ const USER = {
   display_name: "Administrator",
   email: null,
   roles: [{ role: "administrator", scope_asset_id: null }],
+  permissions: Object.fromEntries(
+    [
+      "view",
+      "alert_actions",
+      "run_forecasts",
+      "manage_cases",
+      "work_on_cases",
+      "sensor_exclusion",
+      "registry",
+      "data_quality_rules",
+      "models",
+      "failure_modes",
+      "administration",
+      "audit_log",
+      "own_subscriptions",
+    ].map((permission) => [permission, "yes"]),
+  ),
 };
 
 function json(route: Route, body: unknown, status = 200) {

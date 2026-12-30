@@ -4,8 +4,19 @@ import { Link } from "react-router-dom";
 
 import { type Reject, fetchIngestionHealth, fetchRejects, testBroker } from "../../api/ingestion";
 import { fetchSources } from "../../api/registry";
+import { errorMessages } from "../../api/client";
 import { useMe } from "../../app/session";
-import { HowTo, ICONS, IdChip, Kpis, Loading, PageHeader, Panel, Pill } from "../../components/ui";
+import {
+  HowTo,
+  ICONS,
+  IdChip,
+  Kpis,
+  Loading,
+  PageHeader,
+  Panel,
+  Pill,
+  Problems,
+} from "../../components/ui";
 import { OpsAlerts } from "../admin/OpsAlerts";
 import { ageText, skewText, sourceState, tagsInView } from "../admin/ingestionModel";
 import { canEditRegistry } from "../registry/registryModel";
@@ -76,7 +87,7 @@ export function IngestionPage() {
         {health.isPending ? (
           <Loading what="ingestion health" />
         ) : (
-          <p className="err">Ingestion health could not be read.</p>
+          <Problems messages={errorMessages(health.error)} />
         )}
       </>
     );

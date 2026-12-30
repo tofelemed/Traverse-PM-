@@ -122,11 +122,13 @@ export function VersionPage() {
             <VersionPicker model={m} current={number} />
             <LifecycleActions model={m} />
             {isModelEngineer(me.data) && <SaveAsTemplateButton versionId={version.id} />}
-            <Link className="btn btn-p" to={`/models/${m.id}/build/1`}>
-              {["Draft", "Training", "Failed", "Validated"].includes(m.latest.status)
-                ? `Version ${m.latest.version} in the builder`
-                : "New version"}
-            </Link>
+            {isModelEngineer(me.data) && (
+              <Link className="btn btn-p" to={`/models/${m.id}/build/1`}>
+                {["Draft", "Training", "Failed", "Validated"].includes(m.latest.status)
+                  ? `Version ${m.latest.version} in the builder`
+                  : "New version"}
+              </Link>
+            )}
           </>
         }
       />

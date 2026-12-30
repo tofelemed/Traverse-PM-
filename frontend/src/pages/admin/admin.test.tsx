@@ -2,17 +2,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { ADMIN, ASSETS, type Call, fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { ADMIN, asRole, ASSETS, type Call, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { TREE as SCOPE_TREE } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { changedFields, overridesOf, passwordProblems, ruleForm, ruleProblems } from "./adminModel";
 import { ageText } from "./ingestionModel";
 
 const ENGINEER = {
-  ...ADMIN,
+  ...asRole("model_engineer"),
   id: 2,
   username: "eng",
-  roles: [{ role: "model_engineer", scope_asset_id: null }],
 };
 
 function asUser(user: Omit<typeof ADMIN, "email"> & { email: string | null }) {
@@ -206,9 +205,8 @@ describe("notifications", () => {
 
   it("lets any user subscribe to their own e-mail notifications", async () => {
     const analyst = {
-      ...ADMIN,
+      ...asRole("analyst"),
       email: "ana@plant.test",
-      roles: [{ role: "analyst", scope_asset_id: null }],
     };
     const routes = asUser(analyst);
     let subs: object[] = [];

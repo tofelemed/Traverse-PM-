@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import type { Permission } from "../../api/auth";
 import { fetchRules } from "../../api/admin";
 import { fetchLibrary } from "../../api/diagnostics";
 import { fetchIngestionHealth } from "../../api/ingestion";
+import { useCan } from "../../app/permissions";
 import { flatten } from "../../app/scope";
 import {
   Badge,
@@ -38,6 +40,7 @@ interface Attention {
   text: ReactNode;
   action: string;
   to: string;
+  needs: Permission;
 }
 
 function fmtDate(iso: string): string {
@@ -45,6 +48,8 @@ function fmtDate(iso: string): string {
 }
 
 export function SetupOverviewPage() {
+  const may = useCan();
+  const seesSources = may("administration");
   const [params, setParams] = useSearchParams();
   const { rows, loading, tags, coverage, coverageKnown, scope } = useEquipmentSetup();
   const unmapped = useUnmapped();
@@ -59,6 +64,7 @@ export function SetupOverviewPage() {
   const ingestion = useQuery({
     queryKey: ["ingestion", "health"],
     queryFn: ({ signal }) => fetchIngestionHealth(signal),
+    enabled: seesSources,
   });
 
   if (loading) return <Loading what="setup" />;
@@ -136,6 +142,7 @@ export function SetupOverviewPage() {
       ),
       action: "Register",
       to: "/setup/tags?tab=unmapped",
+      needs: "registry" as const,
     })),
     ...rows
       .filter((r) => r.missingRequired.length)
@@ -144,6 +151,7 @@ export function SetupOverviewPage() {
         text: `${r.node.code} has no tag for ${r.missingRequired.map((x) => x.replace(/_/g, " ")).join(", ")}`,
         action: "Map",
         to: `/setup/tags?asset=${r.node.id}`,
+        needs: "registry" as const,
       })),
     ...rows
       .filter((r) => !r.historyDays && r.tags.length)
@@ -152,6 +160,7 @@ export function SetupOverviewPage() {
         text: `${r.node.code} has no stored history`,
         action: "Upload",
         to: "/setup/history/upload",
+        needs: "registry" as const,
       })),
     ...rows
       .filter((r) => r.readiness === "review" || r.readiness === "no-model")
@@ -165,6 +174,7 @@ export function SetupOverviewPage() {
         to: r.model
           ? `/models/${r.model.id}/versions/${r.model.latest.version}`
           : `/models/new/build/1?asset=${encodeURIComponent(r.node.code)}`,
+        needs: "models" as const,
       })),
   ];
 
@@ -211,9 +221,11 @@ export function SetupOverviewPage() {
           <Link className="btn btn-s" to="/setup/equipment">
             Equipment register
           </Link>
-          <Link className="btn btn-p" to="/setup/equipment/new">
-            Add equipment
-          </Link>
+          {may("registry") && (
+            <Link className="btn btn-p" to="/setup/equipment/new">
+              Add equipment
+            </Link>
+          )}
         </>
       ),
     },
@@ -275,7 +287,7 @@ export function SetupOverviewPage() {
           }
         />
       ),
-      actions: (
+      actions: may("registry") && (
         <>
           <Link className="btn btn-s" to="/setup/history">
             Past uploads
@@ -388,9 +400,11 @@ export function SetupOverviewPage() {
                 >
                   <Pill tone="warning">{a.kind}</Pill>
                   <span className="s13">{a.text}</span>
-                  <Link className="btn btn-s btn-sm" to={a.to}>
-                    {a.action}
-                  </Link>
+                  {may(a.needs) && (
+                    <Link className="btn btn-s btn-sm" to={a.to}>
+                      {a.action}
+                    </Link>
+                  )}
                 </div>
               ))}
             </div>
@@ -414,28 +428,35 @@ export function SetupOverviewPage() {
           </p>
           <span>
             <Link className="btn btn-s" to="/setup/data-quality">
-              Edit rules
+              {may("data_quality_rules") ? "Edit rules" : "See rules"}
             </Link>
           </span>
         </Panel>
-        <Panel
-          title="Data source"
-          actions={
-            <Pill tone={connected ? "info" : "warning"}>
-              {connected ? "Connected" : "No live data"}
-            </Pill>
-          }
-        >
-          <p className="sec s13" style={{ marginBottom: 16 }}>
-            {sources.length} gateway{sources.length === 1 ? "" : "s"},{" "}
-            {sources.reduce((a, s) => a + s.tags, 0)} tags receiving
-          </p>
-          <span>
-            <Link className="btn btn-s" to="/system/ingestion">
-              Ingestion health
-            </Link>
-          </span>
-        </Panel>
+        {seesSources && (
+          <Panel
+            title="Data source"
+            actions={
+              ingestion.data && (
+                <Pill tone={connected ? "info" : "warning"}>
+                  {connected ? "Connected" : "No live data"}
+                </Pill>
+              )
+            }
+          >
+            <p className="sec s13" style={{ marginBottom: 16 }}>
+              {ingestion.data
+                ? `${sources.length} gateway${sources.length === 1 ? "" : "s"}, ${sources.reduce((a, s) => a + s.tags, 0)} tags receiving`
+                : ingestion.isError
+                  ? "The state of the gateways could not be read."
+                  : "Checking…"}
+            </p>
+            <span>
+              <Link className="btn btn-s" to="/system/ingestion">
+                Ingestion health
+              </Link>
+            </span>
+          </Panel>
+        )}
       </div>
     </>
   );

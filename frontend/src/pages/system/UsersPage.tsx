@@ -591,6 +591,8 @@ export function UsersPage() {
         {tab === "users" &&
           (users.isPending ? (
             <Loading what="users" />
+          ) : users.isError ? (
+            <Problems messages={errorMessages(users.error)} />
           ) : (
             <div className="tw">
               <table className="tb">
