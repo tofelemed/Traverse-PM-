@@ -20,8 +20,8 @@ export interface Forecast {
   window_days: number;
   at: string; // crossing times count from here
   fit: {
-    method: "linear" | "exponential" | null;
-    params: Record<string, number>; // linear a, b; exponential c, a, b; t in days from `at`
+    method: "linear" | "power" | "exponential" | "levelling" | null;
+    params: Record<string, number>; // see fitValue
     r2: number | null;
   };
   points: number;
@@ -31,6 +31,7 @@ export interface Forecast {
   lower_h: number | null;
   upper_h: number | null; // null: beyond reach
   crossing_at: string | null;
+  onset_at?: string | null; // when the change began; null: before the window, or no trend
   urgency: Urgency;
   summary: string;
   // The load-corrected value's reference operating point: the median or P90 of the model's

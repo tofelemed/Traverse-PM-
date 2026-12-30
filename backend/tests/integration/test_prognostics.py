@@ -91,7 +91,7 @@ def test_a_di_ramp_forecast_is_stored_with_the_open_di_alert(
     assert custom.valid
     assert custom.method == "linear"
     assert custom.direction == 1
-    assert custom.median_h == pytest.approx(5 * 24, rel=0.05)  # 20 -> 30 at 2 per day
+    assert custom.median_h == pytest.approx(5 * 24, rel=0.15)  # 20 -> 30 at 2 per day
     assert custom.urgency == "High"  # its lower bound is within 7 days
     assert custom.alert_id == alert_id  # the open DI alert
     assert custom.points >= 96

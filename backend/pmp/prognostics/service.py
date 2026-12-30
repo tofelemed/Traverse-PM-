@@ -119,6 +119,14 @@ class ForecastView:
     reference_value: float | None = None
 
     @property
+    def onset_at(self) -> datetime | None:
+        """When the change began, by the curve shown; None: before the window, or no trend."""
+        age = self.params.get("age_days")
+        if not self.valid or age is None or age > self.window_days:
+            return None
+        return self.at - timedelta(days=age)
+
+    @property
     def crossing_at(self) -> datetime | None:
         return None if self.median_h is None else self.at + timedelta(hours=self.median_h)
 
@@ -433,8 +441,13 @@ def describe(view: ForecastView, unit: str = "", horizon_h: float = HORIZON_H) -
         if view.target is Target.CORRECTED
         else "at the current trend"
     )
-    if view.median_h is None or view.lower_h is None or view.median_h > horizon_h:
+    if view.lower_h is None or view.lower_h > horizon_h:
         return f"Not reached within {median_text(horizon_h)} {basis}"
+    if view.median_h is None or view.median_h > horizon_h:
+        return (
+            f"May reach {level} from {median_text(view.lower_h)} on, but more likely not "
+            f"within {median_text(horizon_h)}, {basis}"
+        )
     return (
         f"Reaches {level} in {interval_text(view.lower_h, view.upper_h, horizon_h)} "
         f"(median {median_text(view.median_h)}) {basis}"

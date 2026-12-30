@@ -28,6 +28,10 @@
 - **Drift check**: once a day each model in service is compared with its validation. When it
   no longer fits the equipment, a request to retrain appears on Models with the reason
   (migration 0036).
+- **Time to limit starts from the change** (ISO 13381-1) instead of fitting one curve to the
+  whole window, and weighs several growth curves. For known growth curves the 80 % range now
+  holds the true time in about 85 % of cases (17 % before); on simulated machines in about
+  65 % (under 5 % before). It is still a guide, not a guarantee. Stored forecasts are kept.
 - **Warnings are on a watch list** beside the alerts, as ISA-18.2 reserves alarms for what
   needs a response. They send no e-mail, need no acknowledgement, close when the condition
   ends and are left out of the alert counts. Subscribers to "Alert raised" are told when a

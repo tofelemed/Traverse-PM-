@@ -40,15 +40,27 @@ export function urgencyText(
 ): string {
   if (!urgency) return "—";
   if (urgency === "None") return "None";
-  // a valid trend whose median crossing is beyond the horizon, or never comes
-  if (median == null || median > HORIZON_H || lower == null)
+  if (lower == null || lower > HORIZON_H)
     return `${urgency} · not reached within ${medianText(HORIZON_H)}`;
+  // the median crossing is beyond the horizon, or never comes
+  if (median == null || median > HORIZON_H)
+    return `${urgency} · ${medianText(lower)} at the earliest`;
   return `${urgency} · ${intervalText(lower, upper ?? null)}`;
 }
 
 /** The fitted curve at `t` days from the forecast time. */
 export function fitValue(fit: Forecast["fit"], t: number): number {
   const p = fit.params;
+  if (p.age_days) {
+    // flat until the change, then growing (pmp.prognostics.domain)
+    const u = Math.max(1 + t / p.age_days, 0);
+    const grown =
+      fit.method === "linear" || fit.method === "power"
+        ? u ** p.rate!
+        : Math.expm1(p.rate! * u) / Math.expm1(p.rate!);
+    return p.level! + p.size! * grown;
+  }
+  // stored before the change was located
   if (fit.method === "exponential") return p.c! + p.a! * Math.exp(p.b! * t);
   return p.a! + p.b! * t;
 }
@@ -58,7 +70,7 @@ export function methodText(f: Forecast): string {
   const window = `${Number(f.window_days.toFixed(1))}-day window`;
   if (!f.fit.method) return window;
   const r2 = f.fit.r2 === null ? "" : `, R² ${f.fit.r2.toFixed(2)}`;
-  return `method: ${f.fit.method} fit, ${window}${r2}`;
+  return `method: ${f.fit.method === "levelling" ? "levelling-off" : f.fit.method} fit, ${window}${r2}`;
 }
 
 /**

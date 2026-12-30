@@ -353,8 +353,10 @@ export function AnalysisPage() {
 function forecastLine(f: Forecast): string {
   if (!f.valid) return "No trend towards the limit";
   const limit = f.threshold_kind === "custom" ? "threshold" : f.threshold_kind;
-  if (f.median_h === null || f.lower_h === null || f.median_h > HORIZON_H)
+  if (f.lower_h === null || f.lower_h > HORIZON_H)
     return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
+  if (f.median_h === null || f.median_h > HORIZON_H)
+    return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
   return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
 }
 
@@ -1117,7 +1119,9 @@ export function ForecastTab({
               ]}
             />
             <p className="s13" style={{ marginTop: 8 }}>
-              {f.summary} Run {formatDateTime(new Date(f.created_at))}
+              {f.summary}{" "}
+              {f.onset_at && `The change began about ${formatDateTime(new Date(f.onset_at))}. `}
+              Run {formatDateTime(new Date(f.created_at))}
               {f.alert_id ? `; stored with alert A-${f.alert_id}` : ""}.
             </p>
             {f.reference_value !== null && f.reference_basis && (

@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 
 from pmp.prognostics import (
     MIN_POINTS,
+    NOT_REACHED,
     ForecastError,
     Method,
     Urgency,
@@ -40,14 +43,69 @@ def test_a_linear_ramp_crosses_at_the_analytical_time() -> None:
     assert f.urgency is Urgency.MEDIUM  # lower bound between 7 and 30 days
 
 
-def test_an_exponential_rise_is_fitted_as_one() -> None:
-    y = 40 + 5 * np.exp(0.3 * T) + noise(0.1)  # 40 + 5·e^(0.3t) = 70 at t = ln(6)/0.3
-    f = forecast(T, y, 70)
+def test_the_trend_starts_at_the_change_not_at_the_start_of_the_window() -> None:
+    y = 20 + 10 * np.clip(T + 3, 0, None) + noise(0.5)  # steady, then 10 a day for 3 days
+    f = forecast(T, y, 80)  # 50 now: 3 more days, where a line through 7 days says 5
     assert f.fit is not None
-    assert f.fit.method is Method.EXPONENTIAL
-    assert f.fit.adj_r2 >= (f.linear_adj_r2 or 0) + 0.05
-    assert f.median_h == pytest.approx(np.log(6) / 0.3 * 24, rel=0.05)
+    assert f.fit.params["age_days"] == pytest.approx(3, abs=0.2)
+    assert f.median_h == pytest.approx(72, rel=0.1)
     assert f.urgency is Urgency.HIGH
+
+
+def test_an_accelerating_change_is_fitted_as_one() -> None:
+    # Started 5 days ago, grows with the square of time and reaches 1 on day 8.
+    y = np.clip((T + 5) / 8, 0, None) ** 2 + noise(0.02)
+    f = forecast(T, y, 1.0)
+    assert f.fit is not None
+    assert f.fit.method in (Method.POWER, Method.EXPONENTIAL)
+    assert f.median_h == pytest.approx(72, rel=0.15)
+
+
+def test_a_change_that_has_settled_is_not_urgent() -> None:
+    y = 0.4 * np.clip((T + 2) / 0.25, 0, 1) + noise(0.03)  # a step two days ago, then steady
+    f = forecast(T, y, 1.0)
+    assert f.fit is not None
+    assert f.fit.method is Method.LEVELLING
+    assert f.valid
+    assert f.reason == NOT_REACHED
+    assert (f.median_h, f.lower_h, f.upper_h) == (None, None, None)
+    assert f.urgency is Urgency.LOW
+
+
+GROWTH: dict[str, Callable[[np.ndarray], np.ndarray]] = {
+    "decelerating": lambda s: s**0.7,
+    "linear": lambda s: s,
+    "square": lambda s: s**2,
+    "cube": lambda s: s**3,
+    "exponential": lambda s: np.expm1(3 * s) / np.expm1(3),
+    "steep": lambda s: np.expm1(5 * s) / np.expm1(5),
+}
+
+
+def test_the_interval_holds_the_true_time_about_as_often_as_it_says() -> None:
+    """Known answers: 240 faults of six growth curves, 4 to 25 days from the change to the
+    limit, seen 40 to 95 % of the way, with independent and with correlated noise."""
+    rng = np.random.default_rng(2026)
+    held = late = answered = 0
+    for growth in GROWTH.values():
+        for _ in range(40):
+            life, seen = rng.uniform(4, 25), rng.uniform(0.4, 0.95)
+            size, keep = rng.uniform(0.01, 0.06), rng.choice([0.0, 0.8, 0.95])
+            drift = np.zeros(len(T))
+            steps = rng.normal(0, size * np.sqrt(1 - keep**2), len(T))
+            for i in range(1, len(T)):
+                drift[i] = keep * drift[i - 1] + steps[i]
+            y = growth(np.clip((T + seen * life) / life, 0, None)) + drift
+            true = (1 - seen) * life * 24
+            f = forecast(T, y, 1.0, direction=1)
+            if not f.valid or f.lower_h is None:
+                continue
+            answered += 1
+            held += f.lower_h <= true and (f.upper_h is None or true <= f.upper_h)
+            late += f.lower_h > true
+    assert answered >= 220
+    assert 0.75 <= held / answered <= 0.95
+    assert late / answered <= 0.12  # a forecast that is too late is the costly error
 
 
 def test_a_lower_limit_is_reached_falling() -> None:
@@ -66,7 +124,7 @@ def test_a_flat_trend_has_no_trend_to_threshold() -> None:
     assert f.urgency is Urgency.NONE
     assert f.median_h is None
     assert f.reason is not None
-    assert "R²" in f.reason
+    assert "stands out" in f.reason
 
 
 def test_a_trend_moving_away_has_no_trend_to_threshold() -> None:
@@ -86,8 +144,6 @@ def test_already_beyond_the_threshold_and_rising_is_immediate() -> None:
 
 def test_already_beyond_the_threshold_with_a_noisy_trend_is_still_immediate() -> None:
     f = forecast(T, 60 + noise(8.0), 45, direction=1)  # flat, very noisy, above the limit
-    assert f.fit is not None
-    assert f.fit.r2 < 0.5
     assert f.valid
     assert (f.median_h, f.lower_h, f.upper_h) == (0.0, 0.0, 0.0)
     assert f.urgency is Urgency.IMMEDIATE
@@ -99,7 +155,7 @@ def test_below_the_threshold_with_a_noisy_trend_has_no_trend() -> None:
     assert f.urgency is Urgency.NONE
 
 
-def test_the_bootstrap_is_repeatable_with_its_seed() -> None:
+def test_a_forecast_is_repeatable_with_its_seed() -> None:
     y = 50 + 2.0 * T + noise(3.0)
     assert forecast(T, y, 80) == forecast(T, y, 80)
     assert forecast(T, y, 80, seed=7).median_h != forecast(T, y, 80).median_h

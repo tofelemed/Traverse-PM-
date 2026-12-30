@@ -8,15 +8,14 @@ what this file exports, never the module's internal files.
 
 from pmp.core import RetainedRecords
 from pmp.prognostics.domain import (
-    BOOTSTRAP,
     MIN_POINTS,
+    NOT_REACHED,
     Fit,
     Forecast,
     ForecastError,
     Method,
     Urgency,
     UrgencyBands,
-    fit_trend,
     forecast,
 )
 from pmp.prognostics.service import (
@@ -41,10 +40,10 @@ from pmp.prognostics.service import (
 FORECAST_RECORDS = RetainedRecords("forecasts", "forecast", "created_at")
 
 __all__ = [
-    "BOOTSTRAP",
     "DEFAULT_WINDOW_DAYS",
     "FORECAST_RECORDS",
     "MIN_POINTS",
+    "NOT_REACHED",
     "WINDOW_DAYS",
     "Fit",
     "Forecast",
@@ -59,7 +58,6 @@ __all__ = [
     "Urgency",
     "UrgencyBands",
     "describe",
-    "fit_trend",
     "forecast",
     "get_forecast",
     "interval_text",
