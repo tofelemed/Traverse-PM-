@@ -9,8 +9,8 @@ test.describe("SCR-03 equipment analysis", () => {
     await mockApi(page, { sites: 1, units: 1, perUnit: 3 });
     await page.goto("/fleet");
     await page
-      .getByRole("region", { name: "S0U0E0 Pump S0U0E0" })
-      .getByRole("link", { name: "Review →" })
+      .getByRole("region", { name: "Deviation of S0U0E0, Pump S0U0E0" })
+      .getByRole("link", { name: "Review" })
       .click(); // 1
     await expect(page.getByRole("heading", { level: 1, name: "Pump S0U0E0" })).toBeVisible();
     await expect(page.getByRole("img", { name: /^Deviation Index, last/ })).toBeVisible();
@@ -32,7 +32,7 @@ test.describe("SCR-03 equipment analysis", () => {
     const sensors = page.getByRole("row", { name: /^TI-1 sensor 1 / });
     await expect(sensors).toContainText("Good");
     await sensors.getByRole("link", { name: "Chart" }).click();
-    await expect(tabs.getByRole("tab", { name: "Trends and contributors" })).toHaveAttribute(
+    await expect(tabs.getByRole("tab", { name: "Trends" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

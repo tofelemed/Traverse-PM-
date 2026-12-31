@@ -23,6 +23,7 @@ import {
   timeTicks,
   zoomWin,
 } from "./chartModel";
+import { useWidth } from "./useWidth";
 
 /**
  * The window after the period changes. A period of the same length that moved (a preset
@@ -119,11 +120,11 @@ export function ChartControls({ group }: { group: ChartGroupState }) {
           Reset zoom
         </button>
       </div>
-      <span className="meta chart-hint">
-        {zoomed
-          ? `Showing ${formatDateTime(new Date(window.from))} to ${formatDateTime(new Date(window.to))}`
-          : "Drag across a chart to zoom in"}
-      </span>
+      {zoomed && (
+        <span className="meta">
+          {formatDateTime(new Date(window.from))} to {formatDateTime(new Date(window.to))}
+        </span>
+      )}
     </div>
   );
 }
@@ -144,7 +145,8 @@ export function ChartOverview({
   label?: string;
 }) {
   const { extent, window, setWindow } = group;
-  const W = 1180; // about the width it is shown at, so that its text keeps its size
+  const svg = useRef<SVGSVGElement>(null);
+  const W = useWidth(svg, 1100);
   const H = 52;
   const span = Math.max(1, extent.to - extent.from);
   const x = (t: number) => ((t - extent.from) / span) * W;
@@ -164,7 +166,6 @@ export function ChartOverview({
     pen = true;
     last = t;
   }
-  const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ mode: "move" | "a" | "b"; start: number; win: Win } | null>(
     null,
   );
@@ -205,6 +206,7 @@ export function ChartOverview({
         ref={svg}
         className="chart"
         viewBox={`0 0 ${W} ${H}`}
+        height={H}
         role="img"
         aria-label={`${label}, from ${formatDateTime(new Date(extent.from))} to ${formatDateTime(new Date(extent.to))}; the box is the period shown above`}
         onPointerDown={down}
@@ -287,7 +289,7 @@ export function EventList({ group, events }: { group: ChartGroupState; events: C
               </span>
               <span>
                 <b>{EVENT_LABEL[e.kind]}</b> {e.href ? <Link to={e.href}>{e.title}</Link> : e.title}
-                {e.detail && <span className="sec"> · {e.detail}</span>}
+                {e.detail && <span className="sec">, {e.detail}</span>}
               </span>
             </li>
           ))}

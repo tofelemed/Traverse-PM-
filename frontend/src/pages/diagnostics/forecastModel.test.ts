@@ -65,8 +65,8 @@ describe("the forecast curve and its wording", () => {
   });
 
   it("gives the earliest time when the limit is more likely not reached", () => {
-    expect(urgencyText("High", 60, null, null)).toBe("High · 2.5 d at the earliest");
-    expect(urgencyText("Low", null, null, null)).toBe("Low · not reached within 30 d");
-    expect(urgencyText("High", 60, 120, 90)).toBe("High · 2–5 d");
+    expect(urgencyText("High", 60, null, null)).toBe("High, 2.5 d at the earliest");
+    expect(urgencyText("Low", null, null, null)).toBe("Low, not reached within 30 d");
+    expect(urgencyText("High", 60, 120, 90)).toBe("High, 2–5 d");
   });
 });

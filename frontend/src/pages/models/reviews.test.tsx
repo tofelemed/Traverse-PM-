@@ -58,10 +58,7 @@ describe("model review requests", () => {
     });
     const user = wrap(<ReviewsPanel modelId={1} />);
     const row = (await screen.findByText(OPEN.reason)).closest("tr")!;
-    expect(within(row).getByText("Case outcome")).toBeInTheDocument();
-    expect(
-      within(row).getByText("Review the alert limits and training coverage"),
-    ).toBeInTheDocument();
+    expect(within(row).getByText("Review alert limits")).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "C-0007" })).toHaveAttribute("href", "/cases/7");
     await user.click(within(row).getByRole("button", { name: "Close request" }));
     const dialog = screen.getByRole("dialog");

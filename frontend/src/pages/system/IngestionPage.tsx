@@ -8,8 +8,7 @@ import { errorMessages } from "../../api/client";
 import { useMe } from "../../app/session";
 import {
   HowTo,
-  ICONS,
-  IdChip,
+  RecordLink,
   KeyValues,
   Kpis,
   Loading,
@@ -17,14 +16,22 @@ import {
   Panel,
   Pill,
   Problems,
+  Empty,
 } from "../../components/ui";
 import { OpsAlerts } from "../admin/OpsAlerts";
 import { isAdministrator } from "../admin/adminModel";
 import { ageText, skewText, sourceState, tagsInView } from "../admin/ingestionModel";
 import { canEditRegistry } from "../registry/registryModel";
 import { useEquipmentSetup, useUnmapped } from "../setup/setupModel";
-import { RegisterSourceDialog, RegisteredSources } from "./RegisterSource";
+import { RegisterSourceDialog, SourceActions } from "./RegisterSource";
 import { formatDateTime, formatTime } from "../../app/format";
+import {
+  Count,
+  FilterSearch,
+  FilterSelect,
+  FilterCheck,
+  FilterBar,
+} from "../../components/filters";
 
 const REASON: Record<string, string> = {
   unregistered_tag: "Tag not registered",
@@ -85,7 +92,7 @@ export function IngestionPage() {
   if (!health.data)
     return (
       <>
-        <PageHeader title="Live data" sub="Live samples arrive from the gateways" />
+        <PageHeader title="Live data" />
         {admin && <OpsAlerts />}
         {health.isPending ? (
           <Loading what="ingestion health" />
@@ -96,7 +103,8 @@ export function IngestionPage() {
     );
 
   const h = health.data;
-  const nameOf = new Map((registered.data ?? []).map((x) => [x.code.toLowerCase(), x.name]));
+  const byCode = new Map((registered.data ?? []).map((x) => [x.code.toLowerCase(), x]));
+  const edits = canEditRegistry(me.data);
   const received = new Set(h.sources.map((x) => x.source.toLowerCase()));
   const silent = (registered.data ?? []).filter((x) => !received.has(x.code.toLowerCase()));
   const now = h.checked_at;
@@ -110,7 +118,6 @@ export function IngestionPage() {
     <>
       <PageHeader
         title="Live data"
-        sub="PMP subscribes to the plant MQTT broker and stores every sample, or says why it refused it"
         actions={
           <>
             <HowTo title="Live data">
@@ -151,7 +158,7 @@ export function IngestionPage() {
           {
             label: "Broker",
             value: (
-              <span style={{ fontSize: 17 }}>
+              <span title={h.broker.url ?? "Set PMP_MQTT_URL to subscribe"}>
                 {!h.broker.configured
                   ? "Not configured"
                   : h.broker.connected
@@ -163,37 +170,39 @@ export function IngestionPage() {
               h.broker.configured && h.broker.connected && h.broker.tls !== false
                 ? "info"
                 : "warning",
-            icon: ICONS.trend,
-            sub:
-              h.broker.tls === false
-                ? `${h.broker.url}: not encrypted. Use mqtts:// on port 8883`
-                : (h.broker.url ?? "Set PMP_MQTT_URL to subscribe"),
           },
           {
             label: "Samples per minute",
-            value: Math.round(perMinute).toLocaleString(),
-            icon: ICONS.trend,
-            sub: `Expected ${Math.round(expected).toLocaleString()}`,
+            value: (
+              <>
+                {Math.round(perMinute).toLocaleString()}
+                <small>of {Math.round(expected).toLocaleString()}</small>
+              </>
+            ),
           },
-          { label: "Accepted, 24 h", value: h.accepted_24h.toLocaleString(), icon: ICONS.check },
+          { label: "Accepted, 24 h", value: h.accepted_24h.toLocaleString() },
           {
             label: "Rejected, 24 h",
             value: h.rejected_24h.toLocaleString(),
             tone: h.rejected_24h ? "warning" : undefined,
-            icon: ICONS.close,
           },
           {
             label: "Unregistered tags",
             value: waiting.length,
             tone: waiting.length ? "warning" : undefined,
-            icon: ICONS.tag,
             to: "/setup/tags",
           },
         ]}
       />
+      {h.broker.tls === false && (
+        <p className="notice" style={{ borderLeftColor: "var(--traverse-status-warning-fg)" }}>
+          The broker connection is not encrypted. Use mqtts:// on port 8883.
+        </p>
+      )}
       {h.results?.configured && (
         <Panel title="Results of other applications">
           <KeyValues
+            cols={2}
             rows={[
               [
                 "Kafka",
@@ -209,7 +218,7 @@ export function IngestionPage() {
                   ? formatDateTime(new Date(h.results.last_message_at))
                   : "None yet",
               ],
-              ...(h.results.last_error
+              ...(h.results.last_error && !h.results.connected
                 ? [["Last error", h.results.last_error] as [string, string]]
                 : []),
             ]}
@@ -221,247 +230,228 @@ export function IngestionPage() {
         actions={
           <span style={{ display: "inline-flex", gap: 12, alignItems: "center" }}>
             <span className="meta">Checked {formatTime(new Date(now))}</span>
-            {canEditRegistry(me.data) && (
-              <button className="btn btn-s btn-sm" type="button" onClick={() => setRegistering("")}>
+            {edits && (
+              <button className="btn btn-s" type="button" onClick={() => setRegistering("")}>
                 Register a source
               </button>
             )}
           </span>
         }
       >
-        {h.sources.filter((s) => sourceState(s).warn).length > 0 && (
-          <p
-            className="notice"
-            style={{ borderLeftColor: "var(--traverse-status-warning-fg)", marginBottom: 8 }}
-          >
-            {h.sources.filter((s) => sourceState(s).warn).length} sources need attention.
-          </p>
-        )}
         <div className="tw">
           <table className="tb">
             <caption className="sr">Gateway sources</caption>
             <thead>
               <tr>
                 <th>Source</th>
-                <th>Registered as</th>
-                <th>Topic</th>
+                <th>Name</th>
                 <th>State</th>
                 <th>Last received</th>
-                <th>Newest sample</th>
-                <th style={{ textAlign: "right" }}>Clock skew</th>
-                <th style={{ textAlign: "right" }}>Samples / min</th>
-                <th style={{ textAlign: "right" }}>Accepted</th>
-                <th style={{ textAlign: "right" }}>Rejected</th>
+                <th className="num">Clock skew</th>
+                <th className="num">Samples per min</th>
+                <th className="num">Accepted</th>
+                <th className="num">Rejected</th>
+                {edits && <th aria-label="Actions" />}
               </tr>
             </thead>
             <tbody>
               {h.sources.map((s) => {
                 const state = sourceState(s);
+                const known = byCode.get(s.source.toLowerCase());
                 return (
                   <tr key={s.source}>
-                    <td className="mono">{s.source}</td>
-                    <td>
-                      {nameOf.get(s.source.toLowerCase()) ?? (
-                        <>
-                          <Pill tone="warning">Not registered</Pill>{" "}
-                          {canEditRegistry(me.data) && (
-                            <button
-                              className="btn btn-s btn-sm"
-                              type="button"
-                              onClick={() => setRegistering(s.source)}
-                            >
-                              Register
-                            </button>
-                          )}
-                        </>
-                      )}
+                    <td title={s.topic ?? `${h.topic_prefix}/${s.source}/samples`}>
+                      <b>{s.source}</b>
                     </td>
-                    <td className="mono sec">
-                      {s.topic ?? `${h.topic_prefix}/${s.source}/samples`}
-                    </td>
+                    <td>{known?.name ?? <Pill tone="warning">Not registered</Pill>}</td>
                     <td>
                       <Pill tone={state.warn ? "warning" : "info"}>{state.text}</Pill>
                     </td>
                     <td>{ageText(s.last_received_at, now)}</td>
-                    <td>{ageText(s.last_sample_ts, now)}</td>
-                    <td className="num" style={{ textAlign: "right" }}>
-                      {skewText(s)}
-                    </td>
-                    <td className="num" style={{ textAlign: "right" }}>
-                      {Math.round(s.per_minute)}
-                    </td>
-                    <td className="num" style={{ textAlign: "right" }}>
-                      {s.accepted_total.toLocaleString()}
-                    </td>
-                    <td className="num" style={{ textAlign: "right" }}>
-                      {s.rejected_total.toLocaleString()}
-                    </td>
+                    <td className="num">{skewText(s)}</td>
+                    <td className="num">{Math.round(s.per_minute)}</td>
+                    <td className="num">{s.accepted_total.toLocaleString()}</td>
+                    <td className="num">{s.rejected_total.toLocaleString()}</td>
+                    {edits && (
+                      <td className="r">
+                        {known ? (
+                          <SourceActions source={known} />
+                        ) : (
+                          <button
+                            className="btn btn-s"
+                            type="button"
+                            onClick={() => setRegistering(s.source)}
+                          >
+                            Register
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
+              {silent.map((x) => (
+                <tr key={x.code}>
+                  <td>
+                    <b>{x.code}</b>
+                  </td>
+                  <td>{x.name}</td>
+                  <td colSpan={6}>
+                    <Pill tone="neutral">Nothing received yet</Pill>
+                  </td>
+                  {edits && (
+                    <td className="r">
+                      <SourceActions source={x} />
+                    </td>
+                  )}
+                </tr>
+              ))}
             </tbody>
           </table>
-          {h.sources.length === 0 && <p className="sec s13">No source has sent anything yet.</p>}
-          {silent.length > 0 && (
-            <p className="sec s13">
-              Registered, nothing received yet:{" "}
-              {silent.map((x) => `${x.name} (${x.code})`).join(", ")}
-            </p>
+          {h.sources.length + silent.length === 0 && (
+            <Empty>No source has sent anything yet.</Empty>
           )}
         </div>
       </Panel>
-      <RegisteredSources sources={registered.data ?? []} editable={canEditRegistry(me.data)} />
       {registering !== null && (
         <RegisterSourceDialog
           code={registering || undefined}
           onClose={() => setRegistering(null)}
         />
       )}
-      <div className="two">
-        <Panel
-          title="Tags"
-          actions={
-            <div className="filters" style={{ alignItems: "center" }}>
-              <select
-                className="sl"
-                style={{ width: 180 }}
-                aria-label="Source"
-                value={source}
-                onChange={(e) => setSource(e.target.value)}
-              >
-                <option value="">All sources</option>
-                {h.sources.map((s) => (
-                  <option key={s.source}>{s.source}</option>
-                ))}
-              </select>
-              <input
-                className="in"
-                style={{ width: 160 }}
-                placeholder="Tag or asset"
-                aria-label="Tag or asset"
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={staleOnly}
-                  onChange={(e) => setStaleOnly(e.target.checked)}
-                />
-                <span>Stale only</span>
-              </label>
-            </div>
-          }
-        >
+      {waiting.length > 0 && (
+        <Panel title={`Unregistered tags (${waiting.length})`}>
           <div className="tw">
             <table className="tb">
-              <caption className="sr">Tags and their newest sample</caption>
               <thead>
                 <tr>
                   <th>Tag</th>
-                  <th>Asset</th>
                   <th>Source</th>
-                  <th style={{ textAlign: "right" }}>Scan interval</th>
-                  <th>Newest sample</th>
+                  <th>First seen</th>
+                  <th className="num">Samples</th>
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
-                {tags.map((t) => {
-                  const id = assetId(t.asset_code);
-                  return (
-                    <tr key={t.tag_id}>
-                      <td className="mono">{t.source_name}</td>
-                      <td>
-                        {id ? <IdChip to={`/assets/${id}`}>{t.asset_code}</IdChip> : t.asset_code}
-                      </td>
-                      <td className="mono sec">{t.source}</td>
-                      <td className="num" style={{ textAlign: "right" }}>
-                        {t.interval_s} s
-                      </td>
-                      <td>
-                        <Pill tone={t.stale ? "warning" : "neutral"}>
-                          {t.stale
-                            ? `Stale, ${ageText(t.last_sample_ts, now)}`
-                            : ageText(t.last_sample_ts, now)}
-                        </Pill>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {waiting.map((u) => (
+                  <tr key={`${u.source}/${u.source_name}`}>
+                    <td>
+                      <b>{u.source_name}</b>
+                    </td>
+                    <td>{u.source}</td>
+                    <td>{formatDateTime(new Date(u.first_seen))}</td>
+                    <td className="num">{u.count.toLocaleString()}</td>
+                    <td className="r">
+                      <Link to="/setup/tags">Register</Link>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         </Panel>
-        <div className="col">
-          <Panel title={`Unregistered tags (${waiting.length})`}>
-            {waiting.length === 0 ? (
-              <p className="sec s13">Every tag that arrives is registered.</p>
-            ) : (
-              waiting.map((u) => (
-                <div
-                  key={`${u.source}/${u.source_name}`}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "8px 0",
-                    borderBottom: "1px solid var(--traverse-border-subtle)",
-                  }}
-                >
-                  <span>
-                    <b className="mono">{u.source_name}</b>
-                    <br />
-                    <span className="meta">
-                      {u.source}, first seen {formatDateTime(new Date(u.first_seen))},{" "}
-                      {u.count.toLocaleString()} samples
-                    </span>
-                  </span>
-                  <Link className="btn btn-s btn-sm" to="/setup/tags">
-                    Register
-                  </Link>
-                </div>
-              ))
-            )}
-          </Panel>
-          <Panel
-            title="Reject log"
-            actions={
-              <button
-                className="btn btn-s btn-sm"
-                type="button"
-                disabled={!rejects.data?.length}
-                onClick={() => exportRejects(rejects.data ?? [])}
-              >
-                Export CSV
-              </button>
-            }
+      )}
+      <Panel
+        title="Refused messages"
+        actions={
+          <button
+            className="btn btn-s"
+            type="button"
+            disabled={!rejects.data?.length}
+            onClick={() => exportRejects(rejects.data ?? [])}
           >
-            {(rejects.data ?? []).length === 0 ? (
-              <p className="sec s13">Nothing refused.</p>
-            ) : (
-              (rejects.data ?? []).slice(0, 8).map((r, i) => (
-                <div
-                  key={i}
-                  style={{
-                    padding: "6px 0",
-                    borderBottom: "1px solid var(--traverse-border-subtle)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                    <b className="s13">{REASON[r.reason] ?? r.reason.replace(/_/g, " ")}</b>
-                    <span className="meta">{formatTime(new Date(r.received_at))}</span>
-                  </div>
-                  <span className="mono sec" style={{ fontSize: 12 }}>
-                    {[r.tag, r.value, r.detail].filter((x) => x !== null && x !== "").join(", ") ||
-                      r.source}
-                  </span>
-                </div>
-              ))
-            )}
-          </Panel>
+            Export CSV
+          </button>
+        }
+      >
+        {(rejects.data ?? []).length === 0 ? (
+          <Empty>Nothing refused.</Empty>
+        ) : (
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Reason</th>
+                  <th>Tag</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(rejects.data ?? []).slice(0, 8).map((r, i) => (
+                  <tr key={i}>
+                    <td>{formatDateTime(new Date(r.received_at))}</td>
+                    <td>{REASON[r.reason] ?? r.reason.replace(/_/g, " ")}</td>
+                    <td>{r.tag || r.source}</td>
+                    <td className="wn">
+                      {[r.value, r.detail].filter((x) => x !== null && x !== "").join(", ") || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      <Panel title="Tags">
+        <FilterBar end={<Count shown={tags.length} of={h.tags.length} what="tags" />}>
+          <FilterSearch
+            label="Tag or asset"
+            placeholder="Tag or asset"
+            value={text}
+            onChange={setText}
+          />
+          <FilterSelect
+            label="Source"
+            value={source}
+            options={h.sources.map((s) => s.source)}
+            onChange={setSource}
+          />
+          <FilterCheck label="Stale only" checked={staleOnly} onChange={setStaleOnly} />
+        </FilterBar>
+        <div className="tw">
+          <table className="tb">
+            <caption className="sr">Tags and their newest sample</caption>
+            <thead>
+              <tr>
+                <th>Tag</th>
+                <th>Equipment</th>
+                <th>Source</th>
+                <th style={{ textAlign: "right" }}>Scan interval</th>
+                <th>Newest sample</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tags.map((t) => {
+                const id = assetId(t.asset_code);
+                return (
+                  <tr key={t.tag_id}>
+                    <td>{t.source_name}</td>
+                    <td>
+                      {id ? (
+                        <RecordLink to={`/assets/${id}`}>{t.asset_code}</RecordLink>
+                      ) : (
+                        t.asset_code
+                      )}
+                    </td>
+                    <td>{t.source}</td>
+                    <td className="num" style={{ textAlign: "right" }}>
+                      {t.interval_s} s
+                    </td>
+                    <td>
+                      {t.stale ? (
+                        <Pill tone="warning">Stale, {ageText(t.last_sample_ts, now)}</Pill>
+                      ) : (
+                        ageText(t.last_sample_ts, now)
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </div>
+      </Panel>
     </>
   );
 }

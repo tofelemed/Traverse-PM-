@@ -99,8 +99,10 @@ describe("false alerts on the hold-out", () => {
   it("suggests raising only the noisy rule, and applies it when asked", async () => {
     const { applied, user } = open();
     await user.click(await screen.findByRole("button", { name: "Suggest limits" }));
-    expect(await screen.findByText(/Suggested: 9.85 → 0.93 false alerts a week/)).toBeVisible();
-    expect(screen.getByText("|z| 3 → |z| 6.24")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Suggested: 0.93 false alerts a week instead of 9.85/),
+    ).toBeVisible();
+    expect(screen.getByText("|z| 3 to |z| 6.24")).toBeInTheDocument();
     expect(screen.getByText(/the 2 other rules keep their limits/)).toBeInTheDocument();
     expect(
       screen.getByText(/K101.PI1031.PV needs \|z\| 6.24: above the alert level 5/),

@@ -6,7 +6,7 @@ import type { ModelDetail, VersionDetail } from "../../api/types";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Panel, Pill } from "../../components/ui";
+import { KeyValues, Panel, Pill } from "../../components/ui";
 
 /**
  * The second engineer's approval of a version: the limits it is to be deployed with, who
@@ -38,58 +38,60 @@ export function ApprovalPanel({ model, version }: { model: ModelDetail; version:
   }
 
   return (
-    <Panel title="Approval">
-      <Pill tone={approval.approved_at ? "info" : "warning"}>
-        {approval.approved_at ? "Approved" : "Awaiting approval"}
-      </Pill>
-      <table className="tb">
-        <caption>Limits v{version.version} is deployed with</caption>
-        <tbody>
-          <tr>
-            <th scope="row">Deviation Index</th>
-            <td>
-              warning {formatLimit(di.warning)} %, alert {formatLimit(di.alert)} %
-              {di.persistence_n ? `, ${di.persistence_n} of ${di.persistence_m} cycles` : ""}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Sensor |z| rules</th>
-            <td>
-              {sensors.length
-                ? sensors
-                    .map((r) => `${r.tag} ${formatLimit(r.warning)}/${formatLimit(r.alert)}`)
-                    .join(", ")
-                : "None"}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Requested</th>
-            <td>
-              {signature(approval.requested_by, approval.requested_at)}
-              {approval.note && `: ${approval.note}`}
-            </td>
-          </tr>
-          {approval.approved_at && (
-            <tr>
-              <th scope="row">Approved</th>
-              <td>
-                {signature(approval.approved_by, approval.approved_at)}
-                {approval.approval_note && `: ${approval.approval_note}`}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
+    <Panel
+      title={`Approval of v${version.version} and its limits`}
+      actions={
+        <Pill tone={approval.approved_at ? "info" : "warning"}>
+          {approval.approved_at ? "Approved" : "Awaiting approval"}
+        </Pill>
+      }
+    >
+      <KeyValues
+        cols={2}
+        rows={[
+          [
+            "Deviation Index",
+            `Warning ${formatLimit(di.warning)} %, alert ${formatLimit(di.alert)} %${
+              di.persistence_n ? `, ${di.persistence_n} of ${di.persistence_m} cycles` : ""
+            }`,
+          ],
+          [
+            "Sensor |z| rules",
+            sensors.length
+              ? sensors
+                  .map((r) => `${r.tag} ${formatLimit(r.warning)} and ${formatLimit(r.alert)}`)
+                  .join(", ")
+              : "None",
+          ],
+          [
+            "Requested",
+            signature(approval.requested_by, approval.requested_at) +
+              (approval.note ? `: ${approval.note}` : ""),
+          ],
+          ...(approval.approved_at
+            ? ([
+                [
+                  "Approved",
+                  signature(approval.approved_by, approval.approved_at) +
+                    (approval.approval_note ? `: ${approval.approval_note}` : ""),
+                ],
+              ] as [string, string][])
+            : []),
+        ]}
+      />
       {version.status === "Validated" &&
         !approval.approved_at &&
         (approval.cannot_approve ? (
           <p className="sec">{approval.cannot_approve}.</p>
         ) : (
-          <div className="builder-buttons">
-            <button type="button" className="btn btn-p" onClick={() => setApproving(true)}>
-              Approve v{version.version}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-p"
+            style={{ marginTop: 12 }}
+            onClick={() => setApproving(true)}
+          >
+            Approve v{version.version}
+          </button>
         ))}
       <ConfirmDialog
         open={approving}

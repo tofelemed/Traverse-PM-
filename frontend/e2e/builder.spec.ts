@@ -224,13 +224,13 @@ test.describe("SCR-06 model builder", () => {
     await page.getByLabel("Model name").fill("bearings");
     await page.getByRole("button", { name: /Apply asset-type template \(3 tags\)/ }).click();
     await page.getByRole("checkbox", { name: "S0U0E1.TI1.PV required" }).check();
-    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
 
     // 2 Periods: the defaults (the last 120 to 30 days, then the last 30) are valid
-    const periods = page.getByRole("region", { name: "2. Training period" });
+    const periods = page.getByRole("region", { name: "Training period" });
     await expect(periods.getByLabel("Training from")).not.toHaveValue("");
     await expect(periods.getByLabel("Validation to")).not.toHaveValue("");
-    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
 
     // 3 Cleanse: the effect of each rule, then training starts
     const summary = page.getByRole("table", { name: "Training data summary" });
@@ -240,7 +240,7 @@ test.describe("SCR-06 model builder", () => {
     await expect(summary).toContainText("2 operating clusters");
 
     // Drag across the trend to leave a period out of training (UC-05 step 5).
-    const trend = page.getByRole("slider", { name: /Training data · .* drag across the trend/ });
+    const trend = page.getByRole("slider", { name: /^Training data of / });
     const box = (await trend.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height / 2);
     await page.mouse.down();
@@ -255,28 +255,26 @@ test.describe("SCR-06 model builder", () => {
     );
     expect(bodies.at(-1)?.exclusion_periods).toHaveLength(1);
     await page.getByRole("checkbox", { name: /healthy in the training periods/ }).check();
-    await page.getByRole("button", { name: "Train model →" }).click();
+    await page.getByRole("button", { name: "Train model" }).click();
 
     // 4 Train and validate: progress, then the result
     await expect(page.getByText("Training: 60 %")).toBeVisible();
-    await expect(page.getByRole("table", { name: "Training and validation" })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Validation report" })).toBeVisible({
       timeout: 10_000,
     });
-    await expect(page.getByRole("table", { name: "Validation report" })).toContainText(
-      "DI warning 18 %, alert 28.5 %",
-    );
-    await page.getByRole("button", { name: "Next →" }).click();
+    await expect(page.getByText(/DI 18 and 28.5 %/)).toBeVisible();
+    await page.getByRole("button", { name: "Next" }).click();
 
     // 5 Alert limits: tighten the DI alert limit and add a sensor rule
     await page.getByRole("spinbutton", { name: "DI alert (%)" }).fill("22");
     await page.getByRole("checkbox", { name: "|z| rule on S0U0E1.TI1.PV" }).check();
     // the false alerts these limits would raise on the hold-out (PHI-001 §7.6)
     await expect(page.getByText("Within the limit of 1 a week.")).toBeVisible();
-    await page.getByRole("button", { name: "Next →" }).click();
+    await page.getByRole("button", { name: "Next" }).click();
 
     // 6 Deploy, confirmed
-    await expect(page.getByRole("table", { name: /S0U0E1 \/ bearings version 1/ })).toContainText(
-      "warning 18 %, alert 22 %", // the proposed warning, the alert tightened by hand
+    await expect(page.getByRole("region", { name: "Deploy" })).toContainText(
+      "Warning 18 %, alert 22 %", // the proposed warning, the alert tightened by hand
     );
     await page.getByRole("button", { name: "Request approval" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Request approval" }).click();
@@ -286,7 +284,7 @@ test.describe("SCR-06 model builder", () => {
     await page.getByRole("button", { name: "Deploy version 1" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Deploy" }).click();
     await expect(page).toHaveURL(/\/models\/500\/versions\/1/);
-    await expect(page.getByRole("heading", { level: 1, name: "v1" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /bearings v1/ })).toBeVisible();
 
     expect(calls).toEqual([
       "POST /models/training-data",

@@ -5,16 +5,18 @@ import { changeVersion } from "../../api/models";
 import type { ModelSummary } from "../../api/types";
 import { useAnnounce } from "../../app/liveContext";
 import { useCan } from "../../app/permissions";
+import { RowMenu } from "../../components/RowMenu";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { type Choice, lifecycleChoices } from "./modelsModel";
 
 /** Deploy, pause, resume, retire and reject, each confirmed with its consequence. */
 export function LifecycleActions({
   model,
-  compact = false,
+  buttons = false,
 }: {
   model: ModelSummary;
-  compact?: boolean;
+  /** Shows the step that brings a version into service as a button of its own. */
+  buttons?: boolean;
 }) {
   const may = useCan();
   const client = useQueryClient();
@@ -31,16 +33,18 @@ export function LifecycleActions({
     },
   });
   const choices = may("models") ? lifecycleChoices(model) : [];
-  if (!choices.length) return compact ? <span className="sec">—</span> : null;
+  if (!choices.length) return null;
+  const asButton = (c: Choice) => buttons && (c.action === "deploy" || c.action === "resume");
   return (
-    <span className="lifecycle">
-      {choices.map((c) => (
-        <button
-          key={c.action}
-          type="button"
-          className={`btn btn-s${compact ? " button-small" : ""}${c.danger ? " button-danger-outline" : ""}`}
-          onClick={() => setChoice(c)}
-        >
+    <>
+      <RowMenu
+        of={`${model.asset_code} / ${model.name}`}
+        actions={choices
+          .filter((c) => !asButton(c))
+          .map((c) => ({ label: c.label, danger: c.danger, onSelect: () => setChoice(c) }))}
+      />
+      {choices.filter(asButton).map((c) => (
+        <button key={c.action} type="button" className="btn btn-p" onClick={() => setChoice(c)}>
           {c.label}
         </button>
       ))}
@@ -55,6 +59,6 @@ export function LifecycleActions({
           if (choice) await change.mutateAsync(choice);
         }}
       />
-    </span>
+    </>
   );
 }

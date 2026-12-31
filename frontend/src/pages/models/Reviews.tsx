@@ -1,27 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import { errorMessages } from "../../api/client";
 import { type ModelReview, fetchReviews, requestReview, resolveReview } from "../../api/models";
-import { formatDateTime } from "../../app/format";
+import { formatDate } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
-import { Dialog, Panel, Problems } from "../../components/ui";
+import { Dialog, Panel, Problems, RecordLink } from "../../components/ui";
 import { isModelEngineer } from "../admin/adminModel";
 
 const SOURCE: Record<ModelReview["source"], string> = {
-  case: "Case outcome",
-  alert: "Alert shelved: operating condition not in training",
-  user: "Asked for by hand",
-  drift: "Daily check: the model no longer fits the equipment",
+  case: "Case",
+  alert: "Alert",
+  user: "User",
+  drift: "Daily model check",
 };
 
 /** What each request asks for (PHI-001 §13.2). */
 const ACTION: Record<ModelReview["action"], string> = {
-  limits: "Review the alert limits and training coverage",
-  retrain: "Add the condition to training and retrain",
-  dq_rules: "Tune the data-quality rules",
+  limits: "Review alert limits",
+  retrain: "Retrain",
+  dq_rules: "Tune data-quality rules",
 };
 
 function useInvalidate() {
@@ -139,12 +138,11 @@ export function ReviewsPanel({ modelId, every = false }: { modelId?: number; eve
   });
   const engineer = isModelEngineer(me.data);
   const items = reviews.data ?? [];
-  const open = items.filter((r) => !r.resolved_at).length;
   return (
     <Panel
       title={sensors ? "Sensor review requests" : "Review requests"}
       actions={
-        <label className="chk s13">
+        <label className="chk">
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
           <span>Show closed requests</span>
         </label>
@@ -159,103 +157,74 @@ export function ReviewsPanel({ modelId, every = false }: { modelId?: number; eve
             : "No open review requests."}
         </p>
       ) : (
-        <>
-          {open > 0 && (
-            <p className="s13" style={{ marginTop: 0 }}>
-              {open === 1 ? "One request is open" : `${open} requests are open`}.{" "}
-              {every
-                ? "Deploying a new version closes the requests of its model; saving data-quality rules closes those of the sensors they cover."
-                : sensors
-                  ? "Saving data-quality rules that cover a sensor closes its requests."
-                  : "Deploying a new version closes them all."}
-            </p>
-          )}
-          <div className="tw">
-            <table className="tb">
-              <thead>
-                <tr>
-                  <th>Requested</th>
-                  {sensors && <th>Sensor</th>}
-                  {every && <th>Model or sensor</th>}
-                  <th>What to do</th>
-                  <th>Why</th>
-                  <th>Reason</th>
-                  <th>Status</th>
-                  <th aria-label="Actions" />
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((r) => (
-                  <tr key={r.id}>
+        <div className="tw">
+          <table className="tb">
+            <thead>
+              <tr>
+                {sensors && <th>Sensor</th>}
+                {every && <th>Model or sensor</th>}
+                <th>What to do</th>
+                <th>Reason</th>
+                <th>From</th>
+                <th>Requested</th>
+                {all && <th>Closed</th>}
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((r) => (
+                <tr key={r.id}>
+                  {sensors && <td title={r.asset_code}>{r.tag}</td>}
+                  {every && (
                     <td>
-                      {formatDateTime(new Date(r.requested_at))}
-                      {r.requested_by && <div className="meta">{r.requested_by}</div>}
-                    </td>
-                    {sensors && (
-                      <td className="mono">
-                        {r.tag}
-                        <div className="meta">{r.asset_code}</div>
-                      </td>
-                    )}
-                    {every && (
-                      <td className="mono">
-                        {r.model_id === null ? (
-                          <Link to="/sensors?tab=rules">{r.tag}</Link>
-                        ) : (
-                          <Link to={`/models?q=${encodeURIComponent(r.asset_code)}`}>
-                            {r.asset_code} / {r.model_name}
-                          </Link>
-                        )}
-                        {r.model_id === null && <div className="meta">{r.asset_code}</div>}
-                      </td>
-                    )}
-                    <td style={{ whiteSpace: "normal" }}>{ACTION[r.action]}</td>
-                    <td>
-                      {SOURCE[r.source]}
-                      {r.case_id !== null && (
-                        <div>
-                          <Link
-                            to={`/cases/${r.case_id}`}
-                          >{`C-${String(r.case_id).padStart(4, "0")}`}</Link>
-                        </div>
-                      )}
-                      {r.alert_id !== null && (
-                        <div>
-                          <Link to={`/alerts?alert=${r.alert_id}`}>{`A-${r.alert_id}`}</Link>
-                        </div>
-                      )}
-                    </td>
-                    <td style={{ whiteSpace: "normal", maxWidth: 360 }}>{r.reason}</td>
-                    <td>
-                      {r.resolved_at ? (
-                        <>
-                          Closed {formatDateTime(new Date(r.resolved_at))}
-                          <div className="meta">{r.resolution}</div>
-                        </>
+                      {r.model_id === null ? (
+                        <RecordLink to="/sensors?tab=rules">{r.tag}</RecordLink>
                       ) : (
-                        <span className="pill p-warning">
-                          <span className="d" />
-                          Open
-                        </span>
+                        <RecordLink to={`/models?q=${encodeURIComponent(r.asset_code)}`}>
+                          {r.asset_code} / {r.model_name}
+                        </RecordLink>
                       )}
                     </td>
-                    <td>
-                      {!r.resolved_at && engineer && (
-                        <button
-                          className="btn btn-s btn-sm"
-                          type="button"
-                          onClick={() => setClosing(r)}
-                        >
-                          Close request
-                        </button>
-                      )}
+                  )}
+                  <td>{ACTION[r.action]}</td>
+                  <td className="wn">{r.reason}</td>
+                  <td>
+                    {r.case_id !== null ? (
+                      <RecordLink to={`/cases/${r.case_id}`}>
+                        {`C-${String(r.case_id).padStart(4, "0")}`}
+                      </RecordLink>
+                    ) : r.alert_id !== null ? (
+                      <RecordLink
+                        to={`/alerts?alert=${r.alert_id}`}
+                      >{`A-${r.alert_id}`}</RecordLink>
+                    ) : (
+                      (r.requested_by ?? SOURCE[r.source])
+                    )}
+                  </td>
+                  <td>{formatDate(new Date(r.requested_at))}</td>
+                  {all && (
+                    <td className="wn">
+                      {r.resolved_at
+                        ? `${formatDate(new Date(r.resolved_at))}. ${r.resolution ?? ""}`
+                        : "Open"}
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
+                  )}
+                  <td className="r">
+                    {!r.resolved_at && engineer && (
+                      <button
+                        className="btn btn-s btn-sm"
+                        type="button"
+                        onClick={() => setClosing(r)}
+                      >
+                        Close request
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {closing && <ResolveDialog review={closing} onClose={() => setClosing(null)} />}
     </Panel>

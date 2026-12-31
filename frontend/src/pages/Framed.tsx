@@ -12,18 +12,16 @@ import { VersionPage } from "./models/VersionPage";
 
 function Frame({
   title,
-  sub,
   actions,
   children,
 }: {
   title: string;
-  sub?: string;
   actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <>
-      <PageHeader title={title} sub={sub} actions={actions} />
+      <PageHeader title={title} actions={actions} />
       <div className="legacy">{children}</div>
     </>
   );
@@ -34,13 +32,13 @@ export function ModelManagementPage() {
   return (
     <Frame
       title="Models"
-      sub="One version in service per model. Every deploy, pause, resume, retire and reject is confirmed and audited."
       actions={
         <>
           <HowTo title="Model lifecycle">
             A model learns normal behaviour from a healthy training period, is tested on a later
             period it has not seen, and is deployed once its estimated false alerts are acceptable.
-            Retrain it when the plant runs in a new way.
+            Retrain it when the plant runs in a new way. One version per model is in service, and
+            every change of state is confirmed and audited.
           </HowTo>
           {isModelEngineer(me.data) && (
             <Link className="btn btn-s" to="/models?apply=template">
@@ -72,13 +70,13 @@ export function DataQualityPage() {
   return (
     <Frame
       title="Data-quality rules"
-      sub="Rules apply everywhere unless an equipment-type role or a tag has its own; the most specific wins"
       actions={
         <>
           <HowTo title="Data-quality rules">
             Sensor checks run before scoring: stale, flatline, out of range and spikes (NAMUR NE
             107). A sensor that fails is left out of the model's calculation for that cycle. Preview
-            a change before saving it.
+            a change before saving it. Bad source quality is always excluded and cannot be switched
+            off.
           </HowTo>
         </>
       }

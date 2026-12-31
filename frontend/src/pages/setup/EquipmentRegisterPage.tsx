@@ -1,7 +1,17 @@
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useMemo } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
-import { Badge, HowTo, ICONS, Kpis, Loading, PageHeader, Panel, Pill } from "../../components/ui";
+import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
+import {
+  Empty,
+  HowTo,
+  Kpis,
+  Loading,
+  PageHeader,
+  Panel,
+  Pill,
+  RecordLink,
+} from "../../components/ui";
 import { useCan } from "../../app/permissions";
 import { locations } from "../../app/places";
 import { READINESS, type Readiness, useEquipmentSetup } from "./setupModel";
@@ -9,15 +19,28 @@ import { READINESS, type Readiness, useEquipmentSetup } from "./setupModel";
 export function EquipmentRegisterPage() {
   const may = useCan();
   const { rows, loading, scope } = useEquipmentSetup();
-  const [q, setQ] = useState("");
-  const [type, setType] = useState("");
-  const [only, setOnly] = useState<Readiness | null>(null);
+  const [params, setParams] = useSearchParams();
+  const q = params.get("q") ?? "";
+  const type = params.get("type") ?? "";
+  const only = params.get("readiness") as Readiness | null;
+  const set = (changes: Record<string, string>) =>
+    setParams(
+      (c) => {
+        const p = new URLSearchParams(c);
+        for (const [k, v] of Object.entries(changes)) {
+          if (v) p.set(k, v);
+          else p.delete(k);
+        }
+        return p;
+      },
+      { replace: true },
+    );
   const where = useMemo(() => locations(scope.tree), [scope.tree]);
   if (loading) return <Loading what="the equipment register" />;
 
   const typeNames = [...new Set(rows.map((r) => r.type?.name).filter(Boolean))] as string[];
   const count = (k: Readiness) => rows.filter((r) => r.readiness === k).length;
-  const toggle = (k: Readiness) => setOnly(only === k ? null : k);
+  const toggle = (k: Readiness) => set({ readiness: only === k ? "" : k });
   const needle = q.trim().toLowerCase();
   const shown = rows.filter(
     (r) =>
@@ -32,7 +55,6 @@ export function EquipmentRegisterPage() {
     <>
       <PageHeader
         title="Equipment register"
-        sub={`${rows.length} equipment, ${typeNames.length} types`}
         actions={
           <>
             <HowTo title="Readiness">
@@ -61,7 +83,6 @@ export function EquipmentRegisterPage() {
             label: "Ready and scoring",
             value: count("ready"),
             tone: "success",
-            icon: ICONS.check,
             onClick: () => toggle("ready"),
             pressed: only === "ready",
           },
@@ -69,7 +90,6 @@ export function EquipmentRegisterPage() {
             label: "Missing required roles",
             value: count("roles"),
             tone: "warning",
-            icon: ICONS.tag,
             onClick: () => toggle("roles"),
             pressed: only === "roles",
           },
@@ -77,7 +97,6 @@ export function EquipmentRegisterPage() {
             label: "Model waiting for review",
             value: count("review"),
             tone: "warning",
-            icon: ICONS.trend,
             onClick: () => toggle("review"),
             pressed: only === "review",
           },
@@ -85,34 +104,24 @@ export function EquipmentRegisterPage() {
             label: "Cannot score",
             value: count("cannot"),
             tone: "unknown",
-            icon: ICONS.unknown,
             onClick: () => toggle("cannot"),
             pressed: only === "cannot",
           },
         ]}
       />
-      <Panel className="fill">
-        <div className="filters" style={{ marginBottom: 12 }}>
-          <div className="fld" style={{ width: 240 }}>
-            <label htmlFor="er-q">Find</label>
-            <input
-              id="er-q"
-              className="in"
-              placeholder="Tag or name"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-          </div>
-          <div className="fld" style={{ width: 220 }}>
-            <label htmlFor="er-t">Type</label>
-            <select id="er-t" className="sl" value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="">All types</option>
-              {typeNames.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
-          </div>
-        </div>
+      <Panel>
+        <FilterBar
+          end={<Count shown={shown.length} of={rows.length} what="equipment" />}
+          onClear={(q || type || only) && (() => set({ q: "", type: "", readiness: "" }))}
+        >
+          <FilterSearch placeholder="Tag or name" value={q} onChange={(v) => set({ q: v })} />
+          <FilterSelect
+            label="Type"
+            value={type}
+            options={typeNames}
+            onChange={(v) => set({ type: v })}
+          />
+        </FilterBar>
         <div className="tw">
           <table className="tb">
             <thead>
@@ -121,8 +130,8 @@ export function EquipmentRegisterPage() {
                 <th>Type</th>
                 <th>Criticality</th>
                 <th>Location</th>
-                <th>Roles mapped</th>
-                <th>History</th>
+                <th className="num">Roles mapped</th>
+                <th className="num">History</th>
                 <th>Model</th>
                 <th>Readiness</th>
               </tr>
@@ -131,40 +140,25 @@ export function EquipmentRegisterPage() {
               {shown.map((r) => (
                 <tr key={r.node.id}>
                   <td>
-                    <Link
-                      to={`/assets/${r.node.id}`}
-                      style={{ color: "inherit", textDecoration: "none" }}
-                    >
-                      <b className="mono">{r.node.code}</b>{" "}
-                      <span className="sec s13">{r.node.name}</span>
-                    </Link>
+                    <RecordLink to={`/assets/${r.node.id}`}>{r.node.code}</RecordLink>{" "}
+                    <span className="sec">{r.node.name}</span>
                   </td>
                   <td>{r.type?.name ?? <span className="sec">Not set</span>}</td>
-                  <td>{r.node.criticality ? <Badge>{r.node.criticality}</Badge> : "n/a"}</td>
-                  <td className="sec" style={{ whiteSpace: "normal" }}>
-                    {where.get(r.node.id)}
-                  </td>
+                  <td>{r.node.criticality ?? "—"}</td>
+                  <td className="sec wn">{where.get(r.node.id)}</td>
                   <td className="num">
-                    <Link
-                      to={`/setup/tags?asset=${r.node.id}`}
-                      style={{ color: "inherit", textDecoration: "none" }}
-                    >
+                    <Link to={`/setup/tags?asset=${r.node.id}`}>
                       {r.rolesMapped} of {r.rolesTotal}
                     </Link>
                   </td>
-                  <td className="num">
-                    {r.historyDays ? `${r.historyDays} days` : <span className="sec">None</span>}
-                  </td>
-                  <td className="mono sec">
+                  <td className="num">{r.historyDays ? `${r.historyDays} days` : "None"}</td>
+                  <td>
                     {r.model ? (
-                      <Link
-                        to={`/models/${r.model.id}/versions/${r.model.latest.version}`}
-                        style={{ textDecoration: "none" }}
-                      >
+                      <Link to={`/models/${r.model.id}/versions/${r.model.latest.version}`}>
                         v{r.model.latest.version} {r.model.latest.status.toLowerCase()}
                       </Link>
                     ) : (
-                      "none"
+                      "None"
                     )}
                   </td>
                   <td>
@@ -174,11 +168,7 @@ export function EquipmentRegisterPage() {
               ))}
             </tbody>
           </table>
-          {shown.length === 0 && (
-            <p className="sec s13" style={{ padding: 16 }}>
-              No equipment matches.
-            </p>
-          )}
+          {shown.length === 0 && <Empty>No equipment matches.</Empty>}
         </div>
       </Panel>
     </>

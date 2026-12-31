@@ -278,12 +278,12 @@ describe("validation report (plan 7.3)", () => {
     const user = userEvent.setup();
     renderApp("/models/9/build/4");
 
-    const table = await screen.findByRole("table", { name: "Validation report" });
-    expect(table).toHaveTextContent("P99 10.0");
-    expect(table).toHaveTextContent("DI warning 12 %, alert 21 %");
-    expect(table).toHaveTextContent("0.4 % of cycles");
+    expect(await screen.findByRole("heading", { name: "Validation report" })).toBeVisible();
+    expect(screen.getByText(/P99 10.0/)).toBeInTheDocument();
+    expect(screen.getByText(/DI 12 and 21 %/)).toBeInTheDocument();
+    expect(screen.getByText("0.4 % of cycles")).toBeInTheDocument();
     expect(screen.getByText(/1.5 false alerts per week/, { selector: "p" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Next →" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
 
     expect(await screen.findByLabelText("DI warning (%)")).toHaveValue(12);
     expect(screen.getByLabelText("DI alert (%)")).toHaveValue(21);
@@ -343,7 +343,7 @@ describe("SCR-06 model builder", () => {
     const user = userEvent.setup();
     renderApp("/models/new/build/1?asset=K-101");
 
-    const next = await screen.findByRole("button", { name: "Next →" });
+    const next = await screen.findByRole("button", { name: "Next" });
     await user.click(next);
     expect(
       await screen.findByText(
@@ -357,7 +357,7 @@ describe("SCR-06 model builder", () => {
     await user.click(next);
 
     await screen.findByLabelText("Validation from");
-    await user.click(screen.getByRole("button", { name: "Next →" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
 
     const summary = await screen.findByRole("table", { name: "Training data summary" });
     expect(within(summary).getByText(/78\.0 %/)).toBeInTheDocument();
@@ -380,7 +380,7 @@ describe("SCR-06 model builder", () => {
       ).toBe(true),
     );
     await user.click(screen.getByRole("checkbox", { name: /healthy in the training periods/ }));
-    await user.click(screen.getByRole("button", { name: "Train model →" }));
+    await user.click(screen.getByRole("button", { name: "Train model" }));
 
     expect(await screen.findByText("Training: 40 %")).toBeInTheDocument();
     const save = calls.find((c: Call) => c.method === "POST" && c.path === "/models")!;
@@ -541,7 +541,7 @@ describe("SCR-06 model builder", () => {
 
     expect(await screen.findByText(/Eng, .*: Trained on May/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deploy v1" })).not.toBeInTheDocument();
-    const shadow = await screen.findByRole("table", { name: /on live data, without raising/ });
+    const shadow = await screen.findByRole("region", { name: /^Shadow operation/ });
     expect(shadow).toHaveTextContent("2.9 days (95 % of the cycles)");
     expect(shadow).toHaveTextContent("1 alert (2.3 a week): Deviation Index 1");
     expect(screen.getByText(/At least 7 days of scored cycles are recommended/)).toBeVisible();

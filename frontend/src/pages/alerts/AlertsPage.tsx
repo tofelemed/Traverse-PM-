@@ -1,14 +1,9 @@
+import * as Popover from "@radix-ui/react-popover";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import {
-  addObservation,
-  fetchAlert,
-  fetchAllAlerts,
-  fetchPriorityMatrix,
-  unshelveAlerts,
-} from "../../api/alerts";
+import { addObservation, fetchAlert, fetchAllAlerts, unshelveAlerts } from "../../api/alerts";
 import { errorMessages } from "../../api/client";
 import type { Alert, AlertDetail } from "../../api/types";
 import { formatDateTime, formatDuration } from "../../app/format";
@@ -22,13 +17,14 @@ import {
   HowTo,
   Icon,
   ICONS,
-  IdChip,
+  RecordLink,
   Kpis,
   PageHeader,
   Pill,
   Problems,
   Tabs,
 } from "../../components/ui";
+import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { urgencyText } from "../diagnostics/forecastModel";
 import { AckDialog, CaseDialog, ShelveDialog } from "./AlertDialogs";
 import {
@@ -41,7 +37,6 @@ import {
   loadSaved,
   modelText,
   ruleText,
-  persistenceText,
   readFilter,
   storeSaved,
   toApiFilter,
@@ -50,13 +45,12 @@ import {
 } from "./alertsModel";
 
 const STATE_OPTIONS = [
-  ["", "All open"],
-  ["Active-Unacknowledged", "Unacknowledged"],
-  ["Active-Acknowledged", "Acknowledged"],
-  ["RTN-Unacknowledged", "Returned"],
-  ["Shelved", "Shelved"],
-  ["Out of service", "Out of service"],
-] as const;
+  { value: "Active-Unacknowledged", label: "Unacknowledged" },
+  { value: "Active-Acknowledged", label: "Acknowledged" },
+  { value: "RTN-Unacknowledged", label: "Returned" },
+  { value: "Shelved", label: "Shelved" },
+  { value: "Out of service", label: "Out of service" },
+];
 
 type Quick = "all" | "unack" | "p1" | "shelved" | "case";
 
@@ -79,7 +73,7 @@ function urgencyCell(a: Alert): string {
     a.forecast_lower_h,
     a.forecast_upper_h,
     a.forecast_median_h,
-  ).replace(" · ", ", ");
+  );
 }
 
 /** A sensor alert that re-raised three or more times in a day is chattering (ISA-18.2). */
@@ -94,7 +88,6 @@ function chattering(a: Alert, all: readonly Alert[]): boolean {
 
 export function AlertsPage() {
   const scope = useScope();
-  const me = useMe();
   const may = useCan();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -107,8 +100,6 @@ export function AlertsPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [dialog, setDialog] = useState<"ack" | "shelve" | "case" | null>(null);
-  const [matrix, setMatrix] = useState(false);
-  const [saved, setSaved] = useState(() => loadSaved(me.data?.username ?? ""));
 
   const list = useQuery({
     queryKey: ["alerts", "list", filterQuery(filter)],
@@ -180,12 +171,10 @@ export function AlertsPage() {
     key: Quick,
     label: string,
     n: number,
-    icon: string,
     tone?: "warning" | "danger" | "neutral" | "info",
   ) => ({
     label,
     value: n,
-    icon,
     tone,
     pressed: quick === key,
     onClick: () => setParam("q", quick === key || key === "all" ? null : key),
@@ -211,7 +200,6 @@ export function AlertsPage() {
             <button
               className="iconbtn"
               type="button"
-              style={{ width: 32, height: 32 }}
               aria-expanded={isOpen}
               aria-label={`${isOpen ? "Hide" : "Show"} ${rest} related alerts`}
               onClick={() => {
@@ -226,15 +214,15 @@ export function AlertsPage() {
           )}
         </td>
         <td>
-          <Pill>{a.priority ?? "—"}</Pill>
+          <Badge>{a.priority ?? "—"}</Badge>
         </td>
         <td>
           <Pill tone={st.tone}>{stateText(a)}</Pill>
         </td>
         <td>
-          <IdChip to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</IdChip>
+          <RecordLink to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</RecordLink>
         </td>
-        <td className="mono">
+        <td>
           {ruleText(a)}
           {a.kind === "sensor" && chattering(a, inScope) && (
             <>
@@ -244,26 +232,20 @@ export function AlertsPage() {
           )}
         </td>
         <td className="r num">{a.di === null ? "—" : a.di.toFixed(1)}</td>
-        <td className="r num">{a.health === null ? "—" : Math.round(a.health)}</td>
-        <td className="num">{persistenceText(a)}</td>
         <td className="r num">{age(a.raised_at)}</td>
-        <td className="wn">
-          <span className="sec">{urgencyCell(a)}</span>
-        </td>
+        <td title={urgencyCell(a)}>{urgencyCell(a).split(",")[0]}</td>
         <td>
-          {a.case_id ? (
-            <Link className="idc" to={`/cases/${a.case_id}`}>
-              {a.case_number}
-            </Link>
-          ) : null}
+          {a.case_id ? <RecordLink to={`/cases/${a.case_id}`}>{a.case_number}</RecordLink> : null}
         </td>
         <td className="r">
           <button
-            className="btn btn-g btn-sm"
+            className="iconbtn"
             type="button"
+            aria-label={`Details of alert A-${a.id}`}
+            title="Details"
             onClick={() => setParam("alert", String(a.id))}
           >
-            Details
+            <Icon d="M9 6l6 6-6 6" size={16} />
           </button>
         </td>
       </tr>
@@ -274,64 +256,14 @@ export function AlertsPage() {
     <>
       <PageHeader
         title="Alerts"
-        sub={
-          watch
-            ? `${quickRows.length} warnings to keep an eye on. None needs a response or sends an e-mail.`
-            : `${quickRows.length} alerts. Unacknowledged first, then priority, then age.`
-        }
         actions={
-          <>
-            <HowTo title="How to read this view">
-              Shape and text carry the state; colour only supports them. Related sensor alerts sit
-              under the equipment&apos;s main alert. The equipment opens its analysis on the
-              alert&apos;s time window. Opening an alert does not acknowledge it. The watch list
-              holds warnings: they need no acknowledgement, close by themselves, and move to Alerts
-              when they pass the alert limit.
-            </HowTo>
-            {!watch && may("alert_actions") && (
-              <button
-                className="btn btn-s"
-                type="button"
-                disabled={!can.ack}
-                onClick={() => setDialog("ack")}
-              >
-                Acknowledge
-              </button>
-            )}
-            {may("alert_actions") && (
-              <>
-                <button
-                  className="btn btn-s"
-                  type="button"
-                  disabled={!can.shelve}
-                  onClick={() => setDialog("shelve")}
-                >
-                  Shelve
-                </button>
-                <button
-                  className="btn btn-s"
-                  type="button"
-                  disabled={!can.unshelve || unshelve.isPending}
-                  onClick={() => unshelve.mutate()}
-                >
-                  Unshelve
-                </button>
-              </>
-            )}
-            {may("manage_cases") && (
-              <button
-                className="btn btn-p"
-                type="button"
-                disabled={!oneAsset}
-                title={
-                  chosen.length && !oneAsset ? "A case covers alerts of one equipment" : undefined
-                }
-                onClick={() => setDialog("case")}
-              >
-                Create case
-              </button>
-            )}
-          </>
+          <HowTo title="How to read this view">
+            Shape and text carry the state; colour only supports them. Related sensor alerts sit
+            under the equipment&apos;s main alert. The equipment opens its analysis on the
+            alert&apos;s time window. Opening an alert does not acknowledge it. The watch list holds
+            warnings: they need no acknowledgement, close by themselves, and move to Alerts when
+            they pass the alert limit.
+          </HowTo>
         }
       />
       <Tabs
@@ -353,166 +285,158 @@ export function AlertsPage() {
       <Kpis
         label="Alert filters"
         items={[
-          chip("all", watch ? "Open warnings" : "Open alerts", open.length, ICONS.alert),
+          chip("all", watch ? "Open warnings" : "Open alerts", open.length),
           ...(watch
             ? []
-            : [
-                chip(
-                  "unack",
-                  "Unacknowledged",
-                  open.filter(needsAck).length,
-                  ICONS.bell,
-                  "warning",
-                ),
-              ]),
-          chip(
-            "p1",
-            "Priority 1",
-            open.filter((a) => a.priority === "P1").length,
-            "M5 21V4h12l-2 4 2 4H5",
-            "danger",
-          ),
-          chip(
-            "shelved",
-            "Shelved",
-            open.filter((a) => a.state === "Shelved").length,
-            ICONS.shelve,
-            "neutral",
-          ),
-          chip(
-            "case",
-            "Linked to a case",
-            open.filter((a) => !!a.case_id).length,
-            ICONS.folder,
-            "info",
-          ),
+            : [chip("unack", "Unacknowledged", open.filter(needsAck).length, "warning")]),
+          chip("p1", "Priority 1", open.filter((a) => a.priority === "P1").length, "danger"),
+          chip("shelved", "Shelved", open.filter((a) => a.state === "Shelved").length, "neutral"),
+          chip("case", "With a case", open.filter((a) => !!a.case_id).length, "info"),
         ]}
       />
       <div className={`alw${detailId ? " det" : ""}`}>
         <section className="pnl" aria-label="Alert queue">
-          <div className="filters" style={{ marginBottom: 8 }}>
-            <Select
-              id="f2"
-              label="State"
-              width={160}
-              value={filter.states[0] ?? ""}
-              options={STATE_OPTIONS}
-              onChange={(v) => setFilter({ states: v ? [v] : [] })}
-            />
-            <Select
-              id="f3"
-              label="Priority"
-              width={110}
-              value={filter.priorities[0] ?? ""}
-              options={[["", "All"], ...PRIORITIES.map((p) => [p, p] as const)]}
-              onChange={(v) => setFilter({ priorities: v ? [v] : [] })}
-            />
-            <Select
-              id="f5"
-              label="Rule"
-              width={150}
-              value={filter.kind ?? ""}
-              options={[
-                ["", "All rules"],
-                ["di", "Deviation"],
-                ["sensor", "Sensor |z|"],
-              ]}
-              onChange={(v) => setFilter({ kind: (v || null) as ListFilter["kind"] })}
-            />
-            <Select
-              id="f6"
-              label="Urgency"
-              width={130}
-              value={filter.urgencies[0] ?? ""}
-              options={[["", "All"], ...URGENCIES.map((u) => [u, u] as const)]}
-              onChange={(v) => setFilter({ urgencies: v ? [v] : [] })}
-            />
-            <Select
-              id="f7"
-              label="Case"
-              width={130}
-              value={filter.hasCase ?? ""}
-              options={[
-                ["", "All"],
-                ["yes", "With case"],
-                ["no", "No case"],
-              ]}
-              onChange={(v) => setFilter({ hasCase: (v || null) as ListFilter["hasCase"] })}
-            />
-          </div>
-          <div className="filters" style={{ marginBottom: 12, justifyContent: "space-between" }}>
-            <div className="filters" style={{ alignItems: "center" }}>
-              <Select
-                id="f8"
+          {chosen.length > 0 ? (
+            <div className="fbar batch" role="group" aria-label="Actions for the selected alerts">
+              <b className="num">{chosen.length} selected</b>
+              {!watch && may("alert_actions") && (
+                <button
+                  className="btn btn-s"
+                  type="button"
+                  disabled={!can.ack}
+                  onClick={() => setDialog("ack")}
+                >
+                  Acknowledge
+                </button>
+              )}
+              {may("alert_actions") && (
+                <>
+                  <button
+                    className="btn btn-s"
+                    type="button"
+                    disabled={!can.shelve}
+                    onClick={() => setDialog("shelve")}
+                  >
+                    Shelve
+                  </button>
+                  <button
+                    className="btn btn-s"
+                    type="button"
+                    disabled={!can.unshelve || unshelve.isPending}
+                    onClick={() => unshelve.mutate()}
+                  >
+                    Unshelve
+                  </button>
+                </>
+              )}
+              {may("manage_cases") && (
+                <button
+                  className="btn btn-p"
+                  type="button"
+                  disabled={!oneAsset}
+                  title={
+                    chosen.length && !oneAsset ? "A case covers alerts of one equipment" : undefined
+                  }
+                  onClick={() => setDialog("case")}
+                >
+                  Create case
+                </button>
+              )}
+              <button className="btn btn-g" type="button" onClick={() => setSelected(new Set())}>
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <FilterBar
+              onClear={
+                (filter.states.length > 0 ||
+                  filter.priorities.length > 0 ||
+                  filter.urgencies.length > 0 ||
+                  filter.kind ||
+                  filter.hasCase) &&
+                (() =>
+                  setFilter({
+                    states: [],
+                    priorities: [],
+                    urgencies: [],
+                    kind: null,
+                    hasCase: null,
+                  }))
+              }
+              end={
+                <>
+                  <Count shown={quickRows.length} what={watch ? "warnings" : "alerts"} />
+                  <ViewMenu
+                    filter={filter}
+                    grouped={grouped}
+                    onClosed={(v) => setFilter({ closed: v })}
+                    onGrouped={(v) => setParam("group", v ? null : "off")}
+                    onOpen={(query) => setParams(new URLSearchParams(query), { replace: true })}
+                  />
+                </>
+              }
+            >
+              <FilterSelect
+                label="State"
+                all="All open"
+                value={filter.states[0] ?? ""}
+                options={STATE_OPTIONS}
+                onChange={(v) => setFilter({ states: v ? [v] : [] })}
+              />
+              <FilterSelect
+                label="Priority"
+                value={filter.priorities[0] ?? ""}
+                options={PRIORITIES}
+                onChange={(v) => setFilter({ priorities: v ? [v] : [] })}
+              />
+              <FilterSelect
+                label="Rule"
+                value={filter.kind ?? ""}
+                options={[
+                  { value: "di", label: "Deviation" },
+                  { value: "sensor", label: "Sensor |z|" },
+                ]}
+                onChange={(v) => setFilter({ kind: (v || null) as ListFilter["kind"] })}
+              />
+              <FilterSelect
+                label="Urgency"
+                value={filter.urgencies[0] ?? ""}
+                options={URGENCIES}
+                onChange={(v) => setFilter({ urgencies: v ? [v] : [] })}
+              />
+              <FilterSelect
+                label="Case"
+                value={filter.hasCase ?? ""}
+                options={[
+                  { value: "yes", label: "With case" },
+                  { value: "no", label: "No case" },
+                ]}
+                onChange={(v) => setFilter({ hasCase: (v || null) as ListFilter["hasCase"] })}
+              />
+              <FilterSelect
                 label="Sort"
-                width={200}
+                all={null}
                 value={filter.sort}
-                options={SORTS}
+                options={SORTS.map(([value, label]) => ({ value, label }))}
                 onChange={(v) => setFilter({ sort: v as ListFilter["sort"] })}
               />
-              <Select
-                id="f9"
-                label="Saved filters"
-                width={200}
-                value=""
-                options={[
-                  ["", saved.length ? "Choose…" : "None"],
-                  ...saved.map((s) => [s.query, s.name] as const),
-                ]}
-                onChange={(v) => v && setParams(new URLSearchParams(v), { replace: true })}
-              />
-              <label className="chk" style={{ marginTop: 18 }}>
-                <input
-                  type="checkbox"
-                  checked={filter.closed}
-                  onChange={(e) => setFilter({ closed: e.target.checked })}
-                />
-                Include closed
-              </label>
-              <label className="chk" style={{ marginTop: 18 }}>
-                <input
-                  type="checkbox"
-                  checked={grouped}
-                  onChange={(e) => setParam("group", e.target.checked ? null : "off")}
-                />
-                Group by equipment
-              </label>
-            </div>
-            <button
-              className="btn btn-g"
-              type="button"
-              style={{ marginTop: 18 }}
-              onClick={() => {
-                const name = window.prompt("Name this filter");
-                if (!name || !me.data) return;
-                const next = [
-                  ...saved.filter((s) => s.name !== name),
-                  { name, query: filterQuery(filter) },
-                ];
-                storeSaved(me.data.username, next);
-                setSaved(next);
-              }}
-            >
-              Save filter
-            </button>
-          </div>
+            </FilterBar>
+          )}
           <div className="tw">
-            <table className="tb dense">
+            <table className="tb">
               <thead>
                 <tr>
-                  <th style={{ width: 40 }}>
+                  <th style={{ width: 32 }}>
                     <span className="sr">Select</span>
                   </th>
-                  <th style={{ width: 40 }}>
+                  <th style={{ width: 32 }}>
                     <span className="sr">Expand</span>
                   </th>
                   <th>Priority</th>
                   <th>State</th>
                   <th>Equipment</th>
-                  <th>Model · rule</th>
+                  <th>Rule</th>
                   <th className="r">DI %</th>
-                  <th className="r">Health</th>
-                  <th>Persistence</th>
                   <th className="r">Age</th>
                   <th>Urgency</th>
                   <th>Case</th>
@@ -537,16 +461,6 @@ export function AlertsPage() {
               <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
             )}
           </div>
-          <button
-            className="btn btn-g"
-            type="button"
-            aria-expanded={matrix}
-            onClick={() => setMatrix(!matrix)}
-            style={{ alignSelf: "flex-start", marginTop: 12 }}
-          >
-            {matrix ? "Hide priority matrix" : "Show priority matrix (criticality × severity)"}
-          </button>
-          {matrix && <PriorityMatrix />}
         </section>
         {detailId && (
           <AlertInspector
@@ -600,74 +514,70 @@ export function AlertsPage() {
   );
 }
 
-function Select({
-  id,
-  label,
-  width,
-  value,
-  options,
-  onChange,
+/** How the list is shown, and the filters this user saved. */
+function ViewMenu({
+  filter,
+  grouped,
+  onClosed,
+  onGrouped,
+  onOpen,
 }: {
-  id: string;
-  label: string;
-  width: number;
-  value: string;
-  options: readonly (readonly [string, string])[];
-  onChange: (value: string) => void;
+  filter: ListFilter;
+  grouped: boolean;
+  onClosed: (value: boolean) => void;
+  onGrouped: (value: boolean) => void;
+  onOpen: (query: string) => void;
 }) {
+  const user = useMe().data?.username ?? "";
+  const [saved, setSaved] = useState(() => loadSaved(user));
+  const [name, setName] = useState("");
   return (
-    <div className="fld">
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        className="sl"
-        style={{ width }}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-function PriorityMatrix() {
-  const cells = useQuery({
-    queryKey: ["alerts", "matrix"],
-    queryFn: ({ signal }) => fetchPriorityMatrix(signal),
-  });
-  const label: Record<string, string> = { A: "A, critical", B: "B, important", C: "C, other" };
-  const p = (c: string, s: string) =>
-    cells.data?.find((x) => x.criticality === c && x.severity === s)?.priority ?? "—";
-  return (
-    <div className="tw" style={{ maxWidth: 520 }}>
-      <table className="tb">
-        <thead>
-          <tr>
-            <th>Criticality</th>
-            <th>Alert</th>
-            <th>Warning</th>
-          </tr>
-        </thead>
-        <tbody>
-          {["A", "B", "C"].map((c) => (
-            <tr key={c}>
-              <td>{label[c]}</td>
-              <td>
-                <Pill>{p(c, "Alert")}</Pill>
-              </td>
-              <td>
-                <Pill>{p(c, "Warning")}</Pill>
-              </td>
-            </tr>
+    <Popover.Root>
+      <Popover.Trigger className="btn btn-s">
+        View
+        <Icon d="M6 9l6 6 6-6" size={16} />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="tt" aria-label="View" align="end" sideOffset={4}>
+          <FilterCheck label="Group by equipment" checked={grouped} onChange={onGrouped} />
+          <FilterCheck label="Include closed" checked={filter.closed} onChange={onClosed} />
+          {saved.length > 0 && <b>Saved filters</b>}
+          {saved.map((f) => (
+            <Popover.Close key={f.name} asChild>
+              <button className="btn btn-g" type="button" onClick={() => onOpen(f.query)}>
+                {f.name}
+              </button>
+            </Popover.Close>
           ))}
-        </tbody>
-      </table>
-    </div>
+          <form
+            style={{ display: "flex", gap: 6 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!name.trim()) return;
+              const next = [
+                ...saved.filter((f) => f.name !== name.trim()),
+                { name: name.trim(), query: filterQuery(filter) },
+              ];
+              storeSaved(user, next);
+              setSaved(next);
+              setName("");
+            }}
+          >
+            <input
+              className="in grow"
+              style={{ minWidth: 0 }}
+              aria-label="Name for these filters"
+              placeholder="Name for these filters"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button className="btn btn-s" type="submit" disabled={!name.trim()}>
+              Save
+            </button>
+          </form>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -792,7 +702,7 @@ export function AlertInspector({
               <Link to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_path}</Link>
             </dd>
             <dt>Model and rule</dt>
-            <dd className="mono">{modelText(a)}</dd>
+            <dd>{modelText(a)}</dd>
             <dt>Priority</dt>
             <dd>
               {a.priority ?? "—"}, {a.severity}

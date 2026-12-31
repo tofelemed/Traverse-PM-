@@ -5,7 +5,7 @@ import { savePlantTimeZone } from "../../api/admin";
 import { errorMessages } from "../../api/client";
 import { formatDateTime } from "../../app/format";
 import { PLANT_ZONE_KEY, useMe, usePlantTimeZone } from "../../app/session";
-import { setDisplayTimeZone, timeZoneLabel } from "../../app/timeRange";
+import { setDisplayTimeZone } from "../../app/timeRange";
 import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
 import { isAdministrator } from "../admin/adminModel";
 
@@ -49,11 +49,9 @@ function ZoneForm({ current, canEdit }: { current: string; canEdit: boolean }) {
           ))}
         </select>
       </div>
-      <p className="sec s13">
-        Every time on screen is shown in this zone, and times you type are read in it; quiet hours
-        and the daily digest follow it too. Times are stored in UTC, so changing the zone changes
-        only how they are shown. Now: {formatDateTime(now, zone)} ({zone}); shown at present in{" "}
-        {timeZoneLabel(now)}.
+      <p className="meta" style={{ margin: "8px 0 0" }}>
+        Now {formatDateTime(now, zone)}. Times are stored in UTC, so a change alters only how they
+        are shown.
       </p>
       {canEdit ? (
         <button
@@ -81,7 +79,6 @@ export function PlantPage() {
     <>
       <PageHeader
         title="Plant settings"
-        sub="Settings that apply to everyone at this plant"
         actions={
           <HowTo title="Plant settings">
             The administrator chooses the plant time zone. Each person sees the same times, whatever

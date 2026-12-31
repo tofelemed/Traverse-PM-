@@ -63,11 +63,6 @@ export function StandardContentPage() {
     <>
       <PageHeader
         title="Standard content"
-        sub={
-          content.data
-            ? `Failure modes and model templates of release ${content.data.release}, against this installation's`
-            : undefined
-        }
         actions={
           <HowTo title="How standard content works">
             Each release brings failure modes and model templates. An upgrade does not change your
@@ -77,11 +72,11 @@ export function StandardContentPage() {
         }
       />
       <Panel
-        title={`To decide (${waiting.length})`}
+        title={`To decide${content.data ? `, release ${content.data.release}` : ""} (${waiting.length})`}
         actions={
           untouched.length > 1 && (
             <button
-              className="btn btn-p btn-sm"
+              className="btn btn-p"
               type="button"
               disabled={decide.isPending}
               onClick={() => decide.mutate({ decision: "take_over", items: untouched })}
@@ -103,7 +98,7 @@ export function StandardContentPage() {
             actions={(i) => (
               <>
                 <button
-                  className="btn btn-s btn-sm"
+                  className="btn btn-s"
                   type="button"
                   aria-label={`Take over ${i.name}, ${i.asset_type}`}
                   disabled={decide.isPending}
@@ -116,7 +111,7 @@ export function StandardContentPage() {
                   Take over
                 </button>
                 <button
-                  className="btn btn-s btn-sm"
+                  className="btn btn-s"
                   type="button"
                   aria-label={`${i.state === "new" ? "Leave out" : "Keep our version of"} ${i.name}, ${i.asset_type}`}
                   disabled={decide.isPending}
@@ -136,7 +131,7 @@ export function StandardContentPage() {
             actions={(i) =>
               i.state === "own" && (
                 <button
-                  className="btn btn-s btn-sm"
+                  className="btn btn-s"
                   type="button"
                   aria-label={`Take over ${i.name}, ${i.asset_type}`}
                   disabled={decide.isPending}
@@ -210,7 +205,7 @@ function ContentTable({
             <th>Name</th>
             <th>Equipment type</th>
             <th>State</th>
-            <th className="r">Decision</th>
+            <th aria-label="Decision" />
           </tr>
         </thead>
         <tbody>
@@ -220,8 +215,9 @@ function ContentTable({
               <td>{i.name}</td>
               <td>{typeName(i.asset_type)}</td>
               <td style={{ whiteSpace: "normal" }}>
-                <Pill tone={STATE[i.state].tone}>{STATE[i.state].label}</Pill>
-                {STATE[i.state].text && <div className="meta">{STATE[i.state].text}</div>}
+                <Pill tone={STATE[i.state].tone} title={STATE[i.state].text || undefined}>
+                  {STATE[i.state].label}
+                </Pill>
                 {i.state !== "own" && <Changes item={i} />}
               </td>
               <td className="r">

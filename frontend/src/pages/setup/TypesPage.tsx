@@ -1,3 +1,4 @@
+import { sentence } from "../../app/sentence";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -6,13 +7,15 @@ import { setTypeRetired } from "../../api/registry";
 import { type ModelTemplate, deleteTemplate } from "../../api/templates";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Badge, HowTo, Loading, PageHeader, Panel } from "../../components/ui";
+import { HowTo, Loading, PageHeader, Panel } from "../../components/ui";
 import { isModelEngineer } from "../admin/adminModel";
 import { canEditRegistry } from "../registry/registryModel";
 import { ExportPackButton, ImportPackDialog } from "./Packs";
 import { TemplateEditor } from "./TemplateEditor";
 import { roleKind, useEquipmentSetup } from "./setupModel";
 import { algorithmName } from "../models/algorithmName";
+import { RowMenu } from "../../components/RowMenu";
+import { FilterSelect } from "../../components/filters";
 
 /**
  * The equipment library (data governance G14): the types PMP ships with and the sensor roles
@@ -52,7 +55,6 @@ export function TypesPage() {
     <>
       <PageHeader
         title="Equipment types"
-        sub="The equipment library: each type and the sensor roles its equipment can have. Choose a type when adding equipment."
         actions={
           <>
             <HowTo title="Types and roles">
@@ -71,195 +73,160 @@ export function TypesPage() {
           </>
         }
       />
-      <div className="side3">
-        <Panel title="Types" actions={<Badge>{all.length}</Badge>}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            {all.map((t) => {
-              const on = t.code === type?.code;
-              return (
-                <button
-                  key={t.code}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => pick(t.code)}
-                  style={{
-                    padding: "8px 12px",
-                    border: 0,
-                    borderLeft: `3px solid ${on ? "var(--traverse-action-primary)" : "transparent"}`,
-                    borderRadius: 6,
-                    background: on ? "var(--traverse-surface-selected)" : "transparent",
-                    font: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer",
-                    color: "var(--traverse-text-primary)",
-                  }}
-                >
-                  {t.name} {t.iso_class && <Badge>{t.iso_class}</Badge>}
-                  {t.retired && <Badge tone="neutral">Retired</Badge>}
-                  <br />
-                  <span className="meta">
-                    {t.roles.length} roles · {equipmentOf(t.code).length} equipment
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </Panel>
-        {type && (
-          <div className="col">
-            <Panel
-              title={`${type.name}: roles`}
-              actions={
-                <>
-                  {editable && (
-                    <button
-                      className="btn btn-s btn-sm"
-                      type="button"
-                      onClick={() => setTypeAction(type.retired ? "restore" : "retire")}
-                    >
-                      {type.retired ? "Restore" : "Retire"}
-                    </button>
-                  )}
-                  <ExportPackButton type={type.code} />
-                </>
-              }
-            >
+      {type && (
+        <>
+          <Panel
+            title={
+              <FilterSelect
+                label="Type"
+                wide
+                all={null}
+                value={type.code}
+                options={all.map((t) => ({
+                  value: t.code,
+                  label: `${t.name}${t.retired ? " (retired)" : ""}`,
+                }))}
+                onChange={pick}
+              />
+            }
+            actions={
+              <>
+                <span className="count">
+                  {type.iso_class && `ISO 14224 ${type.iso_class}, `}
+                  {type.roles.length} roles, {mine.length} equipment
+                </span>
+                {editable && (
+                  <button
+                    className="btn btn-s"
+                    type="button"
+                    onClick={() => setTypeAction(type.retired ? "restore" : "retire")}
+                  >
+                    {type.retired ? "Restore" : "Retire"}
+                  </button>
+                )}
+                <ExportPackButton type={type.code} />
+              </>
+            }
+          >
+            <div className="tw">
+              <table className="tb">
+                <thead>
+                  <tr>
+                    <th>Role</th>
+                    <th>Unit</th>
+                    <th>Measures</th>
+                    <th>Kind</th>
+                    <th>Required</th>
+                    <th className="num">Mapped</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {type.roles.map((r) => (
+                    <tr key={r.code}>
+                      <td title={r.code}>{r.name}</td>
+                      <td className="sec">{r.unit}</td>
+                      <td className="sec wn">{sentence(r.quantity)}</td>
+                      <td>{roleKind(r.code)}</td>
+                      <td>{required.has(r.code) ? "Yes" : ""}</td>
+                      <td className="num" style={{ textAlign: "right" }}>
+                        {mapped(r.code)} of {mine.length}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {type.retired && (
+              <p className="sec s13">
+                Retired: its equipment, roles, failure modes and templates are kept, but no new
+                equipment can be given this type.
+              </p>
+            )}
+            {type.roles.length === 0 && (
+              <p className="sec s13">The library gives this type no sensor roles.</p>
+            )}
+          </Panel>
+          <Panel
+            title={`Model templates for ${type.name}`}
+            actions={
+              <>
+                {engineer && (
+                  <button
+                    className="btn btn-s"
+                    type="button"
+                    disabled={type.roles.length === 0}
+                    onClick={() => setEditing("new")}
+                  >
+                    New template
+                  </button>
+                )}
+                {typeTemplates.length > 0 && (
+                  <Link className="btn btn-s" to="/models?apply=template">
+                    Apply a template
+                  </Link>
+                )}
+              </>
+            }
+          >
+            {typeTemplates.length === 0 ? (
+              <p className="sec s13">
+                No template for this type yet. A template builds the same model for every piece of
+                equipment of the type; start one here, or with Save as template on a model version
+                that works well.
+              </p>
+            ) : (
               <div className="tw">
                 <table className="tb">
                   <thead>
                     <tr>
-                      <th>Role</th>
-                      <th>Description</th>
-                      <th>Unit</th>
-                      <th>Measures</th>
-                      <th>Kind</th>
-                      <th>Required</th>
-                      <th style={{ textAlign: "right" }}>Mapped</th>
+                      <th>Template</th>
+                      <th>Algorithm</th>
+                      <th>Roles used</th>
+                      <th>Operating mode</th>
+                      <th className="num">Models made</th>
+                      {engineer && <th aria-label="Actions" />}
                     </tr>
                   </thead>
                   <tbody>
-                    {type.roles.map((r) => (
-                      <tr key={r.code}>
-                        <td className="mono">{r.code}</td>
-                        <td className="wn">{r.name}</td>
-                        <td className="sec">{r.unit}</td>
-                        <td className="sec wn">{r.quantity.replace(/_/g, " ")}</td>
-                        <td>
-                          <Badge>{roleKind(r.code)}</Badge>
-                        </td>
-                        <td>{required.has(r.code) ? "Yes" : "No"}</td>
-                        <td className="num" style={{ textAlign: "right" }}>
-                          {mapped(r.code)} of {mine.length}
-                        </td>
-                      </tr>
-                    ))}
+                    {typeTemplates.map((t) => {
+                      const def = t.definition as { algorithm?: string; mode_filters?: string[] };
+                      const used = t.required_roles.length + t.optional_roles.length;
+                      return (
+                        <tr key={t.id}>
+                          <td style={{ whiteSpace: "normal" }}>
+                            <b title={t.description || undefined}>{t.name}</b>
+                          </td>
+                          <td>{def.algorithm ? algorithmName(def.algorithm) : "Default"}</td>
+                          <td>
+                            {used === type.roles.length
+                              ? `All ${used} roles`
+                              : `${used} of ${type.roles.length} roles`}
+                          </td>
+                          <td className="wn">{(def.mode_filters ?? []).join("; ") || "Always"}</td>
+                          <td className="num" style={{ textAlign: "right" }}>
+                            {modelsFrom(t)}
+                          </td>
+                          {engineer && (
+                            <td className="r">
+                              <RowMenu
+                                of={t.name}
+                                actions={[
+                                  { label: "Edit", onSelect: () => setEditing(t) },
+                                  { label: "Remove", danger: true, onSelect: () => setRemoving(t) },
+                                ]}
+                              />
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-              {type.retired && (
-                <p className="sec s13">
-                  Retired: its equipment, roles, failure modes and templates are kept, but no new
-                  equipment can be given this type.
-                </p>
-              )}
-              {type.roles.length === 0 && (
-                <p className="sec s13">The library gives this type no sensor roles.</p>
-              )}
-            </Panel>
-            <Panel
-              title={`Model templates for ${type.name}`}
-              actions={
-                <>
-                  {engineer && (
-                    <button
-                      className="btn btn-s btn-sm"
-                      type="button"
-                      disabled={type.roles.length === 0}
-                      onClick={() => setEditing("new")}
-                    >
-                      New template
-                    </button>
-                  )}
-                  {typeTemplates.length > 0 && (
-                    <Link className="btn btn-s btn-sm" to="/models?apply=template">
-                      Apply a template
-                    </Link>
-                  )}
-                </>
-              }
-            >
-              {typeTemplates.length === 0 ? (
-                <p className="sec s13">
-                  No template for this type yet. A template builds the same model for every piece of
-                  equipment of the type; start one here, or with Save as template on a model version
-                  that works well.
-                </p>
-              ) : (
-                <div className="tw">
-                  <table className="tb">
-                    <thead>
-                      <tr>
-                        <th>Template</th>
-                        <th>Algorithm</th>
-                        <th>Roles used</th>
-                        <th>Operating mode</th>
-                        <th style={{ textAlign: "right" }}>Models made</th>
-                        {engineer && <th aria-label="Actions" />}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {typeTemplates.map((t) => {
-                        const def = t.definition as { algorithm?: string; mode_filters?: string[] };
-                        const used = t.required_roles.length + t.optional_roles.length;
-                        return (
-                          <tr key={t.id}>
-                            <td style={{ whiteSpace: "normal" }}>
-                              <b>{t.name}</b>
-                              {t.description && <div className="meta">{t.description}</div>}
-                            </td>
-                            <td className="mono">
-                              {def.algorithm ? algorithmName(def.algorithm) : "Default"}
-                            </td>
-                            <td>
-                              {used === type.roles.length
-                                ? `All ${used} roles`
-                                : `${used} of ${type.roles.length} roles`}
-                            </td>
-                            <td className="mono sec" style={{ whiteSpace: "normal" }}>
-                              {(def.mode_filters ?? []).join("; ") || "none"}
-                            </td>
-                            <td className="num" style={{ textAlign: "right" }}>
-                              {modelsFrom(t)}
-                            </td>
-                            {engineer && (
-                              <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                                <button
-                                  className="btn btn-s btn-sm"
-                                  type="button"
-                                  onClick={() => setEditing(t)}
-                                >
-                                  Edit
-                                </button>{" "}
-                                <button
-                                  className="btn btn-s btn-sm"
-                                  type="button"
-                                  onClick={() => setRemoving(t)}
-                                >
-                                  Remove
-                                </button>
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Panel>
-          </div>
-        )}
-      </div>
+            )}
+          </Panel>
+        </>
+      )}
       {typeAction && type && (
         <ConfirmDialog
           open

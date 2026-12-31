@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 
 import type { Permission } from "../../api/auth";
 import { fetchRules } from "../../api/admin";
@@ -8,18 +8,7 @@ import { fetchLibrary } from "../../api/diagnostics";
 import { fetchIngestionHealth } from "../../api/ingestion";
 import { useCan } from "../../app/permissions";
 import { flatten } from "../../app/scope";
-import {
-  Badge,
-  HowTo,
-  ICONS,
-  Icon,
-  KeyValues,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  type ToneName,
-} from "../../components/ui";
+import { HowTo, Loading, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
 import { useEquipmentSetup, useUnmapped } from "./setupModel";
 import { formatDate } from "../../app/format";
 
@@ -32,7 +21,7 @@ interface Card {
   done: boolean;
   /** Still being worked out: neither complete nor needing attention yet. */
   pending?: boolean;
-  icon: string;
+  to: string;
 }
 
 interface Attention {
@@ -50,7 +39,6 @@ function fmtDate(iso: string): string {
 export function SetupOverviewPage() {
   const may = useCan();
   const seesSources = may("registry");
-  const [params, setParams] = useSearchParams();
   const { rows, loading, tags, coverage, coverageKnown, scope } = useEquipmentSetup();
   const unmapped = useUnmapped();
   const library = useQuery({
@@ -83,61 +71,54 @@ export function SetupOverviewPage() {
   const cards: Card[] = [
     {
       key: "hierarchy",
+      to: "/setup/plant",
       title: "1. Plant hierarchy",
       value: `${sites} site${sites === 1 ? "" : "s"}, ${units} unit${units === 1 ? "" : "s"}`,
       done: units > 0,
-      icon: ICONS.hierarchy,
     },
     {
       key: "equipment",
+      to: "/setup/plant?view=list",
       title: "2. Equipment",
       value: `${rows.length} equipment`,
       done: rows.length > 0 && rows.every((r) => r.type),
-      icon: ICONS.equipment,
     },
     {
       key: "tags",
+      to: "/setup/tags",
       title: "3. Tags",
       value: `${allTags.length} registered`,
       done: allTags.length > 0 && unmappedCount === 0,
-      icon: ICONS.tag,
     },
     {
       key: "mapping",
+      to: "/setup/tags",
       title: "4. Tag mapping",
       value: `${rolesMapped} of ${rolesTotal}`,
       done: rows.every((r) => r.missingRequired.length === 0),
-      icon: ICONS.map,
     },
     {
       key: "history",
+      to: "/setup/history",
       title: "5. Historical data",
       value: !coverageKnown ? "Checking…" : longest ? `${longest} days` : "None yet",
       done: coverageKnown && rows.length > 0 && withHistory === rows.length,
       pending: !coverageKnown,
-      icon: ICONS.database,
     },
     {
       key: "models",
+      to: "/models",
       title: "6. Models",
       value: `${deployed} deployed`,
       done: rows.length > 0 && rows.every((r) => r.readiness === "ready"),
-      icon: ICONS.trend,
     },
   ];
-  const firstOpen = cards.find((c) => !c.done && !c.pending)?.key ?? "models";
-  const selected = (params.get("step") as StepKey | null) ?? firstOpen;
-  const pick = (key: StepKey) => {
-    params.set("step", key);
-    setParams(params, { replace: true });
-  };
-
   const attention: Attention[] = [
     ...(unmapped.data ?? []).slice(0, 3).map((u) => ({
       kind: "Tags",
       text: (
         <>
-          <span className="mono">{u.source_name}</span> is arriving but not registered
+          <b>{u.source_name}</b> is arriving but not registered
         </>
       ),
       action: "Register",
@@ -187,147 +168,38 @@ export function SetupOverviewPage() {
     (a, c) => (a === null || c.last_ts > a ? c.last_ts : a),
     null,
   );
-  const samples = cov.reduce((a, c) => a + c.samples, 0);
 
-  const detail: Record<StepKey, { body: ReactNode; actions: ReactNode }> = {
-    hierarchy: {
-      body: (
-        <KeyValues
-          rows={[
-            ["Sites", sites],
-            ["Units", units],
-            ["Equipment", rows.length],
-          ]}
-        />
-      ),
-      actions: (
-        <Link className="btn btn-p" to="/setup/plant">
-          Open the plant tree
-        </Link>
-      ),
-    },
-    equipment: {
-      body: (
-        <KeyValues
-          rows={[
-            ["Equipment", rows.length],
-            ["Without a type", rows.filter((r) => !r.type).length],
-            ["Ready and scoring", rows.filter((r) => r.readiness === "ready").length],
-          ]}
-        />
-      ),
-      actions: (
-        <>
-          <Link className="btn btn-s" to="/setup/plant?view=list">
-            Equipment list
-          </Link>
-          {may("registry") && (
-            <Link className="btn btn-p" to="/setup/equipment/new">
-              Add equipment
-            </Link>
-          )}
-        </>
-      ),
-    },
-    tags: {
-      body: (
-        <KeyValues
-          rows={[
-            ["Registered", allTags.length],
-            ["Arriving but not registered", unmappedCount],
-          ]}
-        />
-      ),
-      actions: (
-        <Link className="btn btn-p" to="/setup/tags">
-          Tags and mapping
-        </Link>
-      ),
-    },
-    mapping: {
-      body: (
-        <KeyValues
-          rows={[
-            ["Roles with a tag", `${rolesMapped} of ${rolesTotal}`],
-            [
-              "Equipment missing a required role",
-              rows.filter((r) => r.missingRequired.length).length,
-            ],
-          ]}
-        />
-      ),
-      actions: (
-        <Link className="btn btn-p" to="/setup/tags">
-          Map tags
-        </Link>
-      ),
-    },
-    history: {
-      body: (
-        <KeyValues
-          rows={
-            !coverageKnown
-              ? [["Stored data", coverage.isError ? "Could not be read" : "Checking…"]]
-              : [
-                  [
-                    "Span",
-                    firstTs && lastTs
-                      ? `${fmtDate(firstTs)} to ${fmtDate(lastTs)}`
-                      : "No data stored",
-                  ],
-                  ["Tags covered", `${cov.length} of ${allTags.length}`],
-                  [
-                    "Samples",
-                    samples >= 1e6
-                      ? `${(samples / 1e6).toFixed(1)} million`
-                      : samples.toLocaleString(),
-                  ],
-                  ["Equipment with history", `${withHistory} of ${rows.length}`],
-                ]
-          }
-        />
-      ),
-      actions: may("registry") && (
-        <>
-          <Link className="btn btn-s" to="/setup/history">
-            Past uploads
-          </Link>
-          <Link className="btn btn-p" to="/setup/history?upload=1">
-            Upload history
-          </Link>
-        </>
-      ),
-    },
-    models: {
-      body: (
-        <KeyValues
-          rows={[
-            ["Deployed", deployed],
-            ["Waiting for review", rows.filter((r) => r.readiness === "review").length],
-            ["Cannot score", rows.filter((r) => r.readiness === "cannot").length],
-            ["No model yet", rows.filter((r) => r.readiness === "no-model").length],
-          ]}
-        />
-      ),
-      actions: (
-        <Link className="btn btn-p" to="/models">
-          Open models
-        </Link>
-      ),
-    },
+  const days = firstTs && lastTs ? `${fmtDate(firstTs)} to ${fmtDate(lastTs)}, ` : "";
+  const more: Record<StepKey, string> = {
+    hierarchy: "",
+    equipment: plural(rows.filter((r) => !r.type).length, "without a type"),
+    tags: plural(unmappedCount, "arriving but not registered"),
+    mapping: plural(
+      rows.filter((r) => r.missingRequired.length).length,
+      "equipment missing a required role",
+    ),
+    history: coverageKnown
+      ? `${days}${withHistory} of ${rows.length} equipment, ${cov.length} of ${allTags.length} tags`
+      : coverage.isError
+        ? "The stored data could not be read"
+        : "",
+    models: [
+      plural(rows.filter((r) => r.readiness === "review").length, "waiting for review"),
+      plural(rows.filter((r) => r.readiness === "cannot").length, "cannot score"),
+      plural(rows.filter((r) => r.readiness === "no-model").length, "equipment without a model"),
+    ]
+      .filter(Boolean)
+      .join(", "),
   };
-  const current = cards.find((c) => c.key === selected) ?? cards[0]!;
   const sources = ingestion.data?.sources ?? [];
   const connected = sources.length > 0 && sources.some((s) => !s.stale);
   const overrides = Object.keys(rules.data?.overrides ?? {}).length;
   const modes = library.data ?? [];
-  const modeTypes = new Set(modes.map((m) => m.asset_type)).size;
 
   return (
     <>
       <PageHeader
         title="Setup checklist"
-        sub="Set up in order. Each step builds on the one before it."
         actions={
           <HowTo title="How setup works" label="How setup works">
             Build the plant tree, register each piece of equipment, map its tags to roles, upload
@@ -336,128 +208,102 @@ export function SetupOverviewPage() {
           </HowTo>
         }
       />
-      <section
-        className="kpis"
-        style={{ gridTemplateColumns: "repeat(6, minmax(0, 1fr))" }}
-        aria-label="Setup steps"
-      >
-        {cards.map((c) => {
-          const tone: ToneName = c.done ? "success" : "warning";
-          return (
-            <button
-              key={c.key}
-              type="button"
-              className={`kpi k-${tone}`}
-              aria-pressed={c.key === current.key}
-              onClick={() => pick(c.key)}
-              style={
-                c.key === current.key
-                  ? { background: "var(--traverse-surface-selected)" }
-                  : undefined
-              }
-            >
-              <span className="kh">
-                <span className="kl">{c.title}</span>
-                <span className="ki">
-                  <Icon d={c.icon} />
-                </span>
-              </span>
-              <span className="kv" style={{ fontSize: 17 }}>
-                {c.value}
-              </span>
-              <span>
-                <Pill tone={c.pending ? "neutral" : tone}>
-                  {c.pending ? "Checking" : c.done ? "Complete" : "Needs attention"}
-                </Pill>
-              </span>
-            </button>
-          );
-        })}
-      </section>
-      <div className="two">
-        <Panel title={current.title} actions={detail[current.key].actions}>
-          {detail[current.key].body}
-        </Panel>
-        <Panel
-          title="Needs your attention"
-          actions={<Badge tone={attention.length ? "warning" : null}>{attention.length}</Badge>}
-        >
-          {attention.length === 0 ? (
-            <p className="sec s13">Nothing waiting. Every step is complete.</p>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              {attention.slice(0, 6).map((a, i) => (
-                <div
-                  key={i}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "auto minmax(0, 1fr) auto",
-                    gap: 12,
-                    alignItems: "center",
-                    padding: "8px 0",
-                    borderTop: i ? "1px solid var(--traverse-border-subtle)" : undefined,
-                  }}
-                >
-                  <Pill tone="warning">{a.kind}</Pill>
-                  <span className="s13">{a.text}</span>
-                  {may(a.needs) && (
-                    <Link className="btn btn-s btn-sm" to={a.to}>
-                      {a.action}
-                    </Link>
-                  )}
-                </div>
+      <Panel title="Steps">
+        <div className="tw">
+          <table className="tb">
+            <thead>
+              <tr>
+                <th>Step</th>
+                <th>State</th>
+                <th>Now</th>
+                <th>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {cards.map((c) => (
+                <tr key={c.key}>
+                  <td>
+                    <RecordLink to={c.to}>{c.title}</RecordLink>
+                  </td>
+                  <td>
+                    <Pill tone={c.pending ? "neutral" : c.done ? "success" : "warning"}>
+                      {c.pending ? "Checking" : c.done ? "Complete" : "Needs attention"}
+                    </Pill>
+                  </td>
+                  <td>{c.value}</td>
+                  <td className="sec wn">{more[c.key]}</td>
+                </tr>
               ))}
-            </div>
-          )}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      {attention.length > 0 && (
+        <Panel title={`Needs your attention (${attention.length})`}>
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>What is missing</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {attention.slice(0, 10).map((a, i) => (
+                  <tr key={i}>
+                    <td>{a.kind}</td>
+                    <td className="wn">{a.text}</td>
+                    <td className="r">{may(a.needs) && <Link to={a.to}>{a.action}</Link>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </Panel>
-      </div>
-      <div className="three">
-        <Panel title="Failure modes" actions={<Badge>{modes.length} modes</Badge>}>
-          <p className="sec s13" style={{ marginBottom: 16 }}>
-            Symptoms and checks for {modeTypes} equipment type{modeTypes === 1 ? "" : "s"}
-          </p>
-          <span>
-            <Link className="btn btn-s" to="/library">
-              Open library
-            </Link>
-          </span>
-        </Panel>
-        <Panel title="Data-quality rules" actions={<Badge>{overrides} overrides</Badge>}>
-          <p className="sec s13" style={{ marginBottom: 16 }}>
-            Stale, frozen, range and spike checks
-          </p>
-          <span>
-            <Link className="btn btn-s" to="/sensors?tab=rules">
-              {may("data_quality_rules") ? "Edit rules" : "See rules"}
-            </Link>
-          </span>
-        </Panel>
-        {seesSources && (
-          <Panel
-            title="Data source"
-            actions={
-              ingestion.data && (
-                <Pill tone={connected ? "info" : "warning"}>
-                  {connected ? "Connected" : "No live data"}
-                </Pill>
-              )
-            }
-          >
-            <p className="sec s13" style={{ marginBottom: 16 }}>
-              {ingestion.data
-                ? `${sources.length} gateway${sources.length === 1 ? "" : "s"}, ${sources.reduce((a, s) => a + s.tags, 0)} tags receiving`
-                : ingestion.isError
-                  ? "The state of the gateways could not be read."
-                  : "Checking…"}
-            </p>
-            <span>
-              <Link className="btn btn-s" to="/system/ingestion">
-                Live data
-              </Link>
-            </span>
-          </Panel>
-        )}
-      </div>
+      )}
+      <Panel title="Shared settings">
+        <div className="tw">
+          <table className="tb">
+            <tbody>
+              <tr>
+                <td>
+                  <RecordLink to="/library">Failure modes</RecordLink>
+                </td>
+                <td>{modes.length} modes</td>
+              </tr>
+              <tr>
+                <td>
+                  <RecordLink to="/sensors?tab=rules">Data-quality rules</RecordLink>
+                </td>
+                <td>
+                  {overrides === 0 ? "Default rules" : `${overrides} changed from the default`}
+                </td>
+              </tr>
+              {seesSources && (
+                <tr>
+                  <td>
+                    <RecordLink to="/system/ingestion">Live data</RecordLink>
+                  </td>
+                  <td>
+                    {ingestion.data
+                      ? connected
+                        ? `${sources.length} gateway${sources.length === 1 ? "" : "s"}, ${sources.reduce((a, s) => a + s.tags, 0)} tags receiving`
+                        : "No live data"
+                      : ingestion.isError
+                        ? "The state of the gateways could not be read"
+                        : "Checking…"}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
     </>
   );
+}
+
+function plural(n: number, what: string): string {
+  return n ? `${n} ${what}` : "";
 }

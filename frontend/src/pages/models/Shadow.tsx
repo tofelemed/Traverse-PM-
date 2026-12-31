@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ShadowReport, fetchShadow } from "../../api/models";
 import type { ModelDetail, VersionDetail } from "../../api/types";
 import { formatDateTime } from "../../app/format";
-import { Panel, Pill } from "../../components/ui";
+import { KeyValues, Panel, Pill } from "../../components/ui";
 
 function useShadow(version: VersionDetail) {
   return useQuery({
@@ -61,44 +61,40 @@ export function ShadowPanel({ model, version }: { model: ModelDetail; version: V
   }
   const raised = r.alerts.rules.filter((rule) => rule.alerts > 0);
   return (
-    <Panel title="Shadow operation">
-      <Pill tone={r.enough ? "info" : "warning"}>
-        {r.enough ? "Long enough" : `Under ${r.recommended_days} days`}
-      </Pill>
-      <table className="tb">
-        <caption>v{version.version} on live data, without raising alerts</caption>
-        <tbody>
-          <tr>
-            <th scope="row">Period</th>
-            <td>
-              {formatDateTime(new Date(r.start))} to {formatDateTime(new Date(r.end))}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Scored</th>
-            <td>
-              {number(r.days)} days ({number((100 * r.running) / Math.max(r.cycles, 1))} % of the
-              cycles)
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Alerts it would have raised</th>
-            <td>
-              {alerts(r)} ({number(r.alerts.per_week)} a week)
-              {raised.length > 0 &&
-                `: ${raised
-                  .map((x) => `${x.kind === "di" ? "Deviation Index" : x.source_name} ${x.alerts}`)
-                  .join(", ")}`}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Alerts of the version in service</th>
-            <td>
-              {model.in_service || r.in_service_alerts ? r.in_service_alerts : "None in service"}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <Panel
+      title="Shadow operation, no alerts raised"
+      actions={
+        <Pill tone={r.enough ? "info" : "warning"}>
+          {r.enough ? "Long enough" : `Under ${r.recommended_days} days`}
+        </Pill>
+      }
+    >
+      <KeyValues
+        cols={2}
+        rows={[
+          ["Period", `${formatDateTime(new Date(r.start))} to ${formatDateTime(new Date(r.end))}`],
+          [
+            "Scored",
+            `${number(r.days)} days (${number((100 * r.running) / Math.max(r.cycles, 1))} % of the cycles)`,
+          ],
+          [
+            "Alerts it would have raised",
+            `${alerts(r)} (${number(r.alerts.per_week)} a week)${
+              raised.length > 0
+                ? `: ${raised
+                    .map(
+                      (x) => `${x.kind === "di" ? "Deviation Index" : x.source_name} ${x.alerts}`,
+                    )
+                    .join(", ")}`
+                : ""
+            }`,
+          ],
+          [
+            "Alerts of the version in service",
+            model.in_service || r.in_service_alerts ? r.in_service_alerts : "None in service",
+          ],
+        ]}
+      />
       {!r.enough && waiting && (
         <p className="sec">
           At least {r.recommended_days} days of scored cycles are recommended before approval.

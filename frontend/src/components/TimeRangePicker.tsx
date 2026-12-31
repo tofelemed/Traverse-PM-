@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 
 import { formatDateTime, fromZoneInput, toZoneInput } from "../app/format";
 import { PRESETS, PRESET_LABELS, type Preset, timeZoneLabel, useTimeRange } from "../app/timeRange";
+import { Icon } from "./icon";
 
 /** "2026-10-21T14:05" for a datetime-local input, in the display time zone. */
 function toLocalInput(date: Date): string {
@@ -65,14 +66,14 @@ export function TimeRangePicker() {
   return (
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger className="trp-trigger">
-        <span>Window: {label.charAt(0).toLowerCase() + label.slice(1)}</span>
-        <span className="sec">· {zone}</span>
-        <span aria-hidden="true">▾</span>
+        <span>{label}</span>
+        <span className="sec">{zone}</span>
+        <Icon d="M6 9l6 6 6-6" size={16} />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           className="trp"
-          align="start"
+          align="end"
           sideOffset={6}
           aria-label="Choose a time range"
         >

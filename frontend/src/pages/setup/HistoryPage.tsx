@@ -13,11 +13,11 @@ import {
   fetchImports,
   loadHistory,
   uploadHistory,
+  type ImportRun,
 } from "../../api/registry";
 import {
   Dialog,
   HowTo,
-  ICONS,
   Kpis,
   Loading,
   PageHeader,
@@ -26,6 +26,9 @@ import {
   Problems,
   type StepItem,
   Steps,
+  type ToneName,
+  Empty,
+  RecordLink,
 } from "../../components/ui";
 import { type ReadSettings, fetchProfiles } from "../../api/profiles";
 import { ProfileEditor } from "./ProfileEditor";
@@ -443,6 +446,20 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+/** How an upload ended: loaded and reconciled, loaded with a difference, refused, or running. */
+function outcome(run: ImportRun): { tone: ToneName; label: string } {
+  const error = run.status === "failed" || run.result?.error;
+  if (error)
+    return {
+      tone: "danger",
+      label: `Rejected${run.result?.error ? `, ${String(run.result.error).slice(0, 40)}` : ""}`,
+    };
+  if (run.status !== "succeeded") return { tone: "info", label: "Importing" };
+  return run.result?.reconciles
+    ? { tone: "success", label: "Reconciled" }
+    : { tone: "warning", label: "Loaded, check counts" };
+}
+
 export function HistoryPage() {
   const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
@@ -488,7 +505,6 @@ export function HistoryPage() {
   const span = first !== null && last !== null ? Math.round((last - first) / DAY) : 0;
   const samples = cov.reduce((a, c) => a + c.samples, 0);
   const runs = imports.data ?? [];
-  const lastRun = runs.find((r) => r.status === "succeeded");
   const userName = (id: number | null) =>
     users.data?.find((u) => u.id === id)?.display_name ?? (id ? `User ${id}` : "Gateway");
 
@@ -541,7 +557,6 @@ export function HistoryPage() {
       <PageHeader
         crumbs={[{ label: "Setup checklist", to: "/setup" }, { label: "Historical data" }]}
         title="Historical data"
-        sub="History trains the models. Live data keeps arriving over MQTT."
         actions={
           <>
             <HowTo title="Historical data">
@@ -570,11 +585,6 @@ export function HistoryPage() {
                 <small>days</small>
               </>
             ),
-            icon: ICONS.database,
-            sub:
-              first !== null && last !== null
-                ? `${short(new Date(first).toISOString())} to ${short(new Date(last).toISOString())}`
-                : "No data stored",
           },
           {
             label: "Tags with history",
@@ -584,8 +594,6 @@ export function HistoryPage() {
                 <small>of {tags.data?.length ?? 0}</small>
               </>
             ),
-            icon: ICONS.tag,
-            sub: "1-minute values",
           },
           {
             label: "Samples stored",
@@ -598,107 +606,91 @@ export function HistoryPage() {
               ) : (
                 samples.toLocaleString()
               ),
-            icon: ICONS.database,
-            sub:
-              lastRun?.result?.rejected != null
-                ? `${lastRun.result.rejected.toLocaleString()} rejected in last upload`
-                : undefined,
           },
           {
             label: "Gaps over 1 hour",
             value: totalGaps,
             tone: totalGaps ? "warning" : undefined,
-            icon: ICONS.alert,
-            sub: "Shutdowns and outages, left out of training",
           },
         ]}
       />
-      <div className="two">
-        <Panel
-          title="Coverage by equipment"
-          actions={<span className="sec s13">Hatched = no data</span>}
-        >
+      <Panel
+        title="Coverage by equipment"
+        actions={<span className="meta">Hatched where no data is stored</span>}
+      >
+        <div className="tw">
+          <table className="tb">
+            <thead>
+              <tr>
+                <th>Equipment</th>
+                <th className="num">Tags</th>
+                <th>From</th>
+                <th>To</th>
+                <th style={{ width: "40%" }}>Coverage, {span} days</th>
+                <th
+                  className="num"
+                  title="Longer than 1 hour: shutdowns and outages, left out of training"
+                >
+                  Gaps
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {equipment.map(({ r, withData, from, to, gaps }) => (
+                <tr key={r.node.id}>
+                  <td>
+                    <RecordLink to={`/assets/${r.node.id}`}>{r.node.code}</RecordLink>
+                  </td>
+                  <td className="num">
+                    {withData} of {r.tags.length}
+                  </td>
+                  <td>{from ? short(new Date(from).toISOString()) : "—"}</td>
+                  <td>{to ? short(new Date(to).toISOString()) : "—"}</td>
+                  <td>{bar(from, to)}</td>
+                  <td className="num" style={{ textAlign: "right" }}>
+                    {gaps}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <Panel title="Uploads">
+        {runs.length === 0 ? (
+          <Empty>No uploads yet.</Empty>
+        ) : (
           <div className="tw">
             <table className="tb">
               <thead>
                 <tr>
-                  <th>Equipment</th>
-                  <th>Tags</th>
-                  <th>From</th>
-                  <th>To</th>
-                  <th style={{ width: "40%" }}>Coverage, {span} days</th>
-                  <th style={{ textAlign: "right" }}>Gaps</th>
+                  <th>File</th>
+                  <th>By</th>
+                  <th>Date</th>
+                  <th>Result</th>
                 </tr>
               </thead>
               <tbody>
-                {equipment.map(({ r, withData, from, to, gaps }) => (
-                  <tr key={r.node.id}>
-                    <td>
-                      <b className="mono">{r.node.code}</b>
-                    </td>
-                    <td className="num">
-                      {withData} of {r.tags.length}
-                    </td>
-                    <td>{from ? short(new Date(from).toISOString()) : "n/a"}</td>
-                    <td>{to ? short(new Date(to).toISOString()) : "n/a"}</td>
-                    <td>{bar(from, to)}</td>
-                    <td className="num" style={{ textAlign: "right" }}>
-                      {gaps}
-                    </td>
-                  </tr>
-                ))}
+                {runs.map((run) => {
+                  const { tone, label } = outcome(run);
+                  return (
+                    <tr key={run.job_id}>
+                      <td>{run.filename ?? `Import ${run.job_id}`}</td>
+                      <td>{userName(run.user_id)}</td>
+                      <td>{stamp(run.created_at)}</td>
+                      <td>
+                        <Pill tone={tone} title={label}>
+                          {label}
+                        </Pill>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-        </Panel>
-        <Panel title="Past uploads">
-          {runs.length === 0 ? (
-            <p className="sec s13">No uploads yet.</p>
-          ) : (
-            runs.map((run) => {
-              const error = run.status === "failed" || run.result?.error;
-              const tone = error
-                ? "danger"
-                : run.status === "succeeded"
-                  ? run.result?.reconciles
-                    ? "success"
-                    : "warning"
-                  : "info";
-              const label = error
-                ? `Rejected${run.result?.error ? `, ${String(run.result.error).slice(0, 40)}` : ""}`
-                : run.status === "succeeded"
-                  ? run.result?.reconciles
-                    ? "Reconciled"
-                    : "Loaded, check counts"
-                  : "Importing";
-              return (
-                <div
-                  key={run.job_id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "8px 0",
-                    borderTop: "1px solid var(--traverse-border-subtle)",
-                  }}
-                >
-                  <span style={{ minWidth: 0 }}>
-                    <span className="mono">{run.filename ?? `Import ${run.job_id}`}</span>
-                    <br />
-                    <span className="sec s13">
-                      {userName(run.user_id)}, {stamp(run.created_at)}
-                    </span>
-                  </span>
-                  <Pill tone={tone} trunc title={label}>
-                    {label}
-                  </Pill>
-                </div>
-              );
-            })
-          )}
-        </Panel>
-      </div>
+        )}
+      </Panel>
       <ProfilesPanel tags={tags.data ?? []} />
       {upload && <UploadDialog key="upload" onClose={closeUpload} />}
     </>

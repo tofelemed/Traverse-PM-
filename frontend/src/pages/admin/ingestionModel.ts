@@ -16,7 +16,7 @@ export function ageText(iso: string | null, now: string): string {
 export function sourceState(s: SourceHealth): { text: string; warn: boolean } {
   if (!s.last_received_at) return { text: "Nothing received yet", warn: true };
   if (s.stale) return { text: `Stale: nothing for over ${s.stale_after_s} s`, warn: true };
-  if (s.skewed) return { text: "Receiving · clock skew", warn: true };
+  if (s.skewed) return { text: "Receiving, clock skew", warn: true };
   return { text: "Receiving", warn: false };
 }
 

@@ -1,11 +1,14 @@
+import { sentence } from "../../app/sentence";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { type Delivery, fetchDeliveries, sendTestEmail } from "../../api/notifications";
 import { formatDateTime, formatIso } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
-import { Skeleton } from "../fleet/FleetPage";
+import { Skeleton } from "../../components/Skeleton";
 import { Problems } from "../registry/common";
+import { FilterSelect, FilterBar, Count } from "../../components/filters";
+import { Empty, Panel } from "../../components/ui";
 
 const STATUSES: Delivery["status"][] = ["pending", "sent", "failed", "held", "summarised"];
 
@@ -20,34 +23,21 @@ export function NotificationLogTab() {
   });
   return (
     <>
-      <TestEmail />
-      <section className="pnl" aria-labelledby="log-title">
-        <div className="pnlh">
-          <h2 id="log-title" className="pt">
-            Notification log
-          </h2>
-          <label className="fld fld-inline">
-            <span>Status</span>
-            <select
-              className="in"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as Delivery["status"] | "")}
-            >
-              <option value="">All</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+      <Panel>
+        <FilterBar end={<Count shown={log.data?.length ?? 0} what="e-mails" />}>
+          <FilterSelect
+            label="Status"
+            value={status}
+            options={STATUSES.map((v) => ({ value: v, label: sentence(v) }))}
+            onChange={(v) => setStatus(v as Delivery["status"] | "")}
+          />
+        </FilterBar>
         {log.isPending ? (
           <Skeleton rows={4} />
         ) : log.isError ? (
           <p role="alert">The log could not be loaded: {log.error.message}</p>
         ) : log.data.length === 0 ? (
-          <p className="sec">No notification yet.</p>
+          <Empty>No notification yet.</Empty>
         ) : (
           <table className="tb">
             <caption className="sr">Notifications, newest first</caption>
@@ -60,7 +50,7 @@ export function NotificationLogTab() {
                 <th scope="col" className="num">
                   Attempts
                 </th>
-                <th scope="col">Sent / next try</th>
+                <th scope="col">Sent or next try</th>
                 <th scope="col">Last error</th>
               </tr>
             </thead>
@@ -73,7 +63,7 @@ export function NotificationLogTab() {
                   <td>{d.recipient}</td>
                   <td>{d.subject}</td>
                   <td className={d.status === "failed" ? "overdue" : undefined}>
-                    {d.status}
+                    {sentence(d.status)}
                     {d.summary_id ? ` (in summary ${d.summary_id})` : ""}
                   </td>
                   <td className="num">{d.attempts}</td>
@@ -81,16 +71,17 @@ export function NotificationLogTab() {
                     {d.sent_at
                       ? formatDateTime(new Date(d.sent_at))
                       : d.next_attempt_at
-                        ? `next ${formatDateTime(new Date(d.next_attempt_at))}`
+                        ? `Next ${formatDateTime(new Date(d.next_attempt_at))}`
                         : "—"}
                   </td>
-                  <td className="sec s13">{d.last_error ?? ""}</td>
+                  <td className="wn">{d.last_error ?? ""}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-      </section>
+      </Panel>
+      <TestEmail />
     </>
   );
 }
@@ -102,12 +93,9 @@ function TestEmail() {
   const [error, setError] = useState<unknown>(null);
   const [done, setDone] = useState<string | null>(null);
   return (
-    <section className="pnl" aria-labelledby="test-title">
-      <h2 id="test-title" className="pt">
-        Test the e-mail relay
-      </h2>
+    <Panel title="Test the e-mail relay">
       <form
-        className="field-row"
+        className="fline"
         onSubmit={async (e) => {
           e.preventDefault();
           setBusy(true);
@@ -124,7 +112,7 @@ function TestEmail() {
           }
         }}
       >
-        <label className="fld fld-inline">
+        <label className="fld">
           <span>To</span>
           <input
             className="in"
@@ -144,6 +132,6 @@ function TestEmail() {
         )}
       </form>
       <Problems error={error} />
-    </section>
+    </Panel>
   );
 }

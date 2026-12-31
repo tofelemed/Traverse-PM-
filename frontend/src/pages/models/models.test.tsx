@@ -54,7 +54,7 @@ describe("lifecycle choices (ARC Figure 7)", () => {
   });
 
   it("states the alert rate per week", () => {
-    expect(alertRate(30)).toBe("7.0 / week");
+    expect(alertRate(30)).toBe("7.0");
   });
 });
 
@@ -73,10 +73,11 @@ describe("SCR-10 model management", () => {
     renderApp("/models");
     const table = await screen.findByRole("table");
     const k101 = within(table).getByRole("link", { name: "K-101 / main" }).closest("tr")!;
-    expect(k101).toHaveTextContent("v1 · Median");
-    expect(k101).toHaveTextContent("0.7 / week");
+    expect(k101).toHaveTextContent("Median");
+    expect(k101).toHaveTextContent("0.7");
     const user = userEvent.setup();
-    await user.click(within(k101).getByRole("button", { name: "Pause v1" }));
+    await user.click(within(k101).getByRole("button", { name: "Actions for K-101 / main" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Pause v1" }));
     const dialog = screen.getByRole("dialog", { name: "Pause v1 of K-101 / main?" });
     expect(dialog).toHaveTextContent("alerts go out of service");
     await user.click(within(dialog).getByRole("button", { name: "Pause v1" }));

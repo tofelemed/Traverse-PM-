@@ -14,19 +14,20 @@ import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import {
+  Badge,
   Dialog,
   Empty,
   HowTo,
-  ICONS,
-  IdChip,
+  RecordLink,
   Kpis,
   PageHeader,
   Panel,
   Pill,
   Problems,
 } from "../../components/ui";
+import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { formatDay } from "../../app/format";
-import { type Planning, dayText, inView, limitText, planOf } from "./actionsModel";
+import { type Planning, dayText, inView, limitShort, limitText, planOf } from "./actionsModel";
 
 /** Every open action across the cases, the earliest due first: the planner's work list. */
 export function ActionsPage() {
@@ -68,10 +69,9 @@ export function ActionsPage() {
   const plan = planOf(listed, today);
   const works = (a: PlannedAction) => may("work_on_cases", !!me && a.assignee_id === me.id);
   const owns = (a: PlannedAction) => a.owner_id === me?.id && may("work_on_cases", true);
-  const card = (label: string, value: Planning, icon: string, tone?: "danger" | "warning") => ({
+  const card = (label: string, value: Planning, tone?: "danger" | "warning") => ({
     label,
     value: plan[value],
-    icon,
     tone: plan[value] > 0 ? tone : undefined,
     onClick: () => set("view", view === value ? "" : value),
     pressed: view === value,
@@ -80,7 +80,6 @@ export function ActionsPage() {
     <>
       <PageHeader
         title="Action plan"
-        sub="What has to be done, on which equipment and by when"
         actions={
           <HowTo title="How the plan works">
             Every action of an open case is listed here, the earliest due first. An action without a
@@ -95,52 +94,40 @@ export function ActionsPage() {
           cols={4}
           label="Action plan summary"
           items={[
-            card("Overdue", "overdue", ICONS.alert, "danger"),
-            card("Due in 7 days", "week", ICONS.watch),
-            card("Without a date", "undated", ICONS.unknown, "warning"),
-            card("Without an owner", "unowned", ICONS.bell, "warning"),
+            card("Overdue", "overdue", "danger"),
+            card("Due in 7 days", "week"),
+            card("Without a date", "undated", "warning"),
+            card("Without an owner", "unowned", "warning"),
           ]}
         />
       )}
       <Problems messages={finish.isError ? errorMessages(finish.error) : []} />
-      <Panel
-        className="fill"
-        title={done ? `Actions done (${rows.length})` : `Open actions (${rows.length})`}
-        actions={
-          <span className="chips" style={{ alignItems: "center" }}>
-            <label className="chk s13">
-              <input
-                type="checkbox"
-                checked={mine}
-                onChange={(e) => set("mine", e.target.checked ? "1" : "")}
-              />
-              <span>Mine only</span>
-            </label>
-            <label className="chk s13">
-              <input
-                type="checkbox"
-                checked={done}
-                onChange={(e) => set("status", e.target.checked ? "done" : "")}
-              />
-              <span>Show those done</span>
-            </label>
-            <select
-              className="sl"
-              aria-label="Unit"
-              style={{ width: 180 }}
-              value={unit}
-              onChange={(e) => set("unit", e.target.value)}
-            >
-              <option value="">All units</option>
-              {units.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </span>
-        }
-      >
+      <Panel>
+        <FilterBar
+          onClear={
+            (unit || mine || done || view !== "all") && (() => setParams({}, { replace: true }))
+          }
+          end={<Count shown={rows.length} what="actions" />}
+        >
+          <FilterSelect
+            label="Unit"
+            value={unit}
+            options={units.map(([value, label]) => ({ value, label }))}
+            onChange={(v) => set("unit", v)}
+          />
+          <FilterSelect
+            label="Status"
+            all="Open"
+            value={done ? "done" : ""}
+            options={[{ value: "done", label: "Done" }]}
+            onChange={(v) => set("status", v)}
+          />
+          <FilterCheck
+            label="Mine only"
+            checked={mine}
+            onChange={(v) => set("mine", v ? "1" : "")}
+          />
+        </FilterBar>
         {actions.isError ? (
           <Problems messages={errorMessages(actions.error)} />
         ) : !actions.data ? (
@@ -159,46 +146,42 @@ export function ActionsPage() {
                   <th>Action</th>
                   <th>Equipment</th>
                   <th>Case</th>
+                  <th>Work order</th>
                   <th>Time to limit</th>
                   <th>Owner</th>
-                  <th className="r">Plan</th>
+                  <th>
+                    <span className="sr">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((a) => (
                   <tr key={a.id}>
-                    <td className="num">
-                      {a.due ? dayText(a.due) : "No date"}
-                      <br />
-                      {a.overdue ? (
-                        <Pill tone="danger">Overdue</Pill>
-                      ) : (
-                        a.due_of_case && <span className="meta">date of the case</span>
-                      )}
+                    <td>
+                      {a.due ? dayText(a.due) : <span className="sec">No date</span>}{" "}
+                      {a.overdue && <Pill tone="danger">Overdue</Pill>}
                     </td>
                     <td className="w">{a.description}</td>
                     <td>
-                      <IdChip to={`/assets/${a.asset_id}`}>{a.asset_code}</IdChip>
-                      <br />
-                      <span className="meta">{a.unit}</span>
+                      <RecordLink to={`/assets/${a.asset_id}`}>{a.asset_code}</RecordLink>
                     </td>
-                    <td className="wn">
-                      <Link to={`/cases/${a.case_id}`}>{a.case_number}</Link> {a.priority}
-                      <br />
-                      <span className="meta">{a.work_order ?? a.case_title}</span>
+                    <td>
+                      <RecordLink to={`/cases/${a.case_id}`}>{a.case_number}</RecordLink>{" "}
+                      <Badge>{a.priority}</Badge>
                     </td>
-                    <td className="wn">{limitText(a)}</td>
-                    <td className="wn">{a.owner ?? <span className="sec">Nobody</span>}</td>
+                    <td>{a.work_order ?? "—"}</td>
+                    <td title={limitText(a)}>{limitShort(a)}</td>
+                    <td>{a.owner ?? <span className="sec">Nobody</span>}</td>
                     <td className="r">
                       {a.status === "done" ? (
                         <span className="meta">
                           Done {a.done_at ? formatDay(new Date(a.done_at)) : ""}
                         </span>
                       ) : (
-                        <span className="chips" style={{ justifyContent: "flex-end" }}>
+                        <span className="acts">
                           {works(a) && (
                             <button
-                              className="btn btn-s btn-sm"
+                              className="btn btn-s"
                               type="button"
                               aria-label={`Plan: ${a.description}`}
                               onClick={() => setEditing(a)}
@@ -208,7 +191,7 @@ export function ActionsPage() {
                           )}
                           {(works(a) || owns(a)) && (
                             <button
-                              className="btn btn-s btn-sm"
+                              className="btn btn-s"
                               type="button"
                               aria-label={`Mark done: ${a.description}`}
                               disabled={finish.isPending}

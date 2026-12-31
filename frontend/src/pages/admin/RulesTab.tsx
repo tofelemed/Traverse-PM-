@@ -7,7 +7,7 @@ import { fetchAllTags, fetchAssetTypes } from "../../api/registry";
 import { formatDateTime } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
 import { useMe } from "../../app/session";
-import { Skeleton } from "../fleet/FleetPage";
+import { Skeleton } from "../../components/Skeleton";
 import { ReviewsPanel } from "../models/Reviews";
 import { share } from "../models/builderModel";
 import { Field, Problems } from "../registry/common";
@@ -21,6 +21,7 @@ import {
   ruleProblems,
 } from "./adminModel";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
+import { FilterBar, FilterSelect } from "../../components/filters";
 
 const DAYS = [7, 30, 90];
 
@@ -62,60 +63,50 @@ export function RulesTab() {
 
   return (
     <>
-      <div className="side3" style={{ alignItems: "start" }}>
-        <section className="pnl" aria-labelledby="scope-title">
-          <h2 id="scope-title" className="pt">
-            Scope
-          </h2>
-          <p className="sec s13">
-            Rules apply everywhere unless an equipment-type role or a tag has its own; the most
-            specific wins. Bad source quality is always excluded and cannot be switched off.
-            {!editable && " Model Engineers change the rules."}
-          </p>
-          <div className="rules-scope">
-            <Field label="Applies to">
-              <select
-                className="in"
-                value={kind}
-                onChange={(e) => setKind(e.target.value as typeof kind)}
-              >
-                <option value="global">Everywhere</option>
-                <option value="role">A role of an equipment type</option>
-                <option value="tag">One tag</option>
-              </select>
-            </Field>
-            {kind === "role" && (
-              <Field label="Role">
-                <select
-                  className="in"
-                  value={typeRole}
-                  onChange={(e) => setTypeRole(e.target.value)}
-                >
-                  <option value="">Choose…</option>
-                  {(types.data ?? []).flatMap((t) =>
-                    t.roles.map((r) => (
-                      <option key={`${t.code}/${r.code}`} value={`${t.code}/${r.code}`}>
-                        {t.name}: {r.name}
-                      </option>
-                    )),
-                  )}
-                </select>
-              </Field>
-            )}
-            {kind === "tag" && (
-              <Field label="Tag">
-                <select className="in" value={tagId} onChange={(e) => setTagId(e.target.value)}>
-                  <option value="">Choose…</option>
-                  {(tags.data ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.source_name} ({t.asset_code})
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
-          </div>
-        </section>
+      <section className="pnl" aria-label="Scope">
+        <FilterBar label="Scope of the rules">
+          <FilterSelect
+            label="Applies to"
+            wide
+            all={null}
+            value={kind}
+            options={[
+              { value: "global", label: "Everywhere" },
+              { value: "role", label: "A role of an equipment type" },
+              { value: "tag", label: "One tag" },
+            ]}
+            onChange={(v) => setKind(v as typeof kind)}
+          />
+          {kind === "role" && (
+            <FilterSelect
+              label="Role"
+              wide
+              all="Choose…"
+              value={typeRole}
+              options={(types.data ?? []).flatMap((t) =>
+                t.roles.map((r) => ({
+                  value: `${t.code}/${r.code}`,
+                  label: `${t.name}: ${r.name}`,
+                })),
+              )}
+              onChange={setTypeRole}
+            />
+          )}
+          {kind === "tag" && (
+            <FilterSelect
+              label="Tag"
+              wide
+              all="Choose…"
+              value={tagId}
+              options={(tags.data ?? []).map((t) => ({
+                value: String(t.id),
+                label: `${t.source_name} (${t.asset_code})`,
+              }))}
+              onChange={setTagId}
+            />
+          )}
+          <span className="meta">The most specific rules win.</span>
+        </FilterBar>
         {scope === null ? null : rules.isPending ? (
           <Skeleton rows={6} />
         ) : rules.isError ? (
@@ -127,7 +118,7 @@ export function RulesTab() {
             editable={editable}
           />
         )}
-      </div>
+      </section>
       <ReviewsPanel />
     </>
   );
@@ -169,7 +160,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
   const dirty = editable && JSON.stringify(form) !== JSON.stringify(ruleForm(rules.overrides));
 
   return (
-    <section className="pnl" aria-labelledby="rules-title">
+    <div role="group" aria-labelledby="rules-title">
       <UnsavedChanges dirty={dirty} />
       <h2 id="rules-title" className="pt">
         {rules.scope === "global" ? "Everywhere" : rules.scope}:{" "}
@@ -177,7 +168,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
           ? `version ${rules.version}${rules.created_at ? `, ${formatDateTime(new Date(rules.created_at))}` : ""}`
           : "no rules of its own"}
       </h2>
-      {rules.comment && <p className="sec s13">“{rules.comment}”</p>}
+      {rules.comment && <p className="sec s13">{rules.comment}</p>}
       <table className="tb">
         <caption className="sr">Rule parameters</caption>
         <thead>
@@ -318,7 +309,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
                     .slice(0, 20)
                     .map((t) => (
                       <tr key={t.tag_id} className={t.excluded_share > 0.2 ? "row-unack" : ""}>
-                        <td className="mono">{t.source_name}</td>
+                        <td>{t.source_name}</td>
                         <td>{t.asset_code}</td>
                         <td className="num">{share(t.excluded_share, 1)}</td>
                         <td>
@@ -335,6 +326,6 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
           )}
         </>
       )}
-    </section>
+    </div>
   );
 }

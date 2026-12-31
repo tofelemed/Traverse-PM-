@@ -10,6 +10,7 @@ import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { find, flatten, nodesOfLevel, useScope } from "../../app/scope";
 import { trendPoints } from "../../components/chartData";
+import { FilterSelect } from "../../components/filters";
 import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
 
 const DAY = 86_400_000;
@@ -79,27 +80,19 @@ export function UnitPage() {
       <PageHeader
         crumbs={crumbs}
         title={unit.name}
-        sub="Unit health is the lowest health of its equipment; open alerts are summed"
         actions={
           <>
             <HowTo title="About the unit view">
-              Each card shows one piece of equipment: band, health and the Deviation Index over 7
-              days with its alert limit. Open a card for the full diagnosis. The chart below counts
-              open alerts at the end of each day.
+              The unit takes the lowest health of its equipment. Each trend is the Deviation Index
+              over 7 days with its alert limit; open a row for the full diagnosis.
             </HowTo>
-            <select
-              className="sl"
-              aria-label="Unit"
-              style={{ width: 220 }}
-              value={unit.id}
-              onChange={(e) => void navigate(`/units/${e.target.value}`)}
-            >
-              {units.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
-            </select>
+            <FilterSelect
+              label="Unit"
+              all={null}
+              value={String(unit.id)}
+              options={units.map((u) => ({ value: String(u.id), label: u.name }))}
+              onChange={(v) => void navigate(`/units/${v}`, { replace: true })}
+            />
           </>
         }
       />
@@ -112,10 +105,7 @@ export function UnitPage() {
         </div>
         <div>
           <span className="l">Unit health</span>
-          <span className="v">
-            {lowest === null ? "n/a" : Math.round(lowest)}
-            <small>lowest of {equipment.length}</small>
-          </span>
+          <span className="v">{lowest === null ? "n/a" : Math.round(lowest)}</span>
         </div>
         <div>
           <span className="l">Open alerts</span>
@@ -136,9 +126,9 @@ export function UnitPage() {
         </div>
       </section>
       {equipment.length ? (
-        <section className="three" aria-label="Equipment in the unit">
+        <section className="pnl uls" aria-label="Equipment in the unit">
           {equipment.map((n) => (
-            <UnitCard key={n.id} node={n} now={now} />
+            <UnitRow key={n.id} node={n} now={now} />
           ))}
         </section>
       ) : (
@@ -149,10 +139,9 @@ export function UnitPage() {
       <Panel
         title="Open alerts over time"
         id="oa-h"
-        className="fill"
         actions={
-          <Link to="/alerts" className="s13">
-            Open the alert list
+          <Link to="/alerts" className="btn btn-g btn-sm">
+            View all
           </Link>
         }
       >
@@ -248,7 +237,7 @@ function unitAncestors(tree: AssetNode[], unit: AssetNode): { label: string }[] 
   return names.length ? [{ label: names.join(" / ") }] : [];
 }
 
-function UnitCard({ node, now }: { node: AssetNode; now: number }) {
+function UnitRow({ node, now }: { node: AssetNode; now: number }) {
   const modelId = worstModel(node.models)?.model_id;
   const scores = useQuery({
     queryKey: ["scores", modelId, "spark7d"],
@@ -272,20 +261,12 @@ function UnitCard({ node, now }: { node: AssetNode; now: number }) {
     .join("");
   const di = model.data?.runtime?.di;
   return (
-    <Link className="pnl uc" to={`/assets/${node.id}`}>
-      <div className="row">
-        <span className="pt">
-          {node.code}{" "}
-          <span className="sec s13" style={{ fontWeight: 400 }}>
-            {node.name}
-          </span>
-        </span>
-        <BandPill band={node.band} />
-      </div>
-      <div className="row s13">
-        <HealthBar health={node.health} band={node.band} />
-        <span className="sec">{node.open_alerts} open alerts</span>
-      </div>
+    <Link className="ulr" to={`/assets/${node.id}`}>
+      <span className="uln">
+        <b>{node.code}</b> <span className="sec">{node.name}</span>
+      </span>
+      <BandPill band={node.band} />
+      <HealthBar health={node.health} band={node.band} />
       <svg
         className="spk"
         viewBox="0 0 300 56"
@@ -296,10 +277,7 @@ function UnitCard({ node, now }: { node: AssetNode; now: number }) {
         {alertLimit !== null && <line x1="0" x2="300" y1={y(alertLimit)} y2={y(alertLimit)} />}
         <path d={d} />
       </svg>
-      <div className="row meta">
-        <span>Deviation Index, 7 days</span>
-        <span>Now {di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`}</span>
-      </div>
+      <span className="num">{di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`}</span>
     </Link>
   );
 }

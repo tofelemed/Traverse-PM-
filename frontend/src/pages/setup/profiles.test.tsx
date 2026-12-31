@@ -68,7 +68,7 @@ describe("import profile form", () => {
     expect(detectDelimiter("ts\ttag\tvalue")).toBe("\t");
     expect(detectDelimiter("ts,tag,value")).toBe(",");
     expect(settingsSummary(DCS.settings)).toBe(
-      "Layout detected · Semicolon separated · decimal comma · times as 31/01/2026 13:45 · in Asia/Dubai",
+      "Layout detected, Semicolon separated, decimal comma, times as 31/01/2026 13:45, in Asia/Dubai",
     );
   });
 

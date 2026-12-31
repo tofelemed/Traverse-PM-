@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { useModels, useSensorHealth } from "../../app/data";
@@ -10,12 +10,12 @@ import {
   Empty,
   HealthBar,
   HowTo,
-  ICONS,
-  IdChip,
+  RecordLink,
   Kpis,
   PageHeader,
   Panel,
 } from "../../components/ui";
+import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
 import { downloadCsv } from "../../app/csv";
 
 export function EquipmentPage() {
@@ -24,9 +24,16 @@ export function EquipmentPage() {
   const sensors = useSensorHealth();
   const [params, setParams] = useSearchParams();
   const band = params.get("band");
-  const [q, setQ] = useState("");
-  const [type, setType] = useState("");
-  const [crit, setCrit] = useState("");
+  const q = params.get("q") ?? "";
+  const type = params.get("type") ?? "";
+  const crit = params.get("criticality") ?? "";
+  const set = (changes: Record<string, string>) => {
+    for (const [k, v] of Object.entries(changes)) {
+      if (v) params.set(k, v);
+      else params.delete(k);
+    }
+    setParams(params, { replace: true });
+  };
   const where = useMemo(() => locations(scope.tree), [scope.tree]);
 
   const all = scope.equipment;
@@ -50,11 +57,7 @@ export function EquipmentPage() {
       : "—";
   };
   const count = (b: string) => all.filter((n) => n.band === b).length;
-  const pick = (b: string) => {
-    if (band === b) params.delete("band");
-    else params.set("band", b);
-    setParams(params, { replace: true });
-  };
+  const pick = (b: string) => set({ band: band === b ? "" : b });
 
   const exportCsv = () =>
     downloadCsv("equipment.csv", [
@@ -93,17 +96,11 @@ export function EquipmentPage() {
     <>
       <PageHeader
         title="Equipment"
-        sub={`${rows.length} of ${all.length} equipment in scope`}
         actions={
-          <>
-            <HowTo title="How to read this view">
-              One row per equipment. Band and health come from its live model. Coverage shows how
-              many sensors could be used in the last cycle. Select a row to open its analysis.
-            </HowTo>
-            <button className="btn btn-s" type="button" onClick={exportCsv}>
-              Export CSV
-            </button>
-          </>
+          <HowTo title="How to read this view">
+            One row per equipment. Band and health come from its live model. Good sensors shows how
+            many sensors could be used in the last cycle. Select a row to open its analysis.
+          </HowTo>
         }
       />
       <Kpis
@@ -114,7 +111,6 @@ export function EquipmentPage() {
             label: "In alert",
             value: count("Alert"),
             tone: "danger",
-            icon: ICONS.alert,
             onClick: () => pick("Alert"),
             pressed: band === "Alert",
           },
@@ -122,7 +118,6 @@ export function EquipmentPage() {
             label: "In watch",
             value: count("Watch"),
             tone: "warning",
-            icon: ICONS.watch,
             onClick: () => pick("Watch"),
             pressed: band === "Watch",
           },
@@ -130,7 +125,6 @@ export function EquipmentPage() {
             label: "Unknown",
             value: count("Unknown"),
             tone: "unknown",
-            icon: ICONS.unknown,
             onClick: () => pick("Unknown"),
             pressed: band === "Unknown",
           },
@@ -138,64 +132,46 @@ export function EquipmentPage() {
             label: "Healthy",
             value: count("Healthy"),
             tone: "neutral",
-            icon: ICONS.healthy,
             onClick: () => pick("Healthy"),
             pressed: band === "Healthy",
           },
         ]}
       />
-      <Panel className="fill">
-        <div className="pnlh">
-          <div className="filters">
-            <div className="fld">
-              <label htmlFor="eq-f">Find</label>
-              <input
-                id="eq-f"
-                className="in"
-                type="search"
-                placeholder="Tag or name"
-                style={{ width: 240 }}
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </div>
-            <div className="fld">
-              <label htmlFor="eq-t">Type</label>
-              <select
-                id="eq-t"
-                className="sl"
-                style={{ width: 220 }}
-                value={type}
-                onChange={(e) => setType(e.target.value)}
-              >
-                <option value="">All types</option>
-                {types.map((t) => (
-                  <option key={t}>{t}</option>
-                ))}
-              </select>
-            </div>
-            <div className="fld">
-              <label htmlFor="eq-c">Criticality</label>
-              <select
-                id="eq-c"
-                className="sl"
-                style={{ width: 160 }}
-                value={crit}
-                onChange={(e) => setCrit(e.target.value)}
-              >
-                <option value="">All</option>
-                <option>A</option>
-                <option>B</option>
-                <option>C</option>
-              </select>
-            </div>
-          </div>
-          {band && (
-            <button className="btn btn-g" type="button" onClick={() => pick(band)}>
-              Clear band filter
-            </button>
-          )}
-        </div>
+      <Panel>
+        <FilterBar
+          onClear={
+            (q || type || crit || band) &&
+            (() => set({ q: "", type: "", criticality: "", band: "" }))
+          }
+          end={
+            <>
+              <Count shown={rows.length} of={all.length} what="equipment" />
+              <button className="btn btn-s" type="button" onClick={exportCsv}>
+                Export CSV
+              </button>
+            </>
+          }
+        >
+          <FilterSearch placeholder="Tag or name" value={q} onChange={(v) => set({ q: v })} />
+          <FilterSelect
+            label="Type"
+            value={type}
+            options={types}
+            onChange={(v) => set({ type: v })}
+          />
+          <FilterSelect
+            label="Criticality"
+            value={crit}
+            options={["A", "B", "C"]}
+            onChange={(v) => set({ criticality: v })}
+          />
+          <FilterSelect
+            label="Band"
+            value={band ?? ""}
+            options={["Alert", "Watch", "Unknown", "Healthy", "Not monitored"]}
+            onChange={(v) => set({ band: v })}
+          />
+        </FilterBar>
         <div className="tw">
           <table className="tb">
             <thead>
@@ -207,9 +183,8 @@ export function EquipmentPage() {
                 <th>Band</th>
                 <th>Health</th>
                 <th className="r">Deviation</th>
-                <th>Coverage</th>
-                <th>Open alerts</th>
-                <th>Model</th>
+                <th className="r">Good sensors</th>
+                <th className="r">Open alerts</th>
               </tr>
             </thead>
             <tbody>
@@ -217,9 +192,9 @@ export function EquipmentPage() {
                 const m = model(n.code);
                 return (
                   <tr key={n.id}>
-                    <td className="w">
-                      <IdChip to={`/assets/${n.id}`}>{n.code}</IdChip>
-                      <div className="sec s13">{n.name}</div>
+                    <td>
+                      <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
+                      <span className="sec">{n.name}</span>
                     </td>
                     <td className="sec wn">{where.get(n.id)}</td>
                     <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>
@@ -235,11 +210,8 @@ export function EquipmentPage() {
                         ? "n/a"
                         : `${m.runtime.di.toFixed(1)} %`}
                     </td>
-                    <td className="num">{coverage(n.code)}</td>
-                    <td className="num">{n.open_alerts}</td>
-                    <td className="mono sec">
-                      {m ? `${m.name} v${m.in_service?.version ?? m.latest.version}` : "No model"}
-                    </td>
+                    <td className="r num">{coverage(n.code)}</td>
+                    <td className="r num">{n.open_alerts}</td>
                   </tr>
                 );
               })}

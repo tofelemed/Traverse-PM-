@@ -9,7 +9,7 @@ import type { Alert, ModelDetail } from "../../api/types";
 import { formatDateTime } from "../../app/format";
 import { alertState } from "../../app/words";
 import type { Band } from "../../components/status";
-import { Panel, Pill } from "../../components/ui";
+import { Pill } from "../../components/ui";
 import { bandTone } from "../../components/tones";
 import { forecastLine } from "../diagnostics/forecastModel";
 
@@ -67,10 +67,10 @@ export function Conclusion({
   });
   const modes = (diagnosis.data?.modes ?? []).filter((m) => !m.insufficient_evidence);
   const cause = modes[0];
-  const di = model?.runtime?.di;
   const waiting = deviates && diagnosis.isPending && !!model;
   return (
-    <Panel title="Conclusion" id="cn-h" actions={picker}>
+    <section className="pnl" aria-label="Conclusion">
+      {picker}
       <div className="concl">
         <Answer
           label="State"
@@ -83,9 +83,6 @@ export function Conclusion({
             </span>
           }
         >
-          <p className="meta">
-            {di !== null && di !== undefined ? `Deviation Index ${di.toFixed(1)} %` : "Not scored"}
-          </p>
           {alert && (
             <p className="s13">
               <Link to={`/alerts?alert=${alert.id}`}>Alert A-{alert.id}</Link>,{" "}
@@ -105,19 +102,13 @@ export function Conclusion({
                   ? "Cannot be assessed"
                   : deviates
                     ? "No failure mode matches"
-                    : "None: the sensors follow the model"
+                    : "None"
           }
         >
-          {cause && (
-            <p className="meta">
-              Match {Math.round(cause.score ?? 0)} %, explains {Math.round(cause.explained * 100)} %
-              of the deviation{modes[1] ? `. Next: ${modes[1].mode.name}` : ""}
-            </p>
-          )}
           {blind && model?.runtime?.reason && <p className="meta">{model.runtime.reason}</p>}
           {deviates && model && (
             <button className="btn btn-g btn-sm" type="button" onClick={() => onTab("diagnosis")}>
-              See the evidence
+              Evidence
             </button>
           )}
         </Answer>
@@ -130,21 +121,12 @@ export function Conclusion({
                 ? "Cannot be assessed"
                 : deviates
                   ? "No forecast yet"
-                  : "No limit approached"
+                  : "No limit ahead"
           }
         >
-          {forecast ? (
-            <p className="meta">Forecast of {formatDateTime(new Date(forecast.at))}</p>
-          ) : (
-            alert && (
-              <p className="meta">
-                Alerts are forecast by themselves when a limit is ahead and a day of data exists.
-              </p>
-            )
-          )}
           {model && (forecast || !blind) && (
             <button className="btn btn-g btn-sm" type="button" onClick={() => onTab("forecast")}>
-              {forecast ? "See the forecast" : "Run a forecast"}
+              {forecast ? "Forecast" : "Run a forecast"}
             </button>
           )}
         </Answer>
@@ -173,7 +155,7 @@ export function Conclusion({
         >
           {cause && cause.mode.tasks.length > 0 && (
             <ul className="todo s13">
-              {cause.mode.tasks.slice(0, 3).map((t) => (
+              {cause.mode.tasks.slice(0, 2).map((t) => (
                 <li key={t}>{t}</li>
               ))}
             </ul>
@@ -181,6 +163,6 @@ export function Conclusion({
         </Answer>
       </div>
       <div className="meta concl-facts">{facts}</div>
-    </Panel>
+    </section>
   );
 }

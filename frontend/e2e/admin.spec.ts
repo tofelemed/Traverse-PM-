@@ -62,7 +62,8 @@ test.describe("SCR-14 administration", () => {
 
     const row = page.getByRole("row", { name: /Gateway site A/ });
     await expect(row).toContainText("a1b2c3d4");
-    await row.getByRole("button", { name: "Revoke" }).click();
+    await row.getByRole("button", { name: "Actions for Gateway site A" }).click();
+    await page.getByRole("menuitem", { name: "Revoke" }).click();
     await page
       .getByRole("dialog", { name: "Revoke Gateway site A?" })
       .getByRole("button", { name: "Revoke" })

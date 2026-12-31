@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { useWidth } from "../../components/useWidth";
 import { axisTop, monthText } from "./reportsModel";
 
-const W = 380;
 const TOP = 14;
 const BASE = 134;
 const LEFT = 36;
@@ -28,6 +28,8 @@ export function MonthBars({
   aim?: { value: number; label: string };
   whole?: boolean;
 }) {
+  const svg = useRef<SVGSVGElement>(null);
+  const W = useWidth(svg, 1100);
   const [over, setOver] = useState<number | null>(null);
   const top = axisTop(
     points.map((p) => p.value),
@@ -42,17 +44,17 @@ export function MonthBars({
     <figure style={{ margin: 0, minWidth: 0 }}>
       <figcaption>
         <b className="s13">{title}</b> <span className="meta">{unit}</span>
-        <div className="s13" style={{ minHeight: 40 }}>
-          {shown ? (
-            <>
-              <b className="num">{shown.detail}</b>{" "}
-              <span className="sec">{monthText(shown.month)}</span>
-            </>
-          ) : null}
-        </div>
+        {shown && (
+          <span className="s13" style={{ float: "right" }}>
+            <span className="sec">{monthText(shown.month)}:</span>{" "}
+            <span className="num">{shown.detail}</span>
+          </span>
+        )}
       </figcaption>
       <svg
+        ref={svg}
         className="chart"
+        height={156}
         viewBox={`0 0 ${W} 156`}
         role="img"
         aria-label={`${title} by month. ${points.map((p) => `${monthText(p.month)}: ${p.detail}`).join("; ")}`}
@@ -72,7 +74,7 @@ export function MonthBars({
         </text>
         {points.map((p, i) => {
           const x = LEFT + i * slot;
-          const w = Math.min(18, slot - 4);
+          const w = Math.min(40, slot - 4);
           const h = p.value === null ? 0 : BASE - y(p.value);
           const r = Math.min(4, h);
           const at = x + (slot - w) / 2;
@@ -86,7 +88,7 @@ export function MonthBars({
                   d={`M${at} ${BASE}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z`}
                 />
               )}
-              {(last - i) % 2 === 0 && (
+              {(W > 700 || (last - i) % 2 === 0) && (
                 <text x={x + slot / 2} y={BASE + 18} textAnchor="middle">
                   {monthText(p.month, true)}
                 </text>

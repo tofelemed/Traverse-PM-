@@ -1,5 +1,6 @@
+import { sentence } from "../../app/sentence";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import {
   type AuditQuery,
@@ -9,12 +10,15 @@ import {
   fetchUsers,
 } from "../../api/admin";
 import { errorMessages } from "../../api/client";
-import { Badge, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { Loading, PageHeader, Panel, Problems, ICONS, Empty, Icon } from "../../components/ui";
 import { changedFields } from "../admin/adminModel";
+import { useDebounced } from "../../app/useDebounced";
 import { formatDateTime } from "../../app/format";
+import { FilterSelect, FilterBar, FilterDate, FilterSearch } from "../../components/filters";
 
 const stamp = (iso: string) => formatDateTime(new Date(iso));
 const words = (s: string) => s.replace(/[._]/g, " ");
+const NONE = { from: "", to: "", user: "", entity: "", entityId: "" };
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
 export function AuditPage() {
@@ -27,8 +31,18 @@ export function AuditPage() {
     queryFn: ({ signal }) => fetchUsers(signal),
     retry: false,
   });
-  const [draft, setDraft] = useState({ from: "", to: "", user: "", entity: "", entityId: "" });
-  const [query, setQuery] = useState<AuditQuery>({});
+  const [filter, setFilter] = useState(NONE);
+  const id = useDebounced(filter.entityId.trim());
+  const query = useMemo<AuditQuery>(
+    () => ({
+      from: filter.from ? new Date(filter.from).toISOString() : undefined,
+      to: filter.to ? new Date(`${filter.to}T23:59:59`).toISOString() : undefined,
+      user_id: filter.user ? Number(filter.user) : undefined,
+      entity: filter.entity || undefined,
+      entity_id: id || undefined,
+    }),
+    [filter.from, filter.to, filter.user, filter.entity, id],
+  );
   const [open, setOpen] = useState<number | null>(null);
   const pages = useInfiniteQuery({
     queryKey: ["audit", query],
@@ -36,14 +50,6 @@ export function AuditPage() {
     initialPageParam: null as number | null,
     getNextPageParam: (last) => last.next_cursor,
   });
-  const apply = () =>
-    setQuery({
-      from: draft.from ? new Date(draft.from).toISOString() : undefined,
-      to: draft.to ? new Date(`${draft.to}T23:59:59`).toISOString() : undefined,
-      user_id: draft.user ? Number(draft.user) : undefined,
-      entity: draft.entity || undefined,
-      entity_id: draft.entityId.trim() || undefined,
-    });
   const who = (id: number | null, actor: string) =>
     id === null
       ? actor === "system"
@@ -53,83 +59,48 @@ export function AuditPage() {
   const rows = pages.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <>
-      <PageHeader
-        title="Audit log"
-        sub="Every change: who, what, when, before and after. Records cannot be edited."
-        actions={
-          <a className="btn btn-s" href={auditCsvUrl(query)}>
-            Export CSV
-          </a>
-        }
-      />
-      <Panel className="fill">
-        <div className="filters" style={{ marginBottom: 12 }}>
-          <div className="fld">
-            <label htmlFor="au-f">From</label>
-            <input
-              id="au-f"
-              className="in"
-              type="date"
-              value={draft.from}
-              onChange={(e) => setDraft({ ...draft, from: e.target.value })}
-            />
-          </div>
-          <div className="fld">
-            <label htmlFor="au-t">To</label>
-            <input
-              id="au-t"
-              className="in"
-              type="date"
-              value={draft.to}
-              onChange={(e) => setDraft({ ...draft, to: e.target.value })}
-            />
-          </div>
-          <div className="fld" style={{ width: 180 }}>
-            <label htmlFor="au-u">User</label>
-            <select
-              id="au-u"
-              className="sl"
-              value={draft.user}
-              onChange={(e) => setDraft({ ...draft, user: e.target.value })}
-            >
-              <option value="">Anyone</option>
-              {(users.data ?? []).map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.display_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="fld" style={{ width: 180 }}>
-            <label htmlFor="au-e">Record type</label>
-            <select
-              id="au-e"
-              className="sl"
-              value={draft.entity}
-              onChange={(e) => setDraft({ ...draft, entity: e.target.value })}
-            >
-              <option value="">Any</option>
-              {(entities.data ?? []).map((e) => (
-                <option key={e} value={e}>
-                  {words(e)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="fld" style={{ width: 200 }}>
-            <label htmlFor="au-i">Record ID</label>
-            <input
-              id="au-i"
-              className="in"
-              placeholder="For example 12"
-              value={draft.entityId}
-              onChange={(e) => setDraft({ ...draft, entityId: e.target.value })}
-            />
-          </div>
-          <button className="btn btn-s" type="button" onClick={apply}>
-            Filter
-          </button>
-        </div>
+      <PageHeader title="Audit log" />
+      <Panel>
+        <FilterBar
+          end={
+            <a className="btn btn-s" href={auditCsvUrl(query)}>
+              Export CSV
+            </a>
+          }
+          onClear={Object.values(filter).some(Boolean) && (() => setFilter(NONE))}
+        >
+          <FilterDate
+            label="From"
+            value={filter.from}
+            onChange={(from) => setFilter({ ...filter, from })}
+          />
+          <FilterDate
+            label="To"
+            value={filter.to}
+            onChange={(to) => setFilter({ ...filter, to })}
+          />
+          <FilterSelect
+            label="User"
+            value={filter.user}
+            options={(users.data ?? []).map((u) => ({
+              value: String(u.id),
+              label: u.display_name,
+            }))}
+            onChange={(user) => setFilter({ ...filter, user })}
+          />
+          <FilterSelect
+            label="Record"
+            value={filter.entity}
+            options={(entities.data ?? []).map((e) => ({ value: e, label: sentence(e) }))}
+            onChange={(entity) => setFilter({ ...filter, entity })}
+          />
+          <FilterSearch
+            label="Record ID"
+            placeholder="Record ID"
+            value={filter.entityId}
+            onChange={(entityId) => setFilter({ ...filter, entityId })}
+          />
+        </FilterBar>
         {pages.isPending ? (
           <Loading what="the audit log" />
         ) : pages.isError ? (
@@ -153,37 +124,25 @@ export function AuditPage() {
                   const fields = changedFields(e);
                   return (
                     <Fragment key={e.id}>
-                      <tr
-                        style={
-                          on
-                            ? {
-                                background: "var(--traverse-surface-selected)",
-                                boxShadow: "inset 3px 0 0 var(--traverse-action-primary)",
-                              }
-                            : undefined
-                        }
-                      >
+                      <tr className={on ? "on" : undefined}>
                         <td>
                           <button
-                            className="qi"
+                            className="iconbtn"
                             type="button"
-                            style={{ width: 28, height: 28 }}
                             aria-expanded={on}
                             aria-label={on ? "Hide the change" : "Show the change"}
                             onClick={() => setOpen(on ? null : e.id)}
                           >
-                            {on ? "⌄" : "›"}
+                            <Icon d={on ? ICONS.chevron : ICONS.forward} size={16} />
                           </button>
                         </td>
                         <td>{stamp(e.ts)}</td>
                         <td>{who(e.user_id, e.actor_type)}</td>
-                        <td className="mono">
-                          {words(e.entity)} {e.entity_id}
-                        </td>
                         <td>
-                          <Badge>{words(e.action)}</Badge>
+                          {sentence(e.entity)} {e.entity_id}
                         </td>
-                        <td className="sec w">{fields.map(words).join(", ") || "n/a"}</td>
+                        <td>{sentence(e.action)}</td>
+                        <td className="sec wn">{fields.map(words).join(", ")}</td>
                       </tr>
                       {on && (
                         <tr>
@@ -212,11 +171,7 @@ export function AuditPage() {
                 })}
               </tbody>
             </table>
-            {rows.length === 0 && (
-              <p className="sec s13" style={{ padding: 12 }}>
-                No changes match.
-              </p>
-            )}
+            {rows.length === 0 && <Empty>No changes match.</Empty>}
             {pages.hasNextPage && (
               <button
                 className="btn btn-s"

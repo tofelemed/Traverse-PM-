@@ -33,7 +33,7 @@ export function chartEvents({
     const cleared = at(a.cleared_at);
     const detail = [a.priority, a.case_number ? `in case ${a.case_number}` : null]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
     out.push({
       t: raised,
       until: cleared ?? (a.closed_at ? (at(a.closed_at) ?? now) : now),
@@ -66,7 +66,7 @@ export function chartEvents({
         t: opened,
         kind: "case-open",
         title: `${c.number} ${c.title}`,
-        detail: [c.priority, c.assignee].filter(Boolean).join(" · ") || undefined,
+        detail: [c.priority, c.assignee].filter(Boolean).join(", ") || undefined,
         href: `/cases/${c.id}`,
       });
     const closed = at(c.closed_at);

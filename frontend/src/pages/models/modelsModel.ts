@@ -92,9 +92,9 @@ export function sameLimits(a: AlertRulesIn, b: AlertRulesIn): boolean {
   return key(a) === key(b);
 }
 
-/** "3.0 / week" from the alerts raised in 30 days. */
+/** "3.0" alerts a week, from those raised in 30 days. */
 export function alertRate(alertsIn30Days: number): string {
-  return `${((alertsIn30Days * 7) / 30).toFixed(1)} / week`;
+  return ((alertsIn30Days * 7) / 30).toFixed(1);
 }
 
 /** "2026-10-21T14:05" for a datetime-local input, in the browser's time zone. */

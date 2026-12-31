@@ -185,5 +185,5 @@ export function settingsSummary(s: ReadSettings): string {
     s.decimal === "," ? "decimal comma" : "decimal point",
     s.ts_format ? `times as ${time}` : "ISO 8601 times",
     s.timezone ? `in ${s.timezone}` : "with their offset",
-  ].join(" · ");
+  ].join(", ");
 }

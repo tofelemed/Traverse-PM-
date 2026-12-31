@@ -76,9 +76,9 @@ describe("rows and actions", () => {
 
   it("names the model, version and rule", () => {
     expect(modelText(alert({ kind: "sensor", tag: "P104A.TI1044.PV", version: 3 }))).toBe(
-      "K-101 v3 · TI1044",
+      "K-101 TI1044, model v3",
     );
-    expect(modelText(alert({ kind: "di", version: 1 }))).toBe("K-101 v1 · DI");
+    expect(modelText(alert({ kind: "di", version: 1 }))).toBe("K-101 DI, model v1");
   });
 
   it("allows an action only if it suits every selected alert", () => {

@@ -13,9 +13,20 @@ import {
 } from "../../api/diagnostics";
 import { useMe } from "../../app/session";
 import { medianText } from "../diagnostics/forecastModel";
-import { Badge, Dialog, HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
+import { RowMenu } from "../../components/RowMenu";
+import {
+  Badge,
+  Dialog,
+  Empty,
+  HowTo,
+  Loading,
+  PageHeader,
+  Panel,
+  Problems,
+} from "../../components/ui";
 import { canEditLibrary } from "../diagnostics/diagnosticsModel";
-import { ModeForm } from "../library/LibraryPage";
+import { ModeForm } from "../library/ModeForm";
 import { LibraryImportDialog } from "./LibraryImport";
 import { useTypes } from "./setupModel";
 import { formatDateTime } from "../../app/format";
@@ -26,13 +37,13 @@ const stamp = (iso: string) => formatDateTime(new Date(iso));
 
 type Editing = { mode: FailureMode | null } | null;
 
-/** "3 · 2 before failure · lead 52 h", or "None yet". */
+/** "3, 2 before failure, lead 52 h", or "None yet". */
 function evidenceText(m: FailureMode): string {
   const n = m.confirmed_cases ?? 0;
   if (!n) return "None yet";
   const parts = [`${n}`, `${m.acted_before_failure ?? 0} before failure`];
   if (m.median_lead_h != null) parts.push(`lead ${medianText(m.median_lead_h)}`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function FailureModesPage() {
@@ -86,14 +97,11 @@ export function FailureModesPage() {
     if (key === "type") params.delete("mode");
     setParams(params, { replace: true });
   };
-  const live = (all.data ?? []).filter((m) => !m.retired_at);
-  const typesUsed = new Set(live.map((m) => m.asset_type)).size;
 
   return (
     <>
       <PageHeader
         title="Failure modes"
-        sub={`${live.length} modes across ${typesUsed} equipment types, coded to ISO 14224`}
         actions={
           <>
             <HowTo title="Failure modes">
@@ -121,210 +129,147 @@ export function FailureModesPage() {
           </>
         }
       />
-      <div className="side3">
-        <Panel title="Equipment types">
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            {(types.data ?? []).map((t) => {
-              const on = t.code === typeCode;
-              return (
-                <button
-                  key={t.code}
-                  type="button"
-                  onClick={() => set("type", t.code)}
-                  aria-pressed={on}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "8px 12px",
-                    border: 0,
-                    borderLeft: `3px solid ${on ? "var(--traverse-action-primary)" : "transparent"}`,
-                    borderRadius: 6,
-                    background: on ? "var(--traverse-surface-selected)" : "transparent",
-                    font: "inherit",
-                    color: "var(--traverse-text-primary)",
-                    cursor: "pointer",
-                    textAlign: "left",
-                  }}
-                >
-                  {t.name}
-                  <Badge>{count(t.code)}</Badge>
-                </button>
-              );
-            })}
-          </div>
-        </Panel>
-        <div className="col">
-          <Panel
-            title={type?.name ?? "No type"}
-            actions={
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={showRetired}
-                  onChange={(e) => set("retired", e.target.checked ? "true" : null)}
-                />
-                Show retired
-              </label>
-            }
-          >
-            {modes.length === 0 ? (
-              <p className="sec s13">No failure modes for this type yet.</p>
-            ) : (
-              <div className="tw">
-                <table className="tb">
-                  <thead>
-                    <tr>
-                      <th>Failure mode</th>
-                      <th>ISO 14224</th>
-                      <th style={{ textAlign: "right" }}>Symptoms</th>
-                      <th style={{ textAlign: "right" }}>Checks</th>
-                      <th title="True findings from closed cases; median lead time to the DCS alarm or failure">
-                        Confirmed in cases
-                      </th>
-                      <th>Version</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {modes.map((m) => {
-                      const on = m.id === selected?.id;
-                      return (
-                        <tr
-                          key={m.id}
+      <Panel>
+        <FilterBar
+          end={<Count shown={modes.length} what={modes.length === 1 ? "mode" : "modes"} />}
+        >
+          <FilterSelect
+            label="Equipment"
+            wide
+            all={null}
+            value={typeCode ?? ""}
+            options={(types.data ?? []).map((t) => ({
+              value: t.code,
+              label: `${t.name} (${count(t.code)})`,
+            }))}
+            onChange={(v) => set("type", v)}
+          />
+          <FilterCheck
+            label="Show retired"
+            checked={showRetired}
+            onChange={(on) => set("retired", on ? "true" : null)}
+          />
+        </FilterBar>
+        {modes.length === 0 ? (
+          <Empty>No failure modes for this type yet.</Empty>
+        ) : (
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Failure mode</th>
+                  <th>ISO 14224</th>
+                  <th className="num">Symptoms</th>
+                  <th className="num">Checks</th>
+                  <th title="True findings from closed cases; median lead time to the DCS alarm or failure">
+                    Confirmed in cases
+                  </th>
+                  <th className="num">Version</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {modes.map((m) => {
+                  const on = m.id === selected?.id;
+                  return (
+                    <tr key={m.id} className={on ? "on" : undefined} aria-selected={on}>
+                      <td>
+                        <button
+                          type="button"
+                          className="idc"
+                          aria-pressed={on}
                           onClick={() => set("mode", String(m.id))}
-                          style={{
-                            cursor: "pointer",
-                            background: on ? "var(--traverse-surface-selected)" : undefined,
-                            boxShadow: on
-                              ? "inset 3px 0 0 var(--traverse-action-primary)"
-                              : undefined,
-                          }}
-                          aria-selected={on}
                         >
-                          <td>
-                            <b>{m.name}</b> {m.retired_at && <Badge>Retired</Badge>}
-                          </td>
-                          <td>{m.iso_code ? <Badge>{m.iso_code}</Badge> : "n/a"}</td>
-                          <td className="num" style={{ textAlign: "right" }}>
-                            {m.symptoms.length}
-                          </td>
-                          <td className="num" style={{ textAlign: "right" }}>
-                            {m.tasks.length}
-                          </td>
-                          <td className="s13">{evidenceText(m)}</td>
-                          <td className="mono sec">v{m.version}</td>
-                          <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                            {may && !m.retired_at && (
-                              <>
-                                <button
-                                  className="btn btn-s btn-sm"
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setEditing({ mode: m });
-                                  }}
-                                >
-                                  Edit
-                                </button>{" "}
-                                <button
-                                  className="btn btn-s btn-sm"
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setRetiring(m);
-                                  }}
-                                >
-                                  Retire
-                                </button>
-                              </>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Panel>
-          {selected && (
-            <div className="half">
-              <Panel title={`Symptoms of ${selected.name}`}>
-                <div className="tw">
-                  <table className="tb" style={{ tableLayout: "fixed", width: "100%" }}>
-                    <colgroup>
-                      <col />
-                      <col style={{ width: 96 }} />
-                      <col style={{ width: 72 }} />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th>Role</th>
-                        <th>Direction</th>
-                        <th style={{ textAlign: "right" }}>Weight</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selected.symptoms.map((s) => (
-                        <tr key={s.role}>
-                          <td style={{ whiteSpace: "normal" }}>{roleName(s.role)}</td>
-                          <td>{DIRECTION[s.direction] ?? s.direction}</td>
-                          <td className="num" style={{ textAlign: "right" }}>
-                            {s.weight}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {selected.description && (
-                  <p className="sec s13" style={{ marginTop: 12 }}>
-                    {selected.description}
-                  </p>
-                )}
-              </Panel>
-              <Panel title="Checks">
+                          {m.name}
+                        </button>
+                        {m.retired_at && <Badge>Retired</Badge>}
+                      </td>
+                      <td>{m.iso_code ?? "—"}</td>
+                      <td className="num">{m.symptoms.length}</td>
+                      <td className="num">{m.tasks.length}</td>
+                      <td>{evidenceText(m)}</td>
+                      <td className="num">{m.version}</td>
+                      <td className="r">
+                        {may && !m.retired_at && (
+                          <RowMenu
+                            of={m.name}
+                            actions={[
+                              { label: "Edit", onSelect: () => setEditing({ mode: m }) },
+                              { label: "Retire", danger: true, onSelect: () => setRetiring(m) },
+                            ]}
+                          />
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+      {selected && (
+        <Panel title={selected.name}>
+          {selected.description && <p className="s13">{selected.description}</p>}
+          <div className="half">
+            <table className="tb" aria-label={`Symptoms of ${selected.name}`}>
+              <thead>
+                <tr>
+                  <th>Symptom (role)</th>
+                  <th>Direction</th>
+                  <th className="num">Weight</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selected.symptoms.map((s) => (
+                  <tr key={s.role}>
+                    <td className="wn">{roleName(s.role)}</td>
+                    <td>{DIRECTION[s.direction] ?? s.direction}</td>
+                    <td className="num">{s.weight}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="tb" aria-label={`Checks for ${selected.name}`}>
+              <thead>
+                <tr>
+                  <th>Check</th>
+                </tr>
+              </thead>
+              <tbody>
                 {selected.tasks.map((t, i) => (
-                  <div
-                    key={i}
-                    className="s13"
-                    style={{
-                      padding: "8px 0",
-                      borderBottom: "1px solid var(--traverse-border-subtle)",
-                    }}
-                  >
-                    {t}
-                  </div>
+                  <tr key={i}>
+                    <td className="wn">{t}</td>
+                  </tr>
                 ))}
-                <span className="cap" style={{ marginTop: 16, marginBottom: 6 }}>
-                  Version history
-                </span>
+              </tbody>
+            </table>
+          </div>
+          <details className="s13" style={{ marginTop: 12 }}>
+            <summary>Version history ({versions.data?.length ?? 0})</summary>
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th className="num">Version</th>
+                  <th>Change</th>
+                  <th>By</th>
+                  <th>Date</th>
+                </tr>
+              </thead>
+              <tbody>
                 {(versions.data ?? []).map((v) => (
-                  <div
-                    key={v.version}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "32px minmax(0,1fr)",
-                      gap: 8,
-                      padding: "4px 0",
-                    }}
-                  >
-                    <span className="mono sec">v{v.version}</span>
-                    <span className="s13">
-                      {v.comment || (v.version === 1 ? "Created" : "Changed")}
-                      <br />
-                      <span className="meta">
-                        {userName(v.updated_by)}, {stamp(v.updated_at)}
-                      </span>
-                    </span>
-                  </div>
+                  <tr key={v.version}>
+                    <td className="num">{v.version}</td>
+                    <td className="wn">{v.comment || (v.version === 1 ? "Created" : "Changed")}</td>
+                    <td>{userName(v.updated_by)}</td>
+                    <td>{stamp(v.updated_at)}</td>
+                  </tr>
                 ))}
-              </Panel>
-            </div>
-          )}
-        </div>
-      </div>
+              </tbody>
+            </table>
+          </details>
+        </Panel>
+      )}
       {editing && type && (
         <Dialog
           open

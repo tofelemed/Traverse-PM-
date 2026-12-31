@@ -55,10 +55,6 @@ export function ControlLoopTab({
         </Panel>
       ) : (
         <>
-          <p className="sec s13">
-            Reported by the plant&apos;s control loop and instrument applications. It is evidence
-            beside the model&apos;s conclusion, not part of it.
-          </p>
           {found.map((loop, i) => (
             <LoopPanel
               key={`${loop.site}/${loop.loop_id}`}
@@ -125,6 +121,7 @@ function LoopPanel({
       actions={actions}
     >
       <KeyValues
+        cols={2}
         rows={[
           ["Verdict", verdictText(last.diagnosis)],
           ["Valve sticking", stictionText(last)],
@@ -142,7 +139,6 @@ function LoopPanel({
           <Chart
             from={from}
             to={to}
-            width={1100}
             height={150}
             yMin={0}
             yMax={1}
@@ -162,8 +158,7 @@ function LoopPanel({
             ]}
           />
           <p className="meta">
-            Each point covers the 12 hours before it. The evidence is a score, not a probability of
-            failure.
+            Each point covers the 12 hours before it. The evidence is not a probability of failure.
           </p>
         </>
       ) : (
@@ -212,7 +207,7 @@ function InstrumentsPanel({
             <tbody>
               {instruments.map((i) => (
                 <tr key={`${i.site}/${i.device_id}`}>
-                  <td className="mono">{tagOf(i)}</td>
+                  <td>{tagOf(i)}</td>
                   <td>
                     <Status status={i.status} />
                   </td>
@@ -231,7 +226,8 @@ function InstrumentsPanel({
         </div>
       )}
       {past.length > 0 && (
-        <div className="tw">
+        <div className="tw" style={{ marginTop: 16 }}>
+          <h3 className="pt">Reported conditions</h3>
           <table className="tb">
             <caption className="sr">Conditions reported in this period</caption>
             <thead>
@@ -247,7 +243,7 @@ function InstrumentsPanel({
             <tbody>
               {past.map((c) => (
                 <tr key={`${c.tag}/${c.started_at}/${c.status}`}>
-                  <td className="mono">{c.tag}</td>
+                  <td>{c.tag}</td>
                   <td>
                     <Status status={c.status} />
                   </td>

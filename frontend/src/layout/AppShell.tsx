@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 
 import { Announcer } from "../app/Announcer";
 import { LiveEvents } from "../app/LiveEvents";
 import { ScopeProvider } from "../app/ScopeProvider";
+import { rememberVisit } from "../app/lastVisit";
 import { useNarrow } from "../app/useNarrow";
 import { useScreen } from "../app/useScreen";
 import { Header } from "./Header";
@@ -12,6 +13,8 @@ import { Sidebar } from "./Sidebar";
 export function AppShell() {
   const screen = useScreen();
   const narrow = useNarrow();
+  const { pathname, search } = useLocation();
+  useEffect(() => rememberVisit(pathname, search), [pathname, search]);
   useEffect(() => {
     document.title = screen ? `${screen.title} · Traverse PM` : "Traverse PM";
   }, [screen]);
