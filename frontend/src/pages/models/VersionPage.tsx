@@ -25,6 +25,7 @@ import { RescorePanel } from "./RescorePanel";
 import { ShadowPanel } from "./Shadow";
 import { validationReport } from "./builderModel";
 import { ValidationReportTable } from "./ValidationReport";
+import { algorithmName } from "./algorithmName";
 
 /**
  * SCR-11 Model version detail (PDS §4.8, FR-MOD-06, FR-AUD-01): configuration, training
@@ -111,7 +112,7 @@ export function VersionPage() {
         sub={
           <span className="chips" style={{ alignItems: "center" }}>
             <span>
-              {`${version.algorithm.toUpperCase()}. ${version.status}${
+              {`${algorithmName(version.algorithm)}. ${version.status}${
                 version.status_changed_at
                   ? ` since ${formatDateTime(new Date(version.status_changed_at))}`
                   : ""
@@ -170,7 +171,7 @@ export function VersionPage() {
                   <tbody>
                     <tr>
                       <th scope="row">Algorithm</th>
-                      <td>{version.algorithm.toUpperCase()}</td>
+                      <td>{algorithmName(version.algorithm)}</td>
                     </tr>
                     <tr>
                       <th scope="row">Parameters</th>

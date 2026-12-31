@@ -73,6 +73,7 @@ import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
 import { findings, useAssetLoops } from "./loopModel";
+import { algorithmName } from "../models/algorithmName";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
 
@@ -265,7 +266,7 @@ export function AnalysisPage() {
                 <Link
                   to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
                 >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
-                , {m.latest.algorithm.toUpperCase()}
+                , {algorithmName(m.latest.algorithm)}
                 {sensors.length ? ` · ${used} of ${sensors.length} sensors used` : ""} ·{" "}
                 {m.runtime?.last_cycle
                   ? `last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`

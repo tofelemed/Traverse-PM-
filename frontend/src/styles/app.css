@@ -944,3 +944,15 @@ textarea.in {
 .rules-why {
   margin: 16px 0 12px;
 }
+
+/* The alert list has many short columns: it must fit a laptop without scrolling sideways. */
+.app .tb.dense th,
+.app .tb.dense td {
+  padding-inline: 5px;
+}
+.app .tb.dense .wn {
+  min-width: 96px;
+}
+.app .tb .lifecycle {
+  min-width: 132px; /* two buttons side by side */
+}

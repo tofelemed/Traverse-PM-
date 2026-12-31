@@ -20,6 +20,8 @@
   reads. Re-score valve models that were in service (`pmp score rescore`).
 - **Installation name:** `PMP_ENVIRONMENT`, such as Pre-production, is shown beside the product
   name. It replaces the fixed text "PoC"; leave it out in production.
+- **Alert list:** every column fits a laptop screen. The severity column is gone, because alerts and
+  warnings have separate tabs. A forecast says when its limit is already passed.
 - **Fixed:** a model template whose operating filter used a role that is not one of its sensors was
   refused with an internal error.
 - **Numbered releases and an installation for each customer**

@@ -9,6 +9,7 @@ import {
 import { formatDate, formatDateTime } from "../../app/format";
 import { Empty, Panel, Pill } from "../../components/ui";
 import { Skeleton } from "../fleet/FleetPage";
+import { algorithmName } from "./algorithmName";
 
 /** "6.3 days", "14 h" or "Missed". */
 function warningTime(hours: number | null): string {
@@ -122,7 +123,7 @@ export function ComparisonPanel({ modelId, algorithm }: { modelId: number; algor
 }
 
 function name(x: ComparedAlgorithm): string {
-  return x.algorithm.toUpperCase() + x.label.slice(x.algorithm.length);
+  return algorithmName(x.algorithm) + x.label.slice(x.algorithm.length);
 }
 
 function median(hours: number | null): string {

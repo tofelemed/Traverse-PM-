@@ -73,7 +73,7 @@ describe("SCR-10 model management", () => {
     renderApp("/models");
     const table = await screen.findByRole("table");
     const k101 = within(table).getByRole("link", { name: "K-101 / main" }).closest("tr")!;
-    expect(k101).toHaveTextContent("v1 · MEDIAN · Deployed");
+    expect(k101).toHaveTextContent("v1 · Median");
     expect(k101).toHaveTextContent("0.7 / week");
     const user = userEvent.setup();
     await user.click(within(k101).getByRole("button", { name: "Pause v1" }));

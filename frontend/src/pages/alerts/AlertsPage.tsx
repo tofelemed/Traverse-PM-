@@ -243,14 +243,11 @@ export function AlertsPage() {
             </>
           )}
         </td>
-        <td>
-          <Badge tone={a.severity === "Alert" ? "danger" : "warning"}>{a.severity}</Badge>
-        </td>
         <td className="r num">{a.di === null ? "—" : a.di.toFixed(1)}</td>
         <td className="r num">{a.health === null ? "—" : Math.round(a.health)}</td>
         <td className="num">{persistenceText(a)}</td>
         <td className="r num">{age(a.raised_at)}</td>
-        <td>
+        <td className="wn">
           <span className="sec">{urgencyCell(a)}</span>
         </td>
         <td>
@@ -500,7 +497,7 @@ export function AlertsPage() {
             </button>
           </div>
           <div className="tw">
-            <table className="tb">
+            <table className="tb dense">
               <thead>
                 <tr>
                   <th style={{ width: 40 }}>
@@ -513,7 +510,6 @@ export function AlertsPage() {
                   <th>State</th>
                   <th>Equipment</th>
                   <th>Model · rule</th>
-                  <th>Severity</th>
                   <th className="r">DI %</th>
                   <th className="r">Health</th>
                   <th>Persistence</th>
