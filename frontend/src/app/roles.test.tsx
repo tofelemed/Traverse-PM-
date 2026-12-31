@@ -21,8 +21,8 @@ const labels = (role: string) => {
 describe("screens follow the role (ARC §9.2)", () => {
   it("shows each role the modules of its work", () => {
     const monitor = ["Overview", "Units", "Equipment", "Alerts", "Sensor health"];
-    const everyone = [...monitor, "Cases", "Performance"];
-    const analyst = [...everyone, "Models", "Failure modes"];
+    const everyone = [...monitor, "Cases", "Action plan", "Performance"];
+    const analyst = [...everyone, "Models", "Reviews and approvals", "Failure modes"];
     const engineer = [
       ...analyst,
       "Setup checklist",
@@ -34,7 +34,7 @@ describe("screens follow the role (ARC §9.2)", () => {
     ];
     expect(labels("viewer")).toEqual(everyone);
     expect(labels("manager")).toEqual(everyone);
-    expect(labels("operator")).toEqual([...monitor, "Cases"]);
+    expect(labels("operator")).toEqual([...monitor, "Cases", "Action plan"]);
     expect(labels("maintenance")).toEqual(everyone);
     expect(labels("analyst")).toEqual(analyst);
     expect(labels("model_engineer")).toEqual(engineer);
@@ -63,9 +63,9 @@ describe("screens follow the role (ARC §9.2)", () => {
     expect(starts.map((r) => startOf(asRole(r)))).toEqual([
       "/units",
       "/performance",
-      "/cases?mine=1",
+      "/actions",
       "/fleet",
-      "/models",
+      "/reviews",
       "/fleet",
     ]);
     const both = asRole("operator");

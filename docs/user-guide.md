@@ -21,16 +21,16 @@ The side bar has six modules, and shows the ones your role works with:
 | Module | Question it answers | Screens |
 | ------ | ------------------- | ------- |
 | Monitor | What needs attention now? | Overview, Units, Equipment, Alerts, Sensor health |
-| Work | What must be done, by whom and by when? | Cases |
+| Work | What must be done, by whom and by when? | Cases, Action plan |
 | Performance | Is the programme working? | Performance |
-| Models | Can the models be trusted? | Models, Failure modes |
+| Models | Can the models be trusted? | Models, Reviews and approvals, Failure modes |
 | Plant data | Is the plant described and are data arriving? | Setup checklist, Plant and equipment, Equipment library, Tags and mapping, Historical data, Live data |
 | Administration | Who may do what, and what is kept? | Administration: users, API keys, roles, notification log, retention, plant settings, audit log |
 
 Operators see Monitor and Work; viewers, managers and maintenance planners also Performance;
 reliability analysts also Models; model engineers also Plant data; administrators everything.
 After sign-in an operator starts on Units (or on the unit itself, when the account covers one),
-a maintenance planner on their own cases, a manager on Performance, a model engineer on Models,
+a maintenance planner on the Action plan, a manager on Performance, a model engineer on Reviews and approvals,
 and everyone else on the Overview. The product name at the top left returns there. A page outside your menu
 still opens from a link when your role may read it. Links and bookmarks from the earlier menu
 open the new pages.
@@ -146,6 +146,12 @@ sensor puts it in Function check, out of every model, until the end you set.
 
 Maintenance users see and work on the cases assigned to them.
 
+**Action plan** lists the open actions of all cases, the earliest due first, with the equipment,
+the owner and the time to limit of the case's alerts. The figures at the top show those overdue,
+due in 7 days, without a date and without an owner; choose one to see only those. An action
+without a date of its own takes the date of its case. **Plan** sets the owner and the date;
+**Mark done** finishes the action.
+
 **Performance** shows the indicators of PHI-001 from the case history, for the plant scope
 and a window you choose: false alerts per model-week (aim: at most one), early-warning lead
 time, diagnostic accuracy, case cycle time and avoided events. **Export CSV** saves the
@@ -202,7 +208,8 @@ come together in one summary. Shelved alerts are not e-mailed.
    in service raised in the same time. At least 7 days are recommended before approval.
    A **second model engineer approves** a version before it is deployed. In step 6 choose
    **Request approval**; the version and its limits then show **Awaiting approval** on
-   **Models**. The second engineer opens the version, reviews its training periods,
+   **Models** and on **Reviews and approvals**, which lists every version that waits for a
+   decision and every open review request. The second engineer opens the version, reviews its training periods,
    validation report and limits, and chooses **Approve**. It cannot be someone who saved the
    version, confirmed its training periods or made the request. Deploying sets exactly the
    approved limits; if you change a limit first, request approval again. An administrator

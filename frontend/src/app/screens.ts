@@ -11,9 +11,11 @@ export type NavKey =
   | "eq"
   | "al"
   | "se"
+  | "ap"
   | "ca"
   | "pf"
   | "mo"
+  | "ra"
   | "fm"
   | "cf"
   | "pe"
@@ -40,6 +42,7 @@ export const SCREENS: readonly Screen[] = [
   { id: "analysis", path: "/assets/:assetId", title: "Equipment", nav: "eq" },
   { id: "alerts", path: "/alerts", title: "Alerts", nav: "al" },
   { id: "sensors", path: "/sensors", title: "Sensor health", nav: "se" },
+  { id: "actions", path: "/actions", title: "Action plan", nav: "ap" },
   { id: "cases", path: "/cases", title: "Cases", nav: "ca" },
   { id: "case", path: "/cases/:caseId", title: "Case", nav: "ca" },
   { id: "performance", path: "/performance", title: "Performance", nav: "pf" },
@@ -52,6 +55,7 @@ export const SCREENS: readonly Screen[] = [
     needs: "models",
   },
   { id: "version", path: "/models/:modelId/versions/:version", title: "Model version", nav: "mo" },
+  { id: "queue", path: "/reviews", title: "Reviews and approvals", nav: "ra" },
   { id: "library", path: "/library", title: "Failure modes", nav: "fm" },
   { id: "setup", path: "/setup", title: "Setup checklist", nav: "cf" },
   { id: "plant", path: "/setup/plant", title: "Plant and equipment", nav: "pe" },
@@ -119,7 +123,15 @@ export const NAV: readonly NavGroup[] = [
   {
     label: "Work",
     roles: EVERYONE,
-    links: [{ key: "ca", label: "Cases", to: "/cases", icon: "M4 7h6l2 2h8v10H4z" }],
+    links: [
+      { key: "ca", label: "Cases", to: "/cases", icon: "M4 7h6l2 2h8v10H4z" },
+      {
+        key: "ap",
+        label: "Action plan",
+        to: "/actions",
+        icon: "M5 5h14v15H5zM9 3v4M15 3v4M8 13l3 3 5-5",
+      },
+    ],
   },
   {
     label: "Performance",
@@ -138,6 +150,12 @@ export const NAV: readonly NavGroup[] = [
     roles: ["analyst", "model_engineer", "administrator"],
     links: [
       { key: "mo", label: "Models", to: "/models", icon: "M4 18l5-7 4 4 7-9" },
+      {
+        key: "ra",
+        label: "Reviews and approvals",
+        to: "/reviews",
+        icon: "M6 4h12v16H6zM9 9l2 2 4-4M9 16h6",
+      },
       {
         key: "fm",
         label: "Failure modes",
@@ -195,9 +213,9 @@ export const NAV: readonly NavGroup[] = [
 /** The page each role starts on, the widest role first for a user with several. */
 const STARTS: readonly (readonly [role: string, path: string])[] = [
   ["administrator", "/fleet"],
-  ["model_engineer", "/models"],
+  ["model_engineer", "/reviews"],
   ["analyst", "/fleet"],
-  ["maintenance", "/cases?mine=1"],
+  ["maintenance", "/actions"],
   ["manager", "/performance"],
   ["operator", "/units"],
 ];

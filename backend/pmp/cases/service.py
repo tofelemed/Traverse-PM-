@@ -24,7 +24,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -143,6 +143,19 @@ class CaseSummary:
 
     def overdue(self, today: date) -> bool:
         return self.status.is_open and self.due is not None and self.due < today
+
+
+@dataclass(frozen=True)
+class PlannedAction:
+    """An action with the case it belongs to."""
+
+    action: ActionView
+    case: CaseSummary
+
+    @property
+    def due(self) -> date | None:
+        """Its own date, or else the date the case is due."""
+        return self.action.due or self.case.due
 
 
 @dataclass(frozen=True)
@@ -868,6 +881,55 @@ def complete_action(
     return get_case(session, row.id)
 
 
+def update_action(
+    session: Session,
+    actor: Actor,
+    case_id: int,
+    action_id: int,
+    *,
+    owner_id: int | None = UNSET,
+    due: date | None = UNSET,
+    now: datetime | None = None,
+) -> CaseDetail:
+    """Plan an open action: who does it and by when. The case's log keeps the change."""
+    now = _now(now)
+    row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
+    _require_open(row)
+    action = session.get(ActivityRow, action_id)
+    if action is None or action.case_id != row.id or action.type != ActivityType.ACTION.value:
+        raise CaseError(f"Action {action_id} does not exist")
+    if action.data.get("status") == ActionStatus.DONE.value:
+        raise CaseConflictError("The action is already done")
+    changes: dict[str, Any] = {}
+    said = []
+    if owner_id is not UNSET and owner_id != action.data.get("owner_id"):
+        name = "nobody"
+        if owner_id is not None:
+            path = get_asset_by_id(session, row.asset_id).path
+            name = _person(session, owner_id, path, "action owner").display_name
+        changes["owner_id"] = owner_id
+        said.append(f"owner {name}")
+    if due is not UNSET:
+        day = due.isoformat() if due else None
+        if day != action.data.get("due"):
+            changes["due"] = day
+            said.append(f"due {day or 'without a date'}")
+    if not changes:
+        return get_case(session, row.id)
+    action.data = {**action.data, **changes}
+    _activity(
+        session,
+        row,
+        actor,
+        ActivityType.UPDATE,
+        now,
+        f"Action planned: {action.data.get('description', '')} ({', '.join(said)})",
+        {"action_id": action.id, **changes},
+    )
+    _notify(session, row)
+    return get_case(session, row.id)
+
+
 def safe_filename(name: str) -> str:
     """The file's own name (no folders), printable, at most 200 characters."""
     base = PurePath(name.replace("\\", "/")).name
@@ -1333,6 +1395,38 @@ def list_cases(session: Session, query: CaseQuery) -> list[CaseSummary]:
         )
     )
     return _summaries(session, rows)
+
+
+def list_actions(
+    session: Session, asset_ids: Iterable[int], status: ActionStatus | None = ActionStatus.OPEN
+) -> list[PlannedAction]:
+    """The actions of every case on these assets, the earliest due first (action plan). An
+    open action counts only while its case is open: closing a case ends its plan."""
+    ids = sorted(set(asset_ids))
+    if not ids:
+        return []
+    query = (
+        select(ActivityRow, CaseRow)
+        .join(CaseRow, CaseRow.id == ActivityRow.case_id)
+        .where(ActivityRow.type == ActivityType.ACTION.value, CaseRow.asset_id.in_(ids))
+        .order_by(ActivityRow.id)
+    )
+    if status is not None:
+        query = query.where(ActivityRow.data["status"].astext == status.value)
+    if status is not ActionStatus.DONE:
+        ended = [CaseStatus.CLOSED.value, CaseStatus.CANCELLED.value]
+        query = query.where(
+            or_(
+                CaseRow.status.not_in(ended),
+                ActivityRow.data["status"].astext == ActionStatus.DONE.value,
+            )
+        )
+    rows = session.execute(query).all()
+    cases = {c.id: c for _, c in rows}
+    summaries = {c.id: c for c in _summaries(session, list(cases.values()))}
+    out = [PlannedAction(_actions([a])[0], summaries[c.id]) for a, c in rows]
+    out.sort(key=lambda p: (p.due or date.max, p.case.priority, p.action.id))
+    return out
 
 
 def open_cases_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, int]:

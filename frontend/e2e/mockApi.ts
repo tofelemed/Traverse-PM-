@@ -225,7 +225,8 @@ export async function mockApi(
         resolved_by: null,
         resolution: null,
       };
-      return json(route, url.searchParams.get("model_id") === String(first.id) ? [open] : []);
+      const of = url.searchParams.get("model_id");
+      return json(route, of === null || of === String(first.id) ? [open] : []);
     }
     if (
       [
