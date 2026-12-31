@@ -1833,21 +1833,6 @@ a.kpi:hover {
   }
 }
 @media (max-width: 900px) {
-  .sb {
-    width: 100%;
-    min-height: 0;
-    flex-direction: row;
-    flex-wrap: wrap;
-    border-right: 0;
-    border-bottom: 1px solid var(--traverse-border-subtle);
-  }
-  .sbg,
-  .sbfoot {
-    display: none;
-  }
-  .search {
-    display: none;
-  }
   .brand {
     width: auto;
   }

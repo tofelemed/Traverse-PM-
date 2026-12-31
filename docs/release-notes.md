@@ -25,6 +25,8 @@
 - **Performance over time**: the indicators by month, unit and equipment type, and the failure
   modes that came back on the same equipment (`GET /reports/breakdown`,
   `GET /reports/repeated-findings`).
+- **Tablets**: Monitor and Work fit a tablet upright and across. Upright, the menu opens from a
+  button at the top left; buttons and fields are larger on touch screens.
 - **Open alerts are forecast by themselves**, when raised and every 6 hours, by the worker.
 - **Roles Operator and Manager** (migration 0038). An operator adds observations to alerts and
   comments to cases, but does not acknowledge or shelve. A manager reads, and starts on
