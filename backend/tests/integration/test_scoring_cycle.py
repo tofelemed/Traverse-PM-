@@ -438,6 +438,7 @@ def test_a_model_waits_for_the_longest_grace_of_its_sources(deployed: Database) 
     clock = Clock(LIVE + timedelta(minutes=10, seconds=25))
     assert [r.ts for r in Scheduler(deployed, clock=clock).tick()] == [LIVE + timedelta(minutes=10)]
     with deployed.session() as s:
+        s.execute(text("TRUNCATE ingest_source"))
         s.execute(
             text(
                 "INSERT INTO ingest_source (source, last_received_at, accepted_total, "
