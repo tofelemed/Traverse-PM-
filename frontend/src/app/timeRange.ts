@@ -54,10 +54,12 @@ export function resolveTimeRange(params: URLSearchParams, now: Date = new Date()
   return { preset, from: new Date(now.getTime() - PRESET_MS[preset]), to: now };
 }
 
+export const RANGE_PARAMS = ["range", "from", "to"] as const;
+
 /** URL parameters that carry the time range onto another screen's link. */
 export function timeRangeParams(params: URLSearchParams): URLSearchParams {
   const kept = new URLSearchParams();
-  for (const key of ["range", "from", "to"]) {
+  for (const key of RANGE_PARAMS) {
     const value = params.get(key);
     if (value) kept.set(key, value);
   }

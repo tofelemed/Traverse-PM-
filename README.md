@@ -477,8 +477,9 @@ reliability engineer to classify.
 ### Comparing algorithms
 
 `pmp compare` trains several algorithms on the same model definitions, scores the period after
-each hold-out and compares the alerts they would have raised with a fault history. It stores
-nothing and raises no alert, so it can run beside models in service.
+each hold-out and compares the alerts they would have raised with a fault history. It
+raises no alert, so it can run beside models in service. The result is stored and shown on the
+**Algorithm comparison** tab of each compared model; `--no-save` only prints it.
 
 ```
 uv run pmp testdata machines --events faults.csv     # ten machines, each with a draft model "main"

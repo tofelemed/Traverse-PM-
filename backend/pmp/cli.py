@@ -52,7 +52,7 @@ from pmp.alerting import (
     unshelve,
 )
 from pmp.api import create_app
-from pmp.comparison import compare, format_comparison
+from pmp.comparison import as_record, compare, format_comparison, scored_period
 from pmp.core import (
     RETENTION_JOB,
     Actor,
@@ -184,6 +184,7 @@ from pmp.modelling import (
     make_training_failure_handler,
     make_training_handler,
     run_training,
+    save_comparison,
     save_draft,
     save_template,
     start_training,
@@ -715,7 +716,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare_parser = commands.add_parser(
         "compare",
         help="train several algorithms on the same models and compare what they find; "
-        "stores nothing and raises no alert",
+        "raises no alert; the result is shown on the models' pages",
     )
     compare_parser.add_argument("events", type=Path, help="CSV as for `pmp evaluate`")
     compare_parser.add_argument(
@@ -735,6 +736,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare_parser.add_argument(
         "--end", type=_when, help="score until here (default: just after the newest sample)"
+    )
+    compare_parser.add_argument(
+        "--no-save", action="store_true", help="only print the result; do not store it"
     )
 
     user = commands.add_parser("user", help="user accounts and roles (UC-17)")
@@ -2022,12 +2026,12 @@ def _run_compare(settings: Settings, args: argparse.Namespace) -> int:
             return 1
         end = args.end or newest.replace(second=0, microsecond=0) + timedelta(minutes=1)
         with database.session() as session:
-            models = [
-                (m.asset_code, m.name)
+            chosen = [
+                m
                 for m in list_models(session)
                 if m.name == args.model and (not args.assets or m.asset_code in args.assets)
             ]
-        if not models:
+        if not chosen:
             print(f"Error: no model named {args.model!r} on these assets", file=sys.stderr)
             return 1
         candidates = args.candidates or [
@@ -2037,13 +2041,17 @@ def _run_compare(settings: Settings, args: argparse.Namespace) -> int:
         ]
         result = compare(
             database,
-            models,
+            [(m.asset_code, m.name) for m in chosen],
             candidates,
             read_events(args.events, end),
             end,
             args.start,
             progress=lambda asset: print(f"  {asset} done", file=sys.stderr),
         )
+        period = scored_period(result)
+        if period and not args.no_save:
+            with database.session() as session:
+                save_comparison(session, [m.id for m in chosen], *period, as_record(result))
     except (EvaluationError, ModelError, TrainingError, DetectorError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

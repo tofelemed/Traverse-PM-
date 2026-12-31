@@ -46,11 +46,13 @@ from pmp.modelling import (
     ModelCache,
     ModelError,
     ModelView,
+    SavedComparison,
     VersionView,
     asset_path,
     change_status,
     definition_from_dict,
     get_model_by_id,
+    list_comparisons,
     list_models,
     model_of_version,
     open_review_counts,
@@ -277,6 +279,85 @@ def _visible_model(session: Session, user: SignedIn, model_id: int) -> ModelView
     if not can_see(user, asset_path(session, model.asset_code)):
         raise not_found("Model")
     return model
+
+
+class ComparisonReadingOut(BaseModel):
+    """What one set of limits found. Totals are over all compared models; `lead_h` follows
+    the order of `faults`."""
+
+    found: int
+    median_lead_h: float | None = Field(description="median warning before the faults found")
+    false_per_model_week: float
+    lead_h: list[float | None] = Field(description="warning before each fault; null: missed")
+
+
+class ComparedAlgorithmOut(BaseModel):
+    algorithm: str
+    label: str = Field(description="the algorithm with the parameters that were changed")
+    nrmse: float | None = Field(description="mean error on normal operation")
+    di_only: ComparisonReadingOut = Field(description="the Deviation Index rule alone")
+    with_sensor_rules: ComparisonReadingOut = Field(
+        description="with the alert rule on every sensor, at the suggested limits"
+    )
+    equal_false: ComparisonReadingOut | None = Field(
+        description="with limits scaled to the false-alert target; null: not met at any scale"
+    )
+
+
+class ComparisonOut(BaseModel):
+    id: int
+    created_at: datetime
+    start: datetime = Field(description="of the period the algorithms scored")
+    end: datetime
+    models: int = Field(description="models compared, this one included")
+    fault_count: int = Field(description="detectable faults on all compared models")
+    target_false_per_model_week: float
+    faults: list[str] = Field(description="the faults on this model's equipment")
+    candidates: list[ComparedAlgorithmOut]
+
+
+@router.get(
+    "/{model_id}/comparisons",
+    response_model=list[ComparisonOut],
+    summary="Algorithms compared on this model (`pmp compare`), newest first",
+)
+def get_comparisons(request: Request, user: User, model_id: int) -> list[ComparisonOut]:
+    with database_of(request).session() as session:
+        model = _visible_model(session, user, model_id)
+        saved = list_comparisons(session, model_id)
+    return [_comparison(c, model.asset_code) for c in saved]
+
+
+def _comparison(saved: SavedComparison, asset_code: str) -> ComparisonOut:
+    """Totals over all models, but single faults only of this equipment: the others may be
+    outside what the user can see."""
+    faults = saved.result["faults"]
+    own = [i for i, fault in enumerate(faults) if fault["asset"] == asset_code]
+
+    def reading(values: dict[str, Any]) -> ComparisonReadingOut:
+        return ComparisonReadingOut(**{**values, "lead_h": [values["lead_h"][i] for i in own]})
+
+    return ComparisonOut(
+        id=saved.id,
+        created_at=saved.created_at,
+        start=saved.start,
+        end=saved.end,
+        models=saved.models,
+        fault_count=len(faults),
+        target_false_per_model_week=saved.result["target_false_per_model_week"],
+        faults=[faults[i]["description"] for i in own],
+        candidates=[
+            ComparedAlgorithmOut(
+                algorithm=c["algorithm"],
+                label=c["label"],
+                nrmse=c["nrmse"],
+                di_only=reading(c["di_only"]),
+                with_sensor_rules=reading(c["with_sensor_rules"]),
+                equal_false=None if c["equal_false"] is None else reading(c["equal_false"]),
+            )
+            for c in saved.result["candidates"]
+        ],
+    )
 
 
 @router.get("", response_model=list[ModelOut], summary="Models with runtime status")

@@ -26,7 +26,7 @@ def test_core_tables_exist(database: Database) -> None:
     assert {"api_key", "unmapped_tag", "ingest_source"} <= tables
     assert {"dq_rule", "sensor_status", "sensor_exclusion"} <= tables
     assert {"model", "model_version", "model_sensor", "training_period", "mode_filter"} <= tables
-    assert "alert_rule" in tables
+    assert {"alert_rule", "model_comparison"} <= tables
     assert "runtime_status" in tables
     assert not {"sample", "score", "sensor_output"} & tables  # in IoTDB since 0034
     assert {"alert", "alert_event", "alert_rule_state", "priority_matrix"} <= tables
@@ -35,7 +35,7 @@ def test_core_tables_exist(database: Database) -> None:
 def test_database_is_at_the_latest_revision(database: Database) -> None:
     with database.session() as session:
         version = session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0038"
+    assert version == "0039"
 
 
 def test_running_migrations_again_is_harmless(database_url: str) -> None:

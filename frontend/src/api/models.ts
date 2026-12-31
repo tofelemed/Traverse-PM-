@@ -113,6 +113,44 @@ export function fetchShadow(versionId: number, signal?: AbortSignal): Promise<Sh
   return api<ShadowReport | null>(`/versions/${versionId}/shadow`, { signal });
 }
 
+/** What one set of limits found: totals over all compared models. */
+export interface ComparisonReading {
+  found: number;
+  median_lead_h: number | null;
+  false_per_model_week: number;
+  lead_h: (number | null)[]; // before each of `faults`; null: missed
+}
+
+export interface ComparedAlgorithm {
+  algorithm: string;
+  label: string; // with the parameters that were changed
+  nrmse: number | null;
+  di_only: ComparisonReading;
+  with_sensor_rules: ComparisonReading;
+  equal_false: ComparisonReading | null; // null: the target is not met at any limit
+}
+
+/** A run of `pmp compare` that covered the model. */
+export interface AlgorithmComparison {
+  id: number;
+  created_at: string;
+  start: string;
+  end: string;
+  models: number;
+  fault_count: number; // on all compared models
+  target_false_per_model_week: number;
+  faults: string[]; // on this model's equipment
+  candidates: ComparedAlgorithm[];
+}
+
+/** Newest first. */
+export function fetchComparisons(
+  modelId: number,
+  signal?: AbortSignal,
+): Promise<AlgorithmComparison[]> {
+  return api<AlgorithmComparison[]>(`/models/${modelId}/comparisons`, { signal });
+}
+
 /** Approve the request made at `requestedAt`: the one that was read. */
 export function approveVersion(
   versionId: number,

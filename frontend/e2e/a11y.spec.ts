@@ -64,6 +64,7 @@ test.describe("WCAG 2.1 AA (axe-core in the browser)", () => {
         ["/models", "table"],
         ["/reviews", "main"],
         ["/models/1/build/1", "main"],
+        ["/models/1/versions/1?tab=comparison", "table"],
         ["/library", "main"],
         ["/system/ingestion", "main"],
         ["/system/notifications", "main"],

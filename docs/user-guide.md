@@ -219,6 +219,10 @@ come together in one summary. Shelved alerts are not e-mailed.
    version, confirmed its training periods or made the request. Deploying sets exactly the
    approved limits; if you change a limit first, request approval again. An administrator
    can switch the step off for a plant with one model engineer (`PMP_MODEL_APPROVAL=false`).
+   The **Algorithm comparison** tab of a version shows, for each algorithm tried on this model,
+   the faults found, the warning time and the false alerts, as deployed and at equal false
+   alerts, and the warning before each past fault of this equipment. An administrator runs a
+   comparison on the server with `pmp compare` and a list of past faults.
 
 **Importing the registry again** updates records by code. A blank optional cell, or an
 optional column left out, keeps what is stored; `-` clears it. The check lists every field

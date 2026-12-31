@@ -40,6 +40,7 @@ from pmp.core import (
     create_user,
 )
 from pmp.ingestion import BACKFILL_JOB, make_backfill_handler
+from pmp.modelling import save_comparison
 from pmp.registry import RoleSpec, create_role, upsert_asset_type, upsert_role
 from tests.integration.test_alerts import _raise_one
 from tests.integration.test_prognostics import seed_di_ramp
@@ -121,6 +122,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/forecasts"): V,
     ("GET", "/api/v1/model-reviews"): V,
     ("POST", "/api/v1/models/{model_id}/reviews"): A,
+    ("GET", "/api/v1/models/{model_id}/comparisons"): V,
     ("POST", "/api/v1/model-reviews/{review_id}/resolve"): Permission.MODELS,
     ("GET", "/api/v1/forecasts/{forecast_id}"): V,
     ("GET", "/api/v1/cases"): V,
@@ -701,6 +703,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("POST", f"{v1}/versions/{deployed_version}/approval", 400, json=read)
     call("POST", f"{v1}/versions/{deployed_version}/deploy", 409)  # already in service
     assert call("GET", f"{v1}/versions/{deployed_version}/shadow", 200).json() is None
+    call("GET", f"{v1}/models/999999/comparisons", 404)
     trail = call(
         "GET",
         f"{v1}/audit",
@@ -772,6 +775,30 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     ).json()
     assert resolved["resolved_at"] is not None
     call("POST", f"{v1}/model-reviews/999999/resolve", 404, json={"resolution": "x"})
+    # totals over every compared model, single faults only of the model's own equipment
+    reading = {"found": 1, "median_lead_h": 30.0, "false_per_model_week": 0.2}
+    values = {"algorithm": "pca", "label": "pca", "nrmse": 0.02, "equal_false": None}
+    record = {
+        "target_false_per_model_week": 0.5,
+        "faults": [
+            {"asset": "ELSEWHERE", "description": "not theirs"},
+            {"asset": review["asset_code"], "description": "bearing"},
+        ],
+        "candidates": [
+            {
+                **values,
+                "di_only": {**reading, "lead_h": [30.0, None]},
+                "with_sensor_rules": {**reading, "lead_h": [None, 30.0]},
+            }
+        ],
+    }
+    with db.session() as s:
+        save_comparison(s, [model_id, 999999], LIVE, LIVE, record)
+    (compared,) = call("GET", f"{v1}/models/{model_id}/comparisons", 200).json()
+    assert (compared["models"], compared["fault_count"]) == (2, 2)
+    assert compared["faults"] == ["bearing"]
+    assert compared["candidates"][0]["with_sensor_rules"]["lead_h"] == [30.0]
+    assert compared["candidates"][0]["di_only"]["lead_h"] == [None]
     listed = call("GET", f"{v1}/alerts", 200).json()["items"]
     assert {a["id"]: a["forecast_urgency"] for a in listed}[alert_id] == "High"
     # filters and sorts by urgency, linked case and persistence (FR-ALM-03, plan 9.4)
