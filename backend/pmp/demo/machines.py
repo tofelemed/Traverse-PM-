@@ -104,7 +104,7 @@ CAUSE = {
     MachineFault.IMBALANCE: "Rotor imbalance from deposits: shaft vibration rises",
     MachineFault.OIL_COOLER: "Fouled lube oil cooler: oil and all bearings run warmer",
 }
-FAILURE_MODE = {  # codes of data/demo/library.json
+FAILURE_MODE = {  # codes of pmp/content/failure_modes.json
     MachineFault.BEARING: "de_bearing_wear",
     MachineFault.CAVITATION: "cavitation",
     MachineFault.IMPELLER: "impeller_wear",

@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from pmp.api.common import not_found
+from pmp.api.common import differences, not_found, trimmed
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import AccessDeniedError, Actor, Permission, authorize
@@ -87,42 +87,6 @@ class PackReport(BaseModel):
 
 def _role_scope(type_code: str, role: str) -> RuleScope:
     return RuleScope(ScopeKind.ROLE, f"{type_code}/{role}")
-
-
-MAX_CHANGES = 12
-
-
-def _short(value: Any) -> str:
-    if isinstance(value, float) and value.is_integer():
-        value = int(value)
-    text = value if isinstance(value, str) else repr(value)
-    return text if len(text) <= 40 else text[:39] + "…"
-
-
-def _differences(before: Any, after: Any, at: str = "") -> list[str]:
-    """What differs between two JSON values, one line per field: 'field: before → after'."""
-    if isinstance(before, dict) and isinstance(after, dict):
-        lines: list[str] = []
-        for key in sorted(set(before) | set(after), key=str):
-            where = f"{at}.{key}" if at else str(key)
-            if key not in before:
-                lines.append(f"{where}: added {_short(after[key])}")
-            elif key not in after:
-                lines.append(f"{where}: removed")
-            else:
-                lines.extend(_differences(before[key], after[key], where))
-        return lines
-    if before == after:
-        return []
-    if isinstance(before, list) and isinstance(after, list):
-        return [f"{at}: {len(before)} → {len(after)} entries, changed"]
-    return [f"{at}: {_short(before)} → {_short(after)}"]
-
-
-def _trimmed(lines: list[str]) -> list[str]:
-    if len(lines) <= MAX_CHANGES:
-        return lines
-    return [*lines[: MAX_CHANGES - 1], f"and {len(lines) - MAX_CHANGES + 1} more"]
 
 
 def _plural(n: int, word: str) -> str:
@@ -217,7 +181,7 @@ def _apply(session: Session, actor: Actor, pack: Pack) -> list[PackItem]:
             section="",
             item="",
             action=action.value,
-            changes=_trimmed(lines) if action is Change.UPDATED else [],
+            changes=trimmed(lines) if action is Change.UPDATED else [],
             reaches=reaches if action is not Change.UNCHANGED else None,
         )
 
@@ -274,7 +238,7 @@ def _apply(session: Session, actor: Actor, pack: Pack) -> list[PackItem]:
             if existing is not None
             else {}
         )
-        lines = _differences(before, after)
+        lines = differences(before, after)
         if existing is not None and not lines:
             return changed(Change.UNCHANGED, [])
         save_template(
@@ -302,7 +266,7 @@ def _apply(session: Session, actor: Actor, pack: Pack) -> list[PackItem]:
         if saved.version == current.version:
             return changed(Change.UNCHANGED, [])
         return changed(
-            Change.UPDATED, _differences(mode_to_dict(current), mode_to_dict(saved)), reaches
+            Change.UPDATED, differences(mode_to_dict(current), mode_to_dict(saved)), reaches
         )
 
     for raw in pack.failure_modes:
@@ -324,7 +288,7 @@ def _apply(session: Session, actor: Actor, pack: Pack) -> list[PackItem]:
             return changed(Change.CREATED, [], reaches)
         if saved.version == before.version:
             return changed(Change.UNCHANGED, [])
-        return changed(Change.UPDATED, _differences(before.overrides, saved.overrides), reaches)
+        return changed(Change.UPDATED, differences(before.overrides, saved.overrides), reaches)
 
     for raw in pack.dq_rules:
         step("dq_rule", str(raw.get("role", "")), partial(rule, raw))

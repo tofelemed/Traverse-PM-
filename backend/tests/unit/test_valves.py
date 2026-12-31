@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 
+from pmp.content import MODES_FILE
 from pmp.demo.valves import (
     ITEMS,
     MANUAL,
@@ -24,7 +24,6 @@ from pmp.demo.valves import (
     valve_events,
 )
 
-DEMO_DATA = Path(__file__).parents[3] / "data" / "demo"
 START = datetime(2026, 9, 1, tzinfo=UTC)
 END = START + timedelta(days=10)
 SEED = 20261201
@@ -131,7 +130,7 @@ def test_blind_valves_come_from_the_seed_and_events_tell_faults_from_loop_proble
         "loop_tuning",
         "external_disturbance",
     }
-    library = json.loads((DEMO_DATA / "library.json").read_text(encoding="utf-8"))
+    library = json.loads(MODES_FILE.read_text(encoding="utf-8"))
     known = {m["code"] for m in library["modes"] if m["asset_type"] == "control_valve"}
     assert {e.failure_mode for e in events} == known
     assert all(START <= e.start < e.end <= END for e in events)

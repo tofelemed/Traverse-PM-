@@ -1,4 +1,6 @@
 {
+  "kind": "pmp.failure-mode-library",
+  "format": 1,
   "modes": [
     {
       "asset_type": "centrifugal_compressor",

@@ -179,6 +179,10 @@ Then check scoring: `docker compose exec web pmp score status` shows a new last 
 minutes. Gateways that keep what they could not send deliver it afterwards; MQTT messages sent
 meanwhile are kept only as far as the broker keeps them for the client.
 
+Failure modes and model templates of the plant stay as they are. If the release brings new ones,
+`docker compose exec web pmp content` lists them, and a model engineer decides on Equipment
+library, Standard content.
+
 Step 2 refuses a release whose equipment library lacks a type or role that the database holds. Raise
 it with the PMP vendor.
 

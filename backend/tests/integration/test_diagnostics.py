@@ -24,6 +24,7 @@ from pmp.cases import (
     create_case,
     update_case,
 )
+from pmp.content import MODES_FILE
 from pmp.core import Actor, AuditLog, Database, Role, RoleAssignment, create_user
 from pmp.demo import PlantSimulator, demo_tags, load_history
 from pmp.diagnostics import (
@@ -59,7 +60,7 @@ pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
 DATA = Path(__file__).resolve().parents[3] / "data" / "demo"
 ANCHOR = datetime(2026, 9, 1, tzinfo=UTC)
-LIBRARY = json.loads((DATA / "library.json").read_text(encoding="utf-8"))
+LIBRARY = json.loads(MODES_FILE.read_text(encoding="utf-8"))
 
 
 def days_before(a: int, b: int) -> Period:

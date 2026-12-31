@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import type { ModelSummary } from "../../api/types";
 import { useModels } from "../../app/data";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { Empty, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
 import { errorMessages } from "../../api/client";
+import { useStandardContent, waitingContent } from "../setup/standardContentModel";
 import { ReviewsPanel } from "./Reviews";
 import { waiting } from "./queueModel";
 
@@ -55,7 +57,23 @@ export function QueuePage() {
         )}
       </Panel>
       <ReviewsPanel every />
+      <StandardContentHint />
     </>
+  );
+}
+
+/** After an upgrade: failure modes and templates of the release that nobody decided on. */
+function StandardContentHint() {
+  const content = useStandardContent(useCan()("failure_modes"));
+  const n = waitingContent(content.data?.items ?? []).length;
+  if (n === 0) return null;
+  return (
+    <Panel title={`Standard content (${n})`}>
+      <p className="s13" style={{ margin: 0 }}>
+        Release {content.data!.release} has {n} {n === 1 ? "item" : "items"} to decide on: failure
+        modes and model templates. <Link to="/setup/types?tab=standard">Open Standard content</Link>
+      </p>
+    </Panel>
   );
 }
 

@@ -136,6 +136,20 @@ def test_a_template_creates_a_model_per_eligible_asset_and_reports_gaps(pumps: D
     assert again[0].reason == "already has a model named 'tpl'"
 
 
+def test_a_mode_filter_may_use_a_role_that_is_not_a_sensor_of_the_model(pumps: Database) -> None:
+    sensors = [{"role": r} for r in ROLES if r != "motor_current"]
+    definition = {**TEMPLATE, "sensors": sensors}
+    with pumps.session() as s:
+        template = save_template(s, ACTOR, "pump", "standard", definition, model_name="tpl")
+        assert template.required_roles == ["motor_current"]
+        made = apply_template(s, ACTOR, template.id, ["P-01"], now=NOW, confirmed_healthy=True)
+        assert [r.outcome for r in made] == [TemplateOutcome.CREATED]
+        model = find_model(s, "P-01", "tpl")
+        assert model is not None
+        assert model.latest.mode_filters == ("P01.motor_current > 90",)
+        assert len(model.latest.sensors) == len(sensors)
+
+
 def test_a_template_must_use_the_types_roles(pumps: Database) -> None:
     bad = {**TEMPLATE, "sensors": [{"role": "rod_drop", "required": True}]}
     with pumps.session() as s, pytest.raises(ModelError, match="no role 'rod_drop'"):

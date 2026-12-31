@@ -301,6 +301,7 @@ export async function mockApi(
       ].includes(path)
     )
       return json(route, []);
+    if (path === "/standard-content") return json(route, { release: "1.0.0", items: [] });
     if (path === "/forecasts") {
       const at = Date.now();
       return json(route, [

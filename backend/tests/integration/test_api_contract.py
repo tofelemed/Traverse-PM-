@@ -149,6 +149,8 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("DELETE", "/api/v1/model-templates/{template_id}"): Permission.MODELS,
     ("GET", "/api/v1/equipment-packs/{asset_type}"): V,
     ("POST", "/api/v1/equipment-packs"): Permission.REGISTRY,
+    ("GET", "/api/v1/standard-content"): Permission.FAILURE_MODES,
+    ("POST", "/api/v1/standard-content"): Permission.FAILURE_MODES,
     ("GET", "/api/v1/versions/{version_id}/template-draft"): V,
     ("GET", "/api/v1/notifications/events"): V,
     ("GET", "/api/v1/notifications/subscriptions"): Permission.OWN_SUBSCRIPTIONS,
@@ -541,6 +543,13 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert checked.json()["imported"] is False
     call("POST", f"{v1}/equipment-packs", 400, json={**pack, "format": 99})
     call("GET", f"{v1}/equipment-packs/nothing", 404)
+
+    standard = call("GET", f"{v1}/standard-content", 200).json()["items"][0]
+    decision = {"decision": "keep_own", "items": [standard]}
+    kept = call("POST", f"{v1}/standard-content", 200, json=decision).json()["items"][0]
+    assert (kept["code"], kept["state"]) == (standard["code"], "own")
+    unknown = {"decision": "take_over", "items": [{**standard, "code": "nothing"}]}
+    call("POST", f"{v1}/standard-content", 400, json=unknown)
     catalogue = call("GET", f"{v1}/roles.csv", 200).text
     assert catalogue.splitlines()[0] == "code,name,quantity,unit,description"
     library_file = call("GET", f"{v1}/library.json", 200, params={"asset_type": "pump"}).json()

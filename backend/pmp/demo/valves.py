@@ -83,7 +83,7 @@ CAUSE = {
     ValveFault.PLUGGING: "Plugged trim: the valve opens further for the same flow",
     ValveFault.TRIM: "Trim erosion: the valve closes further for the same flow",
 }
-FAILURE_MODE = {  # codes of data/demo/library.json
+FAILURE_MODE = {  # codes of pmp/content/failure_modes.json
     ValveFault.STICTION: "valve_stiction",
     ValveFault.POSITIONER: "positioner_deviation",
     ValveFault.ACTUATOR: "actuator_leak",

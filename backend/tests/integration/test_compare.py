@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from pmp.comparison import as_record, compare, scored_period
+from pmp.content import MODES_FILE
 from pmp.core import Actor, Database
 from pmp.demo import (
     FLEET,
@@ -35,7 +36,6 @@ pytestmark = pytest.mark.integration
 
 END = datetime(2026, 9, 1, tzinfo=UTC)
 DAYS = 45
-LIBRARY = Path(__file__).parents[3] / "data" / "demo" / "library.json"
 
 
 def test_candidates_are_compared_and_nothing_is_stored(
@@ -82,7 +82,7 @@ def test_candidates_are_compared_and_nothing_is_stored(
     assert saved.result["candidates"][0]["with_sensor_rules"]["found"] == 1
 
     # the library names the fault, and reports a mode it does not hold
-    library = json.loads(LIBRARY.read_text(encoding="utf-8"))
+    library = json.loads(MODES_FILE.read_text(encoding="utf-8"))
     with db.session() as s:
         import_library(s, Actor.system(), library, "test")
     tested = backtest_library(db, models, Candidate("aakr"), events, END)
