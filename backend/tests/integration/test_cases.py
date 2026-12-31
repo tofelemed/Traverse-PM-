@@ -30,8 +30,10 @@ from pmp.cases import (
     create_case,
     get_case,
     link_alerts,
+    list_actions,
     list_cases,
     open_cases_for_alerts,
+    update_action,
     update_case,
 )
 from pmp.cases.service import CaseQuery
@@ -318,6 +320,40 @@ def test_the_action_owner_marks_their_own_action_done(db: Database) -> None:
         done = complete_action(s, max_, case.id, owned.id, now=NOW)
     assert [a.status for a in done.actions] == [ActionStatus.DONE, ActionStatus.OPEN]
     assert done.status is not CaseStatus.MONITORING  # one action is still open
+
+
+def test_the_action_plan_lists_open_actions_by_date_and_ends_with_the_case(db: Database) -> None:
+    alert_id = _raise_one(db)
+    ana, max_ = actor(db, "ana"), actor(db, "max")
+    with db.session() as s:
+        case = create_case(s, ana, [alert_id], now=NOW)
+        add_action(s, ana, case.id, "No date", now=NOW)
+        add_action(s, ana, case.id, "Later", due=date(2026, 12, 9), now=NOW)
+        both = add_action(s, ana, case.id, "Sooner", due=date(2026, 12, 20), now=NOW)
+    sooner = both.actions[-1]
+    with db.session() as s, pytest.raises(AccessDeniedError):
+        update_action(s, max_, case.id, sooner.id, due=None, now=NOW)  # not their case
+    with db.session() as s:
+        after = update_action(
+            s, ana, case.id, sooner.id, owner_id=max_.user_id, due=date(2026, 12, 1), now=NOW
+        )
+    assert after.activities[-1].body == "Action planned: Sooner (owner Max, due 2026-12-01)"
+
+    def plan(status: ActionStatus | None = ActionStatus.OPEN) -> list[str]:
+        with db.session() as s:
+            return [p.action.description for p in list_actions(s, [case.asset_id], status)]
+
+    assert plan() == ["Sooner", "Later", "No date"]
+    with db.session() as s:
+        complete_action(s, max_, case.id, sooner.id, now=NOW)
+    with db.session() as s, pytest.raises(CaseConflictError, match="already done"):
+        update_action(s, ana, case.id, sooner.id, due=None, now=NOW)
+    assert plan() == ["Later", "No date"]
+    assert plan(ActionStatus.DONE) == ["Sooner"]
+    with db.session() as s:
+        change_status(s, ana, case.id, CaseStatus.CANCELLED, "Duplicate", now=NOW)
+    assert plan() == []  # nothing is left to plan
+    assert plan(None) == ["Sooner"]
 
 
 def test_attachments_are_limited_to_20_mb(db: Database, tmp_path: Path) -> None:

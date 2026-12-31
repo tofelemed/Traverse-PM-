@@ -129,16 +129,16 @@ function RequestDialog({
 }
 
 /**
- * Review requests, open first, with "Close request" for model engineers: a model's, or
- * (without `modelId`) every sensor's data-quality request.
+ * Review requests, open first, with "Close request" for model engineers: a model's, every
+ * sensor's data-quality request (without `modelId`), or `every` request in the plant.
  */
-export function ReviewsPanel({ modelId }: { modelId?: number }) {
+export function ReviewsPanel({ modelId, every = false }: { modelId?: number; every?: boolean }) {
   const me = useMe();
   const [all, setAll] = useState(false);
   const [closing, setClosing] = useState<ModelReview | null>(null);
-  const sensors = modelId === undefined;
+  const sensors = modelId === undefined && !every;
   const reviews = useQuery({
-    queryKey: ["model-reviews", modelId ?? "sensors", all],
+    queryKey: ["model-reviews", modelId ?? (every ? "every" : "sensors"), all],
     queryFn: ({ signal }) => fetchReviews(modelId ?? null, !all, signal, sensors),
   });
   const engineer = isModelEngineer(me.data);
@@ -159,7 +159,7 @@ export function ReviewsPanel({ modelId }: { modelId?: number }) {
       ) : items.length === 0 ? (
         <p className="sec s13">
           {all
-            ? `No review requests for this ${sensors ? "plant" : "model"}.`
+            ? `No review requests for this ${modelId === undefined ? "plant" : "model"}.`
             : "No open review requests."}
         </p>
       ) : (
@@ -167,9 +167,11 @@ export function ReviewsPanel({ modelId }: { modelId?: number }) {
           {open > 0 && (
             <p className="s13" style={{ marginTop: 0 }}>
               {open === 1 ? "One request is open" : `${open} requests are open`}.{" "}
-              {sensors
-                ? "Saving data-quality rules that cover a sensor closes its requests."
-                : "Deploying a new version closes them all."}
+              {every
+                ? "Deploying a new version closes the requests of its model; saving data-quality rules closes those of the sensors they cover."
+                : sensors
+                  ? "Saving data-quality rules that cover a sensor closes its requests."
+                  : "Deploying a new version closes them all."}
             </p>
           )}
           <div className="tw">
@@ -178,6 +180,7 @@ export function ReviewsPanel({ modelId }: { modelId?: number }) {
                 <tr>
                   <th>Requested</th>
                   {sensors && <th>Sensor</th>}
+                  {every && <th>Model or sensor</th>}
                   <th>What to do</th>
                   <th>Why</th>
                   <th>Reason</th>
@@ -196,6 +199,18 @@ export function ReviewsPanel({ modelId }: { modelId?: number }) {
                       <td className="mono">
                         {r.tag}
                         <div className="meta">{r.asset_code}</div>
+                      </td>
+                    )}
+                    {every && (
+                      <td className="mono">
+                        {r.model_id === null ? (
+                          <Link to="/sensors?tab=rules">{r.tag}</Link>
+                        ) : (
+                          <Link to={`/models?q=${encodeURIComponent(r.asset_code)}`}>
+                            {r.asset_code} / {r.model_name}
+                          </Link>
+                        )}
+                        {r.model_id === null && <div className="meta">{r.asset_code}</div>}
                       </td>
                     )}
                     <td style={{ whiteSpace: "normal" }}>{ACTION[r.action]}</td>

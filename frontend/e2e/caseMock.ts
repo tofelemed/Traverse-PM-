@@ -86,6 +86,38 @@ export async function mockCases(page: Page, alerts: Alerts) {
     }
     if (path === "/library") return json(route, [MODE]);
     if (path === "/cases" && method === "GET") return json(route, cases);
+    if (path === "/actions") {
+      const a = alerts[0]!;
+      return json(route, [
+        {
+          id: 1,
+          description: "Inspect the mechanical seal",
+          owner_id: null,
+          owner: null,
+          due: "2026-01-05",
+          status: "open",
+          created_at: "2026-01-01T08:00:00Z",
+          done_at: null,
+          overdue: true,
+          due_of_case: true,
+          case_id: 1,
+          case_number: "C-1",
+          case_title: "Seal leak",
+          priority: "P1",
+          work_order: null,
+          assignee_id: null,
+          asset_id: a.asset_id,
+          asset_code: a.asset_code,
+          asset_name: a.asset_code,
+          unit_id: null,
+          unit: "Unit 1",
+          forecast_urgency: "High",
+          forecast_lower_h: 96,
+          forecast_upper_h: 144,
+          forecast_at: "2026-01-01T08:00:00Z",
+        },
+      ]);
+    }
     if (path === "/cases" && method === "POST") {
       const ids = body.alert_ids as number[];
       const linked = alerts.filter((a) => ids.includes(a.id));

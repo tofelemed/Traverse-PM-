@@ -131,6 +131,8 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/cases/{case_id}/alerts"): Permission.MANAGE_CASES,
     ("POST", "/api/v1/cases/{case_id}/activities"): Permission.OBSERVE,
     ("POST", "/api/v1/cases/{case_id}/tasks"): Permission.WORK_ON_CASES,
+    ("GET", "/api/v1/actions"): V,
+    ("PATCH", "/api/v1/cases/{case_id}/actions/{action_id}"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/actions/{action_id}/done"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/attachments"): Permission.WORK_ON_CASES,
     ("GET", "/api/v1/cases/{case_id}/attachments/{attachment_id}"): V,
@@ -801,6 +803,16 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     again = call("POST", f"{case_url}/tasks", 200, json={"mode_id": mode["id"]}).json()
     assert len(again["actions"]) == 2  # copied once
     strainer = tasks["actions"][1]["id"]
+    planned = call(
+        "PATCH",
+        f"{case_url}/actions/{strainer}",
+        200,
+        json={"owner_id": me["id"], "due": "2026-11-20"},
+    ).json()
+    assert planned["actions"][1]["due"] == "2026-11-20"
+    first, second = call("GET", f"{v1}/actions", 200, params={"mine": "true"}).json()
+    assert (first["description"], first["due_of_case"]) == ("Check the strainer", False)
+    assert (second["due"], second["due_of_case"]) == ("2026-12-01", True)  # the case's date
     call("POST", f"{case_url}/actions/{strainer}/done", 200)  # the rest of the flow
     assert call("GET", f"{v1}/alerts", 200, params={"has_case": "true"}).json()["items"]
     assert call("GET", f"{v1}/alerts", 200, params={"has_case": "false"}).json()["items"] == []

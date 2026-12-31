@@ -12,6 +12,11 @@
 - **The equipment page starts with the conclusion** (state, likely cause, time to limit, what
   to do) and handles several models on one equipment. The case page shows the evidence beside
   the actions, with the activity log below.
+- **Action plan**: the open actions of all cases on one page, by date, with the owner and the time
+  to limit; the owner and date of an action can now be changed (`GET /actions`,
+  `PATCH /cases/{id}/actions/{action_id}`). Maintenance planners start there.
+- **Reviews and approvals**: the versions that wait for a decision and the open review requests
+  of models and sensors on one page. Model engineers start there.
 - **Open alerts are forecast by themselves**, when raised and every 6 hours, by the worker.
 - **Roles Operator and Manager** (migration 0038). An operator adds observations to alerts and
   comments to cases, but does not acknowledge or shelve. A manager reads, and starts on

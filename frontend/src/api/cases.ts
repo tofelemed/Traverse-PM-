@@ -238,6 +238,44 @@ export function completeAction(id: number, actionId: number): Promise<CaseDetail
   return api<CaseDetail>(`/cases/${id}/actions/${actionId}/done`, { method: "POST" });
 }
 
+/** One line of the action plan: an action with its case, equipment and time to limit. */
+export interface PlannedAction extends CaseAction {
+  overdue: boolean;
+  /** The action has no date of its own: `due` is the case's. */
+  due_of_case: boolean;
+  case_id: number;
+  case_number: string;
+  case_title: string;
+  priority: string;
+  work_order: string | null;
+  assignee_id: number | null;
+  asset_id: number;
+  asset_code: string;
+  asset_name: string;
+  unit_id: number | null;
+  unit: string | null;
+  forecast_urgency: string | null;
+  forecast_lower_h: number | null;
+  forecast_upper_h: number | null;
+  forecast_at: string | null;
+}
+
+export function fetchActions(
+  status: "open" | "done" | "all",
+  mine: boolean,
+  signal?: AbortSignal,
+): Promise<PlannedAction[]> {
+  return api<PlannedAction[]>("/actions", { query: { status, mine: mine || null }, signal });
+}
+
+export function planAction(
+  id: number,
+  actionId: number,
+  plan: { owner_id?: number | null; due?: string | null },
+): Promise<CaseDetail> {
+  return api<CaseDetail>(`/cases/${id}/actions/${actionId}`, { method: "PATCH", body: plan });
+}
+
 export function addAttachment(id: number, file: File, comment: string): Promise<CaseDetail> {
   const form = new FormData();
   form.append("file", file);

@@ -18,6 +18,7 @@ from pmp.api.problems import ProblemError
 from pmp.cases import (
     MAX_ATTACHMENT_BYTES,
     UNSET,
+    ActionStatus,
     CaseConflictError,
     CaseDetail,
     CaseError,
@@ -37,11 +38,14 @@ from pmp.cases import (
     create_case,
     get_case,
     link_alerts,
+    list_actions,
     list_cases,
+    update_action,
     update_case,
 )
 from pmp.core import active_people, user_names
-from pmp.registry import find_asset, list_subtree
+from pmp.prognostics import latest_for_alerts
+from pmp.registry import AssetLevel, find_asset, list_subtree
 
 router = APIRouter(prefix="/api/v1", tags=["cases"])
 User = Annotated[SignedIn, Depends(signed_in)]
@@ -293,6 +297,107 @@ def get_cases(
         return [CaseOut(**_summary_fields(c, names)) for c in cases]
 
 
+class PlannedActionOut(ActionOut):
+    overdue: bool
+    due_of_case: bool = Field(description="the action has no date of its own: the case's is shown")
+    case_id: int
+    case_number: str
+    case_title: str
+    priority: str
+    work_order: str | None
+    assignee_id: int | None = Field(description="who the case is assigned to")
+    asset_id: int
+    asset_code: str
+    asset_name: str
+    unit_id: int | None
+    unit: str | None
+    forecast_urgency: str | None = Field(
+        description="the soonest limit among the forecasts of the case's alerts"
+    )
+    forecast_lower_h: float | None = Field(description="its 80 % interval, in hours")
+    forecast_upper_h: float | None
+    forecast_at: datetime | None = Field(description="the hours count from here")
+
+
+@router.get(
+    "/actions",
+    response_model=list[PlannedActionOut],
+    summary="The action plan: the actions of all cases, the earliest due first",
+)
+def get_actions(
+    request: Request,
+    user: User,
+    status: Literal["open", "done", "all"] = "open",
+    mine: Annotated[
+        bool,
+        Query(description="I own the action, or nobody does and the case is mine"),
+    ] = False,
+    asset: Annotated[str | None, Query(description="asset code: at or below it")] = None,
+) -> list[PlannedActionOut]:
+    me = user.session.principal.user_id
+    today = _today()
+    with database_of(request).session() as session:
+        assets = {a.id: a for a in list_subtree(session)}
+        visible = {i for i, a in assets.items() if can_see(user, a.path)}
+        if asset is not None:
+            if find_asset(session, asset) is None:
+                raise not_found("Asset")
+            visible &= {a.id for a in list_subtree(session, asset)}
+        planned = list_actions(session, visible, None if status == "all" else ActionStatus(status))
+        if mine:
+            planned = [
+                p
+                for p in planned
+                if p.action.owner_id == me
+                or (p.action.owner_id is None and p.case.assignee_id == me)
+            ]
+        names = _display_names(session, {p.action.owner_id for p in planned})
+        forecasts = latest_for_alerts(session, {i for p in planned for i in p.case.alert_ids})
+        out = []
+        for p in planned:
+            machine = assets[p.case.asset_id]
+            above = [assets[int(i)] for i in machine.path.split(".") if int(i) in assets]
+            unit = next((a for a in above if a.level is AssetLevel.UNIT), None)
+            ahead = [
+                f
+                for f in (forecasts.get(i) for i in p.case.alert_ids)
+                if f is not None and f.valid and f.lower_h is not None
+            ]
+            soonest = min(ahead, key=lambda f: f.lower_h or 0.0, default=None)
+            out.append(
+                PlannedActionOut(
+                    id=p.action.id,
+                    description=p.action.description,
+                    owner_id=p.action.owner_id,
+                    owner=names.get(p.action.owner_id) if p.action.owner_id else None,
+                    due=p.due,
+                    status=p.action.status.value,
+                    created_at=p.action.created_at,
+                    done_at=p.action.done_at,
+                    overdue=p.action.status is ActionStatus.OPEN
+                    and p.due is not None
+                    and p.due < today,
+                    due_of_case=p.action.due is None and p.case.due is not None,
+                    case_id=p.case.id,
+                    case_number=p.case.number,
+                    case_title=p.case.title,
+                    priority=p.case.priority,
+                    work_order=p.case.work_order,
+                    assignee_id=p.case.assignee_id,
+                    asset_id=machine.id,
+                    asset_code=machine.code,
+                    asset_name=machine.name,
+                    unit_id=unit.id if unit else None,
+                    unit=unit.name if unit else None,
+                    forecast_urgency=soonest.urgency if soonest else None,
+                    forecast_lower_h=soonest.lower_h if soonest else None,
+                    forecast_upper_h=soonest.upper_h if soonest else None,
+                    forecast_at=soonest.at if soonest else None,
+                )
+            )
+        return out
+
+
 @router.get("/cases/{case_id}", response_model=CaseDetailOut, summary="One case (SCR-05)")
 def get_one_case(request: Request, user: User, case_id: int) -> CaseDetailOut:
     with database_of(request).session() as session:
@@ -495,6 +600,33 @@ class TasksIn(BaseModel):
 )
 def post_tasks(request: Request, user: User, case_id: int, body: TasksIn) -> CaseDetailOut:
     return _run(request, lambda s: add_mode_tasks(s, user.actor, case_id, body.mode_id))
+
+
+class ActionPatch(BaseModel):
+    owner_id: int | None = Field(default=None, description="who does it; null: nobody yet")
+    due: date | None = Field(default=None, description="by when; null: no date")
+
+
+@router.patch(
+    "/cases/{case_id}/actions/{action_id}",
+    response_model=CaseDetailOut,
+    summary="Plan an action: its owner and date (only the fields sent change)",
+)
+def patch_action(
+    request: Request, user: User, case_id: int, action_id: int, body: ActionPatch
+) -> CaseDetailOut:
+    given = body.model_fields_set
+    return _run(
+        request,
+        lambda s: update_action(
+            s,
+            user.actor,
+            case_id,
+            action_id,
+            owner_id=body.owner_id if "owner_id" in given else UNSET,
+            due=body.due if "due" in given else UNSET,
+        ),
+    )
 
 
 @router.post(
