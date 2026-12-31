@@ -15,7 +15,9 @@ import { SignInPage } from "../pages/SignInPage";
 import { RequireAuth } from "./auth";
 import { movedTo } from "./legacy";
 import { useCan } from "./permissions";
-import { SCREENS, type Screen } from "./screens";
+import { useMe } from "./session";
+import { nodesOfLevel, useScope } from "./scope";
+import { SCREENS, type Screen, startOf } from "./screens";
 
 type Page = LazyExoticComponent<ComponentType>;
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): Page =>
@@ -58,6 +60,18 @@ function Allowed({ screen, children }: { screen: Screen; children: ReactNode }) 
   return screen.needs && !may(screen.needs) ? <NotAllowedPage screen={screen} /> : children;
 }
 
+/** Each role starts on the page of its first question. An operator with one unit starts on it. */
+function Start() {
+  const me = useMe();
+  const { tree } = useScope();
+  if (!me.data) return <p className="sec s13">Loading…</p>;
+  const start = startOf(me.data);
+  if (start !== "/units") return <Navigate to={start} replace />;
+  if (!tree.length) return <p className="sec s13">Loading…</p>;
+  const units = nodesOfLevel(tree, "unit");
+  return <Navigate to={units.length === 1 ? `/units/${units[0]!.id}` : start} replace />;
+}
+
 /** Addresses of earlier menus open their new place. */
 function Redirector() {
   const { pathname, search } = useLocation();
@@ -74,7 +88,7 @@ export const routes: RouteObject[] = [
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <Navigate to="/fleet" replace /> },
+      { index: true, element: <Start /> },
       ...SCREENS.map((screen) => {
         const Component = PAGES[screen.id];
         return {

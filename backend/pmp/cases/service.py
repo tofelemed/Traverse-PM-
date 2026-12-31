@@ -749,7 +749,7 @@ def add_comment(
     session: Session, actor: Actor, case_id: int, body: str, now: datetime | None = None
 ) -> CaseDetail:
     now = _now(now)
-    row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
+    row = _load(session, case_id, actor, Permission.OBSERVE)
     _require_open(row)
     _activity(session, row, actor, ActivityType.COMMENT, now, clean_text(body, "comment"))
     _notify(session, row)

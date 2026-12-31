@@ -27,8 +27,11 @@ The side bar has six modules, and shows the ones your role works with:
 | Plant data | Is the plant described and are data arriving? | Setup checklist, Plant and equipment, Equipment library, Tags and mapping, Historical data, Live data |
 | Administration | Who may do what, and what is kept? | Administration: users, API keys, roles, notification log, retention, plant settings, audit log |
 
-Viewers and maintenance users see Monitor, Work and Performance; reliability analysts also
-Models; model engineers also Plant data; administrators everything. A page outside your menu
+Operators see Monitor and Work; viewers, managers and maintenance planners also Performance;
+reliability analysts also Models; model engineers also Plant data; administrators everything.
+After sign-in an operator starts on Units (or on the unit itself, when the account covers one),
+a maintenance planner on their own cases, a manager on Performance, a model engineer on Models,
+and everyone else on the Overview. The product name at the top left returns there. A page outside your menu
 still opens from a link when your role may read it. Links and bookmarks from the earlier menu
 open the new pages.
 
@@ -252,8 +255,10 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Role | Can |
 | ---- | --- |
 | Viewer | See everything in their part of the plant |
-| Reliability analyst | Also acknowledge and shelve alerts, run forecasts, exclude sensors, request model reviews, create and work on cases |
-| Maintenance | See everything; work on cases assigned to them |
+| Operator | See everything in their part of the plant; add observations to alerts and comments to cases. Acknowledging and shelving stay with the reliability analyst |
+| Manager | See everything in their part of the plant |
+| Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, request model reviews, create and work on cases |
+| Maintenance planner | See everything; work on cases assigned to them |
 | Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
 | Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |
 

@@ -20,7 +20,7 @@ export function NotAllowedPage({ screen }: { screen: Screen }) {
       <Panel>
         <p>
           Your role does not include this page.{who ? ` It is available to ${who}.` : ""} An
-          administrator can change your role. <Link to="/fleet">Go to the overview</Link>.
+          administrator can change your role. <Link to="/">Go to your start page</Link>.
         </p>
       </Panel>
     </>

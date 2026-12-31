@@ -286,8 +286,8 @@ Without `PMP_SMTP_HOST` the worker sends nothing and says so at start.
 
 ## Users and sign-in
 
-Five roles from PMP-ARC-001 §9.2: Viewer, Analyst, Maintenance, Model Engineer and
-Administrator, each optionally limited to part of the hierarchy (`analyst@SITE-A`). The
+Seven roles: the five of PMP-ARC-001 §9.2 (Viewer, Analyst, Maintenance, Model Engineer and
+Administrator), Operator and Manager, each optionally limited to part of the hierarchy (`analyst@SITE-A`). The
 services check every action against the matrix. Passwords are hashed with Argon2id; an account
 locks for 15 minutes after 5 failed sign-ins, and a session ends after 30 idle minutes.
 

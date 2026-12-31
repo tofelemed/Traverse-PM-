@@ -21,23 +21,32 @@ from pmp.core import (
 )
 
 # ✔ allowed, "assigned" only on assigned cases, blank refused.
-# Columns: Viewer, Analyst, Maintenance, Model Engineer, Administrator.
+# Columns: Viewer, Operator, Manager, Analyst, Maintenance, Model Engineer, Administrator.
 ARC_9_2 = """
-view               | ✔ | ✔ | ✔        | ✔ | ✔
-alert_actions      |   | ✔ |          | ✔ | ✔
-run_forecasts      |   | ✔ |          | ✔ | ✔
-manage_cases       |   | ✔ | assigned | ✔ | ✔
-work_on_cases      |   | ✔ | assigned | ✔ | ✔
-sensor_exclusion   |   | ✔ |          | ✔ | ✔
-registry           |   |   |          | ✔ | ✔
-data_quality_rules |   |   |          | ✔ | ✔
-models             |   |   |          | ✔ | ✔
-failure_modes      |   |   |          | ✔ | ✔
-administration     |   |   |          |   | ✔
-audit_log          |   |   |          |   | ✔
-own_subscriptions  | ✔ | ✔ | ✔        | ✔ | ✔
+view               | ✔ | ✔ | ✔ | ✔ | ✔        | ✔ | ✔
+observe            |   | ✔ |   | ✔ | assigned | ✔ | ✔
+alert_actions      |   |   |   | ✔ |          | ✔ | ✔
+run_forecasts      |   |   |   | ✔ |          | ✔ | ✔
+manage_cases       |   |   |   | ✔ | assigned | ✔ | ✔
+work_on_cases      |   |   |   | ✔ | assigned | ✔ | ✔
+sensor_exclusion   |   |   |   | ✔ |          | ✔ | ✔
+registry           |   |   |   |   |          | ✔ | ✔
+data_quality_rules |   |   |   |   |          | ✔ | ✔
+models             |   |   |   |   |          | ✔ | ✔
+failure_modes      |   |   |   |   |          | ✔ | ✔
+administration     |   |   |   |   |          |   | ✔
+audit_log          |   |   |   |   |          |   | ✔
+own_subscriptions  | ✔ | ✔ | ✔ | ✔ | ✔        | ✔ | ✔
 """
-COLUMNS = [Role.VIEWER, Role.ANALYST, Role.MAINTENANCE, Role.MODEL_ENGINEER, Role.ADMINISTRATOR]
+COLUMNS = [
+    Role.VIEWER,
+    Role.OPERATOR,
+    Role.MANAGER,
+    Role.ANALYST,
+    Role.MAINTENANCE,
+    Role.MODEL_ENGINEER,
+    Role.ADMINISTRATOR,
+]
 
 
 def arc_table() -> dict[tuple[Permission, Role], str]:

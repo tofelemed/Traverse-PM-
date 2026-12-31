@@ -8,6 +8,7 @@ export interface Role {
 /** The permissions of ARC §9.2, as the server names them. */
 export type Permission =
   | "view"
+  | "observe"
   | "alert_actions"
   | "run_forecasts"
   | "manage_cases"

@@ -194,7 +194,7 @@ export function Header() {
   const day = theme === "day";
   return (
     <header className="hd">
-      <Link className="brand" to="/fleet" aria-label="Traverse PM, overview">
+      <Link className="brand" to="/" aria-label="Traverse PM, start page">
         <b>Traverse</b> <span>PM</span>
       </Link>
       <ScopePicker />

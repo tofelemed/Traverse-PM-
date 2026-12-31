@@ -8,7 +8,7 @@ export function NotFoundPage() {
       <PageHeader title="Page not found" />
       <Panel>
         <p>
-          There is no page at this address. <Link to="/fleet">Go to the overview</Link>.
+          There is no page at this address. <Link to="/">Go to your start page</Link>.
         </p>
       </Panel>
     </>

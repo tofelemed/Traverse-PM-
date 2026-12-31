@@ -67,6 +67,7 @@ def db(deployed: Database) -> Database:  # noqa: F811
             ("ana", Role.ANALYST),
             ("max", Role.MAINTENANCE),
             ("vic", Role.VIEWER),
+            ("ola", Role.OPERATOR),
         ):
             create_user(
                 s,
@@ -283,6 +284,22 @@ def test_who_may_do_what(db: Database) -> None:
     assert cancelled.cancel_reason == "Duplicate"
     with db.session() as s, pytest.raises(CaseConflictError, match="cannot go from"):
         change_status(s, ana, case.id, CaseStatus.INVESTIGATING, now=NOW)
+
+
+def test_an_operator_adds_a_comment_to_a_case_and_nothing_else(db: Database) -> None:
+    alert_id = _raise_one(db)
+    ana, ola = actor(db, "ana"), actor(db, "ola")
+    with db.session() as s:
+        case = create_case(s, ana, [alert_id], now=NOW)
+        seen = add_comment(s, ola, case.id, "Noise at the drive end since 06:00", now=NOW)
+    assert (seen.activities[-1].body, seen.activities[-1].author_id) == (
+        "Noise at the drive end since 06:00",
+        ola.user_id,
+    )
+    with db.session() as s, pytest.raises(AccessDeniedError):
+        add_action(s, ola, case.id, "Change the oil", now=NOW)
+    with db.session() as s, pytest.raises(AccessDeniedError):
+        change_status(s, ola, case.id, CaseStatus.INVESTIGATING, now=NOW)
 
 
 def test_the_action_owner_marks_their_own_action_done(db: Database) -> None:
