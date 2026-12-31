@@ -8,19 +8,23 @@ bundle=$(readlink -f "${1:?usage: test-install.sh dist/pmp-<version>.tar}")
 work=$(mktemp -d)
 names=(test-one test-two)
 
+# pmpctl must not take these; the docker compose commands below must not either.
+export PMP_HTTPS_PORT=1 PMP_IMAGE=pmp:none COMPOSE_PROJECT_NAME=wrong
+
 say() { printf '\n### %s\n' "$*"; }
 fail() { printf 'FAILED: %s\n' "$*" >&2; exit 1; }
 at() { (cd "$work/$1" && shift && "$@"); }
-pmp() { at "$1" docker compose exec -T web pmp "${@:2}"; }
-sql() { at "$1" docker compose exec -T db psql -U pmp -d pmp -qAt -c "$2"; }
+stack() { (cd "$work/$1" && unset "${!PMP_@}" "${!COMPOSE_@}" && docker compose "${@:2}"); }
+pmp() { stack "$1" exec -T web pmp "${@:2}"; }
+sql() { stack "$1" exec -T db psql -U pmp -d pmp -qAt -c "$2"; }
 expect() { [[ $2 == "$3" ]] || fail "$1: expected '$3', found '$2'"; }
 
 cleanup() {
     local status=$? name
     for name in "${names[@]}"; do
         [[ -f $work/$name/.env ]] || continue
-        ((status == 0)) || at "$name" docker compose logs --tail 60 web || true
-        at "$name" docker compose down --volumes --timeout 5 >/dev/null 2>&1 || true
+        ((status == 0)) || stack "$name" logs --tail 60 web || true
+        stack "$name" down --volumes --timeout 5 >/dev/null 2>&1 || true
     done
     docker image rm pmp:99.0.0 pmp:99.0.1 >/dev/null 2>&1 || true
     rm -rf "$work"
@@ -82,7 +86,7 @@ say "The two know nothing of each other"
 pmp test-one apikey create --name only-one --scope ingest >/dev/null
 expect "keys of the first" "$(sql test-one 'SELECT count(*) FROM api_key')" 1
 expect "keys of the second" "$(sql test-two 'SELECT count(*) FROM api_key')" 0
-at test-two docker compose stop
+stack test-two stop
 
 later 99.0.0 'raise RuntimeError("this release is broken")'
 later 99.0.1 'pass'
