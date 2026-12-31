@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import text
 
 from pmp.alerting import get_alerts
 from pmp.cases import Outcome, close_case
 from pmp.core import Database
 from pmp.diagnostics import Direction, ModeSpec, Symptom, save_mode
 from pmp.registry import RoleSpec, upsert_asset_type, upsert_role
-from pmp.reporting import case_indicators
+from pmp.reporting import Breakdown, breakdown, case_indicators, repeated_findings
 from tests.integration.test_alerts import _raise_one
 from tests.integration.test_cases import db  # noqa: F401  (db is a fixture)
 from tests.integration.test_model_reviews import NOW, _monitored_case
@@ -67,6 +68,27 @@ def test_a_true_finding_gives_the_lead_time_and_an_avoided_event(db: Database) -
         found = case_indicators(
             s, raised - timedelta(days=1), closed_at + timedelta(days=1), lambda _: True
         )
+        window = (raised - timedelta(days=1), closed_at + timedelta(days=1), lambda _: True)
+        (pump,) = breakdown(s, *window, Breakdown.TYPE)
+        months = breakdown(s, *window, Breakdown.MONTH)
+        assert repeated_findings(s, *window) == []  # once is not repeated
+        s.execute(
+            text(
+                'INSERT INTO "case" (title, asset_id, status, priority, created_at, '
+                "updated_at, closed_at, outcome, confirmed_mode_id, snapshot, "
+                "functional_failure_at)"
+                " SELECT title, asset_id, status, priority, created_at, updated_at, "
+                "closed_at + interval '1 hour', outcome, confirmed_mode_id, snapshot, closed_at "
+                'FROM "case" WHERE id = :id'
+            ),
+            {"id": case_id},
+        )
+        (again,) = repeated_findings(s, *window)
+        assert repeated_findings(s, *window[:2], lambda _: False) == []
+    assert (pump.indicators.true_findings, pump.indicators.alerts) == (1, 1)
+    assert pump.indicators.model_weeks == pytest.approx(found.model_weeks)
+    assert sum(m.indicators.true_findings for m in months) == 1
+    assert (again.count, again.failures, again.asset_code) == (2, 1, "EQ-1")
     assert (found.true_findings, found.false_alerts, found.avoided) == (1, 0, 1)
     assert found.median_lead_h == 52.0
     assert found.accuracy is None  # the equipment had no failure modes ranked at the time

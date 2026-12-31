@@ -22,6 +22,9 @@
   from criticality and severity. Both were available only through the API and the command line.
 - **Fixed:** a model version that never had enough data to be scored stopped its shadow operation,
   and in a new installation the hourly summaries, with an IoTDB error.
+- **Performance over time**: the indicators by month, unit and equipment type, and the failure
+  modes that came back on the same equipment (`GET /reports/breakdown`,
+  `GET /reports/repeated-findings`).
 - **Open alerts are forecast by themselves**, when raised and every 6 hours, by the worker.
 - **Roles Operator and Manager** (migration 0038). An operator adds observations to alerts and
   comments to cases, but does not acknowledge or shelve. A manager reads, and starts on

@@ -6,14 +6,10 @@ import { type Indicators, fetchIndicators } from "../../api/reports";
 import { useScope } from "../../app/scope";
 import { downloadCsv } from "../../app/csv";
 import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
-import { medianText } from "../diagnostics/forecastModel";
+import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
+import { hours, percent } from "./reportsModel";
 
 const WINDOWS = [30, 90, 180, 365] as const;
-
-const percent = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)} %`);
-/** Hours as "40 min", "12 h", "3.5 d"; a cycle under an hour is still a time, not "now". */
-const hours = (v: number | null) =>
-  v === null ? "n/a" : v < 1 ? `${Math.max(1, Math.round(v * 60))} min` : medianText(v);
 
 /** One indicator: its figure, what it counts, and the direction it should move. */
 function rows(i: Indicators): { name: string; value: string; detail: string; aim: string }[] {
@@ -75,11 +71,13 @@ export function ReportsPage() {
               The figures count cases closed and alerts raised in the window, in the plant scope you
               chose. A false alert is an alert in a case closed as a false alert. Model-weeks are
               the time each model was scored normally. Lead time and avoided events come from the
-              DCS alarm and failure times recorded when a case closes as a true finding.
+              DCS alarm and failure times recorded when a case closes as a true finding. The months
+              always cover the last twelve, the current one so far.
             </HowTo>
             <select
               className="sl"
               aria-label="Window"
+              style={{ width: 160 }}
               value={days}
               onChange={(e) => setDays(Number(e.target.value))}
             >
@@ -118,33 +116,38 @@ export function ReportsPage() {
       ) : found.isError ? (
         <Problems messages={errorMessages(found.error)} />
       ) : (
-        <Panel title="Case-history indicators">
-          <div className="tw">
-            <table className="tb">
-              <caption className="sr">Case-history indicators</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Indicator</th>
-                  <th scope="col" className="r">
-                    Value
-                  </th>
-                  <th scope="col">What it counts</th>
-                  <th scope="col">Aim</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows(found.data).map((r) => (
-                  <tr key={r.name}>
-                    <th scope="row">{r.name}</th>
-                    <td className="num r">{r.value}</td>
-                    <td style={{ whiteSpace: "normal" }}>{r.detail}</td>
-                    <td>{r.aim}</td>
+        <>
+          <Panel title="Case-history indicators">
+            <div className="tw">
+              <table className="tb">
+                <caption className="sr">Case-history indicators</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Indicator</th>
+                    <th scope="col" className="r">
+                      Value
+                    </th>
+                    <th scope="col">What it counts</th>
+                    <th scope="col">Aim</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
+                </thead>
+                <tbody>
+                  {rows(found.data).map((r) => (
+                    <tr key={r.name}>
+                      <th scope="row">{r.name}</th>
+                      <td className="num r">{r.value}</td>
+                      <td style={{ whiteSpace: "normal" }}>{r.detail}</td>
+                      <td>{r.aim}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+          <MonthsPanel scope={code} />
+          <BreakdownPanel scope={code} days={days} />
+          <RepeatsPanel scope={code} days={days} />
+        </>
       )}
     </>
   );

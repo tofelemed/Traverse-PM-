@@ -206,6 +206,36 @@ export async function mockApi(
         last_cycle: new Date().toISOString(),
       });
     }
+    if (path === "/reports/repeated-findings") return json(route, []);
+    const indicators = (n: number) => ({
+      start: "2026-01-01T00:00:00Z",
+      end: "2026-04-01T00:00:00Z",
+      scope: null,
+      alerts: 4,
+      false_alerts: n,
+      false_share: n / 4,
+      model_weeks: 2,
+      false_per_model_week: n / 2,
+      false_target: 1,
+      cases_closed: 2,
+      true_findings: 1,
+      median_lead_h: 40,
+      lead_cases: 1,
+      accuracy: 1,
+      ranked: 1,
+      median_cycle_h: 60,
+      avoided: 1,
+    });
+    if (path === "/reports/indicators") return json(route, indicators(1));
+    if (path === "/reports/breakdown") {
+      const by = url.searchParams.get("by");
+      const parts = [1, 2, 3].map((n) => ({
+        key: by === "month" ? `2026-0${n}` : `U-${n}`,
+        label: `Unit ${n}`,
+        indicators: indicators(n),
+      }));
+      return json(route, parts);
+    }
     if (path === "/ingest/history-connections")
       return json(route, [{ name: "plant-pi", kind: "pi_web_api", source: "gw-1" }]);
     if (path === "/priority-matrix")

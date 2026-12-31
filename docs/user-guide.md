@@ -156,7 +156,10 @@ without a date of its own takes the date of its case. **Plan** sets the owner an
 **Performance** shows the indicators of PHI-001 from the case history, for the plant scope
 and a window you choose: false alerts per model-week (aim: at most one), early-warning lead
 time, diagnostic accuracy, case cycle time and avoided events. **Export CSV** saves the
-table with its scope and window.
+table with its scope and window. Below it, **Month by month** shows the last twelve calendar
+months, **Where it works** gives the same figures by unit, equipment type or month, and
+**Repeated findings** lists equipment on which the same failure mode was confirmed more than
+once, a candidate for a root cause analysis.
 
 ## 7. E-mail notifications
 
