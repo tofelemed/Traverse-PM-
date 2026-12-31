@@ -138,6 +138,7 @@ export function AnalysisPage() {
   if (!a) return <p className="sec s13">Loading…</p>;
 
   const m = model.data;
+  const loadingModel = !!modelId && model.isPending;
   const open = (alerts.data ?? []).filter((x) => !x.closed_at);
   const unack = open.filter(needsAck);
   const worst = open
@@ -230,6 +231,7 @@ export function AnalysisPage() {
       <ChartGroup from={from} to={now}>
         <Conclusion
           model={m}
+          loading={loadingModel}
           health={health}
           band={band}
           alert={worst}
@@ -272,6 +274,10 @@ export function AnalysisPage() {
                 . {statusText}
                 {m.runtime?.reason ? `: ${m.runtime.reason}` : ""}
               </>
+            ) : modelId ? (
+              <span className="sec">
+                {model.isError ? "The model could not be read" : "Loading…"}
+              </span>
             ) : (
               <Link to={`/models?asset=${a.code}`}>No model yet: build one</Link>
             )
@@ -287,7 +293,7 @@ export function AnalysisPage() {
             { value: "forecast", label: "Time to limit" },
             {
               value: "sensors",
-              label: latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
+              label: loadingModel || latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
             },
             {
               value: "loop",
@@ -297,6 +303,10 @@ export function AnalysisPage() {
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
+        ) : loadingModel ? (
+          <Loading what="the model" />
+        ) : model.isError ? (
+          <Problems messages={errorMessages(model.error)} />
         ) : !m ? (
           <Panel>
             <Empty>
@@ -855,7 +865,7 @@ function DiagnosisTab({
                               }
                             >
                               {s.result === "match"
-                                ? "✓ Match"
+                                ? "Match"
                                 : s.result === "partial"
                                   ? "Partial"
                                   : s.result === "no match"
@@ -986,11 +996,27 @@ export function ForecastTab({
     <Panel
       title="Time to limit"
       actions={
-        f ? (
-          <Pill tone={f.urgency === "Immediate" || f.urgency === "High" ? "warning" : "neutral"}>
-            {f.urgency}
-          </Pill>
-        ) : undefined
+        <>
+          {f && (
+            <Pill tone={f.urgency === "Immediate" || f.urgency === "High" ? "warning" : "neutral"}>
+              {f.urgency}
+            </Pill>
+          )}
+          {mayRun && (
+            <button
+              className="btn btn-p"
+              type="button"
+              disabled={
+                run.isPending ||
+                !model.in_service ||
+                (onSensor && !useAlarm && (limit.trim() === "" || !Number.isFinite(Number(limit))))
+              }
+              onClick={() => run.mutate(settings())}
+            >
+              {run.isPending ? "Running…" : "Run forecast"}
+            </button>
+          )}
+        </>
       }
     >
       <div className="fline">
@@ -1109,20 +1135,6 @@ export function ForecastTab({
             ))}
           </select>
         </div>
-        {mayRun && (
-          <button
-            className="btn btn-p"
-            type="button"
-            disabled={
-              run.isPending ||
-              !model.in_service ||
-              (onSensor && !useAlarm && (limit.trim() === "" || !Number.isFinite(Number(limit))))
-            }
-            onClick={() => run.mutate(settings())}
-          >
-            {run.isPending ? "Running…" : "Run forecast"}
-          </button>
-        )}
       </div>
 
       <Problems messages={run.isError ? errorMessages(run.error) : []} />

@@ -5,6 +5,7 @@ import { type TrendData, escapeHtml, trendOptions } from "./trendOptions";
 
 const COLORS: ChartColors = {
   text: "#text",
+  actual: "#actual",
   textMuted: "#muted",
   line: "#line",
   lineSoft: "#soft",
@@ -50,9 +51,9 @@ function seriesById(data: TrendData = DATA): Record<string, Series> {
 }
 
 describe("chart conventions (PDS §3.4)", () => {
-  it("draws actual solid 2 px in --text and predicted dashed 1.5 px in --text-muted", () => {
+  it("draws actual solid in the measured-value colour and predicted dashed 1.5 px in --text-muted", () => {
     const s = seriesById();
-    expect(s.actual?.lineStyle).toEqual({ color: "#text", width: 2, type: "solid" });
+    expect(s.actual?.lineStyle).toEqual({ color: "#actual", width: 1.6, type: "solid" });
     expect(s.predicted?.lineStyle).toEqual({ color: "#muted", width: 1.5, type: "dashed" });
   });
 

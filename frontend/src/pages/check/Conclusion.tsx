@@ -31,6 +31,9 @@ function Answer({
   );
 }
 
+/** Keeps a number on the same line as its unit. */
+const together = (text: string) => text.replace(/(\d) (d|h)\b/g, "$1\u00a0$2");
+
 /**
  * What the person who opens the equipment needs first: its state, the likely cause, the time
  * left and what to do (ISO 13374 state detection, health assessment, prognosis, advisory).
@@ -45,9 +48,12 @@ export function Conclusion({
   forecast,
   facts,
   picker,
+  loading,
   onTab,
 }: {
   model: ModelDetail | undefined;
+  /** The model is still being read: nothing can be said yet, not even that there is none. */
+  loading: boolean;
   health: number | null;
   band: Band | null;
   alert: Alert | undefined;
@@ -67,7 +73,7 @@ export function Conclusion({
   });
   const modes = (diagnosis.data?.modes ?? []).filter((m) => !m.insufficient_evidence);
   const cause = modes[0];
-  const waiting = deviates && diagnosis.isPending && !!model;
+  const waiting = loading || (deviates && diagnosis.isPending && !!model);
   return (
     <section className="pnl" aria-label="Conclusion">
       {picker}
@@ -116,12 +122,14 @@ export function Conclusion({
           label="Time to limit"
           value={
             forecast
-              ? forecastLine(forecast)
-              : blind
-                ? "Cannot be assessed"
-                : deviates
-                  ? "No forecast yet"
-                  : "No limit ahead"
+              ? together(forecastLine(forecast))
+              : loading
+                ? "Loading…"
+                : blind
+                  ? "Cannot be assessed"
+                  : deviates
+                    ? "No forecast yet"
+                    : "No limit ahead"
           }
         >
           {model && (forecast || !blind) && (
@@ -138,6 +146,8 @@ export function Conclusion({
                 <Link to={`/cases/${openCase.id}`}>{openCase.number}</Link>,{" "}
                 {openCase.status.toLowerCase()}
               </>
+            ) : loading ? (
+              "Loading…"
             ) : cause ? (
               "Check, then open a case"
             ) : blind ? (

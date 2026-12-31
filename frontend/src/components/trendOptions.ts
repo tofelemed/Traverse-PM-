@@ -6,7 +6,7 @@ import type { ChartColors } from "./charting";
 /**
  * Chart conventions of PDS §3.4, as a pure function from data to ECharts options so they can
  * be tested without a canvas:
- * - actual: solid, --text, 2 px; predicted: dashed, --text-muted, 1.5 px
+ * - actual: solid, --traverse-chart-pv, 1.6 px; predicted: dashed, --text-muted, 1.5 px
  * - expected band: filled --band between lower and upper
  * - warning / alert limits: horizontal dashed lines in --watch / --alert (the warning line
  *   in --watch-text, the readable shade: --watch is 2.4:1 on white, decision 6.1)
@@ -140,8 +140,8 @@ export function trendOptions(
     data: data.actual,
     symbol: "none",
     connectNulls: false, // bad or excluded data shows as a break
-    lineStyle: { color: colors.text, width: 2, type: "solid" },
-    itemStyle: { color: colors.text },
+    lineStyle: { color: colors.actual, width: 1.6, type: "solid" },
+    itemStyle: { color: colors.actual },
     markLine:
       limitLines.length || data.markers?.length
         ? {

@@ -12,8 +12,10 @@ import { useTab } from "../../app/useTab";
 import { TimeRangePicker } from "../../components/TimeRangePicker";
 import { ReviewsPanel } from "./Reviews";
 import { SaveAsTemplateButton } from "./SaveAsTemplate";
-import { TrendChart } from "../../components/TrendChart";
-import { excludedPeriods, linePoints, sensorLabel } from "../asset/assetModel";
+import { Chart, Legend } from "../../components/Chart";
+import { trendPoints } from "../../components/chartData";
+import { diZones } from "../../components/chartModel";
+import { excludedPeriods, sensorLabel } from "../asset/assetModel";
 import { Skeleton } from "../../components/Skeleton";
 import { isModelEngineer } from "../admin/adminModel";
 import { FilterSelect } from "../../components/filters";
@@ -161,24 +163,49 @@ export function VersionPage() {
           <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
           {playable && (
             <Panel title="Deviation Index as scored" actions={<TimeRangePicker />}>
-              <div className="legacy">
-                <TrendChart
-                  title={`Scored by v${version.version}, %`}
-                  data={{
-                    actual: scores.data ? linePoints(scores.data, "di") : [],
-                    limits: di ? { warning: [di.warning], alert: [di.alert] } : undefined,
-                    excluded: excludedPeriods(periods.data ?? [], null, range.to.getTime()),
-                  }}
-                  settings={{
-                    from: range.from.getTime(),
-                    to: range.to.getTime(),
-                    unit: "%",
-                    actualName: "DI",
-                  }}
-                  height={200}
-                  loading={scores.isPending}
-                />
-              </div>
+              <Chart
+                from={range.from.getTime()}
+                to={range.to.getTime()}
+                height={240}
+                yMin={0}
+                unit="%"
+                toolbar
+                label={`Deviation Index scored by v${version.version}`}
+                hatched={excludedPeriods(periods.data ?? [], null, range.to.getTime()).map((p) => ({
+                  ...p,
+                  kind: p.reason.startsWith("Outside training envelope") ? "envelope" : "off",
+                }))}
+                zones={di && diZones(di.warning, di.alert)}
+                series={
+                  scores.data
+                    ? [
+                        {
+                          points: trendPoints(scores.data, "di"),
+                          cls: "pv",
+                          name: "Deviation Index",
+                          unit: "%",
+                        },
+                      ]
+                    : []
+                }
+                limits={
+                  di
+                    ? [
+                        { value: di.warning, cls: "lw" },
+                        { value: di.alert, cls: "la" },
+                      ]
+                    : []
+                }
+              />
+              <Legend
+                items={[
+                  { label: "Deviation" },
+                  { cls: "w", label: "Warning" },
+                  { cls: "a", label: "Alert" },
+                  { cls: "st-envelope", label: "Outside training envelope" },
+                  { cls: "st-off", label: "Not scored normally" },
+                ]}
+              />
             </Panel>
           )}
           <Panel title="Training">

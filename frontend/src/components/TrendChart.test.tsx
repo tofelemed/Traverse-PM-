@@ -18,6 +18,7 @@ vi.mock("./charting", () => ({
   echarts: { init: vi.fn(() => fakeChart), connect: vi.fn() },
   chartColors: () => ({
     text: "#t",
+    actual: "#a",
     textMuted: "#m",
     line: "#l",
     lineSoft: "#s",
