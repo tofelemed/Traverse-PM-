@@ -17,37 +17,51 @@ development databases and mail catcher only (`make db-up`).
 
 ## Install
 
-Needs Docker with the compose plugin, ports 80 and 443 free, and 4 vCPU / 16 GB for the
-PoC fleet (ARC §6).
+Each customer has an installation of its own
+([ADR-0002](../docs/decisions/0002-installation-per-customer.md)): a folder on the host with the
+files of a release, its settings and its own containers and volumes. The commands below run in
+that folder; `acme` stands for the customer.
 
-1. Copy the settings and set the secrets:
+Needs Docker with the compose plugin, ports 80 and 443 free, and 4 vCPU / 16 GB for the
+PoC fleet (ARC §6). The images of PostgreSQL, IoTDB and Caddy named in `compose.yaml` are pulled
+at the first start; load them beforehand on a host without access to the internet.
+
+1. Unpack the release and make the settings, with new secrets:
    ```
-   cp deploy/.env.example deploy/.env
-   openssl rand -hex 32   # once for POSTGRES_PASSWORD, once for PMP_SECRET_KEY
-   openssl rand -hex 16   # for PMP_IOTDB_PASSWORD (IoTDB takes 32 characters at most)
+   sha256sum --check pmp-<version>.tar.sha256
+   mkdir -p /opt/pmp/acme && tar -xf pmp-<version>.tar -C /opt/pmp/acme --strip-components=1
+   cd /opt/pmp/acme
+   ./pmpctl init --name acme --hostname pmp.acme.example
    ```
-2. Address and certificate. `PMP_HOSTNAME` is the name users and the gateway use, and
-   `PMP_PUBLIC_URL` is `https://` and that name (links in e-mails). For a trial, leave
-   `PMP_TLS=internal`: Caddy issues its own certificate and browsers warn. For the plant,
-   put the corporate-CA certificate and key in `deploy/certs/` as `pmp.crt` and `pmp.key`
-   and set `PMP_TLS=/certs/pmp.crt /certs/pmp.key`.
+   Keep a copy of `.env` in the password safe: a backup cannot replace it.
+2. Certificate. For a trial, leave `PMP_TLS=internal` in `.env`: Caddy issues its own
+   certificate and browsers warn. For the plant, put the corporate-CA certificate and key in
+   `certs/` as `pmp.crt` and `pmp.key` and set `PMP_TLS=/certs/pmp.crt /certs/pmp.key`.
 3. Sizing: `PMP_WEB_WORKERS` is 2 per vCPU, at most 8; `PMP_DB_SHARED_BUFFERS` a quarter
    of the memory, and `PMP_IOTDB_MEMORY` another quarter.
 4. Notifications: set the `PMP_SMTP_*` lines for the plant's relay (587 with STARTTLS).
-5. Time series: `.env.example` starts the stack's own IoTDB. To use a server the plant already
-   has, follow the comments there. Its version must be 1.3 (tested with 1.3.2).
+5. Time series: `.env` starts the installation's own IoTDB. To use a server the plant already
+   has, follow the comments there. Its version must be 1.3 (tested with 1.3.2). Two
+   installations on one server need a `PMP_IOTDB_DATABASE` each.
 6. Start, then create the first administrator:
    ```
-   make up
-   docker compose -f deploy/compose.yaml exec -it web pmp user create admin --name "Plant admin" --role administrator
+   ./pmpctl install
+   docker compose exec -it web pmp user create admin --name "Plant admin" --role administrator
    ```
 7. Check: `https://<hostname>/healthz` answers `ok`; sign in; issue the gateway's `ingest`
    API key under Administration → API keys.
 
+**Several customers on one host** (vendor-hosted): give each a folder and a name, and an address of
+its own with `--http-port 10.0.0.11:80 --https-port 10.0.0.11:443`. With only another port the
+redirect from HTTP to HTTPS does not work. Add up the memory of all of them.
+
+**From the source**, for development and tests: copy `.env.example` to `.env` in `deploy/`, change
+each `change-me`, and run `make up`. The names of containers and volumes then start with `pmp`.
+
 The database password is set only when the `pgdata` volume is first created. A volume
 left from an earlier stack keeps its old password: set `POSTGRES_PASSWORD` to that one,
-or, on a test machine only, start clean with `make down` and `docker volume rm pmp_pgdata`.
-The same holds for `PMP_IOTDB_PASSWORD` and the volume `pmp_iotdb`; the `iotdb` log then says
+or, on a test machine only, start clean with `make down` and `docker volume rm pmp-acme_pgdata`.
+The same holds for `PMP_IOTDB_PASSWORD` and the volume `pmp-acme_iotdb`; the `iotdb` log then says
 "Cannot sign in as root".
 
 ## Monitoring (ARC §10.3)
@@ -82,8 +96,8 @@ of each of the last 8 weeks. Every run is recorded (`backup_run`); a failed one 
 the next night. Copy the volume off the host as the plant's backup policy requires:
 
 ```
-docker compose -f deploy/compose.yaml run --rm --no-deps backup backup     # one now
-docker run --rm -v pmp_backups:/b -v "$PWD":/out alpine cp -r /b /out/pmp-backups
+docker compose run --rm --no-deps backup backup     # one now
+docker run --rm -v pmp-acme_backups:/b -v "$PWD":/out alpine cp -r /b /out/pmp-backups
 ```
 
 The time series themselves are Parquet files under `series/`, one for each day of samples,
@@ -99,14 +113,14 @@ server is copied.
 overwritten.
 
 ```
-docker compose -f deploy/compose.yaml stop web worker backup
-docker compose -f deploy/compose.yaml exec db dropdb -U pmp pmp
-docker compose -f deploy/compose.yaml exec db createdb -U pmp pmp
-docker compose -f deploy/compose.yaml exec iotdb bash -c \
+docker compose stop web worker backup
+docker compose exec db dropdb -U pmp pmp
+docker compose exec db createdb -U pmp pmp
+docker compose exec iotdb bash -c \
     'start-cli.sh -h 127.0.0.1 -u root -pw "$PMP_IOTDB_PASSWORD" -e "delete database root.pmp"'
-docker compose -f deploy/compose.yaml run --rm --no-deps backup \
+docker compose run --rm --no-deps backup \
     restore /data/backups/pmp-20261030T023000Z.dump
-docker compose -f deploy/compose.yaml up -d --wait
+docker compose up -d --wait
 ```
 
 The artefact archive next to the dump is unpacked and its time series are loaded too, the
@@ -127,50 +141,66 @@ stack:
 
 ```
 # 1. Back up as usual, stop the application and leave the old database running
-docker compose -f deploy/compose.yaml stop proxy web worker backup
-# 2. Get the new version. Add the IoTDB lines of .env.example to deploy/.env, then
-docker compose -f deploy/compose.yaml up -d --wait iotdb
+docker compose stop proxy web worker backup
+# 2. Get the new version. Add the IoTDB lines of .env.example to .env, then
+docker compose up -d --wait iotdb
 # 3. Migrate the old database, remove the extension and dump it
-docker compose -f deploy/compose.yaml run --rm --no-deps web migrate
-docker compose -f deploy/compose.yaml exec db psql -U pmp pmp -c 'DROP EXTENSION timescaledb'
-docker compose -f deploy/compose.yaml exec -T db pg_dump -U pmp -Fc pmp > pmp-move.dump
+docker compose run --rm --no-deps web migrate
+docker compose exec db psql -U pmp pmp -c 'DROP EXTENSION timescaledb'
+docker compose exec -T db pg_dump -U pmp -Fc pmp > pmp-move.dump
 # 4. A new volume with the new image (this deletes the old one: keep the dump and the backup)
-docker compose -f deploy/compose.yaml rm --stop --force db
-docker volume rm pmp_pgdata
-docker compose -f deploy/compose.yaml up -d --wait db
-docker compose -f deploy/compose.yaml exec -T db pg_restore -U pmp --no-owner -d pmp < pmp-move.dump
-docker compose -f deploy/compose.yaml up -d --wait
+docker compose rm --stop --force db
+docker volume rm pmp-acme_pgdata
+docker compose up -d --wait db
+docker compose exec -T db pg_restore -U pmp --no-owner -d pmp < pmp-move.dump
+docker compose up -d --wait
 ```
 
-With nothing to keep, delete the old volume (`docker volume rm pmp_pgdata`) and install anew.
+With nothing to keep, delete the old volume (`docker volume rm pmp-acme_pgdata`) and install anew.
 
 ## Upgrade (ARC §10.4)
 
-Images follow semantic versioning (`pmp:<version>`, from `backend/pyproject.toml`).
-Migrations are forward-only and run once, when the web role starts. In this order:
+Releases follow semantic versioning. Read `release-notes.md` of the new one first, then:
 
 ```
-# 1. Back up
-docker compose -f deploy/compose.yaml run --rm --no-deps backup backup
-# 2. Stop the worker (scoring, jobs, e-mails) and the backup service
-docker compose -f deploy/compose.yaml stop worker backup
-# 3. Deploy the new image: build it from the new release, or load the delivered one
-git pull && make image                    # or: docker load -i pmp-<version>.tar
-# 4. Migrations: start the web role on the new image; it migrates, loads the equipment
-#    library, then reports healthy
-docker compose -f deploy/compose.yaml up -d --wait --no-deps web
-# 5. Start the worker and everything else
-docker compose -f deploy/compose.yaml up -d --wait
-# 6. Smoke test: health, then one scoring cycle within two minutes
-curl -k https://<hostname>/healthz
-docker compose -f deploy/compose.yaml exec web pmp score status   # "last cycle" is new
+./pmpctl upgrade /path/to/pmp-<version>.tar      # with pmp-<version>.tar.sha256 beside it
 ```
 
-A release can bring a new equipment library (types and sensor roles). If the database holds
-a type or role the library does not, the web role stops before serving and its log lists
-them (`docker compose -f deploy/compose.yaml logs web`). The schema migrations have run
-but no type or role has been changed. Roll back as below and raise it with the PMP vendor.
+| Step | What it does | If it fails |
+| ---- | ------------ | ----------- |
+| 1 | Checks the file, that it is newer, and that `.env` has every setting it needs | Nothing has changed |
+| 2 | The new release checks the running installation: migrations, equipment library, IoTDB | Nothing has changed |
+| 3 | Stops web, worker and backup. **Users and the gateway cannot reach PMP from here on** | |
+| 4 | Backs up both databases and the artefacts | Starts the old release again |
+| 5 | Puts the new files in place, keeps the old ones in `.previous`, sets `PMP_IMAGE` | `./pmpctl rollback --yes` |
+| 6 | Runs the migrations and starts everything; checks the version and both databases | `./pmpctl rollback --yes` |
 
-If the smoke test fails, roll back: stop the stack, restore the backup from step 1 into an
-empty database (see Restore into an empty database) and start the previous image
-(`PMP_IMAGE=pmp:<previous version>` in deploy/.env). Migrations never run backwards.
+Then check scoring: `docker compose exec web pmp score status` shows a new last cycle within two
+minutes. Gateways that keep what they could not send deliver it afterwards; MQTT messages sent
+meanwhile are kept only as far as the broker keeps them for the client.
+
+Step 2 refuses a release whose equipment library lacks a type or role that the database holds. Raise
+it with the PMP vendor.
+
+## Going back after an upgrade
+
+```
+./pmpctl rollback --yes
+```
+
+It restores the application database and the artefacts from the backup of step 4 and starts the
+previous release. What users entered since the upgrade is not in it: that database is set aside
+under the name the command prints, until you drop it. Time series are left as they are, so no
+measurement is lost. Only the last upgrade can be taken back. If the release notes say that a
+release changes the time series, restore the whole backup instead (Restore into an empty database).
+
+## Making a release
+
+1. Set `version` in `backend/pyproject.toml`, run `uv lock` in `backend/`, and give the release
+   notes a section `## PMP <version> (<month and year>)`.
+2. When that is merged, tag the commit `v<version>` and push the tag. The release workflow checks
+   the two, runs the whole pipeline with the installation test, and makes a **draft** release on
+   GitHub with the package, its checksum, the bill of materials and the vulnerability report.
+3. Review the draft and publish it. In a public repository everyone can then download it.
+
+`make bundle` makes the same package on a development machine, and `make test-install` tests it.

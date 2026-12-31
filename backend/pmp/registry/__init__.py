@@ -27,6 +27,7 @@ from pmp.registry.library import (
     LibraryType,
     SyncReport,
     equipment_library,
+    outside_library,
     parse_library,
     sync_library,
 )
@@ -142,6 +143,7 @@ __all__ = [
     "list_subtree",
     "list_tags",
     "move_asset",
+    "outside_library",
     "parse_library",
     "register_source",
     "require_iso_class",

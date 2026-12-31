@@ -13,6 +13,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
+import pmp
 from pmp.api.deps import (
     SignedIn,
     client_ip,
@@ -69,6 +70,7 @@ class UserOut(BaseModel):
 class SessionOut(BaseModel):
     user: UserOut
     csrf_token: str
+    version: str = Field(default=pmp.__version__, description="the release of PMP that answers")
 
 
 class TokenOut(BaseModel):

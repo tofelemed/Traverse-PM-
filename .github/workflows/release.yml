@@ -1,0 +1,49 @@
+# A release (ADR-0002, deploy/README.md "Making a release"): a tag v<version> runs the whole
+# pipeline, and what it built and tested becomes a draft release for a person to publish.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Version and release notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: make release-check TAG="$GITHUB_REF_NAME"
+
+  ci:
+    name: Pipeline
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: Draft release
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-package
+          path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-reports
+          path: package
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "PMP ${GITHUB_REF_NAME#v}" \
+            --notes "Changes: release-notes.md in the package. Installation and upgrade: its README.md." \
+            package/*

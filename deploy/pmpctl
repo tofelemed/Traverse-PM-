@@ -1,0 +1,220 @@
+#!/bin/bash
+# One customer's installation of PMP (ADR-0002, deploy/README.md): make the settings, install,
+# upgrade to a newer release, and go back. Runs from the folder of the installation.
+set -euo pipefail
+
+usage() {
+    cat <<'TEXT'
+Usage: ./pmpctl <command>
+  init --name <customer> --hostname <name> [--http-port P] [--https-port P]
+                       write .env, with new secrets
+  check                check the settings
+  install              load the image, start everything
+  upgrade <pmp-X.tar>  move to a newer release; its .sha256 file must be beside it
+  rollback --yes       go back to the release and the data from before the last upgrade
+  status               the release and the state of each service
+TEXT
+}
+
+say() { printf '==> %s\n' "$*"; }
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+compose() { docker compose -f compose.yaml "$@"; }
+psql_admin() { compose exec -T db psql -U pmp -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1"; }
+
+setting() { sed -n "s/^$1=//p" .env | tail -1; }
+
+# Replaces the line of a setting, also one that is commented out, or adds it.
+set_setting() {
+    local line done='' text=''
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ -z $done && ($line == "$1="* || $line == "# $1="*) ]]; then
+            line="$1=$2" done=1
+        fi
+        text+="$line"$'\n'
+    done <.env
+    [[ -n $done ]] || text+="$1=$2"$'\n'
+    printf '%s' "$text" >.env.new
+    chmod 600 .env.new
+    mv .env.new .env
+}
+
+secret() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
+settings_of() { sed -n 's/^\([A-Z_]*\)=.*/\1/p' "$1" | sort -u; }
+
+init() {
+    local name='' hostname='' http=80 https=443
+    while (($#)); do
+        (($# > 1)) || fail "$1 needs a value"
+        case $1 in
+            --name) name=$2 ;;
+            --hostname) hostname=$2 ;;
+            --http-port) http=$2 ;;
+            --https-port) https=$2 ;;
+            *) fail "unknown option $1" ;;
+        esac
+        shift 2
+    done
+    [[ ! -e .env ]] || fail ".env exists already"
+    [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "--name: small letters, digits and '-'"
+    [[ -n $hostname ]] || fail "--hostname is missing"
+    ! docker volume inspect "pmp-${name}_pgdata" >/dev/null 2>&1 ||
+        fail "this host has an installation named $name already (volume pmp-${name}_pgdata)"
+    (umask 077 && cp .env.example .env)
+    chmod 600 .env
+    set_setting COMPOSE_PROJECT_NAME "pmp-$name"
+    set_setting PMP_IMAGE "pmp:$(<VERSION)"
+    set_setting PMP_HTTP_PORT "$http"
+    set_setting PMP_HTTPS_PORT "$https"
+    set_setting PMP_HOSTNAME "$hostname"
+    local port=${https##*:}
+    [[ $port == 443 ]] && port='' || port=":$port"
+    set_setting PMP_PUBLIC_URL "https://$hostname$port"
+    set_setting PMP_MQTT_CLIENT_ID "pmp-$name"
+    set_setting POSTGRES_PASSWORD "$(secret 32)"
+    set_setting PMP_SECRET_KEY "$(secret 32)"
+    set_setting PMP_IOTDB_PASSWORD "$(secret 16)"
+    say "Wrote .env. Set the certificate, memory, e-mail and data sources there, then: ./pmpctl install"
+}
+
+check() {
+    [[ -f .env ]] || fail "no .env: start with ./pmpctl init"
+    local unset file
+    unset=$(sed -n 's/^\([A-Z_]*\)=.*change-me.*/\1/p' .env | tr '\n' ' ')
+    [[ -z $unset ]] || fail "still to be set in .env: $unset"
+    [[ -n $(setting COMPOSE_PROJECT_NAME) ]] || fail "COMPOSE_PROJECT_NAME is missing in .env"
+    for file in $(setting PMP_TLS); do
+        [[ $file != /certs/* || -f certs/${file#/certs/} ]] || fail "no certs/${file#/certs/}"
+    done
+    compose config --quiet
+    say "The settings are complete"
+}
+
+# Healthy containers of the expected release, with both databases reachable.
+verify() {
+    local version
+    version=$(compose exec -T web pmp --version)
+    [[ $version == "pmp $1" || $version == "pmp $1 "* ]] || fail "$version runs, not pmp $1"
+    compose exec -T web python -c \
+        "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/readyz', timeout=10)" ||
+        return 1
+    say "Release $1 runs and reaches its databases"
+}
+
+install_release() {
+    check
+    say "Loading the image"
+    docker load --quiet --input image.tar.gz
+    compose up -d --wait
+    verify "$(<VERSION)"
+    say "Create the first administrator:"
+    echo "  docker compose exec -it web pmp user create admin --name 'Plant admin' --role administrator"
+}
+
+upgrade() {
+    local bundle=${1:?which release? ./pmpctl upgrade pmp-X.tar} from to new added dump
+    check
+    [[ -f $bundle && -f $bundle.sha256 ]] || fail "$bundle and $bundle.sha256 are both needed"
+    (cd "$(dirname "$bundle")" && sha256sum --check --quiet "$(basename "$bundle").sha256") ||
+        fail "$bundle is damaged: copy it again"
+    new=$(mktemp -d ./.upgrade.XXXXXX)
+    # shellcheck disable=SC2064  # the folder of now
+    trap "rm -rf '$new'" EXIT
+    tar -xf "$bundle" -C "$new" --strip-components=1
+    from=$(<VERSION) to=$(<"$new/VERSION")
+    [[ $from != "$to" && $(printf '%s\n' "$from" "$to" | sort -V | tail -1) == "$to" ]] ||
+        fail "release $to is not newer than $from"
+    [[ ! -f .previous/unfinished ]] ||
+        fail "the last upgrade did not finish. First: ./pmpctl rollback --yes"
+    [[ $(setting PMP_IMAGE) == "pmp:$from" ]] || fail "PMP_IMAGE in .env is not pmp:$from"
+
+    say "Upgrade from $from to $to: checks, while $from goes on running"
+    added=$(comm -13 <(settings_of .env.example) <(settings_of "$new/.env.example") |
+        comm -23 - <(settings_of .env) | tr '\n' ' ')
+    [[ -z $added ]] || fail "release $to needs new settings in .env: $added(see its .env.example)"
+    docker load --quiet --input "$new/image.tar.gz"
+    rm "$new/image.tar.gz"
+    PMP_IMAGE=pmp:$to compose run --rm --no-deps -T web upgrade-check ||
+        fail "release $to cannot take over this installation. Nothing was changed"
+
+    say "Stopping the application and backing up"
+    compose stop web worker backup
+    if ! dump=$(compose run --rm --no-deps -T backup backup | tee >(cat >&2) |
+        grep -oE '/data/backups/pmp-[0-9TZ]+\.dump' | head -1); then
+        compose up -d --wait
+        fail "the backup failed. Release $from runs again; nothing was changed"
+    fi
+
+    rm -rf .previous
+    mkdir .previous
+    (cd "$new" && find . -type f) | while read -r file; do
+        [[ ! -f $file ]] || cp -p --parents "$file" .previous/
+    done
+    echo "$dump" >.previous/dump
+    touch .previous/unfinished
+    (cd "$new" && find . -type f) | while read -r file; do
+        mkdir -p "$(dirname "$file")"
+        mv "$new/$file" "$file"
+    done
+    set_setting PMP_IMAGE "pmp:$to"
+
+    say "Migrating the database and starting release $to"
+    if ! { compose run --rm --no-deps -T web migrate && compose up -d --wait; } ||
+        ! (verify "$to"); then
+        fail "release $to does not run. Go back with: ./pmpctl rollback --yes"
+    fi
+    rm .previous/unfinished
+    say "Check that scoring goes on (a new last cycle within two minutes):"
+    echo "  docker compose exec web pmp score status"
+    echo "If something is wrong: ./pmpctl rollback --yes"
+}
+
+rollback() {
+    [[ -f .previous/dump ]] || fail "there is no upgrade to go back from"
+    local to dump kept
+    to=$(<.previous/VERSION) dump=$(<.previous/dump)
+    [[ ${1:-} == --yes ]] || fail "this goes back to release $to and its data in $dump. What users
+entered since the upgrade is set aside; time series stay. To do it: ./pmpctl rollback --yes"
+
+    say "Going back to release $to"
+    compose stop web worker backup
+    if [[ -n $(psql_admin "SELECT 1 FROM pg_database WHERE datname = 'pmp'") ]]; then
+        kept=pmp_before_rollback_$(date -u +%Y%m%d%H%M%S)
+        psql_admin "ALTER DATABASE pmp RENAME TO $kept"
+    fi
+    psql_admin "CREATE DATABASE pmp"
+    # With the newer image: an older one may not know --keep-series.
+    compose run --rm --no-deps -T backup restore --keep-series "$dump"
+    (cd .previous && find . -type f ! -name dump ! -name unfinished) | while read -r file; do
+        cp -p ".previous/$file" "$file.old"
+        mv "$file.old" "$file"
+    done
+    set_setting PMP_IMAGE "pmp:$to"
+    compose up -d --wait
+    verify "$to"
+    rm -rf .previous
+    [[ -z ${kept:-} ]] || say "The database of the newer release is kept as $kept"
+}
+
+main() {
+    local command=${1:-}
+    (($# == 0)) || shift
+    [[ $command != upgrade || -z ${1:-} ]] || set -- "$(readlink -m "$1")"
+    cd "$(dirname "$(readlink -f "$0")")"
+    # Only .env counts, not what the shell happens to have set.
+    unset PMP_IMAGE COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES
+    [[ -f VERSION ]] || fail "no VERSION here: from the source, use \`make up\` (deploy/README.md)"
+    exec 9<.
+    flock -n 9 || fail "another pmpctl is running here"
+    case $command in
+        init) init "$@" ;;
+        check) check ;;
+        install) install_release ;;
+        upgrade) upgrade "$@" ;;
+        rollback) rollback "$@" ;;
+        status) echo "Release $(<VERSION)" && compose ps ;;
+        *) usage && [[ -z $command || $command == help ]] ;;
+    esac
+}
+
+# In one line, because an upgrade replaces this file while it runs.
+main "$@"; exit

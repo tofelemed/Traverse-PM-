@@ -4,8 +4,8 @@ Day-to-day operation of a PMP installation for the site administrator. Installin
 backups, restore and upgrades are in [deploy/README.md](../deploy/README.md); the gateway
 interface is in [gateway-icd.md](gateway-icd.md).
 
-All commands run on the PMP host, in the folder holding the PMP release, with
-`DC="docker compose -f deploy/compose.yaml"` set first.
+All commands run on the PMP host, in the folder of the installation (deploy/README.md), with
+`DC="docker compose"` set first. `./pmpctl status` shows its release and services.
 
 ## 1. Daily check (5 minutes)
 

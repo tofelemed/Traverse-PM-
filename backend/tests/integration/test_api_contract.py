@@ -26,6 +26,7 @@ from jsonschema import Draft202012Validator
 from openapi_spec_validator import validate
 from sqlalchemy import text
 
+import pmp
 from pmp.api import create_app
 from pmp.core import (
     MATRIX,
@@ -444,6 +445,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/ops/alerts", 200)
     metrics = call("GET", "/metrics", 200)
     assert 'pmp_ingest_samples_accepted_total{source="gw-1"} 1' in metrics.text
+    assert f'pmp_build_info{{version="{pmp.__version__}"' in metrics.text
     assert [x["source"] for x in health["sources"]] == ["gw-1"]
     reader = call("POST", f"{v1}/api-keys", 201, json={"name": "dcs", "scope": "results-read"})
     results_key = {"Authorization": f"ApiKey {reader.json()['key']}"}

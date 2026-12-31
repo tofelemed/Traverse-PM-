@@ -569,9 +569,10 @@ make logs                            # follow the logs; Ctrl+C to stop following
 make down
 ```
 
-Installing at a plant (hostname, corporate certificate, sizing), backups and restoring
-them are in [deploy/README.md](deploy/README.md), with the upgrade sequence. `make image`
-builds the image on its own (`pmp:local` and `pmp:<version>`); `make sbom` and `make scan`
+A customer is installed from a release, without the source
+([ADR-0002](docs/decisions/0002-installation-per-customer.md)): installing (hostname, corporate
+certificate, sizing), backups, restoring, upgrading and making a release are in
+[deploy/README.md](deploy/README.md). `make bundle` packs a release and `make image` builds the image on its own (`pmp:local` and `pmp:<version>`); `make sbom` and `make scan`
 write its software bill of materials and vulnerability report to `reports/`.
 
 ## Documents
@@ -582,7 +583,7 @@ write its software bill of materials and vulnerability report to `reports/`.
 | [docs/runbook.md](docs/runbook.md) | The site administrator: daily check, operational alerts, users, keys |
 | [deploy/README.md](deploy/README.md) | Installing, backups, restore, monitoring, upgrades |
 | [docs/gateway-icd.md](docs/gateway-icd.md) | The gateway owner: the ingestion and results interfaces (OI-01) |
-| [docs/release-notes.md](docs/release-notes.md) | What release 0.1.0 does and does not do |
+| [docs/release-notes.md](docs/release-notes.md) | What each release changes, does and does not do |
 | [docs/traceability.md](docs/traceability.md) | Every requirement in the six documents against the build, with gaps |
 | [docs/acceptance.md](docs/acceptance.md) | Each acceptance criterion's result and evidence, measured performance |
 | [docs/security-asvs-l1.md](docs/security-asvs-l1.md) | The OWASP ASVS level 1 review |
@@ -595,9 +596,11 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 lint, format check, type check, import contracts, unit and integration tests against
 PostgreSQL and IoTDB service containers, the 80% coverage gate on the analytics modules, a
 dependency audit (`make audit`), then builds the image, starts the stack and smoke-tests it
-through the proxy (`/healthz`, a deep link, the 5 MB batch limit, one backup and its restore), writes the
+through the proxy (`/healthz`, a deep link, the 5 MB batch limit, one backup and its restore), packs a
+release and tests installing, upgrading and going back with it (`make test-install`), writes the
 image's SBOM and fails on a critical vulnerability that has a fix (both kept as the
-`image-reports` artifact).
+`image-reports` artifact). A tag `v<version>` runs the same through
+`.github/workflows/release.yml` and makes a draft release.
 
 ## Module boundaries
 

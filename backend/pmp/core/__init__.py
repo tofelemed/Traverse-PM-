@@ -88,7 +88,7 @@ from pmp.core.jsonhttp import (
     RemoteUnavailableError,
 )
 from pmp.core.logging import configure_logging, log_context, request_id_var, user_id_var
-from pmp.core.migrate import run_migrations
+from pmp.core.migrate import NewerDatabaseError, pending_migrations, run_migrations
 from pmp.core.opsstate import SCORING_STATE, OpsState, read_state, record_state
 from pmp.core.plant import (
     PlantSettingError,
@@ -184,6 +184,7 @@ __all__ = [
     "LockKey",
     "LogFormat",
     "NewSession",
+    "NewerDatabaseError",
     "OpsState",
     "Permission",
     "Person",
@@ -244,6 +245,7 @@ __all__ = [
     "months_before",
     "notify",
     "open_database",
+    "pending_migrations",
     "plant_time_zone",
     "plant_zone",
     "query_audit",

@@ -2,6 +2,13 @@
 
 ## Unreleased: maintenance
 
+- **Numbered releases and an installation for each customer**
+  ([ADR-0002](decisions/0002-installation-per-customer.md)). `make bundle` packs a release;
+  `pmpctl` in it makes the settings, installs, upgrades with checks and a backup first, and goes
+  back ([deploy/README.md](../deploy/README.md)). A tag `v<version>` makes a draft release. The
+  version is in the account menu, `pmp --version` and the metric `pmp_build_info`. New commands:
+  `pmp upgrade-check` and `pmp restore --keep-series`. `deploy/compose.yaml` no longer builds the
+  image: use `make up`.
 - **The menu is arranged in six modules** (Monitor, Work, Performance, Models, Plant data,
   Administration), and each role sees the ones it works with. **Units** lists every unit, worst
   first. Pages on one subject are now tabs of one page: data-quality rules on Sensor health, the

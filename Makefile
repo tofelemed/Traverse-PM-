@@ -12,7 +12,7 @@ TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" aquasec/trivy:0.58.1
 
 .PHONY: check check-unit lint format-check format types contracts test test-unit audit \
-        sync db-up db-down db-reset migrate web worker image sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
+        sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
         fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
 
 check: lint format-check types contracts test fe-check
@@ -102,7 +102,22 @@ worker:
 	$(UV) pmp worker
 
 image:
-	docker build -f deploy/Dockerfile -t pmp:local -t pmp:$(VERSION) .
+	docker build -f deploy/Dockerfile --build-arg PMP_VERSION=$(VERSION) \
+		--build-arg PMP_REVISION=$(shell git rev-parse HEAD) -t pmp:local -t pmp:$(VERSION) .
+
+# What a customer's installation is made and upgraded from: dist/pmp-<version>.tar
+bundle: image
+	deploy/bundle.sh $(VERSION)
+
+# Two installations side by side, then an upgrade that fails, the way back, and one that works.
+test-install:
+	deploy/test-install.sh dist/pmp-$(VERSION).tar
+
+# The tag of a release must name the version in pyproject.toml and have release notes.
+release-check:
+	@test "$(TAG)" = "v$(VERSION)" || { echo "Tag $(TAG) is not v$(VERSION)"; exit 1; }
+	@grep -q '^## PMP $(VERSION) ' docs/release-notes.md || \
+		{ echo "docs/release-notes.md has no section '## PMP $(VERSION) (<date>)'"; exit 1; }
 
 # The image's software bill of materials (CycloneDX) and vulnerability report, in reports/.
 # `make scan` fails on a critical vulnerability that has a fix (ARC §9, NFR-SEC-03).
@@ -116,8 +131,8 @@ scan:
 		--format table --output /reports/pmp-vulnerabilities.txt pmp:local
 	$(TRIVY) image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 pmp:local
 
-up:
-	$(STACK) up -d --build --wait
+up: image
+	$(STACK) up -d --wait
 
 down:
 	$(STACK) down

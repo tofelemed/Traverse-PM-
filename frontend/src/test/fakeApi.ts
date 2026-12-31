@@ -338,7 +338,7 @@ export function sessionRoutes(signedIn = false): Record<string, Handler> {
   return {
     "GET /auth/me": () =>
       session
-        ? { status: 200, body: { user: ADMIN, csrf_token: "csrf-1" } }
+        ? { status: 200, body: { user: ADMIN, csrf_token: "csrf-1", version: "9.8.7" } }
         : { status: 401, body: { title: "Not signed in", status: 401 } },
     "POST /auth/login": (call) => {
       const { username, password } = call.body as { username: string; password: string };

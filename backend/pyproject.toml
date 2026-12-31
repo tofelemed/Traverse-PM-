@@ -1,6 +1,6 @@
 [project]
 name = "pmp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Predictive Maintenance Platform: anomaly detection, health scoring and failure-risk management"
 requires-python = ">=3.12,<3.13"
 dependencies = [

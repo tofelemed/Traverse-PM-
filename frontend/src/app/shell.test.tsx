@@ -103,6 +103,7 @@ describe("app shell", () => {
     const { router } = renderApp("/fleet");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /^Account menu/ }));
+    expect(screen.getByText("PMP version 9.8.7")).toBeInTheDocument();
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   });

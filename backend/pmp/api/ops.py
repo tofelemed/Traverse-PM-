@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+import pmp
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.core import SCORING_STATE, Permission, authorize, last_backup, read_state
 from pmp.ingestion import server_now, source_health
@@ -203,6 +204,13 @@ def _metric(
 
 def metrics_text(session: Session, now: datetime, sse_clients: int) -> str:
     lines: list[str] = []
+    _metric(
+        lines,
+        "pmp_build_info",
+        "gauge",
+        "Always 1; the labels name the release and the commit that run.",
+        [({"version": pmp.__version__, "revision": pmp.REVISION}, 1.0)],
+    )
     sources = source_health(session, now)
     _metric(
         lines,
