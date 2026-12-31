@@ -1858,6 +1858,12 @@ button.idc {
 .tb td.num + td:not(.num) {
   padding-left: 28px;
 }
-.tb caption {
+.tb caption:not(.sr) {
+  padding: 14px 0 6px;
   text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+}
+.legacy .link-button {
+  font-size: 12px;
 }

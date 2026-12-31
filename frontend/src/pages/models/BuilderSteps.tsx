@@ -835,6 +835,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
         <>
           <FilterBar label="Sensor shown">
             <FilterSelect
+              wide
               label="Sensor"
               all={null}
               value={shown ?? ""}
@@ -955,11 +956,11 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
               </tr>
               <tr>
                 <th scope="row">Cycles ({data.cycle_s} s)</th>
-                <td className="num">{data.cycles.toLocaleString("en-GB")}</td>
+                <td>{data.cycles.toLocaleString("en-GB")}</td>
               </tr>
               <tr>
                 <th scope="row">Retained</th>
-                <td className="num">
+                <td>
                   {share(data.retained, data.cycles)} ({data.retained.toLocaleString("en-GB")};{" "}
                   {removed.toLocaleString("en-GB")} removed)
                 </td>
