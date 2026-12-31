@@ -1,3 +1,4 @@
+import { worstModel } from "../asset/assetModel";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -70,10 +71,10 @@ export function OverviewPage() {
 
   const causes = useQueries({
     queries: attention.slice(0, 8).map((n) => ({
-      queryKey: ["models", n.models[0]?.model_id, "diagnosis", "now"],
+      queryKey: ["models", worstModel(n.models)?.model_id, "diagnosis", "now"],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
-        fetchDiagnosis(n.models[0]!.model_id, null, signal),
-      enabled: !!n.models[0] && (n.band === "Alert" || n.band === "Watch"),
+        fetchDiagnosis(worstModel(n.models)!.model_id, null, signal),
+      enabled: !!worstModel(n.models) && (n.band === "Alert" || n.band === "Watch"),
       staleTime: 60_000,
     })),
   });
@@ -178,7 +179,7 @@ export function OverviewPage() {
                   );
                   const cause =
                     n.band === "Unknown"
-                      ? plainReason(n.models[0]?.reason)
+                      ? plainReason(worstModel(n.models)?.reason)
                       : top
                         ? top.mode.name
                         : causes[i]?.isPending
@@ -272,7 +273,7 @@ export function OverviewPage() {
 }
 
 function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: number }) {
-  const modelId = node.models[0]?.model_id;
+  const modelId = worstModel(node.models)?.model_id;
   const [to] = useState(() => Date.now());
   const from = to - span;
   const model = useQuery({
@@ -292,7 +293,7 @@ function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: numbe
     model: model.data,
     now: to,
   });
-  const di = node.models[0] ? model.data?.runtime?.di : null;
+  const di = worstModel(node.models) ? model.data?.runtime?.di : null;
   return (
     <Panel
       title={`${node.code} ${node.name}`}

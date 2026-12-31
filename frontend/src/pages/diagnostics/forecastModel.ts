@@ -164,3 +164,14 @@ export function forecastAlertId(
   const top = topContributor(sensors);
   return target === "di" || (top && target === String(top.tag_id)) ? alert.id : null;
 }
+
+/** "High, 4 to 9 days to alarm", or why there is no time to give. */
+export function forecastLine(f: Forecast): string {
+  if (!f.valid) return "No trend towards the limit";
+  const limit = f.threshold_kind === "custom" ? "threshold" : f.threshold_kind;
+  if (f.lower_h === null || f.lower_h > HORIZON_H)
+    return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
+  if (f.median_h === null || f.median_h > HORIZON_H)
+    return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
+  return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
+}

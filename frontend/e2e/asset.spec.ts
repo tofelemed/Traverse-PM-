@@ -23,7 +23,7 @@ test.describe("SCR-03 equipment analysis", () => {
     const tabs = page.getByRole("tablist", { name: "Analysis" });
     await tabs.getByRole("tab", { name: "Diagnosis" }).click();
     await expect(page.getByRole("button", { name: /Seal leak .* 82 %/ })).toBeVisible();
-    await expect(page.getByText("Inspect the mechanical seal")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Inspect the mechanical seal" })).toBeVisible();
 
     await tabs.getByRole("tab", { name: "Time to limit" }).click();
     await expect(page.getByText(/Reaches 25 in .* \(median 5\.0 d\)/)).toBeVisible();
@@ -45,9 +45,11 @@ test.describe("SCR-03 equipment analysis", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: `Pump ${alert.asset_code}` }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("definition").filter({ hasText: "P1, unacknowledged" }),
-    ).toBeVisible();
+    const conclusion = page.getByRole("region", { name: "Conclusion" });
+    await expect(conclusion.getByText(/P1, unacknowledged since/)).toBeVisible();
+    // The cause and what to check stand above the evidence.
+    await expect(conclusion).toContainText("Seal leak");
+    await expect(conclusion).toContainText("Inspect the mechanical seal");
     await expect(page.getByRole("button", { name: /^Acknowledge \(\d+\)/ })).toBeVisible();
   });
 });

@@ -7,6 +7,7 @@ what this file exports, never the module's internal files.
 """
 
 from pmp.core import RetainedRecords
+from pmp.prognostics.automatic import forecast_alerts, keep_alert_forecasts
 from pmp.prognostics.domain import (
     MIN_POINTS,
     NOT_REACHED,
@@ -59,8 +60,10 @@ __all__ = [
     "UrgencyBands",
     "describe",
     "forecast",
+    "forecast_alerts",
     "get_forecast",
     "interval_text",
+    "keep_alert_forecasts",
     "latest_for_alerts",
     "list_forecasts",
     "median_text",

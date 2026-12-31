@@ -198,6 +198,7 @@ from pmp.prognostics import (
     ThresholdKind,
     UrgencyBands,
     describe,
+    keep_alert_forecasts,
     run_forecast,
 )
 from pmp.registry import (
@@ -965,6 +966,17 @@ def _run_worker(settings: Settings) -> None:
             target=keep_rollup,
             args=(database, timedelta(days=settings.late_data_days), stop, [refresh_scores]),
             name="rollup",
+            daemon=True,
+        )
+    )
+    bands = UrgencyBands(
+        settings.forecast_immediate_h, settings.forecast_high_h, settings.forecast_medium_h
+    )
+    threads.append(
+        threading.Thread(
+            target=keep_alert_forecasts,
+            args=(database, stop, bands),
+            name="alert-forecasts",
             daemon=True,
         )
     )

@@ -1,3 +1,4 @@
+import { worstModel } from "../asset/assetModel";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
@@ -248,7 +249,7 @@ function unitAncestors(tree: AssetNode[], unit: AssetNode): { label: string }[] 
 }
 
 function UnitCard({ node, now }: { node: AssetNode; now: number }) {
-  const modelId = node.models[0]?.model_id;
+  const modelId = worstModel(node.models)?.model_id;
   const scores = useQuery({
     queryKey: ["scores", modelId, "spark7d"],
     queryFn: ({ signal }) =>

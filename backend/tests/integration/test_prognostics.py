@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
 from sqlalchemy import text
 
 from pmp import cli
+from pmp.alerting import AlertView, Severity, get_alert
 from pmp.core import Database, get_settings
 from pmp.modelling import get_model, load_version
 from pmp.prognostics import (
@@ -24,11 +25,13 @@ from pmp.prognostics import (
     ReferenceBasis,
     Target,
     ThresholdKind,
+    forecast_alerts,
     latest_for_alerts,
     list_forecasts,
     run_forecast,
 )
 from pmp.prognostics import service as prognostics_service
+from pmp.prognostics.automatic import REPEAT_EVERY, request_for
 from pmp.scoring import latest_cycle
 from pmp.scoring.store import OutputRecord, ScoreRecord
 from tests.integration.stored import forget_scores, store_scores, stored_scores
@@ -324,3 +327,61 @@ def test_a_forecast_asked_again_before_a_new_cycle_is_the_stored_one(
         other = run_forecast(s, ACTOR, ForecastRequest(model_id, window_days=3.0))
     assert again.id == first.id
     assert other.id != first.id
+
+
+def test_an_open_alert_is_forecast_by_itself_and_again_with_the_same_settings(
+    deployed: Database,  # noqa: F811
+) -> None:
+    alert_id = _raise_one(deployed)  # a DI warning: its alert limit is still ahead
+    now = datetime.now(UTC)
+    assert forecast_alerts(deployed, now) == {alert_id: False}  # too little data yet
+    assert forecast_alerts(deployed, now, tried={alert_id: now}) == {}  # and not every minute
+    model_id = seed_di_ramp(deployed)
+    assert forecast_alerts(deployed, now) == {alert_id: True}
+    with deployed.session() as s:
+        first = latest_for_alerts(s, [alert_id])[alert_id]
+    assert (first.target, first.threshold, first.created_by) == (Target.DI, 200, None)
+    assert forecast_alerts(deployed, now + timedelta(hours=1)) == {}
+
+    with deployed.session() as s:
+        run_forecast(
+            s,
+            ACTOR,
+            ForecastRequest(
+                model_id, threshold_kind=ThresholdKind.CUSTOM, threshold=30, alert_id=alert_id
+            ),
+        )
+    later = now + REPEAT_EVERY + timedelta(minutes=1)
+    assert forecast_alerts(deployed, later) == {alert_id: True}
+    with deployed.session() as s:
+        assert latest_for_alerts(s, [alert_id])[alert_id].threshold == 30
+
+
+def test_an_alert_past_its_limit_is_forecast_on_the_sensor_nearing_an_alarm(
+    deployed: Database,  # noqa: F811
+) -> None:
+    alert_id = _raise_one(deployed)
+    _, _, tag_id, name = _seed_sensor(deployed)
+
+    def of(z: float) -> AlertView:
+        trace = {
+            "inputs": {name: {"tag_id": tag_id}},
+            "contributions": [{"tag": name, "share": 0.9, "z": z}],
+        }
+        return replace(get_alert(s, alert_id), severity=Severity.ALERT, trace=trace)
+
+    with deployed.session() as s:
+        s.execute(
+            text("UPDATE tag SET alarm_hi = 90, alarm_lo = NULL WHERE id = :t"), {"t": tag_id}
+        )
+    with deployed.session() as s:
+        up = request_for(s, of(4.0))
+        assert up is not None
+        assert (up.target, up.tag_id, up.threshold_kind, up.direction, up.alert_id) == (
+            Target.CORRECTED,
+            tag_id,
+            ThresholdKind.ALARM,
+            1,
+            alert_id,
+        )
+        assert request_for(s, of(-4.0)) is None  # it falls, and there is no low alarm limit
