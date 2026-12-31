@@ -50,8 +50,7 @@ export function TypesPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup overview", to: "/setup" }, { label: "Equipment types and roles" }]}
-        title="Equipment types and roles"
+        title="Equipment types"
         sub="The equipment library: each type and the sensor roles its equipment can have. Choose a type when adding equipment."
         actions={
           <>
@@ -63,9 +62,6 @@ export function TypesPage() {
               site and change only with a PMP release. A site can retire a type or role it does not
               use.
             </HowTo>
-            <Link className="btn btn-s" to="/setup/roles">
-              Role catalogue
-            </Link>
             {editable && (
               <button className="btn btn-s" type="button" onClick={() => setImporting(true)}>
                 Import a pack

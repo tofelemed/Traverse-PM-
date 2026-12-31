@@ -302,7 +302,7 @@ def write_samples(session: Session, rows: Iterable[SampleRow], *, overwrite: boo
 
 def record_unmapped(session: Session, source: str, names: Counter[str], now: datetime) -> None:
     """Names that arrived without being registered, with how many samples each carried, for
-    the unmapped-tags list on Ingestion health and Tags and mapping."""
+    the unmapped-tags list on Live data and Tags and mapping."""
     for name, count in names.items():
         session.execute(
             text(

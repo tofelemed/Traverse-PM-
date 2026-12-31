@@ -6,6 +6,7 @@ import { ALERTS, asRole, fakeApi, sessionRoutes } from "../test/fakeApi";
 import { renderApp } from "../test/renderApp";
 import { can } from "./permissions";
 import { menuFor } from "./screens";
+import { findScreen } from "./useScreen";
 
 function signedInAs(role: string) {
   const routes = sessionRoutes(true);
@@ -14,27 +15,38 @@ function signedInAs(role: string) {
 }
 
 const labels = (role: string) => {
-  const user = asRole(role);
-  return menuFor((p) => can(user, p)).flatMap((g) => g.links.map((l) => l.label));
+  return menuFor(asRole(role)).flatMap((g) => g.links.map((l) => l.label));
 };
 
 describe("screens follow the role (ARC §9.2)", () => {
-  it("leaves out of the menu what the server would refuse", () => {
-    const restricted = [
+  it("shows each role the modules of its work", () => {
+    const monitor = ["Overview", "Units", "Equipment", "Alerts", "Sensor health"];
+    const everyone = [...monitor, "Cases", "Performance"];
+    const analyst = [...everyone, "Models", "Failure modes"];
+    const engineer = [
+      ...analyst,
+      "Setup checklist",
+      "Plant and equipment",
+      "Equipment library",
+      "Tags and mapping",
       "Historical data",
-      "Ingestion health",
-      "Users and access",
-      "Retention",
-      "Audit log",
+      "Live data",
     ];
-    for (const label of restricted) {
-      expect(labels("viewer")).not.toContain(label);
-      expect(labels("maintenance")).not.toContain(label);
-      expect(labels("administrator")).toContain(label);
+    expect(labels("viewer")).toEqual(everyone);
+    expect(labels("maintenance")).toEqual(everyone);
+    expect(labels("analyst")).toEqual(analyst);
+    expect(labels("model_engineer")).toEqual(engineer);
+    expect(labels("administrator")).toEqual([...engineer, "Administration"]);
+  });
+
+  it("puts nothing in a role's menu that the server would refuse", () => {
+    for (const role of ["viewer", "maintenance", "analyst", "model_engineer", "administrator"]) {
+      const user = asRole(role);
+      for (const link of menuFor(user).flatMap((g) => g.links)) {
+        const needs = findScreen(link.to)!.needs;
+        expect(!needs || can(user, needs), `${role}: ${link.label}`).toBe(true);
+      }
     }
-    expect(labels("model_engineer")).toContain("Historical data");
-    expect(labels("model_engineer")).not.toContain("Audit log");
-    expect(labels("viewer")).toEqual(expect.arrayContaining(["Overview", "Alerts", "Cases"]));
   });
 
   it("says that a page is not part of the role instead of showing empty data", async () => {

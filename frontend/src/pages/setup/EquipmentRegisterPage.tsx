@@ -31,7 +31,6 @@ export function EquipmentRegisterPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup overview", to: "/setup" }, { label: "Equipment register" }]}
         title="Equipment register"
         sub={`${rows.length} equipment, ${typeNames.length} types`}
         actions={
@@ -43,7 +42,7 @@ export function EquipmentRegisterPage() {
             </HowTo>
             {may("registry") && (
               <>
-                <Link className="btn btn-s" to="/setup/hierarchy?import=1">
+                <Link className="btn btn-s" to="/setup/plant?import=1">
                   Import workbook
                 </Link>
                 <Link className="btn btn-p" to="/setup/equipment/new">

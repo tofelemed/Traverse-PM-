@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ASSETS } from "../test/fakeApi";
 import { assetPath, matchAssets } from "./assetSearch";
 import { safeNext } from "./navigation";
+import { movedTo } from "./legacy";
 import { findScreen } from "./useScreen";
 import { resolveTimeRange, timeRangeParams } from "./timeRange";
 
@@ -47,8 +48,34 @@ describe("routes", () => {
     expect(findScreen("/assets/6")?.id).toBe("analysis");
     expect(findScreen("/models/3/build/2")?.id).toBe("builder");
     expect(findScreen("/setup/equipment/new")?.id).toBe("add-equipment");
-    expect(findScreen("/setup/history/upload")?.id).toBe("upload");
     expect(findScreen("/nowhere")).toBeNull();
+  });
+
+  it("sends every earlier address to its new place, keeping its other parameters", () => {
+    const moved: [string, string, string][] = [
+      ["/assets", "", "/equipment"],
+      ["/assets/6/diagnostics", "", "/assets/6?tab=diagnosis"],
+      ["/reports", "", "/performance"],
+      ["/setup/hierarchy", "?import=1", "/setup/plant?import=1"],
+      ["/setup/equipment", "", "/setup/plant?view=list"],
+      ["/setup/roles", "", "/setup/types?tab=roles"],
+      ["/setup/data-quality", "", "/sensors?tab=rules"],
+      ["/setup/history/upload", "?asset=6", "/setup/history?asset=6&upload=1"],
+      ["/system/users", "?tab=keys", "/admin?tab=keys"],
+      ["/system/audit", "", "/admin?tab=audit"],
+      ["/system/notifications", "?tab=log", "/admin?tab=notification-log"],
+      ["/admin", "?tab=rules", "/sensors?tab=rules"],
+      ["/admin/registry", "?tab=tags", "/setup/tags"],
+      ["/admin/registry", "", "/setup"],
+    ];
+    for (const [path, search, target] of moved) {
+      expect(movedTo(path, search)).toBe(target);
+      const [to = "", query = ""] = target.split("?");
+      expect(findScreen(to), to).not.toBeNull();
+      expect(movedTo(to, `?${query}`), "no second move").toBeNull();
+    }
+    expect(movedTo("/admin", "?tab=audit")).toBeNull();
+    expect(movedTo("/nowhere", "")).toBeNull();
   });
 
   it("only follows sign-in to a path inside the app", () => {

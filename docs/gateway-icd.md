@@ -59,7 +59,7 @@ over 5 MB). Rate limit: 50 requests per second per key by default
 
 | Reason | Cause |
 | ------ | ----- |
-| `unregistered_tag` | The tag is not registered for this source. PMP lists it under Administration → Registry and import → Unmapped tags, where an engineer can register it. |
+| `unregistered_tag` | The tag is not registered for this source. PMP lists it under Plant data → Tags and mapping, where an engineer can register it. |
 | `no_value` | `v` is null. |
 | `too_old` | More than 7 days old (`PMP_LATE_DATA_DAYS`). Send older history as a backfill (section 4). |
 | `in_future` | More than 5 minutes ahead of PMP's clock. |
@@ -74,7 +74,7 @@ cycle boundary, with the newest sample of each sensor at or before the boundary.
 that delivers later than that can be given a longer grace (`pmp ingest grace <source>
 <seconds>`, up to 600 s), at the cost of later scores.
 
-**Health:** PMP shows per source and tag what arrived (Administration → Ingestion health).
+**Health:** PMP shows per source and tag what arrived (Plant data → Live data).
 A source that sends nothing for 2 of its scan intervals is stale and administrators are
 e-mailed. A clock difference over 60 s between receive time and sample time is flagged.
 
@@ -84,7 +84,7 @@ Built after release 0.1.0. When `PMP_MQTT_URL` is set, PMP subscribes to
 `pmp/v1/<source>/samples` on the client's broker with QoS 1 and a persistent session. The
 payload is the same JSON batch as REST, and a message is acknowledged only after it is
 stored. Use `mqtts://` for TLS; a plain `mqtt://` broker is shown as not encrypted on
-Ingestion health. `PMP_MQTT_TOPIC_PREFIX` changes the `pmp/v1` prefix.
+Live data. `PMP_MQTT_TOPIC_PREFIX` changes the `pmp/v1` prefix.
 
 ### 3.1 Traverse OT gateway format
 
@@ -105,7 +105,7 @@ OT/SITE-A/FCS01/Flow/FIC1001/PIDParams/PV
 | `PMP_MQTT_IGNORE_ITEMS` | Items acknowledged but not stored. Default `P,I,D,GW` (controller tuning) |
 | Quality | `GOOD`, `UNCERTAIN`, `BAD` in any case, or an OPC UA StatusCode. Anything else, or none, is stored as Bad |
 | Identity | `site`, `device` and `item` in the payload must match the topic when present; a mismatch is refused with `source_mismatch` |
-| Unregistered tags | Listed under unmapped tags on Ingestion health; not written to the reject log |
+| Unregistered tags | Listed under unmapped tags on Live data; not written to the reject log |
 | Units | The payload's `unit` is not used; the unit registered for the tag applies |
 | Acknowledgement | After the database commit. Messages are stored in groups of up to 500; during a database outage they stay with the broker |
 
@@ -121,7 +121,7 @@ is shown as stale.
 ## 4. History: backfill
 
 `POST /api/v1/ingest/backfill`, a multipart upload of a CSV or Parquet file with the form
-field `source`, by an `ingest` key or an engineer in the UI (Administration → Registry and import → History import).
+field `source`, by an `ingest` key or an engineer in the UI (Plant data → Historical data → Upload history).
 It is checked and imported as a background job; the answer gives a job ID, and
 `GET /api/v1/jobs/{id}` its progress and report.
 

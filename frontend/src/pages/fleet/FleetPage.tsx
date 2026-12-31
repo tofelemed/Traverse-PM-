@@ -169,7 +169,7 @@ export function FleetPage() {
         <h2 className="panel-title">No assets yet</h2>
         <p>
           The plant hierarchy is empty. An administrator imports it under{" "}
-          <Link to="/admin/registry">Administration › Registry and import</Link>.
+          <Link to="/setup">Administration › Registry and import</Link>.
         </p>
       </section>
     );

@@ -620,7 +620,7 @@ def collect_stale_sources(session: Session, now: datetime, public_url: str) -> i
                 + (source.last_sample_ts.isoformat() if source.last_sample_ts else "—"),
                 f"Clock skew:     {skew}",
                 "",
-                f"Ingestion health: {public_url.rstrip('/')}/system/ingestion",
+                f"Live data: {public_url.rstrip('/')}/system/ingestion",
             ]
         )
         queued += _queue(session, people, EventKind.SOURCE_STALE, subject, body, now)

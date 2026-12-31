@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import { fetchUsers } from "../../api/admin";
 import { errorMessages } from "../../api/client";
@@ -536,8 +536,6 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
 export function HistoryPage() {
   const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
-  const location = useLocation();
   const { rows, loading, tags, coverage, coverageKnown } = useEquipmentSetup();
   const imports = useQuery({
     queryKey: ["imports"],
@@ -549,17 +547,14 @@ export function HistoryPage() {
     enabled: seesUsers,
     retry: false,
   });
-  const upload = params.get("upload") === "1" || location.pathname.endsWith("/upload");
+  const upload = params.get("upload") === "1";
   const openUpload = () => {
     params.set("upload", "1");
     setParams(params);
   };
   const closeUpload = () => {
-    if (location.pathname.endsWith("/upload")) void navigate("/setup/history", { replace: true });
-    else {
-      params.delete("upload");
-      setParams(params);
-    }
+    params.delete("upload");
+    setParams(params);
   };
   // Until the stored data is known the page waits, rather than showing "No data stored".
   if (loading || coverage.isPending)
@@ -634,7 +629,7 @@ export function HistoryPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup overview", to: "/setup" }, { label: "Historical data" }]}
+        crumbs={[{ label: "Setup checklist", to: "/setup" }, { label: "Historical data" }]}
         title="Historical data"
         sub="History trains the models. Live data keeps arriving over MQTT."
         actions={

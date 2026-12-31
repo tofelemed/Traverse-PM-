@@ -3,7 +3,7 @@
  * markup and classes defined in styles/tpm.css, so screens stay consistent with the design.
  */
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { Band } from "./status";
@@ -86,6 +86,34 @@ export function IdChip({ to, children }: { to: string; children: ReactNode }) {
   );
 }
 
+interface PageTab {
+  value: string;
+  label: string;
+}
+
+const PageTabsContext = createContext<{ title: string; strip: ReactNode } | null>(null);
+
+/**
+ * One menu entry with several pages on tabs. The page inside keeps its own explanation and
+ * actions; its header shows the entry's title and, below it, the tabs.
+ */
+export function PageTabs({
+  title,
+  tabs,
+  value,
+  onChange,
+  children,
+}: {
+  title: string;
+  tabs: readonly PageTab[];
+  value: string;
+  onChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  const strip = <Tabs label={title} value={value} tabs={tabs} onChange={onChange} />;
+  return <PageTabsContext.Provider value={{ title, strip }}>{children}</PageTabsContext.Provider>;
+}
+
 export function PageHeader({
   title,
   sub,
@@ -97,9 +125,10 @@ export function PageHeader({
   crumbs?: { label: string; to?: string }[];
   actions?: ReactNode;
 }) {
+  const tabs = useContext(PageTabsContext);
   return (
     <>
-      {crumbs && crumbs.length > 0 && (
+      {!tabs && crumbs && crumbs.length > 0 && (
         <nav className="crumb" aria-label="Breadcrumb">
           {crumbs.map((c, i) => (
             <span key={i} style={{ display: "inline-flex", gap: 6 }}>
@@ -111,11 +140,12 @@ export function PageHeader({
       )}
       <div className="phd">
         <div className="t">
-          <h1>{title}</h1>
+          <h1>{tabs?.title ?? title}</h1>
           {sub && <div className="sec s13">{sub}</div>}
         </div>
         {actions && <div className="acts">{actions}</div>}
       </div>
+      {tabs?.strip}
     </>
   );
 }

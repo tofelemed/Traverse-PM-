@@ -43,7 +43,7 @@ test.describe("SCR-14 administration", () => {
       return json(route, { id: 1, key: "pmp_a1b2c3d4_the-secret-part", prefix: "a1b2c3d4" }, 201);
     });
 
-    await page.goto("/system/users?tab=keys");
+    await page.goto("/admin?tab=keys");
     await page.getByRole("button", { name: "Issue a key" }).click();
     const issue = page.getByRole("dialog", { name: "Issue an API key" });
     await issue.getByLabel("Name").fill("Gateway site A");

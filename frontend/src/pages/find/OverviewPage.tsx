@@ -7,15 +7,7 @@ import { fetchModel, fetchScores } from "../../api/models";
 import { fetchAllAlerts } from "../../api/alerts";
 import type { AssetNode, ModelDetail } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
-import {
-  useCases,
-  useModels,
-  useOpenAlerts,
-  useSensorHealth,
-  WINDOWS,
-  windowMs,
-  type WindowKey,
-} from "../../app/data";
+import { useCases, useOpenAlerts, WINDOWS, windowMs, type WindowKey } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { ScoringStale } from "../../components/ScoringStale";
 import { useLive } from "../../app/liveContext";
@@ -53,12 +45,8 @@ export function OverviewPage() {
   const [params, setParams] = useSearchParams();
   const win = (params.get("window") as WindowKey | null) ?? "7d";
   const alerts = useOpenAlerts();
-  const models = useModels();
-  const cases = useCases(true);
-  const sensors = useSensorHealth();
 
   const monitored = scope.equipment.filter((n) => n.band !== null);
-  const codes = new Set(scope.equipment.map((n) => n.code));
   const ids = new Set(scope.equipment.map((n) => n.id));
   const byBand = (b: string) => monitored.filter((n) => n.band === b).length;
   // Warnings are on the watch list; the band Watch shows them here.
@@ -67,14 +55,6 @@ export function OverviewPage() {
   );
   const unack = scopedAlerts.filter(
     (a) => a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged",
-  ).length;
-  const shelved = scopedAlerts.filter((a) => a.state === "Shelved").length;
-  const openCases = (cases.data ?? []).filter((c) => ids.has(c.asset_id)).length;
-  const badSensors = (sensors.data ?? []).filter(
-    (s) => codes.has(s.asset_code) && s.status !== "Good",
-  ).length;
-  const review = (models.data ?? []).filter(
-    (m) => codes.has(m.asset_code) && m.latest.status === "Validated",
   ).length;
 
   const attention = monitored
@@ -98,10 +78,13 @@ export function OverviewPage() {
     })),
   });
 
+  // Colour only where something needs attention (ISA-101).
+  const tone = <T extends string>(n: number, t: T) => (n > 0 ? t : undefined);
   const kpis = [
     {
       label: "Equipment monitored",
       value: monitored.length,
+      sub: `${byBand("Healthy")} healthy`,
       icon: ICONS.equipment,
       to: "/equipment",
     },
@@ -109,64 +92,29 @@ export function OverviewPage() {
       label: "In alert",
       value: byBand("Alert"),
       icon: ICONS.alert,
-      tone: "danger" as const,
+      tone: tone(byBand("Alert"), "danger"),
       to: "/equipment?band=Alert",
     },
     {
       label: "In watch",
       value: byBand("Watch"),
       icon: ICONS.watch,
-      tone: "warning" as const,
+      tone: tone(byBand("Watch"), "warning"),
       to: "/equipment?band=Watch",
     },
     {
       label: "Unknown, cannot score",
       value: byBand("Unknown"),
       icon: ICONS.unknown,
-      tone: "unknown" as const,
+      tone: tone(byBand("Unknown"), "unknown"),
       to: "/equipment?band=Unknown",
-    },
-    {
-      label: "Healthy",
-      value: byBand("Healthy"),
-      icon: ICONS.healthy,
-      tone: "neutral" as const,
-      to: "/equipment?band=Healthy",
     },
     {
       label: "Unacknowledged alerts",
       value: unack,
       icon: ICONS.bell,
-      tone: "warning" as const,
+      tone: tone(unack, "warning"),
       to: "/alerts",
-    },
-    {
-      label: "Shelved alerts",
-      value: shelved,
-      icon: ICONS.shelve,
-      tone: "neutral" as const,
-      to: "/alerts?tab=shelved",
-    },
-    {
-      label: "Open cases",
-      value: openCases,
-      icon: ICONS.folder,
-      tone: "info" as const,
-      to: "/cases",
-    },
-    {
-      label: "Sensors not good",
-      value: badSensors,
-      icon: ICONS.gauge,
-      tone: "warning" as const,
-      to: "/sensors",
-    },
-    {
-      label: "Models to review",
-      value: review,
-      icon: ICONS.trend,
-      tone: "warning" as const,
-      to: "/models",
     },
   ];
 

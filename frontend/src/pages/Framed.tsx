@@ -10,24 +10,20 @@ import { BuilderPage } from "./models/BuilderPage";
 import { ModelsPage } from "./models/ModelsPage";
 import { VersionPage } from "./models/VersionPage";
 
-const SETUP = { label: "Setup overview", to: "/setup" };
-
 function Frame({
   title,
   sub,
-  crumbs,
   actions,
   children,
 }: {
   title: string;
   sub?: string;
-  crumbs?: { label: string; to?: string }[];
   actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <>
-      <PageHeader title={title} sub={sub} crumbs={crumbs} actions={actions} />
+      <PageHeader title={title} sub={sub} actions={actions} />
       <div className="legacy">{children}</div>
     </>
   );
@@ -37,9 +33,8 @@ export function ModelManagementPage() {
   const me = useMe();
   return (
     <Frame
-      title="Model management"
+      title="Models"
       sub="One version in service per model. Every deploy, pause, resume, retire and reject is confirmed and audited."
-      crumbs={[SETUP, { label: "Models" }]}
       actions={
         <>
           <HowTo title="Model lifecycle">
@@ -78,7 +73,6 @@ export function DataQualityPage() {
     <Frame
       title="Data-quality rules"
       sub="Rules apply everywhere unless an equipment-type role or a tag has its own; the most specific wins"
-      crumbs={[SETUP, { label: "Data-quality rules" }]}
       actions={
         <>
           <HowTo title="Data-quality rules">
@@ -86,9 +80,6 @@ export function DataQualityPage() {
             107). A sensor that fails is left out of the model's calculation for that cycle. Preview
             a change before saving it.
           </HowTo>
-          <Link className="btn btn-s" to="/sensors">
-            Sensor health →
-          </Link>
         </>
       }
     >

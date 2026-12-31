@@ -49,11 +49,6 @@ export function RolesPage() {
   return (
     <>
       <PageHeader
-        crumbs={[
-          { label: "Setup overview", to: "/setup" },
-          { label: "Equipment types and roles", to: "/setup/types" },
-          { label: "Role catalogue" },
-        ]}
         title="Role catalogue"
         sub="Every sensor role in the equipment library, defined once and shared by the types that have it"
         actions={

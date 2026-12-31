@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import {
   type AdminUser,
@@ -28,7 +27,6 @@ import {
   Panel,
   Pill,
   Problems,
-  Tabs,
 } from "../../components/ui";
 import { MIN_PASSWORD, passwordProblems, roleLabel } from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
@@ -534,9 +532,8 @@ function KeysTable() {
   );
 }
 
-export function UsersPage() {
-  const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab | null) ?? "users";
+/** The tabs Users, API keys and Roles of Administration. */
+export function UsersPage({ tab }: { tab: Tab }) {
   const client = useQueryClient();
   const users = useQuery({ queryKey: ["users"], queryFn: ({ signal }) => fetchUsers(signal) });
   const assets = useAssets();
@@ -549,10 +546,6 @@ export function UsersPage() {
     onSuccess: () => void client.invalidateQueries({ queryKey: ["users"] }),
   });
   const names = new Map((assets.data ?? []).map((a) => [a.id, a.name]));
-  const setTab = (t: Tab) => {
-    params.set("tab", t);
-    setParams(params, { replace: true });
-  };
   const [now] = useState(() => Date.now());
   return (
     <>
@@ -570,22 +563,14 @@ export function UsersPage() {
                 Issue a key
               </button>
             ) : (
-              <button className="btn btn-p" type="button" onClick={() => setAdding(true)}>
-                Add user
-              </button>
+              tab === "users" && (
+                <button className="btn btn-p" type="button" onClick={() => setAdding(true)}>
+                  Add user
+                </button>
+              )
             )}
           </>
         }
-      />
-      <Tabs
-        label="Users and access"
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { value: "users", label: "Users" },
-          { value: "keys", label: "API keys" },
-          { value: "roles", label: "Roles" },
-        ]}
       />
       <Panel className="fill">
         {tab === "users" &&

@@ -92,8 +92,7 @@ export function FailureModesPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup overview", to: "/setup" }, { label: "Failure modes" }]}
-        title="Failure-mode library"
+        title="Failure modes"
         sub={`${live.length} modes across ${typesUsed} equipment types, coded to ISO 14224`}
         actions={
           <>

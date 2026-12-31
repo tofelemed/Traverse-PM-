@@ -18,6 +18,7 @@ import {
   Problems,
 } from "../../components/ui";
 import { OpsAlerts } from "../admin/OpsAlerts";
+import { isAdministrator } from "../admin/adminModel";
 import { ageText, skewText, sourceState, tagsInView } from "../admin/ingestionModel";
 import { canEditRegistry } from "../registry/registryModel";
 import { useEquipmentSetup, useUnmapped } from "../setup/setupModel";
@@ -74,6 +75,7 @@ export function IngestionPage() {
     queryFn: ({ signal }) => fetchSources(signal),
   });
   const me = useMe();
+  const admin = isAdministrator(me.data);
   const [registering, setRegistering] = useState<string | null>(null);
   const { rows } = useEquipmentSetup();
   const [source, setSource] = useState("");
@@ -82,8 +84,8 @@ export function IngestionPage() {
   if (!health.data)
     return (
       <>
-        <PageHeader title="Ingestion health" sub="Live samples arrive from the gateways" />
-        <OpsAlerts />
+        <PageHeader title="Live data" sub="Live samples arrive from the gateways" />
+        {admin && <OpsAlerts />}
         {health.isPending ? (
           <Loading what="ingestion health" />
         ) : (
@@ -106,27 +108,29 @@ export function IngestionPage() {
   return (
     <>
       <PageHeader
-        title="Ingestion health"
+        title="Live data"
         sub="PMP subscribes to the plant MQTT broker and stores every sample, or says why it refused it"
         actions={
           <>
-            <HowTo title="Ingestion health">
+            <HowTo title="Live data">
               A source is stale when nothing arrives for longer than a few scan intervals. Clock
               skew is the gap between when a sample arrives and the time it carries; above 60 s it
               is flagged. Tags that arrive but are not registered wait in Unregistered tags.
             </HowTo>
-            <button
-              className="btn btn-s"
-              type="button"
-              disabled={test.isPending}
-              onClick={() => test.mutate()}
-            >
-              {test.isPending ? "Testing…" : "Test broker connection"}
-            </button>
+            {admin && (
+              <button
+                className="btn btn-s"
+                type="button"
+                disabled={test.isPending}
+                onClick={() => test.mutate()}
+              >
+                {test.isPending ? "Testing…" : "Test broker connection"}
+              </button>
+            )}
           </>
         }
       />
-      <OpsAlerts />
+      {admin && <OpsAlerts />}
       {test.data && (
         <p
           className="notice"

@@ -171,9 +171,6 @@ function UserMenu() {
             >
               My notifications
             </DropdownMenu.Item>
-            <DropdownMenu.Item className="menu-item" onSelect={() => void navigate("/coverage")}>
-              Use-case coverage
-            </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={() => setChanging(true)}>
               Change password
             </DropdownMenu.Item>
@@ -226,7 +223,7 @@ export function Header() {
           </svg>
         )}
       </button>
-      <Link className="iconbtn" to="/system/notifications" aria-label="Notifications">
+      <Link className="iconbtn" to="/system/notifications" aria-label="My notifications">
         <Icon d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" size={20} />
       </Link>
       <UserMenu />

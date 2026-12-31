@@ -602,7 +602,7 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
         <section className="pnl" aria-label="History available">
           <div className="pnlh">
             <span className="pt">History available</span>
-            <Link className="btn btn-s btn-sm" to="/setup/history/upload">
+            <Link className="btn btn-s btn-sm" to="/setup/history?upload=1">
               Upload more
             </Link>
           </div>
