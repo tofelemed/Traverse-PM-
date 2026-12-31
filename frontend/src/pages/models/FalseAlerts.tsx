@@ -71,7 +71,7 @@ export function FalseAlertPanel({
     <Panel title="False alerts on the hold-out">
       <p className="sec s13">
         The hold-out is normal operation, so every alert these rules would raise on it is a false
-        alert. PHI-001 accepts at most one a week per model; deployment checks the same figure.
+        alert. At most one a week per model is accepted; deployment checks the same figure.
       </p>
       {estimate.isPending ? (
         <p className="sec s13">Counting…</p>

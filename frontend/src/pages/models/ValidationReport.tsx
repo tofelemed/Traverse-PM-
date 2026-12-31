@@ -44,14 +44,14 @@ export function ValidationReportTable({
           </tr>
           <tr>
             <th scope="row">Proposed limits</th>
-            <td>
+            <td className="wn">
               DI warning {report.proposed.di_warning} %, alert {report.proposed.di_alert} %; sensor
               |z| {report.proposed.sensor_warning} and {report.proposed.sensor_alert}
             </td>
           </tr>
           <tr>
             <th scope="row">Estimated false alerts</th>
-            <td>
+            <td className="wn">
               {report.alerts_per_week.toLocaleString("en-GB")} per week ({report.alerts} in the
               validation period) with the proposed limits on the DI and every sensor.{" "}
               {limitsSet
