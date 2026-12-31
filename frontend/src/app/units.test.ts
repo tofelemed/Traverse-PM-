@@ -80,10 +80,10 @@ describe("routes", () => {
 
   it("only follows sign-in to a path inside the app", () => {
     expect(safeNext("/assets/6?range=24h")).toBe("/assets/6?range=24h");
-    expect(safeNext("https://evil.example")).toBe("/fleet");
-    expect(safeNext("//evil.example")).toBe("/fleet");
-    expect(safeNext("/\\evil.example")).toBe("/fleet");
-    expect(safeNext(null)).toBe("/fleet");
+    expect(safeNext("https://evil.example")).toBe("/");
+    expect(safeNext("//evil.example")).toBe("/");
+    expect(safeNext("/\\evil.example")).toBe("/");
+    expect(safeNext(null)).toBe("/");
   });
 });
 

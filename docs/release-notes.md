@@ -9,6 +9,9 @@
   users, API keys, retention, plant settings and the audit log on Administration. Reports is
   named Performance, and Ingestion health is named Live data and also open to model engineers.
   Addresses of the earlier menu lead to the new pages.
+- **Roles Operator and Manager** (migration 0038). An operator adds observations to alerts and
+  comments to cases, but does not acknowledge or shelve. A manager reads, and starts on
+  Performance. Each role now starts on the page of its own work.
 - **Time series in Apache IoTDB in the production stack.** IoTDB 1.3.2 runs beside a
   plain PostgreSQL 16; TimescaleDB is no longer used, and `PMP_IOTDB_URL` is a required setting.
   Migration 0034 removes the old tables and stops if they still hold samples or scores, because

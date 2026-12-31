@@ -363,12 +363,17 @@ def _load(session: Session, alert_ids: Iterable[int]) -> list[Alert]:
     return list(rows)
 
 
-def _authorize_rows(session: Session, actor: Actor, rows: Sequence[Alert]) -> None:
-    """Acknowledge and shelve need the right on every alert's asset (ARC §9.2), checked
+def _authorize_rows(
+    session: Session,
+    actor: Actor,
+    rows: Sequence[Alert],
+    permission: Permission = Permission.ALERT_ACTIONS,
+) -> None:
+    """An action on alerts needs the right on every alert's asset (ARC §9.2), checked
     before any change: bulk actions are all or nothing."""
     for model_id in sorted({r.model_id for r in rows}):
         code = model_asset_code(session, model_id)
-        authorize(actor, Permission.ALERT_ACTIONS, asset_path(session, code), what=code)
+        authorize(actor, permission, asset_path(session, code), what=code)
 
 
 def _check_all(rows: Sequence[Alert], trigger: Trigger) -> None:
@@ -398,6 +403,21 @@ def acknowledge(
         row.ack_by, row.ack_at = actor.user_id, now
         changes.append(_apply(session, row, Trigger.ACK, now, actor, comment))
     return changes
+
+
+def observe(
+    session: Session, actor: Actor, alert_id: int, now: datetime, text: str
+) -> list[AlertChanged]:
+    """Keep what someone saw or heard at the equipment in the alert's history. Its state does
+    not change: an observation is not an acknowledgement (ISA-18.2)."""
+    rows = _load(session, [alert_id])
+    _authorize_rows(session, actor, rows, Permission.OBSERVE)
+    if not text.strip():
+        raise AlertError("Describe the observation")
+    return [
+        _record(session, r, "observation", AlertState(r.state), now, actor, text.strip())
+        for r in rows
+    ]
 
 
 def acknowledge_with_case(

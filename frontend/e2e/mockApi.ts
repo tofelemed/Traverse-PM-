@@ -87,6 +87,7 @@ const USER = {
       "run_forecasts",
       "manage_cases",
       "work_on_cases",
+      "observe",
       "sensor_exclusion",
       "registry",
       "data_quality_rules",

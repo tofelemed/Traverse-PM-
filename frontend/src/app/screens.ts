@@ -91,7 +91,8 @@ export interface NavGroup {
   links: NavLink[];
 }
 
-const EVERYONE = ["viewer", "analyst", "maintenance", "model_engineer", "administrator"] as const;
+const READERS = ["viewer", "manager", "analyst", "maintenance", "model_engineer", "administrator"];
+const EVERYONE = [...READERS, "operator"];
 
 export const NAV: readonly NavGroup[] = [
   {
@@ -122,7 +123,7 @@ export const NAV: readonly NavGroup[] = [
   },
   {
     label: "Performance",
-    roles: EVERYONE,
+    roles: READERS,
     links: [
       {
         key: "pf",
@@ -190,6 +191,21 @@ export const NAV: readonly NavGroup[] = [
     ],
   },
 ];
+
+/** The page each role starts on, the widest role first for a user with several. */
+const STARTS: readonly (readonly [role: string, path: string])[] = [
+  ["administrator", "/fleet"],
+  ["model_engineer", "/models"],
+  ["analyst", "/fleet"],
+  ["maintenance", "/cases?mine=1"],
+  ["manager", "/performance"],
+  ["operator", "/units"],
+];
+
+export function startOf(user: User | null | undefined): string {
+  const roles = user?.roles.map((r) => r.role) ?? [];
+  return STARTS.find(([role]) => roles.includes(role))?.[1] ?? "/fleet";
+}
 
 /** The modules of the user's roles. */
 export function menuFor(user: User | null | undefined): NavGroup[] {

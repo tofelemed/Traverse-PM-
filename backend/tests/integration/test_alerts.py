@@ -28,6 +28,7 @@ from pmp.alerting import (
     expire_shelves,
     get_alert,
     list_alerts,
+    observe,
     rule_states,
     set_alert_rules,
     set_priority,
@@ -390,6 +391,27 @@ def test_only_analysts_and_model_engineers_act_on_alerts_in_their_scope(db: Data
     with db.session() as s:
         acknowledge(s, as_(Role.ANALYST, site_a.id), [alert_id], LIVE)
         assert get_alert(s, alert_id).state is AlertState.ACTIVE_ACK
+
+
+def test_an_observation_is_kept_and_does_not_acknowledge(db: Database) -> None:
+    """ISA-18.2: only an acknowledgement changes the state of an unacknowledged alert."""
+    alert_id = _raise_one(db)
+    operator = Actor.user(Principal(42, "ola", (RoleAssignment(Role.OPERATOR),)))
+    with db.session() as s:
+        (change,) = observe(s, operator, alert_id, LIVE, " Seal is dripping ")
+    assert change.previous is change.state is AlertState.ACTIVE_UNACK
+    with db.session() as s:
+        assert get_alert(s, alert_id).state is AlertState.ACTIVE_UNACK
+        last = alert_history(s, alert_id)[-1]
+    assert (last.action, last.comment, last.user_id) == ("observation", "Seal is dripping", 42)
+    with db.session() as s, pytest.raises(AlertError, match="Describe"):
+        observe(s, operator, alert_id, LIVE, "  ")
+    with db.session() as s, pytest.raises(AccessDeniedError):
+        acknowledge(s, operator, [alert_id], LIVE)
+    for role in (Role.VIEWER, Role.MANAGER):
+        reader = Actor.user(Principal(43, "vic", (RoleAssignment(role),)))
+        with db.session() as s, pytest.raises(AccessDeniedError):
+            observe(s, reader, alert_id, LIVE, "Seen")
 
 
 @pytest.mark.parametrize("change", ["remove", "switch off"])

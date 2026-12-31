@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ALERTS, asRole, fakeApi, sessionRoutes } from "../test/fakeApi";
 import { renderApp } from "../test/renderApp";
 import { can } from "./permissions";
-import { menuFor } from "./screens";
+import { menuFor, startOf } from "./screens";
 import { findScreen } from "./useScreen";
 
 function signedInAs(role: string) {
@@ -33,6 +33,8 @@ describe("screens follow the role (ARC §9.2)", () => {
       "Live data",
     ];
     expect(labels("viewer")).toEqual(everyone);
+    expect(labels("manager")).toEqual(everyone);
+    expect(labels("operator")).toEqual([...monitor, "Cases"]);
     expect(labels("maintenance")).toEqual(everyone);
     expect(labels("analyst")).toEqual(analyst);
     expect(labels("model_engineer")).toEqual(engineer);
@@ -40,13 +42,51 @@ describe("screens follow the role (ARC §9.2)", () => {
   });
 
   it("puts nothing in a role's menu that the server would refuse", () => {
-    for (const role of ["viewer", "maintenance", "analyst", "model_engineer", "administrator"]) {
+    for (const role of [
+      "viewer",
+      "operator",
+      "manager",
+      "maintenance",
+      "analyst",
+      "model_engineer",
+    ]) {
       const user = asRole(role);
       for (const link of menuFor(user).flatMap((g) => g.links)) {
         const needs = findScreen(link.to)!.needs;
         expect(!needs || can(user, needs), `${role}: ${link.label}`).toBe(true);
       }
     }
+  });
+
+  it("starts each role on the page of its first question", () => {
+    const starts = ["operator", "manager", "maintenance", "analyst", "model_engineer", "viewer"];
+    expect(starts.map((r) => startOf(asRole(r)))).toEqual([
+      "/units",
+      "/performance",
+      "/cases?mine=1",
+      "/fleet",
+      "/models",
+      "/fleet",
+    ]);
+    const both = asRole("operator");
+    both.roles.push({ role: "analyst", scope_asset_id: 5 });
+    expect(startOf(both)).toBe("/fleet");
+  });
+
+  it("lets an operator add an observation to an alert, and not acknowledge it", async () => {
+    const routes = signedInAs("operator");
+    const alert = ALERTS[0]!;
+    routes[`GET /alerts/${alert.id}`] = () => ({
+      status: 200,
+      body: { ...alert, trace: {}, history: [] },
+    });
+    routes[`POST /alerts/${alert.id}/observations`] = () => ({ status: 200, body: [alert] });
+    const { calls } = fakeApi(routes);
+    renderApp(`/alerts?alert=${alert.id}`);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Observation"), "Seal is dripping{Enter}");
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({ text: "Seal is dripping" });
+    expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
   });
 
   it("says that a page is not part of the role instead of showing empty data", async () => {

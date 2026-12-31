@@ -30,6 +30,8 @@ security_log = logging.getLogger("pmp.security")
 
 class Role(StrEnum):
     VIEWER = "viewer"
+    OPERATOR = "operator"  # control room: watches a unit, adds observations
+    MANAGER = "manager"  # reads; starts on the performance of the programme
     ANALYST = "analyst"
     MAINTENANCE = "maintenance"
     MODEL_ENGINEER = "model_engineer"
@@ -39,6 +41,8 @@ class Role(StrEnum):
     def label(self) -> str:
         return {
             Role.VIEWER: "Viewer",
+            Role.OPERATOR: "Operator",
+            Role.MANAGER: "Manager",
             Role.ANALYST: "Analyst",
             Role.MAINTENANCE: "Maintenance",
             Role.MODEL_ENGINEER: "Model Engineer",
@@ -50,6 +54,7 @@ class Permission(StrEnum):
     """The rows of the ARC §9.2 matrix."""
 
     VIEW = "view"  # fleet, assets, alerts, cases, reports
+    OBSERVE = "observe"  # add an observation to an alert or a case
     ALERT_ACTIONS = "alert_actions"  # acknowledge / shelve alerts
     RUN_FORECASTS = "run_forecasts"
     MANAGE_CASES = "manage_cases"  # create cases; change case state
@@ -69,19 +74,22 @@ class Grant(Enum):
     ASSIGNED = "assigned"  # only on cases assigned to the user (Maintenance, Phase 8)
 
 
-_V, _AN, _MA, _ME, _AD = (
+_V, _OP, _MG, _AN, _MA, _ME, _AD = (
     Role.VIEWER,
+    Role.OPERATOR,
+    Role.MANAGER,
     Role.ANALYST,
     Role.MAINTENANCE,
     Role.MODEL_ENGINEER,
     Role.ADMINISTRATOR,
 )
-_ALL = (_V, _AN, _MA, _ME, _AD)
+_ALL = (_V, _OP, _MG, _AN, _MA, _ME, _AD)
 Y, A = Grant.YES, Grant.ASSIGNED
 
 # function -> role -> grant (no entry: not allowed)
 MATRIX: Mapping[Permission, Mapping[Role, Grant]] = {
     Permission.VIEW: dict.fromkeys(_ALL, Y),
+    Permission.OBSERVE: {_OP: Y, _AN: Y, _MA: A, _ME: Y, _AD: Y},
     Permission.ALERT_ACTIONS: {_AN: Y, _ME: Y, _AD: Y},
     Permission.RUN_FORECASTS: {_AN: Y, _ME: Y, _AD: Y},
     Permission.MANAGE_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},
@@ -202,6 +210,7 @@ def authorize(
 
 _ACTIVITY = {
     Permission.VIEW: "viewing",
+    Permission.OBSERVE: "adding observations",
     Permission.ALERT_ACTIONS: "acknowledging or shelving alerts",
     Permission.RUN_FORECASTS: "running forecasts",
     Permission.MANAGE_CASES: "creating cases or changing their state",

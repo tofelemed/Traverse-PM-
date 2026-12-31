@@ -16,6 +16,7 @@ type Handler = (call: Call) => { status: number; body?: unknown };
 const VIEW = { view: "yes", own_subscriptions: "yes" } as const;
 const ANALYST = {
   ...VIEW,
+  observe: "yes",
   alert_actions: "yes",
   run_forecasts: "yes",
   manage_cases: "yes",
@@ -33,8 +34,15 @@ const ENGINEER = {
 /** The ARC §9.2 matrix per role, as /auth/me returns it. */
 const PERMISSIONS: Record<string, User["permissions"]> = {
   viewer: VIEW,
+  operator: { ...VIEW, observe: "yes" },
+  manager: VIEW,
   analyst: ANALYST,
-  maintenance: { ...VIEW, manage_cases: "assigned", work_on_cases: "assigned" },
+  maintenance: {
+    ...VIEW,
+    observe: "assigned",
+    manage_cases: "assigned",
+    work_on_cases: "assigned",
+  },
   model_engineer: ENGINEER,
   administrator: { ...ENGINEER, administration: "yes", audit_log: "yes" },
 };

@@ -2,7 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { fetchAlert, fetchAllAlerts, fetchPriorityMatrix, unshelveAlerts } from "../../api/alerts";
+import {
+  addObservation,
+  fetchAlert,
+  fetchAllAlerts,
+  fetchPriorityMatrix,
+  unshelveAlerts,
+} from "../../api/alerts";
+import { errorMessages } from "../../api/client";
 import type { Alert, AlertDetail } from "../../api/types";
 import { formatDateTime, formatDuration } from "../../app/format";
 import { useCan } from "../../app/permissions";
@@ -19,6 +26,7 @@ import {
   Kpis,
   PageHeader,
   Pill,
+  Problems,
   Tabs,
 } from "../../components/ui";
 import { urgencyText } from "../diagnostics/forecastModel";
@@ -689,16 +697,55 @@ const HISTORY: Record<string, string> = {
   out_of_service: "Out of service",
   return_to_service: "Back in service",
   warning_over: "Back to normal, closed",
+  observation: "Observation",
   rule_removed: "Closed: rule removed or switched off",
 };
 
 function historyText(h: AlertDetail["history"][number]): string {
+  if (h.action === "observation")
+    return `Observation by ${h.user ?? "System"}: "${h.comment ?? ""}"`;
   const what = HISTORY[h.action] ?? h.action;
   const states = h.from_state
     ? `${alertState(h.from_state).label.toLowerCase()} to ${alertState(h.to_state).label.toLowerCase()}`
     : alertState(h.to_state).label.toLowerCase();
   const who = h.user ?? "System";
   return `${what}: ${states}. ${h.priority} ${h.severity.toLowerCase()}. ${who}${h.comment ? `: "${h.comment}"` : "."}`;
+}
+
+/** What someone saw or heard at the equipment. It does not acknowledge the alert. */
+function ObservationForm({ id }: { id: number }) {
+  const client = useQueryClient();
+  const [text, setText] = useState("");
+  const add = useMutation({
+    mutationFn: () => addObservation(id, text.trim()),
+    onSuccess: () => {
+      setText("");
+      return client.invalidateQueries({ queryKey: ["alerts", "detail", id] });
+    },
+  });
+  return (
+    <form
+      style={{ display: "flex", gap: 8, margin: "6px 0" }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (text.trim() && !add.isPending) add.mutate();
+      }}
+    >
+      <input
+        className="in"
+        style={{ flex: 1, minWidth: 0 }}
+        aria-label="Observation"
+        placeholder="What you saw or heard at the equipment"
+        maxLength={2000}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="btn btn-s" type="submit" disabled={!text.trim() || add.isPending}>
+        Add
+      </button>
+      {add.isError && <Problems messages={errorMessages(add.error)} />}
+    </form>
+  );
 }
 
 export function AlertInspector({
@@ -836,6 +883,7 @@ export function AlertInspector({
           <span className="cap" style={{ marginTop: 8 }}>
             History
           </span>
+          {may("observe") && <ObservationForm key={a.id} id={a.id} />}
           <ol className="hist" style={{ marginTop: 6 }}>
             {a.history.map((h, i) => (
               <li key={i}>

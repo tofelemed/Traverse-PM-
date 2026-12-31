@@ -129,7 +129,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/assets/{asset_id}/people"): V,
     ("POST", "/api/v1/cases/{case_id}/transition"): Permission.MANAGE_CASES,
     ("POST", "/api/v1/cases/{case_id}/alerts"): Permission.MANAGE_CASES,
-    ("POST", "/api/v1/cases/{case_id}/activities"): Permission.WORK_ON_CASES,
+    ("POST", "/api/v1/cases/{case_id}/activities"): Permission.OBSERVE,
     ("POST", "/api/v1/cases/{case_id}/tasks"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/actions/{action_id}/done"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/attachments"): Permission.WORK_ON_CASES,
@@ -180,6 +180,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/alerts/shelve"): A,
     ("POST", "/api/v1/alerts/unshelve"): A,
     ("POST", "/api/v1/alerts/{alert_id}/ack"): A,
+    ("POST", "/api/v1/alerts/{alert_id}/observations"): Permission.OBSERVE,
     ("POST", "/api/v1/alerts/{alert_id}/shelve"): A,
     ("POST", "/api/v1/alerts/{alert_id}/unshelve"): A,
     ("GET", "/api/v1/priority-matrix"): V,
@@ -780,6 +781,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/alerts", 403, headers=key)  # an ingest key does not
 
     # cases (8.4)
+    call("POST", f"{v1}/alerts/{alert_id}/observations", 200, json={"text": "Noise at the pump"})
     call("POST", f"{v1}/alerts/{alert_id}/ack", 200, json={"comment": "seen"})
     case = call("POST", f"{v1}/cases", 201, json={"alert_ids": [alert_id]}).json()
     case_url = f"{v1}/cases/{case['id']}"

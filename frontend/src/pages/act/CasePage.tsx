@@ -100,6 +100,7 @@ export function CasePage() {
   const assigned = !!me && c.assignee_id === me.id;
   const manages = open && may("manage_cases", assigned);
   const works = open && may("work_on_cases", assigned);
+  const observes = open && may("observe", assigned);
   const created = c.activities.find((a) => a.type === "created");
   const step = c.status === "Cancelled" ? -1 : FLOW.indexOf(c.status);
   const move = (to: Exclude<CaseStatus, "Open" | "Closed">) =>
@@ -209,7 +210,8 @@ export function CasePage() {
       <div className="two">
         <ActivityPanel
           c={c}
-          open={works}
+          open={observes}
+          works={works}
           people={people.data ?? []}
           onRun={(run) => act.mutate(run)}
           busy={act.isPending}
@@ -379,12 +381,15 @@ function Fields({
 function ActivityPanel({
   c,
   open,
+  works,
   people,
   onRun,
   busy,
 }: {
   c: CaseDetail;
   open: boolean;
+  /** False for an operator, who adds comments only. */
+  works: boolean;
   people: { id: number; username: string; display_name: string }[];
   onRun: (run: () => Promise<CaseDetail>) => void;
   busy: boolean;
@@ -408,18 +413,20 @@ function ActivityPanel({
     <Panel title="Activity" id="lg-h" actions={<span className="meta">Newest first</span>}>
       {open && (
         <>
-          <div style={{ marginBottom: 12 }}>
-            <Tabs
-              label="Entry type"
-              value={kind}
-              onChange={setKind}
-              tabs={[
-                { value: "comment", label: "Comment" },
-                { value: "action", label: "Action" },
-                { value: "attachment", label: "Attachment" },
-              ]}
-            />
-          </div>
+          {works && (
+            <div style={{ marginBottom: 12 }}>
+              <Tabs
+                label="Entry type"
+                value={kind}
+                onChange={setKind}
+                tabs={[
+                  { value: "comment", label: "Comment" },
+                  { value: "action", label: "Action" },
+                  { value: "attachment", label: "Attachment" },
+                ]}
+              />
+            </div>
+          )}
           <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
             {kind === "attachment" && (
               <input

@@ -6,8 +6,10 @@ import type { AuditEntry } from "./types";
 
 export const ROLES = [
   { value: "viewer", label: "Viewer" },
+  { value: "operator", label: "Operator" },
+  { value: "manager", label: "Manager" },
   { value: "analyst", label: "Reliability analyst" },
-  { value: "maintenance", label: "Maintenance" },
+  { value: "maintenance", label: "Maintenance planner" },
   { value: "model_engineer", label: "Model engineer" },
   { value: "administrator", label: "Administrator" },
 ] as const;

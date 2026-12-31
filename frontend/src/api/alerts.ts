@@ -87,6 +87,11 @@ export function unshelveAlerts(ids: readonly number[]): Promise<Alert[]> {
 }
 
 /** Acknowledge alerts (ISA-18.2: explicit; viewing never acknowledges). */
+/** What someone saw at the equipment, kept in the alert's history; its state does not change. */
+export function addObservation(id: number, text: string): Promise<Alert[]> {
+  return api<Alert[]>(`/alerts/${id}/observations`, { method: "POST", body: { text } });
+}
+
 export function acknowledgeAlerts(
   ids: readonly number[],
   comment: string | null,

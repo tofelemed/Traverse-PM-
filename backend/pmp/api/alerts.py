@@ -34,6 +34,7 @@ from pmp.alerting import (
     get_alert,
     get_alerts,
     get_priority_matrix,
+    observe,
     persistence,
     search_alerts,
     set_priority,
@@ -407,6 +408,10 @@ class ShelveOneIn(BaseModel):
     request_review: bool = False
 
 
+class ObservationIn(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
 def _act(request: Request, user: SignedIn, ids: list[int], action: Any) -> list[AlertOut]:
     """Run an alert action on every ID or none (UC-10 bulk actions are all or nothing)."""
     try:
@@ -457,6 +462,22 @@ def post_ack_one(
         user,
         [alert_id],
         lambda s, now: acknowledge(s, user.actor, [alert_id], now, comment),
+    )
+
+
+@router.post(
+    "/alerts/{alert_id}/observations",
+    response_model=list[AlertOut],
+    summary="Add an observation; the alert's state does not change",
+)
+def post_observation(
+    request: Request, user: User, alert_id: int, body: ObservationIn
+) -> list[AlertOut]:
+    return _act(
+        request,
+        user,
+        [alert_id],
+        lambda s, now: observe(s, user.actor, alert_id, now, body.text),
     )
 
 
