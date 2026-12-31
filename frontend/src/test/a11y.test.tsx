@@ -38,7 +38,7 @@ describe("accessibility (PDS §8, WCAG 2.1 AA)", () => {
     await user.tab();
     expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole("link", { name: "Traverse PM, overview" })).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Traverse PM, start page" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: /^Plant scope/ })).toHaveFocus();
     await user.tab();
