@@ -13,7 +13,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -90,6 +90,17 @@ class Settings(BaseSettings):
     login_lockout_minutes: int = Field(default=15, ge=1)
     session_idle_minutes: int = Field(default=30, ge=1)
     session_max_hours: int = Field(default=12, ge=1)
+    # Sign-in with corporate accounts (pmp.core.corporate): the OpenID Connect provider of the
+    # customer, e.g. Microsoft Entra ID, AD FS or Keycloak. No issuer: passwords only.
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    oidc_client_secret: SecretStr | None = None
+    oidc_name: str = "your corporate account"  # the button says "Sign in with ..."
+    oidc_scopes: str = "openid profile email"
+    oidc_username_claim: str = "preferred_username"  # matched with the user name in PMP
+    oidc_require_mfa: bool = False  # refuse unless the ID token says amr = mfa (RFC 8176)
+    oidc_prompt: str | None = None  # "login" on shared workstations: always ask who it is
+    oidc_ca_file: Path | None = None
     session_cookie_secure: bool = True  # False only for plain-HTTP development
     log_level: str = "INFO"
     log_format: LogFormat = LogFormat.JSON
@@ -98,6 +109,12 @@ class Settings(BaseSettings):
     web_workers: int = Field(default=1, ge=1, le=8)  # ARC §10.1: 2 x vCPU, at most 8
     # The built front end (frontend/dist); the web role serves it when the folder exists.
     frontend_dir: Path | None = None
+
+    @model_validator(mode="after")
+    def _corporate_sign_in_is_complete(self) -> Settings:
+        if self.oidc_issuer and not (self.oidc_client_id and self.oidc_client_secret):
+            raise ValueError("PMP_OIDC_ISSUER needs PMP_OIDC_CLIENT_ID and PMP_OIDC_CLIENT_SECRET")
+        return self
 
     @field_validator("artefact_dir", "frontend_dir", "backup_dir", "history_file")
     @classmethod

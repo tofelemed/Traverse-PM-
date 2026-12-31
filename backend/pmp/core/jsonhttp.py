@@ -8,7 +8,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 from urllib.parse import urlencode, urlparse
 
@@ -87,6 +87,11 @@ class JsonClient:
                 data=json.dumps(body, allow_nan=False).encode(),
                 headers={"Content-Type": "application/json"},
             )
+        )
+
+    def post_form(self, path: str, fields: Mapping[str, str]) -> Any:
+        return self._send(
+            urllib.request.Request(f"{self.base}{path}", data=urlencode(fields).encode())
         )
 
     def _send(self, request: urllib.request.Request) -> Any:

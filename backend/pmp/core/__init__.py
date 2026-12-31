@@ -53,6 +53,7 @@ from pmp.core.backup import (
     to_keep,
 )
 from pmp.core.config import LogFormat, Settings, get_settings
+from pmp.core.corporate import CorporateSignIn, CorporateSignInError
 from pmp.core.db import (
     Base,
     Database,
@@ -127,6 +128,7 @@ from pmp.core.timeseries import (
 from pmp.core.users import (
     ActiveSession,
     NewSession,
+    NoAccountError,
     Person,
     SignInError,
     SignInPolicy,
@@ -144,7 +146,9 @@ from pmp.core.users import (
     set_active,
     set_roles,
     sign_in,
+    sign_in_corporate,
     sign_out,
+    use_corporate_account,
     user_names,
 )
 
@@ -169,6 +173,8 @@ __all__ = [
     "BackupResult",
     "BackupRunView",
     "Base",
+    "CorporateSignIn",
+    "CorporateSignInError",
     "Database",
     "Event",
     "EventBus",
@@ -185,6 +191,7 @@ __all__ = [
     "LogFormat",
     "NewSession",
     "NewerDatabaseError",
+    "NoAccountError",
     "OpsState",
     "Permission",
     "Person",
@@ -273,10 +280,12 @@ __all__ = [
     "set_retention_days",
     "set_roles",
     "sign_in",
+    "sign_in_corporate",
     "sign_out",
     "time_series_store",
     "to_keep",
     "try_advisory_lock",
+    "use_corporate_account",
     "user_id_var",
     "user_names",
     "verify_api_key",

@@ -8,6 +8,10 @@
 - A session is a random token; only its SHA-256 hash is stored. It ends after 30 minutes
   without use (idle timeout) or 12 hours in all (decision 5.1), on sign-out, and for all
   of a user's sessions when the user is deactivated or their password is reset.
+- A user signs in with a password or with a corporate account (pmp.core.corporate), never
+  both. An administrator creates the user either way: the directory says who somebody is,
+  PMP what they may do. The first corporate sign-in ties the user to the account's lasting
+  identifier; from then on a changed or reused name in the directory gives no access.
 - Roles are read on every request (`resolve_session`), so access changes take effect at
   once (UC-17). Users are deactivated, never deleted, so the audit trail always names a
   real account.
@@ -46,11 +50,13 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core.access import Permission, Principal, Role, RoleAssignment, authorize
 from pmp.core.audit import Actor, ActorType, audit_change, record_audit
+from pmp.core.corporate import CorporateIdentity
 from pmp.core.db import Base
 
 security_log = logging.getLogger("pmp.security")
 _hasher = PasswordHasher()  # Argon2id
 _DUMMY_HASH = _hasher.hash("pmp-timing-equaliser")
+_NO_PASSWORD = "!"  # no hash: nothing matches it
 _USERNAME = re.compile(r"^[A-Za-z0-9._@-]{3,100}$")
 MIN_PASSWORD = 12
 MAX_PASSWORD = 128  # ASVS 2.1.2: at least 64 allowed, over 128 refused (plan 9.2)
@@ -66,6 +72,10 @@ class SignInError(Exception):
 
     def __init__(self) -> None:
         super().__init__("Invalid username or password")
+
+
+class NoAccountError(Exception):
+    """The corporate account is real, but no active PMP user belongs to it."""
 
 
 # ------------------------------------------------------------------ tables
@@ -85,6 +95,10 @@ class AppUser(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set by an administrator (created or reset): the user chooses their own first (ASVS 2.3.1).
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Signs in with a corporate account and has no password. `corporate_id` is set by the first
+    # such sign-in.
+    corporate: Mapped[bool] = mapped_column(Boolean, default=False)
+    corporate_id: Mapped[str | None] = mapped_column(Text, unique=True)
     password_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -136,6 +150,7 @@ class UserView:
     locked_until: datetime | None
     last_login_at: datetime | None
     must_change_password: bool = False
+    corporate: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,6 +190,7 @@ def _view(session: Session, user: AppUser) -> UserView:
         locked_until=user.locked_until,
         last_login_at=user.last_login_at,
         must_change_password=user.must_change_password,
+        corporate=user.corporate,
     )
 
 
@@ -197,6 +213,7 @@ def _snapshot(session: Session, user: AppUser) -> dict[str, object]:
         "display_name": user.display_name,
         "email": user.email,
         "active": user.active,
+        "corporate": user.corporate,
         "roles": [
             f"{a.role.value}@{a.scope_asset_id}" if a.scope_asset_id else a.role.value
             for a in _assignments(session, user.id)
@@ -252,12 +269,12 @@ def create_user(
     *,
     username: str,
     display_name: str,
-    password: str,
+    password: str | None,
     assignments: Sequence[RoleAssignment],
     email: str | None = None,
     temporary: bool = False,
 ) -> UserView:
-    """Create a user. `temporary`: the password was chosen for them, so they must change
+    """Create a user; without a password one who signs in with a corporate account. `temporary`: the password was chosen for them, so they must change
     it at their first sign-in."""
     authorize(actor, Permission.ADMINISTRATION, what="create users")
     username = username.strip()
@@ -265,16 +282,18 @@ def create_user(
         raise UserError("Usernames are 3 to 100 letters, digits, '.', '_', '@' or '-'")
     if _find(session, username) is not None:
         raise UserError(f"User {username!r} already exists")
-    check_password(username, password)
+    if password is not None:
+        check_password(username, password)
     _check_assignments(assignments)
     user = AppUser(
         username=username,
         display_name=display_name.strip() or username,
         email=email,
-        password_hash=hash_password(password),
+        password_hash=_NO_PASSWORD if password is None else hash_password(password),
+        corporate=password is None,
         active=True,
         failed_attempts=0,
-        must_change_password=temporary,
+        must_change_password=temporary and password is not None,
     )
     session.add(user)
     session.flush()
@@ -334,16 +353,42 @@ def set_active(session: Session, actor: Actor, username: str, active: bool) -> U
 
 def reset_password(session: Session, actor: Actor, username: str, password: str) -> UserView:
     """Set a new, temporary password (administrator): the user must change it at their
-    next sign-in. Unlocks the account and ends its sessions."""
+    next sign-in. Unlocks the account and ends its sessions. A user with a corporate account
+    signs in with the password from then on."""
     authorize(actor, Permission.ADMINISTRATION, what="reset passwords")
     user = _require(session, username)
     check_password(user.username, password)
     user.password_hash = hash_password(password)
     user.must_change_password = True
+    user.corporate, user.corporate_id = False, None
     user.password_changed_at = func.now()
     user.failed_attempts, user.locked_until = 0, None
     session.execute(delete(UserSession).where(UserSession.user_id == user.id))
     audit_change(session, actor, entity="user", entity_id=user.id, action="reset_password")
+    return _view(session, user)
+
+
+def use_corporate_account(session: Session, actor: Actor, username: str) -> UserView:
+    """From now on the user signs in with the corporate account of that name. For one who
+    does already: ties them to the account anew, e.g. after a move to another directory."""
+    authorize(actor, Permission.ADMINISTRATION, what="change how a user signs in")
+    user = _require(session, username)
+    if actor.user_id == user.id:
+        raise UserError("Another administrator must do this for your own account")
+    before = _snapshot(session, user)
+    user.corporate, user.corporate_id = True, None
+    user.password_hash, user.must_change_password = _NO_PASSWORD, False
+    user.failed_attempts, user.locked_until = 0, None
+    session.execute(delete(UserSession).where(UserSession.user_id == user.id))
+    audit_change(
+        session,
+        actor,
+        entity="user",
+        entity_id=user.id,
+        action="use_corporate_account",
+        before=before,
+        after=_snapshot(session, user),
+    )
     return _view(session, user)
 
 
@@ -354,6 +399,8 @@ def change_own_password(
     if actor.user_id is None:
         raise UserError("Only a signed-in user can change their own password")
     user = session.get_one(AppUser, actor.user_id)
+    if user.corporate:
+        raise UserError("You sign in with your corporate account: change its password there")
     if not _verify(user.password_hash, current):
         raise UserError("The current password is wrong")
     check_password(user.username, new)
@@ -401,6 +448,10 @@ def sign_in(
         _verify(_DUMMY_HASH, password)  # same time as a real check: no username probing
         _log("sign_in_failed", username, ip, "unknown user")
         raise SignInError()
+    if user.corporate:
+        _verify(_DUMMY_HASH, password)
+        _sign_in_event(session, user, ip, "sign_in_refused", "password, but a corporate account")
+        raise SignInError()
     if user.locked_until is not None and user.locked_until > now:
         _sign_in_event(session, user, ip, "sign_in_refused", "account locked")
         raise SignInError()
@@ -419,6 +470,33 @@ def sign_in(
         raise SignInError()
     if _hasher.check_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
+    return _open_session(session, user, now, ip)
+
+
+def sign_in_corporate(
+    session: Session, identity: CorporateIdentity, now: datetime, *, ip: str | None = None
+) -> NewSession:
+    """Start a session for whom the identity provider vouches, or raise NoAccountError.
+
+    Runs in the caller's transaction, to be committed also then (the refusal is audited). A
+    user who signs in with a password is never taken over by a corporate account that happens
+    to have, or was given, the same name."""
+    user = session.scalars(select(AppUser).where(AppUser.corporate_id == identity.id)).one_or_none()
+    if user is None:
+        user = _find(session, identity.username)
+        if user is None or not user.corporate or user.corporate_id is not None:
+            _log("sign_in_refused", identity.username, ip, "no user for this corporate account")
+            raise NoAccountError
+    if not user.active:
+        _sign_in_event(session, user, ip, "sign_in_refused", "inactive account")
+        raise NoAccountError
+    user.corporate_id = identity.id
+    return _open_session(session, user, now, ip, "corporate account")
+
+
+def _open_session(
+    session: Session, user: AppUser, now: datetime, ip: str | None, detail: str = ""
+) -> NewSession:
     user.failed_attempts, user.locked_until, user.last_login_at = 0, None, now
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     session.add(
@@ -432,7 +510,7 @@ def sign_in(
         )
     )
     session.flush()
-    _sign_in_event(session, user, ip, "sign_in")
+    _sign_in_event(session, user, ip, "sign_in", detail)
     return NewSession(token, csrf, _view(session, user))
 
 
