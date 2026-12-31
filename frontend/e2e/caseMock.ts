@@ -66,6 +66,7 @@ export async function mockCases(page: Page, alerts: Alerts) {
             run_forecasts: "yes",
             manage_cases: "yes",
             work_on_cases: "yes",
+            observe: "yes",
             sensor_exclusion: "yes",
           },
         },
