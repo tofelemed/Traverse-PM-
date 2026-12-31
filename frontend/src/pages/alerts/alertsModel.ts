@@ -163,13 +163,18 @@ export function persistenceText(alert: Alert): string {
   return `${alert.persistence_n} of ${alert.persistence_m}`;
 }
 
-/** "K-101 v3 · DI", "P-104A v1 · TI1044". */
-export function modelText(alert: Alert): string {
+/** The model's version and the rule, for a list that names the equipment beside it. */
+export function ruleText(alert: Alert): string {
   const rule =
     alert.kind === "di"
       ? "DI"
       : (alert.tag ?? "sensor").replace(/^[^.]+\./, "").replace(/\.PV$/, "");
-  return `${alert.asset_code}${alert.version ? ` v${alert.version}` : ""} · ${rule}`;
+  return alert.version ? `v${alert.version} · ${rule}` : rule;
+}
+
+/** "K-101 v3 · DI", "P-104A v1 · TI1044". */
+export function modelText(alert: Alert): string {
+  return `${alert.asset_code}${alert.version ? " " : " · "}${ruleText(alert)}`;
 }
 
 const SHELVE_FOR: readonly (readonly [number, string])[] = [

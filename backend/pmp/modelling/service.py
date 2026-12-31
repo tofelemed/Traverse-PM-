@@ -535,7 +535,7 @@ def start_training(
     if not confirmed_healthy:
         raise ModelError(
             "Confirm that the equipment was healthy in the training periods: anything in "
-            "training is learnt as normal (PHI-001 §7.2)"
+            "training is learnt as normal"
         )
     params = {"seed": DEFAULT_SEED, "cycle_s": DEFAULT_CYCLE_S, **dict(version.params or {})}
     version.params = params

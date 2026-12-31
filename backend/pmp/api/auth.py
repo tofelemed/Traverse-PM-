@@ -71,6 +71,10 @@ class SessionOut(BaseModel):
     user: UserOut
     csrf_token: str
     version: str = Field(default=pmp.__version__, description="the release of PMP that answers")
+    environment: str = Field(
+        default="",
+        description="which installation this is, such as Pre-production; empty for production",
+    )
 
 
 class TokenOut(BaseModel):
@@ -86,6 +90,11 @@ class PasswordChange(BaseModel):
 
 def _roles(assignments: tuple[RoleAssignment, ...]) -> list[RoleOut]:
     return [RoleOut(role=a.role.value, scope_asset_id=a.scope_asset_id) for a in assignments]
+
+
+def _session_out(request: Request, user: UserOut, csrf_token: str) -> SessionOut:
+    environment = settings_of(request).environment
+    return SessionOut(user=user, csrf_token=csrf_token, environment=environment)
 
 
 def _start(request: Request, body: Credentials) -> NewSession:
@@ -129,7 +138,7 @@ def login(request: Request, response: Response, body: Credentials) -> SessionOut
         samesite="lax",
         path="/",
     )
-    return SessionOut(user=_user_out(new), csrf_token=new.csrf_token)
+    return _session_out(request, _user_out(new), new.csrf_token)
 
 
 @router.post("/token", response_model=TokenOut, summary="Sign in for API use (bearer token)")
@@ -169,7 +178,7 @@ def me(request: Request, user: Annotated[SignedIn, Depends(signed_in)]) -> Sessi
         permissions=grants_of(view.assignments),
         must_change_password=view.must_change_password,
     )
-    return SessionOut(user=out, csrf_token=user.session.csrf_token)
+    return _session_out(request, out, user.session.csrf_token)
 
 
 @router.post("/password", status_code=204, summary="Change your own password")

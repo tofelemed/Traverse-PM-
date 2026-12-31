@@ -12,6 +12,7 @@ import { LifecycleActions } from "./LifecycleActions";
 import { alertRate } from "./modelsModel";
 import { useRowKeys } from "../../components/tableKeys";
 import { ApplyTemplate } from "./ApplyTemplate";
+import { algorithmName } from "./algorithmName";
 
 /**
  * SCR-10 Model management (PDS §4.8, FR-MOD-07): every model with the version in service,
@@ -143,7 +144,7 @@ export function ModelsPage() {
                       </td>
                       <td>
                         {current ? (
-                          `v${current.version} · ${current.algorithm} · ${current.status}`
+                          `v${current.version} · ${algorithmName(current.algorithm)}${current.status === "Deployed" ? "" : ` · ${current.status}`}`
                         ) : (
                           <span className="sec">none</span>
                         )}

@@ -47,6 +47,7 @@ import {
   useSettledWindow,
 } from "../../components/chartModel";
 import {
+  Loading,
   Badge,
   Empty,
   HowTo,
@@ -72,6 +73,7 @@ import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
 import { findings, useAssetLoops } from "./loopModel";
+import { algorithmName } from "../models/algorithmName";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
 
@@ -264,7 +266,7 @@ export function AnalysisPage() {
                 <Link
                   to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
                 >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
-                , {m.latest.algorithm.toUpperCase()}
+                , {algorithmName(m.latest.algorithm)}
                 {sensors.length ? ` · ${used} of ${sensors.length} sensors used` : ""} ·{" "}
                 {m.runtime?.last_cycle
                   ? `last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
@@ -286,7 +288,10 @@ export function AnalysisPage() {
             { value: "trends", label: "Trends and contributors" },
             { value: "diagnosis", label: "Diagnosis" },
             { value: "forecast", label: "Time to limit" },
-            { value: "sensors", label: `Sensors (${sensors.length})` },
+            {
+              value: "sensors",
+              label: latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
+            },
             {
               value: "loop",
               label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
@@ -301,6 +306,8 @@ export function AnalysisPage() {
               No model scores this equipment yet. <Link to="/models">Build a model</Link>.
             </Empty>
           </Panel>
+        ) : latest.isLoading ? (
+          <Loading what="the latest cycle" />
         ) : tab === "trends" ? (
           <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
         ) : tab === "diagnosis" ? (

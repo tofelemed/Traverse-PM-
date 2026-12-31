@@ -144,8 +144,8 @@ export function ChartOverview({
   label?: string;
 }) {
   const { extent, window, setWindow } = group;
-  const W = 640;
-  const H = 44;
+  const W = 1180; // about the width it is shown at, so that its text keeps its size
+  const H = 52;
   const span = Math.max(1, extent.to - extent.from);
   const x = (t: number) => ((t - extent.from) / span) * W;
   const tAt = (px: number) => extent.from + (px / W) * span;

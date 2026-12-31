@@ -9,6 +9,7 @@ import { errorMessages } from "../../api/client";
 import { useStandardContent, waitingContent } from "../setup/standardContentModel";
 import { ReviewsPanel } from "./Reviews";
 import { waiting } from "./queueModel";
+import { algorithmName } from "./algorithmName";
 
 /** What waits for a model engineer: versions to approve or deploy, and requests to answer. */
 export function QueuePage() {
@@ -94,7 +95,7 @@ function Row({ m, step }: { m: ModelSummary; step: keyof typeof STEP }) {
         {m.asset_code} / {m.name}
       </td>
       <td>
-        v{m.latest.version}, {m.latest.algorithm.toUpperCase()}
+        v{m.latest.version}, {algorithmName(m.latest.algorithm)}
       </td>
       <td>{m.in_service ? `v${m.in_service.version}` : <span className="sec">none</span>}</td>
       <td className="num">{formatDateTime(new Date(when))}</td>

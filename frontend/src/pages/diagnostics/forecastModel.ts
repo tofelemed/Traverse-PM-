@@ -23,6 +23,7 @@ export const HORIZON_H = 720;
 export function intervalText(lower: number, upper: number | null): string {
   if (upper === null || upper > HORIZON_H)
     return `${medianText(lower)} to beyond ${medianText(HORIZON_H)}`;
+  if (upper === 0) return "limit passed";
   if (upper < 1) return "under 1 h";
   if (upper < 48)
     return Math.round(lower) === Math.round(upper)
@@ -173,5 +174,6 @@ export function forecastLine(f: Forecast): string {
     return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
   if (f.median_h === null || f.median_h > HORIZON_H)
     return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
+  if (f.upper_h === 0) return `${f.urgency}, ${limit} limit already passed`;
   return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
 }

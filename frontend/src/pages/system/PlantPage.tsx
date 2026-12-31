@@ -59,6 +59,7 @@ function ZoneForm({ current, canEdit }: { current: string; canEdit: boolean }) {
         <button
           className="btn btn-p"
           type="button"
+          style={{ alignSelf: "flex-start", marginTop: 12 }}
           disabled={zone === current || save.isPending}
           onClick={() => save.mutate()}
         >

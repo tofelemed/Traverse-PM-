@@ -791,8 +791,7 @@ def build_parser() -> argparse.ArgumentParser:
     user = commands.add_parser("user", help="user accounts and roles (UC-17)")
     user_commands = user.add_subparsers(dest="user_command", required=True)
     roles_help = (
-        "role, optionally scoped: viewer, analyst, maintenance, model_engineer, "
-        "administrator; e.g. analyst@SITE-A (repeat for several)"
+        f"role, optionally scoped: {', '.join(Role)}; e.g. analyst@SITE-A (repeat for several)"
     )
     user_create = user_commands.add_parser("create", help="create a user (password prompted)")
     user_create.add_argument("username")

@@ -6,7 +6,14 @@ const pct = (share: number) => `${(share * 100).toFixed(1)} %`;
  * FR-MOD-06, UCS §6.4: what the validation period showed and the limits it suggests, in the
  * wizard after training and on the version page later.
  */
-export function ValidationReportTable({ report }: { report: ValidationReport }) {
+export function ValidationReportTable({
+  report,
+  limitsSet = false,
+}: {
+  report: ValidationReport;
+  /** The version is or was in service: its own limits were set, so the proposed are history. */
+  limitsSet?: boolean;
+}) {
   const p = report.di_percentiles;
   const sensors = Object.entries(report.sensors ?? {}).sort((a, b) => b[1].nrmse - a[1].nrmse);
   return (
@@ -37,22 +44,24 @@ export function ValidationReportTable({ report }: { report: ValidationReport }) 
           </tr>
           <tr>
             <th scope="row">Proposed limits</th>
-            <td>
+            <td className="wn">
               DI warning {report.proposed.di_warning} %, alert {report.proposed.di_alert} %; sensor
               |z| {report.proposed.sensor_warning} and {report.proposed.sensor_alert}
             </td>
           </tr>
           <tr>
             <th scope="row">Estimated false alerts</th>
-            <td>
+            <td className="wn">
               {report.alerts_per_week.toLocaleString("en-GB")} per week ({report.alerts} in the
-              validation period, with the proposed limits on the DI and every sensor). Step 5 counts
-              them for the limits you set and can suggest limits that meet PHI-001.
+              validation period) with the proposed limits on the DI and every sensor.{" "}
+              {limitsSet
+                ? "The limits in force were set afterwards and are listed below."
+                : "Step 5 counts them for the limits you set and can suggest limits that give at most one a week."}
             </td>
           </tr>
         </tbody>
       </table>
-      {report.warning && (
+      {report.warning && !limitsSet && (
         <p className="form-warning" role="status">
           ⚠ {report.warning}
         </p>

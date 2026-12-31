@@ -37,6 +37,11 @@ const stamp = (iso: string | null) => (iso ? formatDateTime(new Date(iso)) : "Ne
 const ROLE_RIGHTS: [string, string][] = [
   ["Viewer", "Sees everything in scope; changes nothing."],
   [
+    "Operator",
+    "Acknowledges and shelves alerts, adds observations and comments, requests model reviews.",
+  ],
+  ["Manager", "Sees everything in scope and starts on Performance; changes nothing."],
+  [
     "Reliability analyst",
     "Acknowledges and shelves alerts, runs forecasts, excludes sensors, opens and works on cases.",
   ],
@@ -551,7 +556,7 @@ export function UsersPage({ tab }: { tab: Tab }) {
     <>
       <PageHeader
         title="Users and roles"
-        sub="Five roles; access can be limited to part of the plant. Five failed sign-ins lock an account for 15 minutes."
+        sub="Seven roles; access can be limited to part of the plant. Five failed sign-ins lock an account for 15 minutes."
         actions={
           <>
             <HowTo title="Users and roles">

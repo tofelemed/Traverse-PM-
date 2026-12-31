@@ -141,7 +141,9 @@ export function EquipmentRegisterPage() {
                   </td>
                   <td>{r.type?.name ?? <span className="sec">Not set</span>}</td>
                   <td>{r.node.criticality ? <Badge>{r.node.criticality}</Badge> : "n/a"}</td>
-                  <td className="sec">{where.get(r.node.id)}</td>
+                  <td className="sec" style={{ whiteSpace: "normal" }}>
+                    {where.get(r.node.id)}
+                  </td>
                   <td className="num">
                     <Link
                       to={`/setup/tags?asset=${r.node.id}`}

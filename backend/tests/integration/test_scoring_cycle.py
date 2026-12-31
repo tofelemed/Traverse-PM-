@@ -6,6 +6,7 @@ import json
 import math
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -108,9 +109,7 @@ def _write(
         write_samples(s, rows)
 
 
-@pytest.fixture
-def deployed(clean_models: Database, tmp_path: Path) -> Database:
-    db = clean_models
+def _register(db: Database) -> None:
     with db.session() as s:
         clear_scores(s)
         clear_samples(s)
@@ -121,14 +120,22 @@ def deployed(clean_models: Database, tmp_path: Path) -> Database:
         )
         for name in TAGS:
             upsert_tag(s, ACTOR, TagSpec("gw-1", name, "EQ-1", "count", 0.0, 400.0, 60))
+
+
+@pytest.fixture
+def deployed(clean_models: Database, tmp_path: Path) -> Database:
+    db = clean_models
+    _register(db)
     _write(db, T0, 4 * 1440 + 60)
     _deploy(db, tmp_path, "main")
     return db
 
 
-def _deploy(db: Database, artefacts: Path, name: str) -> None:
+def _deploy(
+    db: Database, artefacts: Path, name: str, definition: ModelDefinition | None = None
+) -> None:
     with db.session() as s:
-        model = save_draft(s, ACTOR, _definition(name))
+        model = save_draft(s, ACTOR, definition or _definition(name))
         t1 = model.latest.sensors[0].tag_id
         set_alert_rules(
             s,
@@ -217,6 +224,28 @@ def test_statuses_follow_the_data(deployed: Database) -> None:
     assert "Required sensor not usable: EQ1.T1" in (result.reason or "")
     last = stored_scores(deployed)[-1]
     assert (last.band, last.health, last.di) == ("Unknown", None, None)  # Unknown, not a number
+
+
+def test_a_steady_controller_mode_keeps_its_model_running(
+    clean_models: Database, tmp_path: Path
+) -> None:
+    """A controller stays in automatic for weeks. The tag that only the operating-mode filter
+    reads is then constant, which the flatline rule must not take for a stuck sensor."""
+    db = clean_models
+    _register(db)
+    _write(db, T0, 4 * 1440 + 60, **{"EQ1.MOTOR": lambda _: 1.0})
+    sensors = tuple(SensorChoice(name) for name in TAGS[:3])
+    definition = replace(_definition(), sensors=sensors, mode_filters=("EQ1.MOTOR < 1.5",))
+    _deploy(db, tmp_path, "main", definition)
+
+    results = Scheduler(db, clock=Clock(LIVE + timedelta(minutes=10, seconds=25))).tick()
+    assert [r.status for r in results] == [RuntimeStatus.RUNNING]
+    with db.session() as s:
+        mode = s.execute(
+            text("SELECT status, rule FROM sensor_status WHERE tag_id = :t"),
+            {"t": _ids(db)["EQ1.MOTOR"]},
+        ).one()
+    assert tuple(mode) == ("Good", "none")
 
 
 def test_paused_retired_and_broken_models(deployed: Database, tmp_path: Path) -> None:
@@ -409,6 +438,7 @@ def test_a_model_waits_for_the_longest_grace_of_its_sources(deployed: Database) 
     clock = Clock(LIVE + timedelta(minutes=10, seconds=25))
     assert [r.ts for r in Scheduler(deployed, clock=clock).tick()] == [LIVE + timedelta(minutes=10)]
     with deployed.session() as s:
+        s.execute(text("TRUNCATE ingest_source"))
         s.execute(
             text(
                 "INSERT INTO ingest_source (source, last_received_at, accepted_total, "

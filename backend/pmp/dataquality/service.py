@@ -279,7 +279,7 @@ def effective_params(session: Session, tag_id: int) -> RuleParams:
 class Reference:
     """Training statistics for one sensor, supplied by scoring once a model is deployed."""
 
-    range: float  # P99 - P1 of cleansed training data
+    range: float | None  # P99 - P1 of cleansed training data; None: the instrument range
     std: float | None = None
 
 

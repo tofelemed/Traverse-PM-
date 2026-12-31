@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # A second engineer approves a model version before it is deployed (pmp.alerting.approval).
     # False for a plant with a single model engineer.
     model_approval: bool = True
+    # Shown beside the product name, so that nobody takes a test installation for the plant's
+    # own, such as Development or Pre-production. Empty: production, nothing is shown.
+    environment: str = Field(default="", max_length=24)
     retention_months: int = Field(default=24, ge=1)
     # Live data (PHI-001 §5.1): PMP subscribes to the plant's MQTT broker. mqtts://host:8883
     # for TLS; no URL means the subscriber is not configured (REST ingest still works).

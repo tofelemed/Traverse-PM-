@@ -218,8 +218,8 @@ export function EquipmentPage() {
                 return (
                   <tr key={n.id}>
                     <td className="w">
-                      <IdChip to={`/assets/${n.id}`}>{n.code}</IdChip>{" "}
-                      <span className="sec s13">{n.name}</span>
+                      <IdChip to={`/assets/${n.id}`}>{n.code}</IdChip>
+                      <div className="sec s13">{n.name}</div>
                     </td>
                     <td className="sec wn">{where.get(n.id)}</td>
                     <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>

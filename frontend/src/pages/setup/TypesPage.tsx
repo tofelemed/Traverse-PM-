@@ -12,6 +12,7 @@ import { canEditRegistry } from "../registry/registryModel";
 import { ExportPackButton, ImportPackDialog } from "./Packs";
 import { TemplateEditor } from "./TemplateEditor";
 import { roleKind, useEquipmentSetup } from "./setupModel";
+import { algorithmName } from "../models/algorithmName";
 
 /**
  * The equipment library (data governance G14): the types PMP ships with and the sensor roles
@@ -93,8 +94,7 @@ export function TypesPage() {
                     color: "var(--traverse-text-primary)",
                   }}
                 >
-                  {t.name}
-                  {t.iso_class && <Badge>{t.iso_class}</Badge>}
+                  {t.name} {t.iso_class && <Badge>{t.iso_class}</Badge>}
                   {t.retired && <Badge tone="neutral">Retired</Badge>}
                   <br />
                   <span className="meta">
@@ -217,7 +217,9 @@ export function TypesPage() {
                               <b>{t.name}</b>
                               {t.description && <div className="meta">{t.description}</div>}
                             </td>
-                            <td className="mono">{def.algorithm ?? "default"}</td>
+                            <td className="mono">
+                              {def.algorithm ? algorithmName(def.algorithm) : "Default"}
+                            </td>
                             <td>
                               {used === type.roles.length
                                 ? `All ${used} roles`

@@ -203,8 +203,8 @@ export function CasePage() {
         <div className="notice ok">
           Closed {c.closed_at ? formatDateTime(new Date(c.closed_at)) : ""} as{" "}
           {c.outcome ? OUTCOME_LABEL[c.outcome]?.toLowerCase() : "—"}
-          {c.lessons ? `. Lessons: ${c.lessons}` : ""}
-          {c.value_estimate ? `. Value ${c.value_estimate.toLocaleString()}` : ""}
+          {c.value_estimate ? `, value ${c.value_estimate.toLocaleString()}` : ""}.
+          {c.lessons && <> Lessons: {c.lessons}</>}
         </div>
       )}
       {/* What was seen and what has to be done; the record of it below. */}
@@ -619,16 +619,15 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
         <p className="form-warning" role="status">
           ⚠ {Math.round((m.outside_envelope ?? 0) * 100)} % of this alert&apos;s cycles were outside
           the operating range the model was trained on. The alert may come from an operating state
-          the model never learnt rather than a fault (PHI-001 §15): check the operating conditions
-          before acting.
+          the model never learnt rather than a fault: check the operating conditions before acting.
         </p>
       )}
       {pts.length ? (
         <Chart
           from={pts[0]![0]}
           to={pts.at(-1)![0]}
-          width={400}
-          height={160}
+          width={560}
+          height={200}
           yMin={0}
           label="Deviation trend at case creation"
           yTitle="Deviation, %"

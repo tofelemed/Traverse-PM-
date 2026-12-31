@@ -43,7 +43,12 @@ export function RescorePanel({ model, version }: { model: ModelDetail; version: 
 
   if (!open) {
     return (
-      <button type="button" className="btn btn-s" onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        className="btn btn-s"
+        style={{ alignSelf: "flex-start" }}
+        onClick={() => setOpen(true)}
+      >
         Re-score…
       </button>
     );

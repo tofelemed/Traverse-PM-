@@ -1458,7 +1458,9 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
               false alerts than estimated.
             </p>
           )}
-          <span className="cap">Deviation Index rule</span>
+          <div className="cap" style={{ marginTop: 16 }}>
+            Deviation Index rule
+          </div>
           <div className="fg f4" style={{ margin: "6px 0 16px" }}>
             <div className="fld">
               <span aria-hidden="true">Warning (%)</span>

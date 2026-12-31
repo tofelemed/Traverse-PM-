@@ -38,6 +38,7 @@ describe("which alert a forecast sets the urgency of (PHI-001 §12)", () => {
 
   it("states a crossing under an hour away plainly", () => {
     expect(intervalText(0, 0.4)).toBe("under 1 h");
+    expect(intervalText(0, 0)).toBe("limit passed"); // the value is beyond it now
     expect(intervalText(5.2, 5.4)).toBe("about 5 h");
     expect(intervalText(6, 30)).toBe("6–30 h");
   });
