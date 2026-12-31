@@ -286,7 +286,7 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Role | Can |
 | ---- | --- |
 | Viewer | See everything in their part of the plant |
-| Operator | See everything in their part of the plant; add observations to alerts and comments to cases. Acknowledging and shelving stay with the reliability analyst |
+| Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, and request model reviews |
 | Manager | See everything in their part of the plant |
 | Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, request model reviews, create and work on cases |
 | Maintenance planner | See everything; work on cases assigned to them |

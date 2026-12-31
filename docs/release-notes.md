@@ -31,8 +31,8 @@
 - **Tablets**: Monitor and Work fit a tablet upright and across. Upright, the menu opens from a
   button at the top left; buttons and fields are larger on touch screens.
 - **Open alerts are forecast by themselves**, when raised and every 6 hours, by the worker.
-- **Roles Operator and Manager** (migration 0038). An operator adds observations to alerts and
-  comments to cases, but does not acknowledge or shelve. A manager reads, and starts on
+- **Roles Operator and Manager** (migration 0038). An operator acknowledges and shelves alerts,
+  and adds observations to alerts and comments to cases. A manager reads, and starts on
   Performance. Each role now starts on the page of its own work.
 - **Time series in Apache IoTDB in the production stack.** IoTDB 1.3.2 runs beside a
   plain PostgreSQL 16; TimescaleDB is no longer used, and `PMP_IOTDB_URL` is a required setting.

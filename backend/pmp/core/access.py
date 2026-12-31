@@ -30,7 +30,7 @@ security_log = logging.getLogger("pmp.security")
 
 class Role(StrEnum):
     VIEWER = "viewer"
-    OPERATOR = "operator"  # control room: watches a unit, adds observations
+    OPERATOR = "operator"  # control room: watches a unit, handles its alerts, adds observations
     MANAGER = "manager"  # reads; starts on the performance of the programme
     ANALYST = "analyst"
     MAINTENANCE = "maintenance"
@@ -90,7 +90,7 @@ Y, A = Grant.YES, Grant.ASSIGNED
 MATRIX: Mapping[Permission, Mapping[Role, Grant]] = {
     Permission.VIEW: dict.fromkeys(_ALL, Y),
     Permission.OBSERVE: {_OP: Y, _AN: Y, _MA: A, _ME: Y, _AD: Y},
-    Permission.ALERT_ACTIONS: {_AN: Y, _ME: Y, _AD: Y},
+    Permission.ALERT_ACTIONS: {_OP: Y, _AN: Y, _ME: Y, _AD: Y},
     Permission.RUN_FORECASTS: {_AN: Y, _ME: Y, _AD: Y},
     Permission.MANAGE_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},
     Permission.WORK_ON_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},

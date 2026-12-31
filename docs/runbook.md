@@ -57,7 +57,7 @@ Clock skew on a source (Live data): the gateway's clock differs from PMP's by ov
 | Plant time zone | Administration → Plant settings. Times are stored in UTC; the zone sets how every screen shows them and when quiet hours and the daily digest fall. Until it is chosen, `PMP_PLANT_TIMEZONE` applies. |
 | Who changed what | Administration → Audit log (filter, export CSV), or `pmp audit --from -7d`. Sign-ins of known users (and failed or refused ones) and refused deployments are there too; attempts with an unknown user name are only in the security log. |
 
-Roles (ARC §9.2): Viewer and Manager read; Operator reads and adds observations; Reliability Analyst handles alerts, forecasts and cases;
+Roles (ARC §9.2): Viewer and Manager read; Operator reads, acknowledges and shelves alerts, and adds observations; Reliability Analyst handles alerts, forecasts and cases;
 Maintenance works on cases assigned to them; Model Engineer builds models and data-quality
 rules; Administrator does all of these and also manages users, keys, retention and
 settings. A refusal says why: the role does not include the action, it covers another part
