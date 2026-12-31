@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from pmp.cases import (
@@ -86,7 +88,7 @@ def test_diagnostic_accuracy_compares_with_the_cause_the_pages_named() -> None:
     """PHI-001 §13.2. The list of a snapshot is in the order of the pages."""
     from pmp.cases.service import _ranked_first
 
-    snapshot = {
+    snapshot: dict[str, Any] = {
         "models": [
             {"diagnosis": [{"mode_id": 1, "score": 40.0}, {"mode_id": 2, "score": None}]},
             {

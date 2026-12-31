@@ -95,7 +95,9 @@ def _cause(readings: dict[str, Reading], *modes: ModeSpec) -> tuple[str, bool, b
     found = likely_cause(
         rank([match_mode(m, readings) for m in modes]), largest_deviation(readings)
     )
-    return found and (found.match.spec.code, found.confirmed, found.explains_largest)
+    if found is None:
+        return None
+    return found.match.spec.code, found.confirmed, found.explains_largest
 
 
 def test_a_cause_is_named_only_with_a_clear_symptom() -> None:
