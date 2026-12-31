@@ -121,9 +121,8 @@ export function IngestionPage() {
         actions={
           <>
             <HowTo title="Live data">
-              A source is stale when nothing arrives for longer than a few scan intervals. Clock
-              skew is the gap between when a sample arrives and the time it carries; above 60 s it
-              is flagged. Tags that arrive but are not registered wait in Unregistered tags.
+              A source is stale when nothing arrives for several scan intervals. A clock skew above
+              60 s is flagged.
             </HowTo>
             {admin && (
               <button

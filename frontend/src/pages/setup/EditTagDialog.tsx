@@ -142,8 +142,8 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
           </select>
           {tag.has_history && (
             <span id="et-u-fixed" className="meta">
-              History is stored in {tag.unit || "this unit"}, so the unit is fixed. For a signal in
-              another unit, register a new tag and map it to the role.
+              History is stored in {tag.unit || "this unit"}, so the unit is fixed. For another
+              unit, register a new tag.
             </span>
           )}
         </div>
@@ -161,16 +161,13 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
         {field("et-alo", `Alarm low (${unit || "unit"})`, alarmLo, setAlarmLo, "None")}
         {field("et-ahi", `Alarm high (${unit || "unit"})`, alarmHi, setAlarmHi, "None")}
       </div>
-      <p className="meta">
-        The DCS alarm limits: forecasts on this sensor default to alarm high for a rising value and
-        alarm low for a falling one. Leave blank where the DCS has none.
-      </p>
+      <p className="meta">Forecasts use the DCS alarm limits. Leave blank where there are none.</p>
       {unitChanges && (
         <label className="chk">
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
           <span>
-            Change the unit from {tag.unit} to {unit.trim() || "none"}. Models in service that use
-            this tag are asked to retrain; alarm limits not given anew are cleared.
+            Change the unit from {tag.unit} to {unit.trim() || "none"}. Models that use this tag
+            need a retrain; alarm limits not given again are cleared.
           </span>
         </label>
       )}

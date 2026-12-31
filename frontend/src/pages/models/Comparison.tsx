@@ -40,10 +40,7 @@ export function ComparisonPanel({ modelId, algorithm }: { modelId: number; algor
   if (!c) {
     return (
       <Panel title="Algorithm comparison">
-        <Empty>
-          No comparison covers this model yet. An administrator runs one on the server with the
-          command “pmp compare” and a list of past faults.
-        </Empty>
+        <Empty>No comparison yet. An administrator runs one with “pmp compare”.</Empty>
       </Panel>
     );
   }
@@ -55,10 +52,9 @@ export function ComparisonPanel({ modelId, algorithm }: { modelId: number; algor
         actions={
           <>
             <HowTo title="Algorithm comparison">
-              As deployed: at the proposed limits, with the alert rule on every sensor. At equal
-              false alerts: with every algorithm’s limits scaled to at most{" "}
-              {c.target_false_per_model_week} false alerts per model a week. That scale is chosen on
-              the same period, so it ranks the algorithms and does not predict their performance.
+              As deployed: at the proposed limits. At equal false alerts: with limits scaled to at
+              most {c.target_false_per_model_week} false alerts per model a week, which ranks the
+              algorithms but does not predict their performance.
             </HowTo>
             {data.length > 1 && (
               <FilterSelect
@@ -85,7 +81,7 @@ export function ComparisonPanel({ modelId, algorithm }: { modelId: number; algor
       </Panel>
       <Panel title="Warning before each fault on this equipment" id="comparison-faults">
         {c.faults.length === 0 ? (
-          <p className="sec">The period holds no known fault on this equipment.</p>
+          <p className="sec">No known fault in this period.</p>
         ) : (
           <div className="tw">
             <table className="tb">

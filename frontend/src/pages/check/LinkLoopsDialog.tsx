@@ -100,8 +100,7 @@ export function LinkLoopsDialog({
         <Loading what="loops" />
       ) : loops.length + instruments.length === 0 ? (
         <Empty>
-          No loop result or instrument message has arrived yet. An administrator connects the
-          applications (PMP_KAFKA_SERVERS).
+          Nothing has arrived yet. An administrator connects the applications (PMP_KAFKA_SERVERS).
         </Empty>
       ) : (
         <>

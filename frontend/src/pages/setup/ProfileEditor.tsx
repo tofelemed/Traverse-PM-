@@ -155,10 +155,7 @@ export function ProfileEditor({
 
       <fieldset className="te-set">
         <legend>Tag names in the file</legend>
-        <p className="sec s13">
-          Where the file names a tag differently from the registry. Names that already match need no
-          alias.
-        </p>
+        <p className="sec s13">Where the file names a tag differently from the register.</p>
         {form.aliases.length > 0 && (
           <div className="tw">
             <table className="tb">
@@ -223,10 +220,7 @@ export function ProfileEditor({
 
       <fieldset className="te-set">
         <legend>Units in the file</legend>
-        <p className="sec s13">
-          Where the file records a tag in other units than the registry, values are converted on the
-          way in.
-        </p>
+        <p className="sec s13">Where the file uses other units than the register.</p>
         {form.units.length > 0 && (
           <div className="tw">
             <table className="tb">

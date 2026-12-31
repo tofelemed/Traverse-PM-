@@ -971,15 +971,19 @@ textarea.in {
   display: inline-flex;
   align-items: center;
   height: var(--ui-control);
-  flex: 0 1 148px;
+  flex: 0 1 auto;
+  width: 148px;
   min-width: 118px;
   border: 1px solid var(--traverse-border-subtle);
   border-radius: 6px;
   background: var(--traverse-surface-panel);
   font-size: 13px;
 }
+.fctl.fmid {
+  width: 205px;
+}
 .fctl.fwide {
-  flex-basis: 280px;
+  width: 280px;
 }
 .fctl:hover {
   border-color: var(--traverse-border-strong);

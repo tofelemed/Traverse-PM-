@@ -52,12 +52,14 @@ export function FilterSelect({
   onChange: (value: string) => void;
   /** Text of the choice that filters nothing; null when the list has no such choice. */
   all?: string | null;
-  /** For lists of long names, such as equipment. */
-  wide?: boolean;
+  /** For lists of long names, such as equipment; "mid" for a few words. */
+  wide?: boolean | "mid";
 }) {
   const id = useId();
   return (
-    <div className={`fctl${wide ? " fwide" : ""}${value && all !== null ? " set" : ""}`}>
+    <div
+      className={`fctl${wide ? (wide === "mid" ? " fmid" : " fwide") : ""}${value && all !== null ? " set" : ""}`}
+    >
       <span>
         <label htmlFor={id}>{label}</label>
       </span>

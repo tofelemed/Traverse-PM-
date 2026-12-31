@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { nameBeside } from "../../app/format";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
 import {
   Empty,
@@ -58,9 +59,8 @@ export function EquipmentRegisterPage() {
         actions={
           <>
             <HowTo title="Readiness">
-              Ready and scoring: a deployed model is scoring every minute. Missing required roles: a
-              role the model template needs has no tag. Model waiting for review: a trained version
-              has not been deployed. Cannot score: the deployed model is not running.
+              Missing required roles: a role that the template needs has no tag. Model waiting for
+              review: trained, not deployed. Cannot score: deployed, not running.
             </HowTo>
             {may("registry") && (
               <>
@@ -141,7 +141,7 @@ export function EquipmentRegisterPage() {
                 <tr key={r.node.id}>
                   <td>
                     <RecordLink to={`/assets/${r.node.id}`}>{r.node.code}</RecordLink>{" "}
-                    <span className="sec">{r.node.name}</span>
+                    <span className="sec">{nameBeside(r.node.code, r.node.name)}</span>
                   </td>
                   <td>{r.type?.name ?? <span className="sec">Not set</span>}</td>
                   <td>{r.node.criticality ?? "—"}</td>

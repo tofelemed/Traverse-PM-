@@ -28,7 +28,7 @@ test.describe("SCR-02 alert list", () => {
     const dialog = page.getByRole("dialog", { name: "Shelve 2 alerts" });
     await dialog.getByRole("button", { name: "Shelve" }).click();
     await expect(dialog.getByText("Enter a reason to shelve.")).toBeVisible();
-    await dialog.getByLabel("For").selectOption("240");
+    await dialog.getByLabel("For", { exact: true }).selectOption("240");
     await dialog.getByLabel(/Reason/).fill("pump swap on unit 0");
     await dialog.getByRole("button", { name: "Shelve" }).click();
     await expect(dialog).toBeHidden();

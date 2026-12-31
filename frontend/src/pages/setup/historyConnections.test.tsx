@@ -36,7 +36,9 @@ describe("history connections", () => {
   it("says what to do when the site has no such system", async () => {
     fakeApi({ ...sessionRoutes(true), [`GET ${base}`]: () => ({ status: 200, body: [] }) });
     renderApp("/setup/history?tab=connections");
-    expect(await screen.findByText(/no history connection\. Upload files/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Upload files, or ask the system administrator/),
+    ).toBeInTheDocument();
   });
 
   it("tests a connection, and checks a period before it is imported", async () => {

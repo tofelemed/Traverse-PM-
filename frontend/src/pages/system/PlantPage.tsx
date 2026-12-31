@@ -50,8 +50,7 @@ function ZoneForm({ current, canEdit }: { current: string; canEdit: boolean }) {
         </select>
       </div>
       <p className="meta" style={{ margin: "8px 0 0" }}>
-        Now {formatDateTime(now, zone)}. Times are stored in UTC, so a change alters only how they
-        are shown.
+        Now {formatDateTime(now, zone)}. Only the display changes; times are stored in UTC.
       </p>
       {canEdit ? (
         <button
@@ -81,8 +80,7 @@ export function PlantPage() {
         title="Plant settings"
         actions={
           <HowTo title="Plant settings">
-            The administrator chooses the plant time zone. Each person sees the same times, whatever
-            the time zone of their own computer.
+            Everyone sees times in the plant time zone, whatever the time zone of their computer.
           </HowTo>
         }
       />

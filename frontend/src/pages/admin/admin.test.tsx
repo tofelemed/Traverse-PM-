@@ -391,7 +391,7 @@ describe("ingestion health (FR-ING-07)", () => {
 
     const sources = await screen.findByRole("table", { name: "Gateway sources" });
     const gw1 = within(sources).getByRole("row", { name: /gw-1/ });
-    expect(within(gw1).getByText("Stale: nothing for over 120 s")).toBeInTheDocument();
+    expect(within(gw1).getByText("Stale")).toBeInTheDocument();
     expect(within(gw1).getByText("3 min ago")).toBeInTheDocument();
     const gw2 = within(sources).getByRole("row", { name: /gw-2/ });
     expect(within(gw2).getByText("Receiving, clock skew")).toBeInTheDocument();

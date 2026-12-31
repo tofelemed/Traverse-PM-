@@ -45,11 +45,9 @@ export function HistoryConnections() {
         title="History connections"
         actions={
           <HowTo title="History connections">
-            The system administrator sets the connections up in a file on the server, because each
-            one signs in to a plant system; the interface document (section 4.1) describes it. AVEVA
-            PI, Apache IoTDB and SQL databases are supported, and others through a plug-in. A site
-            without such a system uploads files on the first tab, or builds up its history from the
-            live data.
+            The system administrator sets connections up in a file on the server. AVEVA PI, Apache
+            IoTDB and SQL databases are supported, others through a plug-in. Without such a system,
+            upload files instead.
           </HowTo>
         }
       />
@@ -60,8 +58,7 @@ export function HistoryConnections() {
       ) : list.length === 0 ? (
         <Panel title="No connection is set up">
           <Empty>
-            This site has no history connection. Upload files on the first tab, or ask the system
-            administrator to set up a connection (PMP_HISTORY_FILE).
+            Upload files, or ask the system administrator to set one up (PMP_HISTORY_FILE).
           </Empty>
         </Panel>
       ) : (
@@ -365,7 +362,7 @@ function ImportDialog({
             ))}
           </select>
           <span className="meta">
-            Choose none to read every registered tag. Hold Ctrl or Cmd to choose several.
+            None chosen: every registered tag. Hold Ctrl or Cmd to choose several.
           </span>
         </div>
       </fieldset>
@@ -378,8 +375,7 @@ function ImportDialog({
           <p className="sec s13">
             {start.data?.preview === false ? "Importing" : "Checking"}
             {job.data?.progress != null ? `, ${Math.round(job.data.progress)} %` : ""}…{" "}
-            {start.data?.preview === false &&
-              "The import continues when you close this; see Past uploads on the first tab."}
+            {start.data?.preview === false && "The import continues when you close this."}
           </p>
         )}
         {job.data?.error && <Problems messages={[job.data.error]} />}

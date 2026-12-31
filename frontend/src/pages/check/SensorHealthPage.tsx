@@ -100,10 +100,8 @@ export function SensorHealthPage() {
         title="Sensor health"
         actions={
           <HowTo title="How to read this view">
-            Categories follow NAMUR NE 107. Failure, Out of specification, Function check and frozen
-            values are left out of scoring. A spike removes only that sample. Exclusions need a
-            reason and an end time; so does keeping a genuinely constant (flatlined) sensor in
-            scoring, the only status that can be overridden.
+            Categories follow NAMUR NE 107. Every category but Good and Maintenance required leaves
+            the sensor out of scoring. An exclusion needs a reason and an end time.
           </HowTo>
         }
       />

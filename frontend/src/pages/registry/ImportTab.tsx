@@ -58,10 +58,9 @@ export function ImportTab({ editable }: { editable: boolean }) {
       </h2>
       <p className="sec s13">
         CSV files named after their sheet (<code>sources.csv</code>, <code>assets.csv</code>,{" "}
-        <code>tags.csv</code>), or one Excel workbook with those sheets. Each asset names an
-        equipment type, and each tag a role, from the equipment library. Existing rows are updated
-        by code; nothing is deleted. On an existing row, a blank optional cell, or an optional
-        column left out, keeps what is stored; <code>-</code> clears it.
+        <code>tags.csv</code>), or one Excel workbook with those sheets. Rows are updated by code
+        and nothing is deleted. A blank optional cell keeps what is stored; <code>-</code> clears
+        it.
       </p>
       <div className="builder-row">
         <label className="fld" htmlFor={inputId}>
@@ -116,7 +115,7 @@ function ReportView({ report }: { report: ImportReport }) {
             ? `Rejected: ${report.problems.length} problem${report.problems.length === 1 ? "" : "s"}. Nothing was changed.`
             : report.committed
               ? "Imported."
-              : "Valid. Nothing has been changed yet: Import applies it."}
+              : "Valid. Nothing has been changed yet."}
         </strong>
       </p>
       {report.problems.length > 0 ? (

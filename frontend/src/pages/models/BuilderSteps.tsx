@@ -16,7 +16,7 @@ import {
   startTraining,
 } from "../../api/models";
 import type { ModelDetail } from "../../api/types";
-import { formatDateTime, formatDay } from "../../app/format";
+import { formatDateTime, formatDay, nameBeside } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import { ChartGroup } from "../../components/ChartGroup";
@@ -197,7 +197,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                   .filter((a) => a.level === "equipment" || a.level === "component")
                   .map((a) => (
                     <option key={a.id} value={a.code}>
-                      {a.code} {a.name}
+                      {a.code} {nameBeside(a.code, a.name)}
                     </option>
                   ))}
               </select>
@@ -711,7 +711,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
   const flagged = data?.sensors.filter((s) => s.flagged) ?? [];
   const problems = [
     ...stepProblems(3, draft),
-    ...(dirty ? ["Apply the operating-mode filters to see their effect first"] : []),
+    ...(dirty ? ["Apply the operating-mode filters first"] : []),
     ...(data?.blocked ? [data.blocked] : []),
     ...(preview.isError ? problemsOf(preview.error) : []),
     ...(draft.healthyConfirmed
@@ -729,8 +729,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
           Operating mode
           <HowTo title="Operating mode" label="About the operating mode">
             Only cycles that satisfy every filter are used, for example K101.II1001.PV &gt; 120
-            (motor running). Cycles within the settling time after a start are neither trained on
-            nor scored, so bearings and oil can reach their running temperature.
+            (motor running). The settling time after a start is left out.
           </HowTo>
         </legend>
         {draft.modeFilters.map((f, i) => (
@@ -803,9 +802,8 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
         <legend>
           Duty sensors
           <HowTo title="Duty sensors" label="About duty sensors">
-            Choose what the process sets, such as flow or speed. A cycle is not scored while one of
-            them is outside the range seen in training. Do not choose a sensor that a fault would
-            move, such as a bearing temperature.
+            Choose what the process sets, such as flow or speed. A cycle outside the range seen in
+            training is not scored. Do not choose a sensor that a fault would move.
           </HowTo>
         </legend>
         <div className="builder-row">
@@ -842,9 +840,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
               options={data.sensors.map((s) => s.source_name)}
               onChange={setSensor}
             />
-            <span className="meta">
-              Shaded periods are excluded. Drag across the trend to exclude another.
-            </span>
+            <span className="meta">Drag across the trend to exclude a period.</span>
           </FilterBar>
           {trend && (
             <TrendChart
@@ -875,10 +871,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
             <tbody>
               <tr>
                 <th scope="row">Data quality and coverage</th>
-                <td>
-                  Bad, stale and flatline samples; at least 70 % of sensors and every required
-                  sensor usable
-                </td>
+                <td>Bad, stale or flatline; under 70 % of sensors usable</td>
                 <td className="num">{share(data.quality_removed, data.cycles)} removed</td>
               </tr>
               <tr>
@@ -888,12 +881,12 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
               </tr>
               <tr>
                 <th scope="row">Outliers</th>
-                <td>Any sensor more than 4 robust standard deviations from its median</td>
+                <td>Over 4 robust standard deviations from the median</td>
                 <td className="num">{share(data.outlier_removed, data.cycles)} removed</td>
               </tr>
               <tr>
                 <th scope="row">Multivariate outliers</th>
-                <td>Further from every operating cluster than 99.9 % of the data</td>
+                <td>Beyond 99.9 % of every operating cluster</td>
                 <td className="num">{share(data.multivariate_removed, data.cycles)} removed</td>
               </tr>
               <tr>
@@ -989,8 +982,8 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                     <div className="form-warning">
                       Cluster{clusters.small.length === 1 ? "" : "s"} {clusters.small.join(", ")}{" "}
                       hold
-                      {clusters.small.length === 1 ? "s" : ""} under 5 % of the data: that operating
-                      state may be learnt poorly. Extend the training period to include more of it.
+                      {clusters.small.length === 1 ? "s" : ""} under 5 % of the data and may be
+                      learnt poorly. Extend the training period.
                     </div>
                   )}
                 </td>
@@ -1016,8 +1009,8 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
           onChange={(e) => setDraft({ ...draft, healthyConfirmed: e.target.checked })}
         />
         <span>
-          The equipment was healthy in the training periods. Anything in training is learnt as
-          normal, so a fault present then would never be detected.
+          The equipment was healthy in the training periods. A fault present then would never be
+          detected.
         </span>
       </label>
       <StepFooter
@@ -1089,10 +1082,7 @@ export function StepTrain({ draft, setDraft, model, go, saved }: StepProps) {
             </span>
             <progress max={100} value={percent ?? undefined} />
           </label>
-          <p className="sec s13">
-            Training runs in the background. You can leave this page; this step shows the result
-            when you come back.
-          </p>
+          <p className="sec s13">Training runs in the background. You can leave this page.</p>
         </div>
       )}
       {latest.status === "Failed" && (
@@ -1390,8 +1380,7 @@ function DiHistogram({
         </div>
       )}
       <p className="s13" style={{ marginTop: 8 }}>
-        {total.toLocaleString()} validation cycles. Cycles to the right of a line would count toward
-        that alert.
+        {total.toLocaleString()} validation cycles
       </p>
     </section>
   );
@@ -1435,16 +1424,14 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
             <span className="pt">Deviation Index</span>
             <HowTo title="Proposed limits" label="About the proposed limits">
               {report
-                ? `The limits start at those proposed from the validation period: warning ${report.proposed.di_warning} % (1.2 × P99), alert ${report.proposed.di_alert} % (1.5 × P99.9, at least 10 %), sensor |z| 3 and 5.`
-                : "The limits start at the defaults: Deviation Index warning 15 % and alert 25 %, sensor |z| 3 and 5."}
-              {live &&
-                ` Version ${live.version} keeps its current limits until this version is deployed.`}
+                ? `Proposed from the validation period: warning ${report.proposed.di_warning} % (1.2 × P99), alert ${report.proposed.di_alert} % (1.5 × P99.9, at least 10 %), sensor |z| 3 and 5.`
+                : "Defaults: warning 15 %, alert 25 %, sensor |z| 3 and 5."}
+              {live && ` Version ${live.version} keeps its limits until this one is deployed.`}
             </HowTo>
           </div>
           {report && di.warning < report.proposed.di_warning && (
             <p className="form-warning" role="status">
-              The DI warning is below the proposed {report.proposed.di_warning} %: expect more false
-              alerts than estimated.
+              Below the proposed {report.proposed.di_warning} %: expect more false alerts.
             </p>
           )}
           <div className="fg f4" style={{ marginBottom: 12 }}>
@@ -1654,12 +1641,12 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
       {latest.status === "Validated" && model.approval_required && (
         <p className="s13" role="status">
           {approval === null
-            ? "A second model engineer approves the version and these limits before it is deployed."
+            ? "A second model engineer must approve before deployment."
             : !asked
-              ? `The limits differ from those ${approval.approved_at ? "approved" : "submitted for approval"}. A new request replaces the earlier one.`
+              ? `The limits differ from those ${approval.approved_at ? "approved" : "submitted for approval"}. Send a new request.`
               : approval.approved_at
                 ? `Approved by ${approval.approved_by ?? "a second engineer"} on ${formatDateTime(new Date(approval.approved_at))}.`
-                : `Awaiting approval by a second model engineer since ${formatDateTime(new Date(approval.requested_at))}.`}{" "}
+                : `Awaiting approval since ${formatDateTime(new Date(approval.requested_at))}.`}{" "}
           {approval !== null && (
             <Link to={`/models/${model.id}/versions/${latest.version}`}>Open the request</Link>
           )}
@@ -1669,7 +1656,7 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
         open={requesting}
         onOpenChange={setRequesting}
         title={`Request approval of ${model.asset_code} / ${model.name} version ${latest.version}?`}
-        consequence="A second model engineer reviews the version with the limits above. Nothing changes in service until it is approved and deployed."
+        consequence="A second model engineer reviews the version and these limits."
         confirmLabel="Request approval"
         reasonLabel="Note for the approver"
         reasonOptional
@@ -1681,8 +1668,8 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
         title={`Deploy ${model.asset_code} / ${model.name} version ${latest.version}?`}
         consequence={
           live
-            ? `Version ${latest.version} scores from the next cycle with these limits; version ${live.version} is superseded and stops scoring; open alerts carry on.`
-            : `Version ${latest.version} scores from the next cycle with these limits, and its alerts appear on the alert list.`
+            ? `Version ${latest.version} replaces version ${live.version} from the next cycle. Open alerts carry on.`
+            : `Version ${latest.version} scores and raises alerts from the next cycle.`
         }
         confirmLabel="Deploy"
         onConfirm={deploy}

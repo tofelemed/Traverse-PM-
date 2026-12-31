@@ -59,9 +59,8 @@ function Form({ r }: { r: Retention }) {
         actions={
           <>
             <HowTo title="Retention">
-              The clean-up runs once a night and removes what is older than each period. Training
-              periods of deployed models are kept regardless, so a model can always be retrained.
-              The minimums protect records the plant must keep.
+              The nightly clean-up removes what is older. Training periods of deployed models are
+              always kept.
             </HowTo>
             <button
               className="btn btn-p"

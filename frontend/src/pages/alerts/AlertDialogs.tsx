@@ -87,10 +87,7 @@ export function AckDialog({
           onChange={(e) => setComment(e.target.value)}
         />
       </div>
-      <p className="sec s13">
-        Acknowledging records that you have seen the alert. It stays open until the condition
-        clears.
-      </p>
+      <p className="sec s13">The alert stays open until the condition clears.</p>
       <Problems messages={ack.isError ? errorMessages(ack.error) : []} />
     </Dialog>
   );
@@ -152,10 +149,7 @@ export function ShelveDialog({
         </>
       }
     >
-      <p className="sec s13">
-        Shelved alerts stop showing as active and stop notifying until the shelf ends; then they
-        return to whatever their condition is.
-      </p>
+      <p className="sec s13">Shelved alerts are silent until the shelf ends.</p>
       <div className="fld">
         <label htmlFor="sh-r">Reason (required)</label>
         <textarea
@@ -192,10 +186,7 @@ export function ShelveDialog({
       </div>
       <label className="chk">
         <input type="checkbox" checked={retrain} onChange={(e) => setRetrain(e.target.checked)} />
-        <span>
-          This is an operating condition the model was not trained on: ask the model engineers to
-          retrain
-        </span>
+        <span>The model was not trained on this condition: ask for a retrain</span>
       </label>
       <Problems messages={shelve.isError ? errorMessages(shelve.error) : []} />
     </Dialog>
@@ -346,9 +337,8 @@ export function CaseDialog({
         </label>
       )}
       <div className="notice">
-        A frozen snapshot of the trends, contributors, failure-mode match and forecast is attached.
-        Linked alerts: {alerts.map((a) => `A-${a.id}`).join(", ")}. Assigning moves the case to
-        Investigating.
+        The evidence is attached as it stands now. Alerts:{" "}
+        {alerts.map((a) => `A-${a.id}`).join(", ")}.
       </div>
       <Problems messages={create.isError ? errorMessages(create.error) : []} />
     </Dialog>

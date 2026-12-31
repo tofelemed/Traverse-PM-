@@ -37,10 +37,10 @@ const stamp = (iso: string) => formatDateTime(new Date(iso));
 
 type Editing = { mode: FailureMode | null } | null;
 
-/** "3, 2 before failure, lead 52 h", or "None yet". */
+/** "3, 2 before failure, lead 52 h", or "—". */
 function evidenceText(m: FailureMode): string {
   const n = m.confirmed_cases ?? 0;
-  if (!n) return "None yet";
+  if (!n) return "—";
   const parts = [`${n}`, `${m.acted_before_failure ?? 0} before failure`];
   if (m.median_lead_h != null) parts.push(`lead ${medianText(m.median_lead_h)}`);
   return parts.join(", ");
@@ -105,9 +105,8 @@ export function FailureModesPage() {
         actions={
           <>
             <HowTo title="Failure modes">
-              Each mode lists the roles that move when it develops and in which direction. Diagnosis
-              ranks the modes by how well the current deviations match. Changes create a new
-              version; earlier diagnoses keep the version they used.
+              Each mode lists the sensors that move and in which direction. Diagnosis ranks the
+              modes by how well the deviations match. A change makes a new version.
             </HowTo>
             <a className="btn btn-s" href={libraryFileUrl()} download>
               Export library
@@ -303,10 +302,7 @@ export function FailureModesPage() {
             </>
           }
         >
-          <p className="s13">
-            Diagnosis stops ranking this mode. Cases that confirmed it keep their record, and it can
-            be seen again with Show retired.
-          </p>
+          <p className="s13">Diagnosis stops ranking this mode. Closed cases keep it.</p>
           <Problems messages={retire.isError ? errorMessages(retire.error) : []} />
         </Dialog>
       )}

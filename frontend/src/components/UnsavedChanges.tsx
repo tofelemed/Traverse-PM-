@@ -32,7 +32,7 @@ export function UnsavedChanges({ dirty }: { dirty: boolean }) {
         leaving.current = false;
       }}
       title="Leave without saving?"
-      consequence="Your changes to this form have not been saved and will be lost."
+      consequence="Your changes will be lost."
       confirmLabel="Leave"
       danger
       onConfirm={() => {

@@ -2,6 +2,10 @@
 
 ## Unreleased: maintenance
 
+- **Less text.** Help texts, dialogs, empty states and table notes are about half as long, and what a
+  page says twice is said once. The equipment page names the model and when it last scored; why a
+  model is not scoring is shown only when it is not. Lists leave the equipment code out of the name
+  beside it. The terms on Performance are explained under **?**.
 - **One navigation on each page.** The breadcrumb trail is gone: a page opened from another one has
   one back arrow beside its title, and the line under the title says where the equipment or unit
   is. On the equipment page the tabs are the only way to the evidence and the forecast, the period

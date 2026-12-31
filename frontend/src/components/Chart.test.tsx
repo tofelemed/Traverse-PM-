@@ -144,13 +144,13 @@ describe("interactive chart", () => {
         Number(s.getAttribute("aria-valuemax")) - Number(s.getAttribute("aria-valuemin")),
       ).toBe(24 * H);
     // The window is now 12 h to 36 h: the alert at 30 h is in it, the case at 40 h is not.
-    const list = screen.getByText(/What happened in this period/).closest("details")!;
-    expect(within(list).getByText("(1 event)")).toBeInTheDocument();
+    const list = screen.getByText(/Events in this period/).closest("details")!;
+    expect(within(list).getByText("(1)")).toBeInTheDocument();
     expect(within(list).getByRole("link", { name: "A-1 Deviation Index" })).toHaveAttribute(
       "href",
       "/alerts?alert=1",
     );
     await user.click(screen.getByRole("button", { name: "Reset zoom" }));
-    expect(within(list).getByText("(2 events)")).toBeInTheDocument();
+    expect(within(list).getByText("(2)")).toBeInTheDocument();
   });
 });

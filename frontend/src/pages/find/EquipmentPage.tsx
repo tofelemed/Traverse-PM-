@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import { nameBeside } from "../../app/format";
 import { useModels, useSensorHealth } from "../../app/data";
 import { locations } from "../../app/places";
 import { useScope } from "../../app/scope";
@@ -98,8 +99,8 @@ export function EquipmentPage() {
         title="Equipment"
         actions={
           <HowTo title="How to read this view">
-            One row per equipment. Band and health come from its live model. Good sensors shows how
-            many sensors could be used in the last cycle. Select a row to open its analysis.
+            Band and health come from the live model. Good sensors are those usable in the last
+            cycle.
           </HowTo>
         }
       />
@@ -194,7 +195,7 @@ export function EquipmentPage() {
                   <tr key={n.id}>
                     <td>
                       <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
-                      <span className="sec">{n.name}</span>
+                      <span className="sec">{nameBeside(n.code, n.name)}</span>
                     </td>
                     <td className="sec wn">{where.get(n.id)}</td>
                     <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>

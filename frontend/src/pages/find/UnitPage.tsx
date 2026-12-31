@@ -7,7 +7,7 @@ import { fetchAllAlerts } from "../../api/alerts";
 import { fetchModel, fetchScores } from "../../api/models";
 import type { AssetNode } from "../../api/types";
 import { useCases, useSensorHealth } from "../../app/data";
-import { formatDateTime } from "../../app/format";
+import { formatDateTime, nameBeside } from "../../app/format";
 import { find, flatten, placeText, useScope } from "../../app/scope";
 import { trendPoints } from "../../components/chartData";
 import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
@@ -77,8 +77,8 @@ export function UnitPage() {
         sub={placeText(scope.tree, unit.id)}
         actions={
           <HowTo title="About the unit view">
-            The unit takes the lowest health of its equipment. Each trend is the Deviation Index
-            over 7 days with its alert limit; open a row for the full diagnosis.
+            The unit takes the lowest health of its equipment. The trends show the Deviation Index
+            over 7 days with its alert limit.
           </HowTo>
         }
       />
@@ -230,7 +230,7 @@ function UnitRow({ node, now }: { node: AssetNode; now: number }) {
   return (
     <Link className="ulr" to={`/assets/${node.id}`}>
       <span className="uln">
-        <b>{node.code}</b> <span className="sec">{node.name}</span>
+        <b>{node.code}</b> <span className="sec">{nameBeside(node.code, node.name)}</span>
       </span>
       <BandPill band={node.band} />
       <HealthBar health={node.health} band={node.band} />

@@ -2,7 +2,6 @@ import { type FormEvent, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiError } from "../api/client";
-import { formatTime } from "../app/format";
 import { safeNext } from "../app/navigation";
 import { useMe, useSignIn } from "../app/session";
 import { type Theme, applyTheme, storedTheme } from "../app/theme";
@@ -118,12 +117,6 @@ export function SignInPage() {
               style={{ fill: "none", stroke: "var(--traverse-chart-series-1)", strokeWidth: 3 }}
             />
           </svg>
-          <div className="cap2">
-            <p style={{ fontSize: 24, fontWeight: 600 }}>See equipment drift before the alarm.</p>
-            <p className="sec" style={{ marginTop: 4 }}>
-              Every machine compared with its own normal, every minute.
-            </p>
-          </div>
         </div>
         <div className="form">
           <form className="box" onSubmit={submit} noValidate aria-label="Sign in">
@@ -194,14 +187,12 @@ export function SignInPage() {
               {busy ? "Signing in…" : "Sign in"}
             </button>
             <p className="sec s13">Forgotten password? Contact your site administrator.</p>
-            <div className="statusbar">
-              <span>Traverse PM</span>
-              <span className={`pill ${navigator.onLine ? "p-info" : "p-warning"}`}>
+            {!navigator.onLine && (
+              <span className="pill p-warning">
                 <span className="d" />
-                {navigator.onLine ? "Browser online" : "Browser offline"}
+                Browser offline
               </span>
-              <span>{formatTime(new Date())}</span>
-            </div>
+            )}
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
               <button
                 className="btn btn-g btn-sm"

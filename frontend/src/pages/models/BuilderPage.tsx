@@ -154,7 +154,7 @@ function Builder({
           open={discarding}
           onOpenChange={setDiscarding}
           title="Discard this draft?"
-          consequence="The changes kept in this browser are lost. Versions already saved, trained or deployed stay as they are."
+          consequence="Your changes are lost. Saved versions stay as they are."
           confirmLabel="Discard"
           danger
           onConfirm={() => {

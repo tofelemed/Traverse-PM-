@@ -103,7 +103,9 @@ describe("Apply template (UC-07)", () => {
     expect(within(preview).getAllByText("will be created")).toHaveLength(2);
     expect(within(preview).getByText("de_vibration")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Create 2 models" })).toBeDisabled();
-    await user.click(within(panel).getByRole("checkbox", { name: /healthy in the template/ }));
+    await user.click(
+      within(panel).getByRole("checkbox", { name: /healthy in the training periods/ }),
+    );
     await user.click(within(panel).getByRole("button", { name: "Create 2 models" }));
     const done = await within(panel).findByRole("table", { name: "Results per asset" });
     expect(within(done).getAllByRole("link", { name: "Training…" })[1]).toHaveAttribute(

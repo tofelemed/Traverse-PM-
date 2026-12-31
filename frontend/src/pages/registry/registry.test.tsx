@@ -186,7 +186,7 @@ describe("SCR-13 registry and import", () => {
     });
     fakeApi(routes);
     renderApp("/setup/hierarchy");
-    expect(await screen.findByText(/You can look at the registry/)).toBeInTheDocument();
+    expect(await screen.findByText(/administrators change the register/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
   });
 });

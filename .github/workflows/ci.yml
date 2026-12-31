@@ -149,10 +149,11 @@ jobs:
         run: |
           key=$(docker compose -f deploy/compose.yaml exec -T web \
             pmp apikey create --name ci --scope ingest | grep -oE '^pmp_[A-Za-z0-9_-]+$')
+          # The proxy may close the stream while curl still sends; the status decides.
           code=$(head -c 6000000 /dev/zero | curl --silent --insecure --output /dev/null \
             --write-out '%{http_code}' -H "Authorization: ApiKey $key" \
             -H 'Content-Type: application/json' --data-binary @- \
-            https://localhost:8443/api/v1/ingest/samples)
+            https://localhost:8443/api/v1/ingest/samples) || true
           echo "HTTP $code"
           test "$code" = 413
 

@@ -68,6 +68,6 @@ describe("algorithm comparison", () => {
 
   it("says how to get a comparison when there is none", async () => {
     wrap([]);
-    expect(await screen.findByText(/No comparison covers this model yet/)).toBeVisible();
+    expect(await screen.findByText(/No comparison yet/)).toBeVisible();
   });
 });

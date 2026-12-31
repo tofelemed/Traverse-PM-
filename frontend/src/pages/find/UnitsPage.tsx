@@ -27,8 +27,7 @@ export function UnitsPage() {
         title="Units"
         actions={
           <HowTo title="How to read this view">
-            A unit takes the worst band and the lowest health of its equipment, so an alert on one
-            pump is never hidden by healthy neighbours. Open a unit to see each piece of equipment.
+            A unit takes the worst band and the lowest health of its equipment.
           </HowTo>
         }
       />
@@ -37,7 +36,7 @@ export function UnitsPage() {
         {!scope.tree.length ? (
           <p className="sec s13">Loading…</p>
         ) : units.length === 0 ? (
-          <Empty>No units in this scope. A model engineer adds them in Plant and equipment.</Empty>
+          <Empty>No units in this scope.</Empty>
         ) : (
           <div className="tw">
             <table className="tb">

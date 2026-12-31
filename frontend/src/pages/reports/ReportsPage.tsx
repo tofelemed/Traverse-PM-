@@ -8,7 +8,7 @@ import { downloadCsv } from "../../app/csv";
 import { FilterSelect } from "../../components/filters";
 import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
 import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
-import { hours, percent } from "./reportsModel";
+import { count, hours, percent } from "./reportsModel";
 
 const WINDOWS = [30, 90, 180, 365] as const;
 
@@ -22,31 +22,31 @@ function rows(i: Indicators): { name: string; value: string; detail: string; aim
         perWeek === null
           ? "n/a"
           : `${perWeek.toLocaleString("en-GB", { maximumFractionDigits: 2 })} per model-week`,
-      detail: `${i.false_alerts} of ${i.alerts} alerts (${percent(i.false_share)}) were in cases closed as false alerts, over ${i.model_weeks.toLocaleString("en-GB", { maximumFractionDigits: 1 })} model-weeks scored`,
-      aim: `At most ${i.false_target} per model-week`,
+      detail: `${i.false_alerts} of ${count(i.alerts, "alert")}, ${i.model_weeks.toLocaleString("en-GB", { maximumFractionDigits: 1 })} model-weeks`,
+      aim: `At most ${i.false_target}`,
     },
     {
       name: "Early-warning lead time",
       value: hours(i.median_lead_h),
-      detail: `Median from the first PMP alert to the DCS alarm or the failure, over ${i.lead_cases} true finding${i.lead_cases === 1 ? "" : "s"} with those times`,
+      detail: `Median of ${count(i.lead_cases, "true finding")}`,
       aim: "Longer",
     },
     {
       name: "Diagnostic accuracy",
       value: percent(i.accuracy),
-      detail: `True findings whose confirmed failure mode was ranked first, of ${i.ranked} with a ranking`,
+      detail: count(i.ranked, "ranked finding"),
       aim: "Higher",
     },
     {
       name: "Case cycle time",
       value: hours(i.median_cycle_h),
-      detail: `Median from creation to closure, over ${i.cases_closed} closed case${i.cases_closed === 1 ? "" : "s"}`,
+      detail: `Median of ${count(i.cases_closed, "closed case")}`,
       aim: "Shorter",
     },
     {
       name: "Avoided events",
       value: String(i.avoided),
-      detail: `True findings acted on before a functional failure, of ${i.true_findings}`,
+      detail: `Of ${count(i.true_findings, "true finding")}`,
       aim: "Higher",
     },
   ];
@@ -68,17 +68,17 @@ export function ReportsPage() {
         actions={
           <>
             <HowTo title="How to read this view">
-              The figures count cases closed and alerts raised in the window, in the plant scope you
-              chose. A false alert is an alert in a case closed as a false alert. Model-weeks are
-              the time each model was scored normally. Lead time and avoided events come from the
-              DCS alarm and failure times recorded when a case closes as a true finding. The months
-              always cover the last twelve, the current one so far.
+              <strong>False alert:</strong> an alert in a case closed as a false alert.{" "}
+              <strong>Model-weeks:</strong> time the models were scored normally.{" "}
+              <strong>Lead time:</strong> first PMP alert to the DCS alarm or the failure.{" "}
+              <strong>Accuracy:</strong> the confirmed failure mode was ranked first.{" "}
+              <strong>Avoided event:</strong> acted on before the failure.
             </HowTo>
             <FilterSelect
               label="Window"
               all={null}
               value={String(days)}
-              options={WINDOWS.map((d) => ({ value: String(d), label: `Last ${d} days` }))}
+              options={WINDOWS.map((d) => ({ value: String(d), label: `${d} days` }))}
               onChange={(v) => setDays(Number(v))}
             />
             <button
@@ -88,7 +88,7 @@ export function ReportsPage() {
               onClick={() =>
                 found.data &&
                 downloadCsv(`pmp-indicators-${code ?? "plant"}-${days}d.csv`, [
-                  ["Indicator", "Value", "What it counts", "Aim", "Scope", "Window (days)"],
+                  ["Indicator", "Value", "Basis", "Aim", "Scope", "Window (days)"],
                   ...rows(found.data).map((r) => [
                     r.name,
                     r.value,

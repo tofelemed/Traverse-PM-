@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDateTime, formatDay, formatLimit, fromZoneInput, toZoneInput } from "./format";
+import {
+  formatDateTime,
+  formatDay,
+  formatLimit,
+  fromZoneInput,
+  nameBeside,
+  toZoneInput,
+} from "./format";
 
 describe("formatLimit", () => {
   it("writes a limit as an engineer would type it", () => {
@@ -37,5 +44,13 @@ describe("times in the plant time zone", () => {
       expect(fromZoneInput(toZoneInput(moment, zone), zone).getTime()).toBe(moment.getTime());
     }
     expect(Number.isNaN(fromZoneInput("not a time").getTime())).toBe(true);
+  });
+});
+
+describe("nameBeside", () => {
+  it("leaves the code out of a name shown next to it", () => {
+    expect(nameBeside("K-101", "Syngas compressor K-101")).toBe("Syngas compressor");
+    expect(nameBeside("K-101", "Syngas compressor K-1012")).toBe("Syngas compressor K-1012");
+    expect(nameBeside("K-101", "K-101")).toBe("K-101");
   });
 });

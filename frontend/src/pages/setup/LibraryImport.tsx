@@ -47,7 +47,7 @@ export function LibraryImportDialog({ onClose }: { onClose: () => void }) {
       wide
       onOpenChange={(o) => !o && onClose()}
       title="Import a failure-mode library"
-      description="A library file exported from this or another PMP site. Each mode is matched by equipment type and code."
+      description="A library file exported from a PMP site. Modes are matched by equipment type and code."
       footer={
         report?.imported ? (
           <button className="btn btn-p" type="button" onClick={onClose}>
@@ -102,7 +102,7 @@ export function LibraryImportDialog({ onClose }: { onClose: () => void }) {
                 ? "Imported."
                 : refused
                   ? `Rejected: ${refused} mode${refused === 1 ? "" : "s"} refused. Nothing was saved.`
-                  : "Valid. Nothing has been saved yet: Import applies it."}
+                  : "Valid. Nothing has been saved yet."}
             </b>
           </p>
           <div className="tw">

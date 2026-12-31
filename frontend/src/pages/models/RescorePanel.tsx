@@ -74,8 +74,7 @@ export function RescorePanel({ model, version }: { model: ModelDetail; version: 
         }
       >
         <p className="s13" style={{ marginTop: 0 }}>
-          Computes this version's scores for the period again, with the current limits. No alert
-          changes and no e-mail is sent.
+          Computes the scores of the period again with the current limits. Alerts do not change.
         </p>
         <form
           id="rescore-form"

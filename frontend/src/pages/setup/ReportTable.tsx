@@ -48,9 +48,8 @@ export function ReportTable({
                 .slice(0, 5)
                 .map(([t, n]) => `${t} (${n})`)
                 .join(", ")}
-              {unmapped.length > 5 ? ` and ${unmapped.length - 5} more` : ""}. If the file names
-              these tags differently from the registry, add the names as aliases in an import
-              profile; otherwise register the tags in Tags and mapping.
+              {unmapped.length > 5 ? ` and ${unmapped.length - 5} more` : ""}. Add the names as
+              aliases in an import profile, or register the tags.
             </div>
           )}
         </div>
@@ -61,7 +60,7 @@ export function ReportTable({
           role="note"
           style={{ borderLeftColor: "var(--traverse-status-warning-fg)" }}
         >
-          <b>These tags look exported with historian compression:</b>
+          <b>These tags look compressed by the historian:</b>
           <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
             {report.compression!.map((c) => (
               <li key={c.tag}>
@@ -70,8 +69,8 @@ export function ReportTable({
               </li>
             ))}
           </ul>
-          Compression flattens small movements, so training learns too little noise and the flatline
-          rule can trip on normal data. Export interpolated 1-minute values instead.
+          Compression hides small movements from training. Export interpolated 1-minute values
+          instead.
         </div>
       )}
     </>

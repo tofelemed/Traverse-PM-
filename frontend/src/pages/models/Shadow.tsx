@@ -53,8 +53,8 @@ export function ShadowPanel({ model, version }: { model: ModelDetail; version: V
     return (
       <Panel title="Shadow operation">
         <p>
-          v{version.version} is scored on live data once an hour, without alerts or e-mails, until
-          it is deployed. The first result appears within about an hour.
+          v{version.version} is scored on live data without alerts until it is deployed. The first
+          result appears within an hour.
         </p>
       </Panel>
     );
@@ -96,9 +96,7 @@ export function ShadowPanel({ model, version }: { model: ModelDetail; version: V
         ]}
       />
       {!r.enough && waiting && (
-        <p className="sec">
-          At least {r.recommended_days} days of scored cycles are recommended before approval.
-        </p>
+        <p className="sec">At least {r.recommended_days} days are recommended before approval.</p>
       )}
     </Panel>
   );

@@ -147,8 +147,7 @@ export function TemplateEditor({
       <fieldset className="te-set">
         <legend>Roles the models use</legend>
         <p className="sec s13">
-          A required role must be mapped on a piece of equipment for a model to be made for it; an
-          optional one is left out where it is not mapped.
+          A model needs every required role mapped. Optional roles may be missing.
         </p>
         <div className="tw">
           <table className="tb">
@@ -226,9 +225,7 @@ export function TemplateEditor({
 
       <fieldset className="te-set">
         <legend>Training and validation</legend>
-        <p className="sec s13">
-          In days before the day the template is applied. Validation follows training.
-        </p>
+        <p className="sec s13">In days before the template is applied.</p>
         {form.training.map((p, i) => (
           <div className="te-period" key={i}>
             <span>Training period {form.training.length > 1 ? i + 1 : ""}</span>

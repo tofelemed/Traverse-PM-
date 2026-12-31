@@ -90,7 +90,7 @@ describe("equipment pack import", () => {
     const user = wrap(<ImportPackDialog onClose={() => {}} />);
     await user.upload(screen.getByLabelText("Pack file (.json)"), file(JSON.stringify(PACK)));
     expect(await screen.findByText("The asset type has no role 'rod_drop'")).toBeInTheDocument();
-    expect(screen.getByText(/1 item is refused, so nothing can be imported/)).toBeInTheDocument();
+    expect(screen.getByText(/1 item is refused\. Fix the pack/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 

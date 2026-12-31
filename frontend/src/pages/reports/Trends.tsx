@@ -13,9 +13,7 @@ import { formatDate } from "../../app/format";
 import { FilterSelect } from "../../components/filters";
 import { Empty, RecordLink, Panel, Problems } from "../../components/ui";
 import { MonthBars } from "./MonthBars";
-import { hours, lastYear, monthText, rate } from "./reportsModel";
-
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+import { count, hours, lastYear, monthText, rate } from "./reportsModel";
 
 /** Is the programme improving? The last twelve months, whatever the window above. */
 export function MonthsPanel({ scope }: { scope: string | null }) {
@@ -43,7 +41,7 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
               detail:
                 i.false_per_model_week === null
                   ? "Nothing scored"
-                  : `${rate(i.false_per_model_week)}, from ${plural(i.false_alerts, "false alert")}`,
+                  : `${rate(i.false_per_model_week)} (${count(i.false_alerts, "alert")})`,
             }))}
           />
           <MonthBars
@@ -55,7 +53,7 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
               detail:
                 i.median_lead_h === null
                   ? "No finding with a time"
-                  : `${hours(i.median_lead_h)}, over ${plural(i.lead_cases, "finding")}`,
+                  : `${hours(i.median_lead_h)} (${count(i.lead_cases, "finding")})`,
             }))}
           />
           <MonthBars
@@ -65,7 +63,7 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
             points={months.map(({ key, indicators: i }) => ({
               month: key,
               value: i.true_findings,
-              detail: `${plural(i.true_findings, "finding")}, ${i.avoided} before a failure`,
+              detail: `${count(i.true_findings, "finding")}, ${i.avoided} before a failure`,
             }))}
           />
         </div>

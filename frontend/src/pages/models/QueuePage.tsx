@@ -21,11 +21,8 @@ export function QueuePage() {
         title="Reviews and approvals"
         actions={
           <HowTo title="How approval works">
-            A validated version is deployed after a second model engineer has approved it with its
-            alert limits. While it waits it runs in shadow operation: it is scored on live data
-            without raising alerts, so the approver sees what it would have done. A review request
-            closes when a new version is deployed, or when the data-quality rules of its sensor are
-            saved.
+            A second model engineer approves a validated version before it is deployed. Until then
+            it runs in shadow: scored on live data without raising alerts.
           </HowTo>
         }
       />

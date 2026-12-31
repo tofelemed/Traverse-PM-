@@ -35,10 +35,9 @@ export function ModelManagementPage() {
       actions={
         <>
           <HowTo title="Model lifecycle">
-            A model learns normal behaviour from a healthy training period, is tested on a later
-            period it has not seen, and is deployed once its estimated false alerts are acceptable.
-            Retrain it when the plant runs in a new way. One version per model is in service, and
-            every change of state is confirmed and audited.
+            A model learns normal behaviour from a healthy period, is tested on a later one, and is
+            deployed once its false alerts are acceptable. Retrain it when the plant runs in a new
+            way.
           </HowTo>
           {isModelEngineer(me.data) && (
             <Link className="btn btn-s" to="/models?apply=template">
@@ -73,10 +72,8 @@ export function DataQualityPage() {
       actions={
         <>
           <HowTo title="Data-quality rules">
-            Sensor checks run before scoring: stale, flatline, out of range and spikes (NAMUR NE
-            107). A sensor that fails is left out of the model's calculation for that cycle. Preview
-            a change before saving it. Bad source quality is always excluded and cannot be switched
-            off.
+            Checks before scoring (NAMUR NE 107): stale, flatline, out of range and spikes. A sensor
+            that fails is left out of that cycle. The most specific rules apply.
           </HowTo>
         </>
       }

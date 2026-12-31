@@ -27,22 +27,13 @@ type Tab = "users" | "keys" | "roles";
 const stamp = (iso: string | null) => (iso ? formatDateTime(new Date(iso)) : "Never");
 
 const ROLE_RIGHTS: [string, string][] = [
-  ["Viewer", "Sees everything in scope; changes nothing."],
-  [
-    "Operator",
-    "Acknowledges and shelves alerts, adds observations and comments, requests model reviews.",
-  ],
-  ["Manager", "Sees everything in scope and starts on Performance; changes nothing."],
-  [
-    "Reliability analyst",
-    "Acknowledges and shelves alerts, runs forecasts, excludes sensors, opens and works on cases.",
-  ],
-  ["Maintenance", "Works on the cases assigned to them: actions, comments, attachments."],
-  [
-    "Model engineer",
-    "Registry, history imports, data-quality rules, models, templates and the failure-mode library, plus everything an analyst does.",
-  ],
-  ["Administrator", "Every function, plus users, API keys, retention and the audit log."],
+  ["Viewer", "Read only"],
+  ["Operator", "Acknowledges and shelves alerts, adds observations, requests model reviews"],
+  ["Manager", "Read only, starts on Performance"],
+  ["Reliability analyst", "As operator, plus cases, forecasts and sensor exclusions"],
+  ["Maintenance", "Works on the cases assigned to them"],
+  ["Model engineer", "As analyst, plus plant data, data-quality rules, models and failure modes"],
+  ["Administrator", "Everything, including users, API keys, retention and the audit log"],
 ];
 
 function useAssets() {
@@ -286,8 +277,8 @@ function PasswordDialog({ user, onClose }: { user: AdminUser; onClose: () => voi
         />
       </div>
       <p className="sec s13">
-        Resetting unlocks the account and signs the user out everywhere. At their next sign-in they
-        choose their own password before anything else.
+        Unlocks the account and signs the user out everywhere. They choose a new password at the
+        next sign-in.
       </p>
       {password && problems.length > 0 && <Problems messages={problems} />}
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
@@ -320,10 +311,7 @@ function IssueKeyDialog({ onClose }: { onClose: () => void }) {
           </button>
         }
       >
-        <p className="s13">
-          Copy the key now and store it in the gateway or system that uses it. It is not shown
-          again.
-        </p>
+        <p className="s13">Copy the key now. It is not shown again.</p>
         <div style={{ display: "flex", gap: 8 }}>
           <input
             className="in mono"
@@ -540,9 +528,8 @@ export function UsersPage({ tab }: { tab: Tab }) {
         actions={
           <>
             <HowTo title="Users and roles">
-              Each person has one role, optionally limited to a site, area or unit. Gateways and
-              plant systems use API keys instead of user accounts. Five failed sign-ins lock an
-              account for 15 minutes.
+              One role for each person, optionally limited to a site, area or unit. Five failed
+              sign-ins lock an account for 15 minutes.
             </HowTo>
             {tab === "keys" ? (
               <button className="btn btn-p" type="button" onClick={() => setIssuing(true)}>

@@ -166,22 +166,13 @@ export function AddEquipmentPage() {
   const set = (k: keyof Form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [k]: e.target.value });
   const HELP: Record<number, [string, string]> = {
-    1: [
-      "Where is it?",
-      "Pick the unit the equipment belongs to. Units come from the plant hierarchy.",
-    ],
-    2: [
-      "What is it?",
-      "The equipment tag is its plant identifier. The type decides which roles (sensor positions) it has and which model template applies.",
-    ],
+    1: ["Where is it?", "Units come from the plant tree."],
+    2: ["What is it?", "The type decides the sensor roles and the model template."],
     3: [
       "Which tags measure it?",
-      "Pick the live tag that measures each role. Tags arriving from the gateway but not yet registered are listed. Required roles must have a tag before a model can be trained.",
+      "Pick the live tag that measures each role. Required roles need a tag before a model can be trained.",
     ],
-    4: [
-      "Check and add",
-      "The equipment is added to the plant tree and its tags are registered with their roles.",
-    ],
+    4: ["Check and add", "The equipment and its tags are added to the register."],
   };
   const next = () => {
     setTouched(true);
@@ -410,8 +401,8 @@ export function AddEquipmentPage() {
             <p className="sec s13" style={{ marginTop: 12 }}>
               {mapped} of {roles.length} roles mapped.{" "}
               {names.length === 0
-                ? "No unregistered tags are arriving. Tags can also be registered later in Tags and mapping."
-                : "Roles can also be mapped later in Tags and mapping."}
+                ? "No unregistered tags are arriving."
+                : "The others can be mapped later."}
             </p>
           </>
         )}
@@ -442,9 +433,7 @@ export function AddEquipmentPage() {
             <h2>
               {form.code} {form.name} is in the plant tree
             </h2>
-            <p className="sec">
-              Next, upload its history and train a model so it gets a health score.
-            </p>
+            <p className="sec">Next: upload its history and train a model.</p>
             <div className="acts">
               <Link className="btn btn-p" to={`/setup/history?upload=1&asset=${save.data.id}`}>
                 Upload history

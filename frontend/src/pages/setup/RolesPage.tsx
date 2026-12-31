@@ -24,7 +24,7 @@ const VERB: Record<Action["kind"], string> = {
 };
 
 const CONSEQUENCE: Record<Action["kind"], string> = {
-  retire: "Its tags, failure modes and templates are kept. No new tag can be mapped to it.",
+  retire: "No new tag can be mapped to it. What exists is kept.",
   restore: "New tags can be mapped to it again.",
 };
 
@@ -65,10 +65,8 @@ export function RolesPage() {
         actions={
           <>
             <HowTo title="The role catalogue">
-              A role code means one measurement in one quantity on every type. The roles come with
-              PMP's equipment library and change only with a PMP release, so every site uses the
-              same codes. A site can retire a role it does not use. The export lists them for
-              preparing tag files: each tag's role must be one of these codes.
+              A role code means the same measurement on every type and at every site. A site can
+              retire a role it does not use. Tag files use these codes.
             </HowTo>
             <a className="btn btn-s" href={ROLE_CATALOGUE_CSV} download>
               Export CSV

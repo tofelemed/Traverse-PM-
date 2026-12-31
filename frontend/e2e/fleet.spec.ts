@@ -29,7 +29,7 @@ test.describe("SCR-01 overview, 500 assets", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Unit 0.0" })).toBeVisible();
     await page
       .getByRole("region", { name: "Equipment in the unit" })
-      .getByRole("link", { name: /S0U0E3 Pump S0U0E3/ })
+      .getByRole("link", { name: /S0U0E3 Pump/ })
       .click();
     await expect(page).toHaveURL(/\/assets\/\d+/);
     await expect(page.getByRole("heading", { level: 1, name: "Pump S0U0E3" })).toBeVisible();
