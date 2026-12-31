@@ -436,7 +436,7 @@ export function AlertsPage() {
                   <th>State</th>
                   <th>Equipment</th>
                   <th>Rule</th>
-                  <th className="r">DI %</th>
+                  <th className="r">DI&nbsp;%</th>
                   <th className="r">Age</th>
                   <th>Urgency</th>
                   <th>Case</th>
@@ -699,7 +699,11 @@ export function AlertInspector({
           <dl className="kvs">
             <dt>Equipment</dt>
             <dd>
-              <Link to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_path}</Link>
+              <RecordLink to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</RecordLink>
+              {a.asset_path
+                .split(" / ")
+                .slice(0, -1)
+                .map((name) => `, ${name}`)}
             </dd>
             <dt>Model and rule</dt>
             <dd>{modelText(a)}</dd>

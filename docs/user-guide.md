@@ -42,6 +42,7 @@ open the new pages.
 - **Search** (top bar) finds equipment by code or name and opens its analysis.
 - Where the figures need explaining, the **?** at the top right of the page or panel does so.
 - The **back arrow** beside a page's title returns to the page you came from, with its filters.
+  Pages of the menu have none. The line under the title says where the equipment or unit is.
 - **⋯** at the end of a table row opens the actions for that row. In a list with check boxes,
   the actions appear once you select a row.
 - Links keep the screen's filters and time window, so a link you send shows the same thing.
@@ -61,10 +62,10 @@ open the new pages.
 ## 4. Checking equipment (the equipment page)
 
 - **Conclusion** stands first: the state, the likely cause, the time to limit and what to do,
-  with the open alert and case. The trends and tabs below hold the evidence. When the model
+  with the open alert and case. The tabs below hold the evidence. When the model
   cannot score, it says so and why, instead of naming a cause. If several models score the
   equipment, the worst is shown; choose another at the top right of the panel.
-- The **period** (top of the page) can be set from 1 hour to 90 days, or to your own dates. The
+- The **period** (at the end of the row of tabs) can be set from 1 hour to 90 days, or to your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under
   **Administration → Plant settings**. Every time on screen is shown in it, and every time you type
   is read in it, whatever the time zone of your own computer.
@@ -110,8 +111,8 @@ open the new pages.
   deviation that is none of the machine. "Not assessed" means that the loop could not be judged,
   for example in manual, not that it is healthy. A model engineer chooses the loops and
   instruments with **Link loops**.
-- **Request review** asks the model engineers to review the alert limits or retrain the
-  model, with your reason (section 8).
+- **Request a model review**, under **⋯** at the top right, asks the model engineers to review
+  the alert limits or retrain the model, with your reason (section 8).
 
 **Sensor health** lists each sensor's data-quality status (NE 107: Good, Failure, Out of
 specification, Maintenance required, Function check) and the rule behind it. Excluding a
@@ -313,4 +314,4 @@ minutes.
 
 Something looks wrong (equipment stuck on Unknown, an alert that should not be there, a
 sensor reading nonsense): note the equipment, the time and what you expected, and tell
-your model engineer or administrator, or use **Request review** on its analysis.
+your model engineer or administrator, or use **Request a model review** on its page.

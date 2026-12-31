@@ -1,26 +1,25 @@
 import { worstModel } from "../asset/assetModel";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 
 import { fetchAllAlerts } from "../../api/alerts";
 import { fetchModel, fetchScores } from "../../api/models";
 import type { AssetNode } from "../../api/types";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime } from "../../app/format";
-import { find, flatten, nodesOfLevel, useScope } from "../../app/scope";
+import { find, flatten, placeText, useScope } from "../../app/scope";
 import { trendPoints } from "../../components/chartData";
-import { FilterSelect } from "../../components/filters";
 import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
 
 const DAY = 86_400_000;
+/** A figure still being read; a zero would say that there is nothing. */
+const WAITING = "…";
 
 export function UnitPage() {
   const { assetId } = useParams();
-  const navigate = useNavigate();
   const scope = useScope();
   const unit = find(scope.tree, Number(assetId));
-  const units = nodesOfLevel(scope.tree, "unit");
   const cases = useCases(true);
   const sensors = useSensorHealth();
   const [now] = useState(() => Date.now());
@@ -69,31 +68,18 @@ export function UnitPage() {
       }).length,
   );
   const top = Math.max(4, ...counts);
-  const crumbs = [
-    { label: "Units", to: "/units" },
-    ...unitAncestors(scope.tree, unit),
-    { label: unit.name },
-  ];
 
   return (
     <>
       <PageHeader
-        crumbs={crumbs}
+        parent={{ label: "Units", to: "/units" }}
         title={unit.name}
+        sub={placeText(scope.tree, unit.id)}
         actions={
-          <>
-            <HowTo title="About the unit view">
-              The unit takes the lowest health of its equipment. Each trend is the Deviation Index
-              over 7 days with its alert limit; open a row for the full diagnosis.
-            </HowTo>
-            <FilterSelect
-              label="Unit"
-              all={null}
-              value={String(unit.id)}
-              options={units.map((u) => ({ value: String(u.id), label: u.name }))}
-              onChange={(v) => void navigate(`/units/${v}`, { replace: true })}
-            />
-          </>
+          <HowTo title="About the unit view">
+            The unit takes the lowest health of its equipment. Each trend is the Deviation Index
+            over 7 days with its alert limit; open a row for the full diagnosis.
+          </HowTo>
         }
       />
       <section className="strip" aria-label="Unit summary">
@@ -110,19 +96,17 @@ export function UnitPage() {
         <div>
           <span className="l">Open alerts</span>
           <span className="v">
-            {open.length}
-            <small>{unack} unacknowledged</small>
+            {history.data ? open.length : WAITING}
+            {history.data && <small>{unack} unacknowledged</small>}
           </span>
         </div>
         <div>
           <span className="l">Open cases</span>
-          <span className="v">{openCases}</span>
+          <span className="v">{cases.data ? openCases : WAITING}</span>
         </div>
         <div>
           <span className="l">Sensors in scoring</span>
-          <span className="v">
-            {good} of {unitSensors.length}
-          </span>
+          <span className="v">{sensors.data ? `${good} of ${unitSensors.length}` : WAITING}</span>
         </div>
       </section>
       {equipment.length ? (
@@ -220,23 +204,6 @@ export function UnitPage() {
   );
 }
 
-function unitAncestors(tree: AssetNode[], unit: AssetNode): { label: string }[] {
-  const path: AssetNode[] = [];
-  const walk = (nodes: AssetNode[], trail: AssetNode[]): boolean => {
-    for (const n of nodes) {
-      if (n.id === unit.id) {
-        path.push(...trail);
-        return true;
-      }
-      if (walk(n.children, [...trail, n])) return true;
-    }
-    return false;
-  };
-  walk(tree, []);
-  const names = path.filter((n) => n.level !== "enterprise").map((n) => n.name);
-  return names.length ? [{ label: names.join(" / ") }] : [];
-}
-
 function UnitRow({ node, now }: { node: AssetNode; now: number }) {
   const modelId = worstModel(node.models)?.model_id;
   const scores = useQuery({
@@ -277,7 +244,9 @@ function UnitRow({ node, now }: { node: AssetNode; now: number }) {
         {alertLimit !== null && <line x1="0" x2="300" y1={y(alertLimit)} y2={y(alertLimit)} />}
         <path d={d} />
       </svg>
-      <span className="num">{di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`}</span>
+      <span className="num">
+        {model.isLoading ? WAITING : di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`}
+      </span>
     </Link>
   );
 }

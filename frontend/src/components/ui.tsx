@@ -7,7 +7,6 @@ import * as Popover from "@radix-ui/react-popover";
 import { useId, type ReactNode, createContext, useContext } from "react";
 import { Link } from "react-router-dom";
 
-import { lastVisit } from "../app/lastVisit";
 import { BackLink } from "./BackLink";
 import { Icon } from "./icon";
 import { ICONS } from "./icons";
@@ -104,36 +103,29 @@ export function PageTabs({
   return <PageTabsContext.Provider value={{ title, strip }}>{children}</PageTabsContext.Provider>;
 }
 
+/**
+ * The top of every page. A page opened from another one has a single way back, the arrow beside
+ * its title; where it sits in the plant is said in `sub`, as text. Pages of the menu have none.
+ */
 export function PageHeader({
   title,
   sub,
-  crumbs,
+  parent,
   actions,
 }: {
   title: ReactNode;
   sub?: ReactNode;
-  crumbs?: { label: string; to?: string }[];
+  /** The page above, for the back arrow of a page that is opened from another one. */
+  parent?: { label: string; to: string };
   actions?: ReactNode;
 }) {
   const tabs = useContext(PageTabsContext);
-  const trail = tabs ? [] : (crumbs ?? []);
-  const parent = [...trail].reverse().find((c) => c.to);
   return (
     <>
-      {trail.length > 0 && (
-        <nav className="crumb" aria-label="Breadcrumb">
-          {trail.map((c, i) => (
-            <span key={i} style={{ display: "inline-flex", gap: 6 }}>
-              {i > 0 && <span aria-hidden="true">/</span>}
-              {c.to ? <Link to={lastVisit(c.to)}>{c.label}</Link> : <span>{c.label}</span>}
-            </span>
-          ))}
-        </nav>
-      )}
       <div className="phd">
         <div className="t">
           <div className="h">
-            {parent?.to && <BackLink parent={{ label: parent.label, to: parent.to }} />}
+            {parent && !tabs && <BackLink parent={parent} />}
             <h1>{tabs?.title ?? title}</h1>
           </div>
           {sub && <div className="sec s13">{sub}</div>}
@@ -290,13 +282,16 @@ export function Tabs<T extends string>({
   tabs,
   onChange,
   label,
+  trailing,
 }: {
   value: T;
   tabs: readonly { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
   label: string;
+  /** A control that governs what the tab shows, at the end of the row. */
+  trailing?: ReactNode;
 }) {
-  return (
+  const strip = (
     <div className="tabs" role="tablist" aria-label={label}>
       {tabs.map((t) => (
         <button
@@ -310,6 +305,13 @@ export function Tabs<T extends string>({
           {t.label}
         </button>
       ))}
+    </div>
+  );
+  if (!trailing) return strip;
+  return (
+    <div className="tabbar">
+      {strip}
+      <div className="acts">{trailing}</div>
     </div>
   );
 }

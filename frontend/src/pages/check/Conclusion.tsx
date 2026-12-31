@@ -37,7 +37,7 @@ const together = (text: string) => text.replace(/(\d) (d|h)\b/g, "$1\u00a0$2");
 /**
  * What the person who opens the equipment needs first: its state, the likely cause, the time
  * left and what to do (ISO 13374 state detection, health assessment, prognosis, advisory).
- * The evidence is in the trends and tabs below.
+ * The evidence is on the tabs below, which are the way to it.
  */
 export function Conclusion({
   model,
@@ -49,7 +49,6 @@ export function Conclusion({
   facts,
   picker,
   loading,
-  onTab,
 }: {
   model: ModelDetail | undefined;
   /** The model is still being read: nothing can be said yet, not even that there is none. */
@@ -61,7 +60,6 @@ export function Conclusion({
   forecast: Forecast | undefined;
   facts: ReactNode;
   picker?: ReactNode;
-  onTab: (tab: "diagnosis" | "forecast") => void;
 }) {
   // Without a score nothing may be said about cause or time (NE 107: no false "good").
   const blind = !model?.in_service || band === "Unknown" || band === null;
@@ -110,14 +108,7 @@ export function Conclusion({
                     ? "No failure mode matches"
                     : "None"
           }
-        >
-          {blind && model?.runtime?.reason && <p className="meta">{model.runtime.reason}</p>}
-          {deviates && model && (
-            <button className="btn btn-g btn-sm" type="button" onClick={() => onTab("diagnosis")}>
-              Evidence
-            </button>
-          )}
-        </Answer>
+        />
         <Answer
           label="Time to limit"
           value={
@@ -131,36 +122,23 @@ export function Conclusion({
                     ? "No forecast yet"
                     : "No limit ahead"
           }
-        >
-          {model && (forecast || !blind) && (
-            <button className="btn btn-g btn-sm" type="button" onClick={() => onTab("forecast")}>
-              {forecast ? "Forecast" : "Run a forecast"}
-            </button>
-          )}
-        </Answer>
+        />
         <Answer
           label="What to do"
           value={
-            openCase ? (
-              <>
-                <Link to={`/cases/${openCase.id}`}>{openCase.number}</Link>,{" "}
-                {openCase.status.toLowerCase()}
-              </>
-            ) : loading ? (
-              "Loading…"
-            ) : cause ? (
-              "Check, then open a case"
-            ) : blind ? (
-              model ? (
-                "Restore the readings the model needs"
-              ) : (
-                "Build a model"
-              )
-            ) : deviates ? (
-              "Check the readings"
-            ) : (
-              "Nothing needed"
-            )
+            openCase
+              ? `${openCase.number}, ${openCase.status.toLowerCase()}`
+              : loading
+                ? "Loading…"
+                : cause
+                  ? "Check, then open a case"
+                  : blind
+                    ? model
+                      ? "Restore the readings the model needs"
+                      : "Build a model"
+                    : deviates
+                      ? "Check the readings"
+                      : "Nothing needed"
           }
         >
           {cause && cause.mode.tasks.length > 0 && (

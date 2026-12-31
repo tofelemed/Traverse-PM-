@@ -26,6 +26,7 @@ import { chartEvents } from "../../app/chartEvents";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { useCan } from "../../app/permissions";
+import { nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
 import { Chart, Legend, type Pt } from "../../components/Chart";
@@ -66,7 +67,7 @@ import {
   intervalText,
   methodText,
 } from "../diagnostics/forecastModel";
-import { RequestReviewButton } from "../models/Reviews";
+import { RequestReviewMenu } from "../models/Reviews";
 import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
@@ -122,6 +123,7 @@ export function AnalysisPage() {
       (await fetchAllAlerts({ asset: asset.data!.code, includeClosed: true }, signal, 2000)).items,
     enabled: !!asset.data,
   });
+  const { tree } = useScope();
   const allCases = useCases(false);
   const may = useCan();
   const forecasts = useQuery({
@@ -157,21 +159,15 @@ export function AnalysisPage() {
     setParams(params, { replace: true });
   };
   const loopFindings = findings(loops.data?.loops ?? [], loops.data?.instruments ?? []);
-  const parents = a.ancestors.slice(-3);
+  const unit = nodesAbove(tree, id)
+    .reverse()
+    .find((n) => n.level === "unit");
   const events = chartEvents({
     alerts: history.data,
     cases: (allCases.data ?? []).filter((c) => c.asset_id === id),
     model: m,
     now,
   });
-  const crumbs = [
-    { label: "Overview", to: "/fleet" },
-    ...parents.map((c, i) => ({
-      label: c.name,
-      to: i === parents.length - 1 ? `/units/${c.id}` : undefined,
-    })),
-    { label: a.name },
-  ];
   const statusText = m?.runtime
     ? `${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`
     : m
@@ -182,14 +178,19 @@ export function AnalysisPage() {
   return (
     <>
       <PageHeader
-        crumbs={crumbs}
+        parent={
+          unit
+            ? { label: unit.name, to: `/units/${unit.id}` }
+            : { label: "Equipment", to: "/equipment" }
+        }
         title={`${a.name}${a.name.includes(a.code) ? "" : ` ${a.code}`}`}
         sub={[
-          a.criticality && `Criticality ${a.criticality}`,
+          placeText(tree, id),
           a.health.asset_type_name ?? a.asset_type,
+          a.criticality && `Criticality ${a.criticality}`,
         ]
           .filter(Boolean)
-          .join(", ")}
+          .join(". ")}
         actions={
           <>
             <HowTo title="How to read this page">
@@ -197,15 +198,8 @@ export function AnalysisPage() {
               far the actual values are from those predictions; health is 100 at normal and 50 at
               the alert limit. Hatched periods were not scored normally.
             </HowTo>
-            <TimeRangePicker />
-            {m && <RequestReviewButton modelId={m.id} asset={a.code} />}
-            {may("alert_actions") && (
-              <button
-                className="btn btn-s"
-                type="button"
-                disabled={!unack.length}
-                onClick={() => setDialog("ack")}
-              >
+            {may("alert_actions") && unack.length > 0 && (
+              <button className="btn btn-s" type="button" onClick={() => setDialog("ack")}>
                 Acknowledge ({unack.length})
               </button>
             )}
@@ -214,17 +208,14 @@ export function AnalysisPage() {
                 Open {openCase.number}
               </Link>
             ) : (
-              may("manage_cases") && (
-                <button
-                  className="btn btn-p"
-                  type="button"
-                  disabled={!caseCandidates.length}
-                  onClick={() => setDialog("case")}
-                >
+              may("manage_cases") &&
+              caseCandidates.length > 0 && (
+                <button className="btn btn-p" type="button" onClick={() => setDialog("case")}>
                   Create case
                 </button>
               )
             )}
+            {m && <RequestReviewMenu modelId={m.id} asset={a.code} />}
           </>
         }
       />
@@ -237,7 +228,6 @@ export function AnalysisPage() {
           alert={worst}
           openCase={openCase}
           forecast={lastForecast}
-          onTab={setTab}
           picker={
             models.length > 1 && (
               <select
@@ -279,7 +269,7 @@ export function AnalysisPage() {
                 {model.isError ? "The model could not be read" : "Loading…"}
               </span>
             ) : (
-              <Link to={`/models?asset=${a.code}`}>No model yet: build one</Link>
+              "No model yet"
             )
           }
         />
@@ -300,6 +290,7 @@ export function AnalysisPage() {
               label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
             },
           ]}
+          trailing={(tab === "loop" || (tab === "trends" && !!m)) && <TimeRangePicker />}
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />

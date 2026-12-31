@@ -4,7 +4,6 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 
 import { fetchModel } from "../../api/models";
 import type { ModelDetail } from "../../api/types";
-import { useBreadcrumbs } from "../../app/breadcrumbs";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PageHeader, Steps } from "../../components/ui";
@@ -48,20 +47,6 @@ export function BuilderPage() {
     refetchInterval: (q) =>
       q.state.data?.versions.some((v) => v.status === "Training") ? 3000 : false,
   });
-  useBreadcrumbs(
-    modelId === null
-      ? [{ label: "Models", to: "/models" }, { label: "New model" }]
-      : model.data
-        ? [
-            { label: "Models", to: "/models" },
-            {
-              label: `${model.data.asset_code} / ${model.data.name}`,
-              to: `/models/${model.data.id}/versions/${model.data.latest.version}`,
-            },
-            { label: "Model builder" },
-          ]
-        : null,
-  );
 
   if (!me.data || (modelId !== null && model.isPending)) return <Skeleton rows={8} />;
   if (model.isError)
@@ -117,22 +102,16 @@ function Builder({
     : "New model";
   const props = { draft, setDraft, model, go, saved, done };
 
-  const crumbs = [
-    { label: "Models", to: "/models" },
-    ...(model
-      ? [
-          {
-            label: `${model.asset_code} / ${model.name}`,
-            to: `/models/${model.id}/versions/${model.latest.version}`,
-          },
-        ]
-      : []),
-    { label: "Model builder" },
-  ];
+  const parent = model
+    ? {
+        label: `${model.asset_code} / ${model.name}`,
+        to: `/models/${model.id}/versions/${model.latest.version}`,
+      }
+    : { label: "Models", to: "/models" };
   return (
     <>
       <PageHeader
-        crumbs={crumbs}
+        parent={parent}
         title={title}
         actions={
           <button type="button" className="btn btn-s" onClick={() => setDiscarding(true)}>

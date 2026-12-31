@@ -16,6 +16,12 @@ test.describe("SCR-03 equipment analysis", () => {
     await expect(page.getByRole("img", { name: /^Deviation Index, last/ })).toBeVisible();
     await expect(page.getByRole("img", { name: /TI1\.PV actual and predicted/ })).toBeVisible();
 
+    // One way back, and the period beside the tabs it governs.
+    await expect(page.getByRole("link", { name: "Back to Overview" })).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: /breadcrumb/i })).toHaveCount(0);
+    const period = page.getByRole("button", { name: /^Last 7 days/ });
+    await expect(period).toBeVisible();
+
     // A contributor toggles its trend.
     await page.getByRole("button", { name: /^FI-3 sensor 3/ }).click();
     await expect(page.getByRole("img", { name: /FI3\.PV actual and predicted/ })).toBeVisible();
@@ -24,6 +30,7 @@ test.describe("SCR-03 equipment analysis", () => {
     await tabs.getByRole("tab", { name: "Diagnosis" }).click();
     await expect(page.getByRole("button", { name: /Seal leak .* 82 %/ })).toBeVisible();
     await expect(page.getByRole("checkbox", { name: "Inspect the mechanical seal" })).toBeVisible();
+    await expect(period).toHaveCount(0);
 
     await tabs.getByRole("tab", { name: "Time to limit" }).click();
     await expect(page.getByText(/Reaches 25 in .* \(median 5\.0 d\)/)).toBeVisible();

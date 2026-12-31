@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { ModelSummary } from "../../api/types";
-import { useBreadcrumbs } from "../../app/breadcrumbs";
 import { useModels } from "../../app/data";
 import { formatDate, formatDi, formatIso } from "../../app/format";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
@@ -23,7 +22,6 @@ const runtimeOf = (m: ModelSummary) => m.runtime?.status ?? "Not scored yet";
  */
 export function ModelsPage() {
   const rowKeys = useRowKeys();
-  useBreadcrumbs([{ label: "Model management" }]);
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const status = params.get("status") ?? "";

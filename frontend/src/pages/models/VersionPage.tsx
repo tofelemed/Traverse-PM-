@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { fetchAudit, fetchModel, fetchScores, fetchStatusPeriods } from "../../api/models";
 import type { AuditEntry, ModelDetail, VersionDetail } from "../../api/types";
-import { useBreadcrumbs } from "../../app/breadcrumbs";
 import { formatDateTime, formatIso, formatLimit } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
@@ -48,15 +47,6 @@ export function VersionPage() {
   });
   const m = model.data;
   const version = m?.versions.find((v) => v.version === number);
-  useBreadcrumbs(
-    m
-      ? [
-          { label: "Models", to: "/models" },
-          { label: `${m.asset_code} / ${m.name}` },
-          { label: `v${number}` },
-        ]
-      : null,
-  );
 
   const playable =
     version && ["Deployed", "Paused", "Superseded", "Retired"].includes(version.status);
@@ -106,11 +96,7 @@ export function VersionPage() {
   return (
     <>
       <PageHeader
-        crumbs={[
-          { label: "Models", to: "/models" },
-          { label: `${m.asset_code} / ${m.name}` },
-          { label: `v${version.version}` },
-        ]}
+        parent={{ label: "Models", to: "/models" }}
         title={`${m.asset_code} / ${m.name} v${version.version}`}
         sub={
           <span className="chips">
@@ -146,7 +132,7 @@ export function VersionPage() {
         value={tab}
         onChange={setTab}
         tabs={[
-          { value: "version", label: `Version ${version.version}` },
+          { value: "version", label: "Details" },
           { value: "comparison", label: "Algorithm comparison" },
         ]}
       />

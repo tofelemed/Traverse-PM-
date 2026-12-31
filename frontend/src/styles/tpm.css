@@ -599,20 +599,16 @@ body {
   gap: 2px;
   min-width: 0;
 }
+/* the line of facts starts under the title, not under the back arrow */
+.phd .h:has(> .back) + .sec {
+  padding-left: 32px;
+}
 .acts {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   position: relative;
-}
-.crumb {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  font-size: 13px;
-  color: var(--traverse-text-secondary);
-  flex-wrap: wrap;
 }
 
 /* ---------- panels ---------- */
@@ -665,11 +661,6 @@ body {
   font-weight: 600;
   margin: 2px 0;
   min-height: 0;
-}
-.concl .btn-g {
-  padding: 0;
-  color: var(--traverse-action-primary);
-  text-decoration: underline;
 }
 .concl .todo {
   margin: 0;
@@ -931,6 +922,21 @@ a.kpi:hover {
   gap: 0;
   border-bottom: 1px solid var(--traverse-border-subtle);
   flex-wrap: wrap;
+}
+.tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--traverse-border-subtle);
+}
+.tabbar > .tabs {
+  border-bottom: 0;
+}
+.tabbar > .acts {
+  padding-bottom: 4px;
+  margin-left: auto;
 }
 .tab {
   height: 36px;
@@ -1611,6 +1617,9 @@ button.idc {
   border-top: 1px solid var(--traverse-border-subtle);
   padding-top: 12px;
   margin-top: auto;
+}
+.wfoot > :last-child {
+  margin-left: auto;
 }
 
 /* ---------- tree ---------- */
