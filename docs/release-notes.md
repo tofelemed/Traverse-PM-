@@ -2,6 +2,10 @@
 
 ## Unreleased: maintenance
 
+- **Central monitoring** of all installations ([deploy/central](../deploy/central/README.md)). An
+  installation can report its condition to the vendor, outwards only and without plant data. Off
+  by default: see "Central monitoring by the vendor" in [deploy/README.md](../deploy/README.md).
+  New metric `pmp_ops_alerts`.
 - **Standard content** (migration 0040): 25 failure modes and 3 model templates (centrifugal pump,
   centrifugal compressor, control valve) ship with the release. A new installation starts with
   them. An upgrade never changes what a plant has: a model engineer takes over or declines what is

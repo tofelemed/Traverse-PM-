@@ -1,0 +1,23 @@
+# Installations may only write, each with its own password (installations/*.caddy); people see
+# the dashboard and sign in to Grafana. Prometheus itself is not reachable from outside.
+{
+	admin off
+}
+
+{$CENTRAL_HOSTNAME} {
+	tls {$CENTRAL_TLS}
+
+	handle /api/v1/write {
+		request_body {
+			max_size 5MB
+		}
+		basic_auth {
+			import /installations/*.caddy
+		}
+		reverse_proxy prometheus:9090
+	}
+
+	handle {
+		reverse_proxy grafana:3000
+	}
+}

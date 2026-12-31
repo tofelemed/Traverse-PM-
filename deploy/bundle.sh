@@ -9,7 +9,7 @@ out=dist/pmp-$version
 rm -rf "$out"
 mkdir -p "$out/certs" "$out/config"
 cd deploy
-cp -p compose.yaml Caddyfile iotdb-start.sh .env.example pmpctl README.md "../$out/"
+cp -p compose.yaml Caddyfile iotdb-start.sh monitor-start.sh .env.example pmpctl README.md "../$out/"
 cp -p certs/README.md "../$out/certs/"
 cp -p config/README.md "../$out/config/"
 cd ../dist

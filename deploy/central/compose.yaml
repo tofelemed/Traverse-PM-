@@ -1,0 +1,59 @@
+# The vendor's central monitoring of all installations (ADR-0002, README.md here). It only
+# receives: it cannot reach an installation, and installations send no plant data.
+name: pmp-central
+
+services:
+  proxy:
+    image: caddy:2.8.4-alpine
+    ports:
+      - "${CENTRAL_HTTPS_PORT:-443}:443"
+    environment:
+      CENTRAL_HOSTNAME: ${CENTRAL_HOSTNAME:?set CENTRAL_HOSTNAME in .env}
+      CENTRAL_TLS: ${CENTRAL_TLS:-internal}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./installations:/installations:ro
+      - ./certs:/certs:ro
+      - caddy:/data
+    depends_on: [prometheus, grafana]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=90d
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus:/prometheus
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager:/alertmanager
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${CENTRAL_ADMIN_PASSWORD:?set CENTRAL_ADMIN_PASSWORD in .env}
+      GF_SERVER_ROOT_URL: https://${CENTRAL_HOSTNAME}/
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/installations.json
+    volumes:
+      - ./grafana/datasource.yaml:/etc/grafana/provisioning/datasources/pmp.yaml:ro
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/pmp.yaml:ro
+      - ./grafana/installations.json:/etc/grafana/provisioning/dashboards/installations.json:ro
+      - grafana:/var/lib/grafana
+    restart: unless-stopped
+
+volumes:
+  caddy:
+  prometheus:
+  alertmanager:
+  grafana:

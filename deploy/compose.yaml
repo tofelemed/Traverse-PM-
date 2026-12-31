@@ -125,7 +125,26 @@ services:
       web:
         condition: service_healthy
 
+  monitor:
+    # Sends the installation's condition to the vendor's central monitoring, outwards only
+    # (deploy/README.md). Started by the profile "monitoring" in .env, off by default.
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    profiles: ["monitoring"]
+    entrypoint: ["/bin/sh", "/monitor-start.sh"]
+    environment:
+      PMP_MONITOR_NAME: ${COMPOSE_PROJECT_NAME:-pmp}
+      PMP_MONITOR_URL: ${PMP_MONITOR_URL:-}
+      PMP_MONITOR_PASSWORD: ${PMP_MONITOR_PASSWORD:-}
+      PMP_MONITOR_CA_FILE: ${PMP_MONITOR_CA_FILE:-}
+      HTTPS_PROXY: ${PMP_MONITOR_PROXY:-}
+    volumes:
+      - ./monitor-start.sh:/monitor-start.sh:ro
+      - ./config:/config:ro
+      - monitor:/prometheus
+    restart: unless-stopped
+
 volumes:
+  monitor:
   pgdata:
   iotdb:
   artefacts:

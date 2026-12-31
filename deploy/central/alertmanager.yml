@@ -1,0 +1,14 @@
+# Who is told. Without a receiver the alerts are only on the dashboard. For e-mail, name the
+# relay and the address (https://prometheus.io/docs/alerting/latest/configuration/):
+#   receivers:
+#     - name: support
+#       email_configs:
+#         - to: support@vendor.example
+#           from: pmp-monitoring@vendor.example
+#           smarthost: relay.vendor.example:587
+route:
+  receiver: support
+  group_by: [installation]
+  repeat_interval: 24h
+receivers:
+  - name: support

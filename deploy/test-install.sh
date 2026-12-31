@@ -7,6 +7,7 @@ set -euo pipefail
 bundle=$(readlink -f "${1:?usage: test-install.sh dist/pmp-<version>.tar}")
 work=$(mktemp -d)
 names=(test-one test-two)
+central=$(dirname "$(readlink -f "$0")")/central
 
 # pmpctl must not take these; the docker compose commands below must not either.
 export PMP_HTTPS_PORT=1 PMP_IMAGE=pmp:none COMPOSE_PROJECT_NAME=wrong
@@ -26,6 +27,10 @@ cleanup() {
         ((status == 0)) || stack "$name" logs --tail 60 web || true
         stack "$name" down --volumes --timeout 5 >/dev/null 2>&1 || true
     done
+    if [[ -f $work/central/.env ]]; then
+        ((status == 0)) || stack central logs --tail 30 proxy prometheus || true
+        stack central down --volumes --timeout 5 >/dev/null 2>&1 || true
+    fi
     docker image rm pmp:99.0.0 pmp:99.0.1 >/dev/null 2>&1 || true
     rm -rf "$work"
 }
@@ -121,5 +126,39 @@ expect "release" "$(pmp test-one --version | cut -d' ' -f2)" "$from"
 expect "keys" "$(sql test-one 'SELECT count(*) FROM api_key')" 1
 expect "the new table" "$(sql test-one "SELECT to_regclass('upgrade_probe')")" ""
 expect "the second customer" "$(<"$work/test-two/VERSION")" "$from"
+
+say "The first reports its condition to the central monitoring, and nothing of the plant"
+cp -R "$central" "$work/central"
+cat >"$work/central/.env" <<ENV
+COMPOSE_PROJECT_NAME=pmp-test-central
+CENTRAL_HOSTNAME=central.test
+CENTRAL_ADMIN_PASSWORD=$RANDOM$RANDOM
+CENTRAL_HTTPS_PORT=127.0.0.1:30443
+ENV
+stack central up -d --wait
+password=$(at central ./centralctl add pmp-test-one |
+    sed -n 's/^PMP_MONITOR_PASSWORD=//p')
+docker network connect --alias central.test pmp-test-one_default "$(stack central ps -q proxy)"
+stack central exec -T proxy sh -c \
+    'until cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null; do sleep 1; done' \
+    >"$work/test-one/config/monitor-ca.pem"
+sed -i 's/^COMPOSE_PROFILES=.*/&,monitoring/' "$work/test-one/.env"
+! at test-one ./pmpctl check || fail "monitoring without an address was accepted"
+cat >>"$work/test-one/.env" <<ENV
+PMP_MONITOR_URL=https://central.test/api/v1/write
+PMP_MONITOR_PASSWORD=$password
+PMP_MONITOR_CA_FILE=/config/monitor-ca.pem
+ENV
+at test-one ./pmpctl check
+stack test-one up -d --wait
+query() { stack central exec -T prometheus promtool query "$@"; }
+for _ in {1..40}; do
+    seen=$(query instant http://localhost:9090 'pmp_build_info')
+    [[ -z $seen ]] || break
+    sleep 3
+done
+[[ $seen == *'installation="pmp-test-one"'*"version=\"$from\""* ]] || fail "it reports: $seen"
+expect "what it sends beside its own condition" "$(query labels http://localhost:9090 __name__ |
+    grep -vE '^(up|pmp_(build_info|ops_alerts|models|scoring_last_cycle_timestamp_seconds|backup_last_success_timestamp_seconds)|ALERTS(_FOR_STATE)?)$' || true)" ""
 
 say "Passed"

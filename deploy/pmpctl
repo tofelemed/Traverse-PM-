@@ -85,6 +85,10 @@ check() {
     for file in $(setting PMP_TLS); do
         [[ $file != /certs/* || -f certs/${file#/certs/} ]] || fail "no certs/${file#/certs/}"
     done
+    if [[ ,$(setting COMPOSE_PROFILES), == *,monitoring,* ]]; then
+        [[ -n $(setting PMP_MONITOR_URL) && -n $(setting PMP_MONITOR_PASSWORD) ]] ||
+            fail "monitoring needs PMP_MONITOR_URL and PMP_MONITOR_PASSWORD in .env"
+    fi
     compose config --quiet
     say "The settings are complete"
 }

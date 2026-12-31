@@ -85,6 +85,21 @@ of them; only `pmp_sse_clients` differs between processes.
 | `pmp_sse_clients` | open live-event streams (this process) |
 | `pmp_notifications_failed_total` | e-mails given up after retries |
 | `pmp_backup_last_success_timestamp_seconds`, `pmp_backup_last_failed` | backups |
+| `pmp_ops_alerts{kind}` | operational alerts now, by kind |
+| `pmp_build_info{version,revision}` | the release that runs |
+
+### Central monitoring by the vendor
+
+Off by default. When it is on, the service `monitor` sends the condition of this installation to
+the vendor once a minute: its name and release, whether it answers, the number of operational
+alerts by kind and of models by status, and the time of the last scoring and backup. It sends no
+measured value and no name of equipment, tag, source or person; the list is in
+`monitor-start.sh`. The connection goes outwards only, over HTTPS to one address.
+
+To switch it on, take the address and the password from the vendor and, in `.env`, add
+`,monitoring` to `COMPOSE_PROFILES` and set `PMP_MONITOR_URL` and `PMP_MONITOR_PASSWORD`. Then
+`./pmpctl check` and `docker compose up -d --wait`. To switch it off, take `,monitoring` out again
+and run `docker compose rm --stop --force monitor`.
 
 ## Backups (NFR-REL-03: RPO 24 h, RTO 4 h)
 

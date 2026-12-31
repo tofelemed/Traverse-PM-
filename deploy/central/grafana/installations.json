@@ -1,0 +1,250 @@
+{
+  "uid": "pmp-installations",
+  "title": "PMP installations",
+  "schemaVersion": 41,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Needs attention",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "installations"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (installation, alertname, kind, severity) (ALERTS{alertstate=\"firing\"})",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Nothing needs attention"
+        },
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Value": true
+            },
+            "renameByName": {
+              "installation": "Installation",
+              "alertname": "Problem",
+              "kind": "Detail",
+              "severity": "Severity"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Installations",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "installations"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (installation) (up{job=\"pmp\"}) or max by (installation) (last_over_time(up{job=\"pmp\"}[30d])) * 0 - 1",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "max by (installation, version) (pmp_build_info)",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (installation) (max by (installation, kind) (pmp_ops_alerts))",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "time() - max by (installation) (pmp_backup_last_success_timestamp_seconds > 0)",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        },
+        {
+          "refId": "E",
+          "expr": "time() - max by (installation) (pmp_scoring_last_cycle_timestamp_seconds)",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        },
+        {
+          "refId": "F",
+          "expr": "sum by (installation) (max by (installation, status) (pmp_models))",
+          "format": "table",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "installations"
+          }
+        }
+      ],
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "installation",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true,
+              "Time 5": true,
+              "Time 6": true,
+              "Value #B": true
+            },
+            "renameByName": {
+              "installation": "Installation",
+              "Value #A": "State",
+              "version": "Release",
+              "Value #C": "Operational alerts",
+              "Value #D": "Since last backup",
+              "Value #E": "Since last scoring",
+              "Value #F": "Models"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 90
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "1": {
+                        "text": "Running",
+                        "color": "green"
+                      },
+                      "0": {
+                        "text": "Not answering",
+                        "color": "red"
+                      },
+                      "-1": {
+                        "text": "Silent",
+                        "color": "red"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Since last backup"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Since last scoring"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

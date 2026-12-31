@@ -1,0 +1,38 @@
+# promtool test rules (make central-check)
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="pmp", installation="well"}'
+        values: "1x60"
+      - series: 'up{job="pmp", installation="silent"}'
+        values: "1x10"
+      - series: 'up{job="pmp", installation="down"}'
+        values: "1x10 0x50"
+      - series: 'pmp_ops_alerts{installation="well", kind="backup_failed"}'
+        values: "0x60"
+      - series: 'pmp_ops_alerts{installation="down", kind="backup_failed"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: InstallationSilent
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: InstallationSilent
+        exp_alerts:
+          - exp_labels: { severity: critical, installation: silent }
+            exp_annotations:
+              summary: "silent sends nothing: the site's connection, or its host, is down"
+      - eval_time: 40m
+        alertname: ApplicationDown
+        exp_alerts:
+          - exp_labels: { severity: critical, installation: down, job: pmp }
+            exp_annotations:
+              summary: "down: PMP does not answer"
+      - eval_time: 40m
+        alertname: OperationalAlert
+        exp_alerts:
+          - exp_labels: { severity: warning, installation: down, kind: backup_failed }
+            exp_annotations:
+              summary: "down: backup_failed (Administration on that site has the details)"

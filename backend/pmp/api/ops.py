@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 from datetime import datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
@@ -210,6 +210,16 @@ def metrics_text(session: Session, now: datetime, sse_clients: int) -> str:
         "gauge",
         "Always 1; the labels name the release and the commit that run.",
         [({"version": pmp.__version__, "revision": pmp.REVISION}, 1.0)],
+    )
+    # Without what an alert says, so that a site may pass it on (deploy/README.md, Central
+    # monitoring). Zero is reported too: a missing series would look like a missing answer.
+    raised = Counter(a.kind for a in operational_alerts(session, now))
+    _metric(
+        lines,
+        "pmp_ops_alerts",
+        "gauge",
+        "Operational alerts now, by kind.",
+        (({"kind": kind}, raised[kind]) for kind in get_args(Kind)),
     )
     sources = source_health(session, now)
     _metric(

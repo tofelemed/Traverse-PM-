@@ -1,0 +1,38 @@
+#!/bin/bash
+# The central monitoring's list of installations (README.md here).
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+# Only .env counts, not what the shell happens to have set.
+unset "${!COMPOSE_@}" "${!CENTRAL_@}"
+
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+restart_proxy() {
+    [[ -z $(docker compose ps --quiet proxy) ]] || docker compose restart proxy
+}
+
+name=${2:-}
+case ${1:-} in
+    add)
+        [[ $name =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
+            fail "add <installation>: its COMPOSE_PROJECT_NAME, such as pmp-acme"
+        [[ ! -e installations/$name.caddy ]] || fail "$name is there already"
+        password=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
+        hash=$(docker compose run --rm --no-deps -T proxy caddy hash-password <<<"$password")
+        [[ $hash == \$2* ]] || fail "no password hash: $hash"
+        (umask 077 && echo "$name $hash" >"installations/$name.caddy")
+        restart_proxy
+        echo "In the .env of $name (the password is not shown again):"
+        echo "PMP_MONITOR_PASSWORD=$password"
+        ;;
+    remove)
+        [[ -n $name && -f installations/$name.caddy ]] || fail "no installation named '$name'"
+        rm "installations/$name.caddy"
+        restart_proxy
+        ;;
+    list)
+        for file in installations/*.caddy; do
+            [[ ! -f $file ]] || basename "$file" .caddy
+        done
+        ;;
+    *) fail "usage: ./centralctl add <installation> | remove <installation> | list" ;;
+esac

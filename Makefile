@@ -12,7 +12,7 @@ TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" aquasec/trivy:0.58.1
 
 .PHONY: check check-unit lint format-check format types contracts test test-unit audit \
-        sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
+        sync db-up db-down db-reset migrate web worker image bundle test-install central-check release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
         fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
 
 check: lint format-check types contracts test fe-check
@@ -112,6 +112,12 @@ bundle: image
 # Two installations side by side, then an upgrade that fails, the way back, and one that works.
 test-install:
 	deploy/test-install.sh dist/pmp-$(VERSION).tar
+
+# The central monitoring's configuration, and its alert rules against made-up installations
+central-check:
+	docker run --rm -v "$(CURDIR)/deploy/central:/central:ro" -w /central --entrypoint sh \
+		$(shell sed -n 's/^    image: \(prom\/prometheus:.*\)/\1/p' deploy/central/compose.yaml) \
+		-c 'promtool check config prometheus.yml && promtool test rules rules_test.yml'
 
 # The tag of a release must name the version in pyproject.toml and have release notes.
 release-check:

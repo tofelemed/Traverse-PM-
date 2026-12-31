@@ -31,13 +31,19 @@ outside (NIST SP 800-82r3, IEC 62443-3-3).
    modes and model templates also come with it, but each customer keeps its own copy. A release
    offers changes and never applies them, because they alter diagnostics and new models: a model
    engineer decides (management of change).
+7. The vendor sees the condition of all installations on one page
+   ([deploy/central](../../deploy/central/README.md)). Each installation reports outwards, when the
+   customer has agreed: its release, operational alerts by kind, models by status, last scoring
+   and last backup. No plant data, name of equipment or person is sent, and the vendor cannot
+   reach in.
 
 ## Consequences
 
 - A defect or a mistake in one installation cannot show one customer's data to another.
 - Customers can run different releases. Support needs the version of each: it is in the account
   menu, `pmp --version`, `./pmpctl status` and the metric `pmp_build_info`.
-- The cost of operation grows with the number of customers. Central monitoring is the next step.
+- The cost of operation grows with the number of customers. Central monitoring limits it; upgrades
+  remain a step on each site.
 - The checksum shows that a release arrived undamaged, not who made it. Releases are not signed.
 - The images of PostgreSQL, IoTDB and Caddy are not in the release. A host without access to
   the internet needs them from the customer's own registry, or loaded beforehand.
@@ -47,4 +53,5 @@ outside (NIST SP 800-82r3, IEC 62443-3-3).
 | Alternative | Why not |
 | ----------- | ------- |
 | One shared installation with a customer on every row | Every table, query, job, topic and permission would need it, and a single omission would disclose data between customers. It cannot run inside a plant's network. |
+| Central monitoring that reads each installation | It needs a way into every plant's network. |
 | One application with a database for each customer | Users, jobs and scoring would still be shared, and all customers would have to upgrade together. |

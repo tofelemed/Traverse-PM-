@@ -1,0 +1,25 @@
+# What needs the vendor's attention. PMP itself decides what is wrong (its operational alerts);
+# here only what it cannot say about itself is added.
+groups:
+  - name: installations
+    rules:
+      - alert: InstallationSilent
+        expr: >-
+          group by (installation) (last_over_time(up{job="pmp"}[30d]))
+          unless group by (installation) (up{job="pmp"})
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.installation }} sends nothing: the site's connection, or its host, is down"
+      - alert: ApplicationDown
+        expr: up{job="pmp"} == 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.installation }}: PMP does not answer"
+      - alert: OperationalAlert
+        expr: max by (installation, kind) (pmp_ops_alerts) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.installation }}: {{ $labels.kind }} (Administration on that site has the details)"

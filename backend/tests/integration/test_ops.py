@@ -104,6 +104,7 @@ def test_metrics_in_the_prometheus_text_format(ops: Database) -> None:
     assert 'pmp_models{status="Running"} 1' in lines
     assert "pmp_jobs_queued 1" in lines  # the daily drift check
     assert "pmp_sse_clients 3" in lines
+    assert 'pmp_ops_alerts{kind="job_queue"} 0' in lines
     assert "pmp_backup_last_failed 0" in lines
     assert any(line.startswith("pmp_scoring_cycle_duration_seconds ") for line in lines)
     assert body.endswith("\n")

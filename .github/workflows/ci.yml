@@ -179,7 +179,10 @@ jobs:
       - name: Pack the release
         run: make bundle
 
-      - name: Two installations, an upgrade refused, failed and taken back, and one that works
+      - name: Central monitoring, its configuration and alert rules
+        run: make central-check
+
+      - name: Two installations, upgrades, the way back, and central monitoring
         run: make test-install
 
       - name: Keep the package of a release
