@@ -1,0 +1,154 @@
+"""The forecast an alert gets by itself, so that its time to limit is there when someone
+opens it (PHI-001 §12, FR-PRG-02).
+
+An alert is forecast once when it is raised and again every 6 hours while it is open. The
+target is the limit still ahead:
+
+- a Warning on the DI: the DI against its alert limit;
+- an Alert on the DI: its most important sensor that has an alarm limit on the side it is
+  moving to, load-corrected, against that limit;
+- a sensor's alert: that sensor against its alarm limit.
+
+An alert without such a limit gets no forecast; an engineer can still run one against a
+limit of their own, and the repeats then keep those settings.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Iterable, Mapping
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from pmp.alerting import AlertState, AlertView, RuleKind, Severity, list_alerts
+from pmp.core import Actor, Database
+from pmp.prognostics.domain import ForecastError, UrgencyBands
+from pmp.prognostics.service import (
+    ForecastRequest,
+    ForecastView,
+    Reference,
+    ReferenceBasis,
+    Target,
+    ThresholdKind,
+    latest_for_alerts,
+    run_forecast,
+)
+from pmp.registry import get_tags
+
+logger = logging.getLogger(__name__)
+
+REPEAT_EVERY = timedelta(hours=6)
+LOOK_EVERY_S = 60.0
+
+
+def _sensor_request(
+    session: Session, alert: AlertView, moved: Iterable[tuple[int, float]]
+) -> ForecastRequest | None:
+    """The first of these sensors (tag, z) with an alarm limit on the side it moves to."""
+    candidates = list(moved)
+    tags = {t.id: t for t in get_tags(session, [tag_id for tag_id, _ in candidates])}
+    for tag_id, z in candidates:
+        tag = tags.get(tag_id)
+        if tag is None or not z:
+            continue
+        direction = 1 if z > 0 else -1
+        if (tag.alarm_hi if direction == 1 else tag.alarm_lo) is None:
+            continue
+        return ForecastRequest(
+            alert.model_id,
+            Target.CORRECTED,
+            tag_id=tag_id,
+            threshold_kind=ThresholdKind.ALARM,
+            direction=direction,
+            alert_id=alert.id,
+        )
+    return None
+
+
+def request_for(session: Session, alert: AlertView) -> ForecastRequest | None:
+    """What to forecast for an alert nobody has forecast yet; None: no limit is ahead."""
+    if alert.kind is RuleKind.DI and alert.severity is Severity.WARNING:
+        return ForecastRequest(alert.model_id, alert_id=alert.id)
+    inputs = alert.trace.get("inputs") or {}
+    ids = {name: i.get("tag_id") for name, i in inputs.items()}
+    moved = [
+        (ids[c["tag"]], float(c["z"]))
+        for c in alert.trace.get("contributions") or []
+        if ids.get(c.get("tag")) is not None and c.get("z") is not None
+    ]
+    if alert.kind is RuleKind.SENSOR:
+        moved = [(tag_id, z) for tag_id, z in moved if tag_id == alert.tag_id]
+    return _sensor_request(session, alert, moved)
+
+
+def repeat_of(last: ForecastView) -> ForecastRequest:
+    """The same forecast on newer data, so that an engineer's choice of target stays."""
+    custom = last.threshold_kind is ThresholdKind.CUSTOM
+    return ForecastRequest(
+        last.model_id,
+        last.target,
+        tag_id=last.tag_id,
+        threshold_kind=last.threshold_kind,
+        threshold=last.threshold if custom else None,
+        direction=None if last.target is Target.DI else last.direction,
+        window_days=last.window_days,
+        alert_id=last.alert_id,
+        reference=Reference.P90
+        if last.reference_basis is ReferenceBasis.ESTIMATE_P90
+        else Reference.MEDIAN,
+    )
+
+
+def forecast_alerts(
+    database: Database,
+    now: datetime,
+    bands: UrgencyBands | None = None,
+    tried: Mapping[int, datetime] | None = None,
+) -> dict[int, bool]:
+    """Forecast every open alert that is due; alert -> whether a forecast was stored. `tried`
+    holds when each alert was last attempted: one that cannot be forecast yet (too little
+    data) is not tried again every minute."""
+    tried = tried or {}
+    with database.session() as session:
+        alerts = [
+            a
+            for a in list_alerts(session)
+            if a.state is not AlertState.OUT_OF_SERVICE
+            and (a.id not in tried or now - tried[a.id] >= REPEAT_EVERY)
+        ]
+        latest = latest_for_alerts(session, [a.id for a in alerts])
+    out: dict[int, bool] = {}
+    for alert in alerts:
+        last = latest.get(alert.id)
+        if last is not None and now - last.created_at < REPEAT_EVERY:
+            continue
+        out[alert.id] = False
+        try:
+            with database.session() as session:
+                request = repeat_of(last) if last is not None else request_for(session, alert)
+                if request is not None:
+                    run_forecast(session, Actor.system(), request, bands)
+                    out[alert.id] = True
+        except ForecastError as error:
+            logger.info("No forecast for alert %s: %s", alert.id, error)
+        except Exception:
+            logger.exception("The forecast for alert %s failed", alert.id)
+    return out
+
+
+def keep_alert_forecasts(
+    database: Database, stop: threading.Event, bands: UrgencyBands | None = None
+) -> None:
+    """The worker's loop: look for due alerts once a minute until stopped."""
+    tried: dict[int, datetime] = {}
+    while not stop.wait(LOOK_EVERY_S):
+        now = datetime.now(UTC)
+        try:
+            done = forecast_alerts(database, now, bands, tried)
+        except Exception:
+            logger.exception("Looking for alerts to forecast failed; trying again")
+            continue
+        tried = {i: t for i, t in tried.items() if now - t < REPEAT_EVERY}
+        tried.update(dict.fromkeys(done, now))

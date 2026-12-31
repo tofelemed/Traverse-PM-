@@ -643,6 +643,32 @@ body {
   gap: 16px;
   align-items: stretch;
 }
+.concl {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) repeat(3, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+.concl > div + div {
+  border-left: 1px solid var(--traverse-border-subtle);
+  padding-left: 20px;
+}
+.concl .ans {
+  font-weight: 600;
+  margin: 6px 0 4px;
+  min-height: 24px;
+}
+.concl .btn-g {
+  margin-left: -10px;
+}
+.concl .todo {
+  margin: 0;
+  padding-left: 18px;
+}
+.concl-facts {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--traverse-border-subtle);
+}
 .three {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

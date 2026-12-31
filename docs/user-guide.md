@@ -56,6 +56,10 @@ open the new pages.
 
 ## 4. Checking equipment (the equipment page)
 
+- **Conclusion** stands first: the state, the likely cause, the time to limit and what to do,
+  with the open alert and case. The trends and tabs below hold the evidence. When the model
+  cannot score, it says so and why, instead of naming a cause. If several models score the
+  equipment, the worst is shown; choose another at the top right of the panel.
 - **Window** (top of the page) sets the period: 1 hour to 90 days, or your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under
   **Administration → Plant settings**. Every time on screen is shown in it, and every time you type
@@ -78,6 +82,9 @@ open the new pages.
 - **Diagnose** ranks likely failure modes by how well the symptoms match, and by how much of
   the equipment's whole deviation those symptoms explain, and lists their
   recommended tasks. The score is a ranking, not a probability.
+- Every open alert is **forecast by itself** when it is raised and every 6 hours after: a
+  warning against the alert limit, an alert on its most important sensor that nears an alarm
+  limit. If you run a forecast for the alert with other settings, the repeats keep yours.
 - **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
   sensor that matters most: an alert's own sensor, else the one contributing most to the
   deviation. A sensor is trended **load-corrected** by default, at a reference load (the
@@ -122,6 +129,7 @@ sensor puts it in Function check, out of every model, until the end you set.
 1. **Create case** from an alert, the equipment page or a diagnosis. The case keeps a
    snapshot of the evidence (trend, contributors, diagnosis, forecast) as it was, and
    acknowledges its alerts.
+   The case page shows this evidence beside the actions; the record of everything done is below.
 2. Assign it, set the priority and due date, and add the likely failure mode.
 3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
    record what was found and done; attach photos or reports; add the work order number.

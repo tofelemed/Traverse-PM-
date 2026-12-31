@@ -1,6 +1,7 @@
-/** Pure helpers behind asset analysis (SCR-03). */
+/** Pure helpers behind the equipment page (SCR-03). */
 
-import type { Alert, ModelDetail, StatusPeriod, Trend } from "../../api/types";
+import type { Alert, ModelDetail, ModelHealth, StatusPeriod, Trend } from "../../api/types";
+import { BANDS } from "../../components/status";
 import type { Point, TrendData } from "../../components/trendOptions";
 
 /** "TI-1012 DE bearing temp." from source name K101.TI1012.PV and its description. */
@@ -54,4 +55,12 @@ export function excludedPeriods(
 
 export function needsAck(alert: Alert): boolean {
   return alert.state === "Active-Unacknowledged" || alert.state === "RTN-Unacknowledged";
+}
+
+/** Of an equipment's models, the one to look at first: the worst band, then lowest health. */
+export function worstModel(models: readonly ModelHealth[]): ModelHealth | undefined {
+  return [...models].sort(
+    (a, b) =>
+      BANDS.indexOf(a.band) - BANDS.indexOf(b.band) || (a.health ?? 101) - (b.health ?? 101),
+  )[0];
 }

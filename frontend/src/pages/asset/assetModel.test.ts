@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { SensorTrend } from "../../api/types";
-import { excludedPeriods, linePoints, sensorLabel } from "./assetModel";
+import type { ModelHealth, SensorTrend } from "../../api/types";
+import { excludedPeriods, linePoints, sensorLabel, worstModel } from "./assetModel";
 
 describe("contributors and the sensor table", () => {
   it("labels sensors with the tag-style ID", () => {
@@ -60,5 +60,20 @@ describe("chart data", () => {
     );
     expect(shaded.map((p) => p.reason)).toEqual(["Outside operating mode", "Paused"]);
     expect(shaded[1]!.to).toBe(Date.parse("2026-10-21T00:00:00Z"));
+  });
+});
+
+describe("several models on one equipment", () => {
+  it("puts the worst first: by band, then by the lowest health", () => {
+    const model = (name: string, band: string, health: number | null) =>
+      ({ name, band, health }) as ModelHealth;
+    const models = [
+      model("a", "Healthy", 90),
+      model("b", "Alert", 40),
+      model("c", "Alert", 10),
+      model("d", "Unknown", null),
+    ];
+    expect(worstModel(models)?.name).toBe("c");
+    expect(worstModel([])).toBeUndefined();
   });
 });

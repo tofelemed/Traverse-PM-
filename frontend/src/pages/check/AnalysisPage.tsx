@@ -21,13 +21,14 @@ import {
   fetchScores,
   fetchStatusPeriods,
 } from "../../api/models";
+import type { CaseSummary } from "../../api/cases";
 import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
-import { NE107_CODE, alertState, plainDescription, shortTag } from "../../app/words";
+import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
   ChartControls,
@@ -49,7 +50,6 @@ import {
   Badge,
   Empty,
   HowTo,
-  KeyValues,
   PageHeader,
   Panel,
   Pill,
@@ -57,19 +57,18 @@ import {
   Seg,
   Tabs,
 } from "../../components/ui";
-import { bandTone } from "../../components/tones";
 import { AckDialog, CaseDialog } from "../alerts/AlertDialogs";
 import {
-  HORIZON_H,
   WINDOW_CHOICES,
   defaultTarget,
   forecastAlertId,
   forecastChart,
   intervalText,
-  medianText,
   methodText,
 } from "../diagnostics/forecastModel";
 import { RequestReviewButton } from "../models/Reviews";
+import { worstModel } from "../asset/assetModel";
+import { Conclusion } from "./Conclusion";
 import { ExcludeDialog } from "./ExcludeDialog";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors";
@@ -93,7 +92,11 @@ export function AnalysisPage() {
     queryKey: ["assets", id],
     queryFn: ({ signal }) => fetchAsset(id, signal),
   });
-  const modelId = asset.data?.health.models[0]?.model_id;
+  // Several models may score one equipment: the worst first, or the one chosen.
+  const models = asset.data?.health.models ?? [];
+  const asked = Number(params.get("model"));
+  const chosen = models.find((x) => x.model_id === asked) ?? worstModel(models);
+  const modelId = chosen?.model_id;
   const model = useQuery({
     queryKey: ["models", modelId],
     queryFn: ({ signal }) => fetchModel(modelId!, signal),
@@ -120,7 +123,7 @@ export function AnalysisPage() {
   const may = useCan();
   const forecasts = useQuery({
     queryKey: ["forecasts", modelId],
-    queryFn: ({ signal }) => fetchForecasts(modelId!, 5, signal),
+    queryFn: ({ signal }) => fetchForecasts(modelId!, 20, signal),
     enabled: !!modelId,
   });
   const cases = useCases(true);
@@ -133,14 +136,17 @@ export function AnalysisPage() {
   const m = model.data;
   const open = (alerts.data ?? []).filter((x) => !x.closed_at);
   const unack = open.filter(needsAck);
-  const worst = [...open].sort((x, y) => (x.priority ?? "P9").localeCompare(y.priority ?? "P9"))[0];
+  const worst = open
+    .filter((x) => x.model_id === modelId)
+    .sort((x, y) => (x.priority ?? "P9").localeCompare(y.priority ?? "P9"))[0];
+  // the alert's own forecast before one somebody ran to explore
+  const lastForecast =
+    forecasts.data?.find((f) => worst && f.alert_id === worst.id) ?? forecasts.data?.[0];
   const openCase = (cases.data ?? []).find((c) => c.asset_id === id);
   const sensors = latest.data?.sensors ?? [];
   const used = sensors.filter((s) => s.used !== false).length;
-  const lastForecast = forecasts.data?.[0];
-  const health = a.health.health;
-  const band = a.health.band;
-  const di = m?.runtime?.di;
+  const health = chosen ? chosen.health : a.health.health;
+  const band = chosen ? chosen.band : a.health.band;
   const setTab = (t: Tab) => {
     params.set("tab", t);
     setParams(params, { replace: true });
@@ -187,9 +193,6 @@ export function AnalysisPage() {
               the alert limit. Hatched periods were not scored normally.
             </HowTo>
             {m && <RequestReviewButton modelId={m.id} asset={a.code} />}
-            <button className="btn btn-s" type="button" onClick={() => setTab("diagnosis")}>
-              Diagnose →
-            </button>
             {may("alert_actions") && (
               <button
                 className="btn btn-s"
@@ -220,73 +223,57 @@ export function AnalysisPage() {
         }
       />
       <ChartGroup from={from} to={now}>
-        <div className="twor">
-          <Panel title={`${a.name}${a.name.includes(a.code) ? "" : ` ${a.code}`}`}>
-            <div style={{ display: "flex", alignItems: "center", gap: 14, margin: "4px 0 16px" }}>
-              <span
-                className="bigh"
-                style={{
-                  color:
-                    band === "Alert"
-                      ? "var(--traverse-status-danger-fg)"
-                      : band === "Watch"
-                        ? "var(--traverse-status-warning-fg)"
-                        : undefined,
+        <Conclusion
+          model={m}
+          health={health}
+          band={band}
+          alert={worst}
+          openCase={openCase}
+          forecast={lastForecast}
+          onTab={setTab}
+          picker={
+            models.length > 1 && (
+              <select
+                className="sl"
+                aria-label="Model shown"
+                style={{ height: 32, width: "auto" }}
+                value={modelId}
+                onChange={(e) => {
+                  params.set("model", e.target.value);
+                  params.delete("version");
+                  setParams(params, { replace: true });
                 }}
               >
-                {health === null ? "n/a" : Math.round(health)}
-              </span>
-              <Pill tone={bandTone(band)}>
-                {band ?? "Not monitored"}
-                {di !== null && di !== undefined ? `, DI ${di.toFixed(1)} %` : ""}
-              </Pill>
-            </div>
-            <KeyValues
-              rows={[
-                [
-                  "Model",
-                  m ? (
-                    <>
-                      <Link
-                        to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
-                      >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
-                      , {m.latest.algorithm.toUpperCase()}
-                    </>
-                  ) : (
-                    <Link to={`/models?asset=${a.code}`}>No model yet: build one</Link>
-                  ),
-                ],
-                ["Coverage", sensors.length ? `${used} of ${sensors.length} sensors` : "—"],
-                [
-                  "Last scored",
-                  m?.runtime?.last_cycle
-                    ? `${formatDateTime(new Date(m.runtime.last_cycle))}, 1-minute cycle`
-                    : "Not scored yet",
-                ],
-                ["Status", m?.runtime?.reason ? `${statusText}: ${m.runtime.reason}` : statusText],
-                [
-                  "Alert",
-                  worst
-                    ? `${worst.priority ?? "—"}, ${alertState(worst.state).label.toLowerCase()}`
-                    : "None open",
-                ],
-                ["Forecast", lastForecast ? forecastLine(lastForecast) : "None run yet"],
-                [
-                  "Open case",
-                  openCase ? (
-                    <>
-                      <Link to={`/cases/${openCase.id}`}>{openCase.number}</Link>,{" "}
-                      {openCase.status.toLowerCase()}
-                    </>
-                  ) : (
-                    "None"
-                  ),
-                ],
-              ]}
-            />
-          </Panel>
-          <DeviationPanel model={m} events={events} period={period} />
-        </div>
+                {models.map((x) => (
+                  <option key={x.model_id} value={x.model_id}>
+                    {x.name}: {x.band}
+                    {x.health === null ? "" : `, health ${Math.round(x.health)}`}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+          facts={
+            m ? (
+              <>
+                Model{" "}
+                <Link
+                  to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
+                >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
+                , {m.latest.algorithm.toUpperCase()}
+                {sensors.length ? ` · ${used} of ${sensors.length} sensors used` : ""} ·{" "}
+                {m.runtime?.last_cycle
+                  ? `last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
+                  : "not scored yet"}{" "}
+                · {statusText}
+                {m.runtime?.reason ? `: ${m.runtime.reason}` : ""}
+              </>
+            ) : (
+              <Link to={`/models?asset=${a.code}`}>No model yet: build one</Link>
+            )
+          }
+        />
+        <DeviationPanel model={m} events={events} period={period} />
         <Tabs
           label="Analysis"
           value={tab}
@@ -305,17 +292,19 @@ export function AnalysisPage() {
             </Empty>
           </Panel>
         ) : tab === "trends" ? (
-          <TrendsTab model={m} sensors={sensors} events={events} />
+          <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
         ) : tab === "diagnosis" ? (
           <DiagnosisTab
+            key={m.id}
             model={m}
+            openCase={openCase}
             sensors={sensors}
             alert={worst}
             onCase={() => setDialog("case")}
             onForecast={() => setTab("forecast")}
           />
         ) : tab === "forecast" ? (
-          <ForecastTab model={m} sensors={sensors} alert={worst} last={lastForecast} />
+          <ForecastTab key={m.id} model={m} sensors={sensors} alert={worst} last={lastForecast} />
         ) : (
           <SensorsTab model={m} sensors={sensors} />
         )}
@@ -331,16 +320,6 @@ export function AnalysisPage() {
       )}
     </>
   );
-}
-
-function forecastLine(f: Forecast): string {
-  if (!f.valid) return "No trend towards the limit";
-  const limit = f.threshold_kind === "custom" ? "threshold" : f.threshold_kind;
-  if (f.lower_h === null || f.lower_h > HORIZON_H)
-    return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
-  if (f.median_h === null || f.median_h > HORIZON_H)
-    return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
-  return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
 }
 
 /**
@@ -498,6 +477,7 @@ function DeviationPanel({
           <Chart
             from={extent.from}
             to={extent.to}
+            width={1100}
             height={170}
             yMin={0}
             yTitle="Deviation, %"
@@ -519,6 +499,7 @@ function DeviationPanel({
           <Chart
             from={extent.from}
             to={extent.to}
+            width={1100}
             height={130}
             yMin={0}
             yMax={100}
@@ -731,11 +712,13 @@ function DiagnosisTab({
   model,
   sensors,
   alert,
+  openCase,
   onCase,
   onForecast,
 }: {
   model: ModelDetail;
   sensors: SensorNow[];
+  openCase?: CaseSummary;
   /** The equipment's most urgent open alert, if any: its moment can be diagnosed. */
   alert?: Alert;
   onCase: () => void;
@@ -764,10 +747,16 @@ function DiagnosisTab({
       <Panel
         title="Failure-mode match"
         actions={
-          may("manage_cases") && (
-            <button className="btn btn-s btn-sm" type="button" onClick={onCase}>
-              Create case
-            </button>
+          openCase ? (
+            <Link className="btn btn-s btn-sm" to={`/cases/${openCase.id}`}>
+              Open {openCase.number}
+            </Link>
+          ) : (
+            may("manage_cases") && (
+              <button className="btn btn-s btn-sm" type="button" disabled={!alert} onClick={onCase}>
+                Create case
+              </button>
+            )
           )
         }
       >

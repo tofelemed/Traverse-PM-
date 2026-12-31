@@ -207,15 +207,11 @@ export function CasePage() {
           {c.value_estimate ? `. Value ${c.value_estimate.toLocaleString()}` : ""}
         </div>
       )}
-      <div className="two">
-        <ActivityPanel
-          c={c}
-          open={observes}
-          works={works}
-          people={people.data ?? []}
-          onRun={(run) => act.mutate(run)}
-          busy={act.isPending}
-        />
+      {/* What was seen and what has to be done; the record of it below. */}
+      <div className="half">
+        <div className="col">
+          <Snapshot c={c} />
+        </div>
         <div className="col">
           <ActionsPanel c={c} open={works} caseOpen={open} onRun={(run) => act.mutate(run)} />
           <Panel title={`Linked alert${c.snapshot.alerts.length === 1 ? "" : "s"}`}>
@@ -235,9 +231,16 @@ export function CasePage() {
               </div>
             ))}
           </Panel>
-          <Snapshot c={c} />
         </div>
       </div>
+      <ActivityPanel
+        c={c}
+        open={observes}
+        works={works}
+        people={people.data ?? []}
+        onRun={(run) => act.mutate(run)}
+        busy={act.isPending}
+      />
       {closing && (
         <CloseDialog
           c={c}
@@ -527,9 +530,9 @@ function ActionsPanel({
   const owns = (a: CaseDetail["actions"][number]) =>
     caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
-  const modes = (c.snapshot.models[0]?.diagnosis ?? [])
-    .filter((d) => d.mode_id && !d.insufficient_evidence)
-    .slice(0, 2);
+  const modes = c.snapshot.models.flatMap((m) =>
+    (m.diagnosis ?? []).filter((d) => d.mode_id && !d.insufficient_evidence).slice(0, 2),
+  );
   return (
     <Panel
       title="Actions"
@@ -587,9 +590,12 @@ function ActionsPanel({
 /** From this share of the alert's cycles outside the training envelope, the case says so. */
 const OUTSIDE_ENVELOPE_NOTICE = 0.5;
 
+/** The evidence of each model whose alerts the case was opened from. */
 function Snapshot({ c }: { c: CaseDetail }) {
-  const m = c.snapshot.models[0];
-  if (!m) return null;
+  return c.snapshot.models.map((m, i) => <ModelSnapshot key={i} c={c} m={m} />);
+}
+
+function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["models"][number] }) {
   const pts = (m.trend?.ts ?? []).map(
     (t, i) => [Date.parse(t), m.trend?.di[i] ?? null] as [number, number | null],
   );
@@ -602,7 +608,7 @@ function Snapshot({ c }: { c: CaseDetail }) {
   const mode = m.diagnosis?.find((d) => !d.insufficient_evidence);
   return (
     <Panel
-      title="Snapshot at creation"
+      title="Evidence when the case was opened"
       className="fill"
       actions={
         <span className="meta">{formatDateTime(new Date(c.snapshot.taken_at))}, frozen</span>
