@@ -114,6 +114,7 @@ PERIODS: tuple[Period, ...] = (
     Period("forecasts", "Forecasts", 400, 90, "days", "None"),
     Period("alerts", "Alerts and their history", 7 * YEAR, 3 * YEAR, "years", _NOTE_ALERTS),
     Period("cases", "Cases, attachments and snapshots", 10 * YEAR, 5 * YEAR, "years", _NOTE_CASES),
+    Period("loops", "Control-loop results and instrument conditions", 730, 90, "days", "None"),
     Period("uploads", "Uploaded history files", 90, 30, "days", "Imported samples stay stored"),
     Period("notifications", "Notification log", 180, 30, "days", "None"),
     Period("audit", "Audit log", 10 * YEAR, 7 * YEAR, "years", "Cannot be edited or removed early"),

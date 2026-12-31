@@ -1,5 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 
+import { loopChoices, loopsOf } from "./loopMock";
+
 /** A fleet of `sites` x `units` x `perUnit` monitored assets, shaped like GET /assets?tree=true. */
 export function fleet(sites = 5, units = 10, perUnit = 10) {
   let id = 1;
@@ -380,6 +382,8 @@ export async function mockApi(
         history: [],
       });
     }
+    const loopsMatch = /^\/assets\/(\d+)\/loops(\/choices)?$/.exec(path);
+    if (loopsMatch) return json(route, loopsMatch[2] ? loopChoices : loopsOf(Date.now()));
     const assetMatch = /^\/assets\/(\d+)$/.exec(path);
     if (assetMatch) {
       const leaf = leaves.find((l) => l.id === Number(assetMatch[1]));

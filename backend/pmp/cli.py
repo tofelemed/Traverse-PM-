@@ -19,8 +19,10 @@ import signal
 import sys
 import threading
 import urllib.error
+from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import FrameType
 
@@ -126,6 +128,7 @@ from pmp.demo import (
     export_history,
     fetch_rig,
     load_history,
+    load_loop_results,
     load_loops,
     load_machines,
     load_rig,
@@ -136,6 +139,7 @@ from pmp.demo import (
     register_test_equipment,
     register_valves,
     replay,
+    valve_messages,
     write_events,
 )
 from pmp.demo_story import back_score, latest_sample_time, setup_models
@@ -151,11 +155,13 @@ from pmp.ingestion import (
     HistoryError,
     HistoryRequest,
     IngestError,
+    KafkaReader,
     Layout,
     OverlapMode,
     Subscriber,
     broker_config,
     find_connection,
+    kafka_config,
     keep_rollup,
     load_connections,
     make_backfill_handler,
@@ -166,6 +172,9 @@ from pmp.ingestion import (
     set_source_grace,
 )
 from pmp.library_backtest import backtest_library, format_backtest
+from pmp.loops import MessageError
+from pmp.loops import as_lines as read_messages
+from pmp.loops import handle_message as handle_loop_message
 from pmp.modelling import (
     TRAIN_JOB,
     Action,
@@ -661,6 +670,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SEED",
         help="other valves with faults drawn from this seed, which only --events tells",
     )
+    valves.add_argument(
+        "--messages",
+        type=Path,
+        help="also write the loop results and instrument states, one message per line",
+    )
     for command in (rig, loops, machines, valves):
         command.add_argument("--events", type=Path, help="also write the faults for `pmp evaluate`")
     publish = testdata_commands.add_parser(
@@ -677,6 +691,15 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--ca-file", type=Path)
     publish.add_argument("--seconds", type=int, help="stop after this many seconds")
     publish.add_argument("--seed", type=int, default=DEFAULT_SEED)
+
+    loop_results = commands.add_parser(
+        "loops", help="control-loop results and instrument health of the plant's applications"
+    )
+    loop_commands = loop_results.add_subparsers(dest="loops_command", required=True)
+    loop_load = loop_commands.add_parser(
+        "load", help="read files of messages (.json, or .jsonl with one per line)"
+    )
+    loop_load.add_argument("files", type=Path, nargs="+")
 
     demo = commands.add_parser("demo", help="synthetic demo plant data (development and demos)")
     demo_commands = demo.add_subparsers(dest="demo_command", required=True)
@@ -1048,6 +1071,14 @@ def _run_worker(settings: Settings) -> None:
         threads.append(threading.Thread(target=subscriber.run, name="mqtt", daemon=True))
     else:
         logger.info("Live MQTT subscription is off: no broker (PMP_MQTT_URL)")
+    reader = None
+    cluster = kafka_config(settings)
+    if cluster is not None:
+        store = partial(handle_loop_message, site=settings.kafka_site)
+        reader = KafkaReader(database, cluster, store)
+        threads.append(threading.Thread(target=reader.run, name="kafka", daemon=True))
+    else:
+        logger.info("Results of other applications are not read: no Kafka (PMP_KAFKA_SERVERS)")
     threads.append(
         threading.Thread(
             target=keep_rollup,
@@ -1089,6 +1120,8 @@ def _run_worker(settings: Settings) -> None:
         stop.set()
         if subscriber is not None:
             subscriber.stop()
+        if reader is not None:
+            reader.stop()
         scheduler_thread.join(timeout=30)
         for thread in threads:
             thread.join(timeout=30)
@@ -2144,6 +2177,41 @@ def _run_compare(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_loops(settings: Settings, args: argparse.Namespace) -> int:
+    """Refused messages are listed and the others stored: a file may hold several kinds."""
+    database = open_database(settings)
+    counts: Counter[str] = Counter()
+    try:
+        for file in args.files:
+            try:
+                messages = read_messages(file.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as error:
+                print(f"Error: {file}: {error}", file=sys.stderr)
+                return 1
+            for number, (topic, payload) in enumerate(messages, start=1):
+                try:
+                    with database.session() as session:
+                        outcome = handle_loop_message(
+                            session,
+                            topic,
+                            json.dumps(payload),
+                            datetime.now(UTC),
+                            site=settings.kafka_site,
+                        )
+                    counts[outcome.value] += 1
+                except MessageError as error:
+                    counts["refused"] += 1
+                    if counts["refused"] <= 20:
+                        print(f"{file}, message {number}: {error}", file=sys.stderr)
+    finally:
+        database.dispose()
+    print(
+        f"{counts['stored']:,} stored, {counts['older']:,} already known or older, "
+        f"{counts['ignored']:,} of other windows or purposes, {counts['refused']:,} refused."
+    )
+    return 1 if counts["refused"] else 0
+
+
 def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
     if args.testdata_command == "publish":
         config = BrokerConfig(
@@ -2194,6 +2262,12 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
         elif args.testdata_command == "valves":
             seed = args.seed if blind is None else blind
             loaded = load_valves(database, valve_fleet, end, args.days, seed)
+            messages = valve_messages(valve_fleet, end, args.days, seed)
+            count = load_loop_results(database, valve_fleet, messages, end)
+            print(f"Read {count:,} loop results and instrument states.")
+            if args.messages:
+                lines = (json.dumps(m, separators=(",", ":")) for m in messages)
+                args.messages.write_text("\n".join(lines) + "\n", encoding="utf-8")
             with database.session() as session:
                 draft_valve_models(session, Actor.system(), valve_fleet, end, args.days)
         else:
@@ -2342,6 +2416,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         _run_worker(settings)
     elif args.command == "registry" and args.registry_command == "import":
         sys.exit(_run_registry_import(settings, args))
+    elif args.command == "loops":
+        sys.exit(_run_loops(settings, args))
     elif args.command == "testdata":
         sys.exit(_run_testdata(settings, args))
     elif args.command == "history":

@@ -56,6 +56,8 @@ from pmp.ingestion.history.importer import (
     make_history_handler,
     run_history_import,
 )
+from pmp.ingestion.kafka import TRANSPORT as KAFKA_TRANSPORT
+from pmp.ingestion.kafka import KafkaConfig, KafkaReader, kafka_config
 from pmp.ingestion.mqtt import (
     TRANSPORT as MQTT_TRANSPORT,
 )
@@ -121,6 +123,7 @@ from pmp.ingestion.units import UnitError, conversion, known_units, normalise_un
 __all__ = [
     "BACKFILL_JOB",
     "HISTORY_JOB",
+    "KAFKA_TRANSPORT",
     "MAX_BODY_BYTES",
     "MAX_GRACE_S",
     "MAX_SAMPLES",
@@ -143,6 +146,8 @@ __all__ = [
     "IngestError",
     "IngestResult",
     "IngestionHealth",
+    "KafkaConfig",
+    "KafkaReader",
     "Layout",
     "MessageFormat",
     "OverlapMode",
@@ -180,6 +185,7 @@ __all__ = [
     "handle_points",
     "ingest_batch",
     "ingestion_health",
+    "kafka_config",
     "keep_rollup",
     "known_units",
     "list_profiles",

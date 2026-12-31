@@ -201,7 +201,7 @@ class ValveSimulator:
     def at(self, fraction: float) -> float:
         return (self.start + fraction * (self.end - self.start)).timestamp()
 
-    def _wear(self, kind: ValveFault) -> FloatArray:
+    def wear_of(self, kind: ValveFault) -> FloatArray:
         """The fault's size in each hour."""
         w = self.valve.wear
         if w is None or w.kind is not kind:
@@ -210,13 +210,13 @@ class ValveSimulator:
         grown = np.clip((self.hours - begin) / (end - begin), 0, 1) ** w.power * w.size
         return np.where(self.hours < end, grown, 0.0)
 
-    def _has(self, kind: LoopProblem) -> npt.NDArray[np.bool_]:
+    def has(self, kind: LoopProblem) -> npt.NDArray[np.bool_]:
         p = self.valve.problem
         if p is None or p.kind is not kind:
             return np.zeros(len(self.hours), dtype=bool)
         return (self.hours >= self.at(p.start)) & (self.hours < self.at(p.end))
 
-    def _manual(self) -> npt.NDArray[np.bool_]:
+    def manual(self) -> npt.NDArray[np.bool_]:
         """About one shift in thirty, and while the valve is repaired."""
         shift = self.hours // (8 * HOUR)
         _, which = np.unique(shift, return_inverse=True)
@@ -243,16 +243,16 @@ class ValveSimulator:
         gain = self.nominal * math.log(RANGEABILITY) / 100
         closed = max(dead, tau / 3)
         ti = min(tau, 4 * (closed + dead))
-        kc = tau / (gain * (closed + dead)) * np.where(self._has(LoopProblem.TUNING), 2.4, 1.0)
-        band = FRICTION + 6.0 * self._wear(ValveFault.STICTION)
-        deviation = 10.0 * self._wear(ValveFault.POSITIONER)
-        lag = 1.0 + 25.0 * self._wear(ValveFault.ACTUATOR)
-        capacity = (1 - 0.35 * self._wear(ValveFault.PLUGGING)) * (
-            1 + 0.40 * self._wear(ValveFault.TRIM)
+        kc = tau / (gain * (closed + dead)) * np.where(self.has(LoopProblem.TUNING), 2.4, 1.0)
+        band = FRICTION + 6.0 * self.wear_of(ValveFault.STICTION)
+        deviation = 10.0 * self.wear_of(ValveFault.POSITIONER)
+        lag = 1.0 + 25.0 * self.wear_of(ValveFault.ACTUATOR)
+        capacity = (1 - 0.35 * self.wear_of(ValveFault.PLUGGING)) * (
+            1 + 0.40 * self.wear_of(ValveFault.TRIM)
         )
-        disturbed = np.where(self._has(LoopProblem.DISTURBANCE), 5.0, 0.0)
+        disturbed = np.where(self.has(LoopProblem.DISTURBANCE), 5.0, 0.0)
         period = 12 * (tau / 3 + dead)
-        automatic = ~self._manual()
+        automatic = ~self.manual()
         drop = self.supply - self.back
         at_hour = np.arange(count) * 60
 

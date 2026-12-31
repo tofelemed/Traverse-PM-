@@ -19,6 +19,7 @@ dependencies = [
     "scikit-learn>=1.5",
     "threadpoolctl>=3.1",
     "paho-mqtt>=2.1",
+    "confluent-kafka>=2.6",
 ]
 
 [project.scripts]
@@ -102,7 +103,7 @@ name = "Layers: api on top, feature modules in the middle, core at the bottom"
 type = "layers"
 layers = [
     "pmp.api",
-    "pmp.ingestion : pmp.registry : pmp.dataquality : pmp.modelling : pmp.scoring : pmp.alerting : pmp.diagnostics : pmp.prognostics : pmp.advisory : pmp.cases : pmp.notifications : pmp.reporting : pmp.demo : pmp.content",
+    "pmp.ingestion : pmp.registry : pmp.dataquality : pmp.modelling : pmp.scoring : pmp.alerting : pmp.diagnostics : pmp.prognostics : pmp.advisory : pmp.cases : pmp.notifications : pmp.reporting : pmp.demo : pmp.content : pmp.loops",
     "pmp.core",
 ]
 
@@ -143,6 +144,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -165,6 +167,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -187,6 +190,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -209,6 +213,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -231,6 +236,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -253,6 +259,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -275,6 +282,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -297,6 +305,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -319,6 +328,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -341,6 +351,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -363,6 +374,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -385,6 +397,7 @@ forbidden_modules = [
     "pmp.cases.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -427,6 +440,29 @@ forbidden_modules = [
     "pmp.advisory.**",
     "pmp.cases.**",
     "pmp.notifications.**",
+    "pmp.loops.**",
+    "pmp.demo.**",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "loops uses other modules only through their public interface"
+type = "forbidden"
+source_modules = ["pmp.loops"]
+forbidden_modules = [
+    "pmp.core.**",
+    "pmp.ingestion.**",
+    "pmp.registry.**",
+    "pmp.dataquality.**",
+    "pmp.modelling.**",
+    "pmp.scoring.**",
+    "pmp.alerting.**",
+    "pmp.diagnostics.**",
+    "pmp.prognostics.**",
+    "pmp.advisory.**",
+    "pmp.cases.**",
+    "pmp.notifications.**",
+    "pmp.content.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -450,6 +486,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
 ]
 allow_indirect_imports = true
@@ -473,6 +510,7 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
     "pmp.demo.**",
     "pmp.api.**",
 ]
@@ -497,5 +535,6 @@ forbidden_modules = [
     "pmp.notifications.**",
     "pmp.reporting.**",
     "pmp.content.**",
+    "pmp.loops.**",
 ]
 allow_indirect_imports = true

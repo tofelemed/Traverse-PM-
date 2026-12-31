@@ -25,6 +25,7 @@ from pmp.api.problems import ProblemError
 from pmp.api.ratelimit import RateLimiter, retry_after_header
 from pmp.core import ApiKeyScope, Database, Permission, authorize
 from pmp.ingestion import (
+    KAFKA_TRANSPORT,
     MAX_BODY_BYTES,
     MAX_SAMPLES,
     MQTT_TRANSPORT,
@@ -35,6 +36,7 @@ from pmp.ingestion import (
     get_transport,
     ingest_batch,
     ingestion_health,
+    kafka_config,
     list_rejections,
     log_rejection,
     samples_since,
@@ -237,6 +239,7 @@ class IngestionHealthOut(BaseModel):
     sources: list[SourceHealthOut]
     tags: list[TagHealthOut]
     broker: BrokerOut
+    results: BrokerOut  # the Kafka cluster with the results of other applications
     topic_prefix: str
     accepted_24h: int = Field(description="samples time-stamped in the last 24 h")
     rejected_24h: int = Field(description="refusals in the reject log in the last 24 h")
@@ -264,11 +267,12 @@ class BrokerTestOut(BaseModel):
     summary="Ingestion health per source and tag (model engineers and administrators, FR-ING-07)",
 )
 def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
-    config = broker_config(settings_of(request))
+    config, cluster = broker_config(settings_of(request)), kafka_config(settings_of(request))
     with database_of(request).session() as session:
         now = server_now(session)
         health = ingestion_health(session, user.actor, now)
         state = get_transport(session, MQTT_TRANSPORT)
+        reader = get_transport(session, KAFKA_TRANSPORT)
         accepted = samples_since(session, now - timedelta(hours=24))
         rejected = count_rejections(session, now - timedelta(hours=24))
     return IngestionHealthOut(
@@ -281,6 +285,16 @@ def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
             last_message_at=state.last_message_at if state else None,
             last_error=state.last_error if state else None,
             updated_at=state.updated_at if state else None,
+        ),
+        results=BrokerOut(
+            configured=cluster is not None,
+            url=cluster.servers if cluster else None,
+            tls=cluster.encrypted if cluster else None,
+            topic=", ".join(cluster.topics) if cluster else None,
+            connected=bool(cluster and reader and reader.connected),
+            last_message_at=reader.last_message_at if reader else None,
+            last_error=reader.last_error if reader else None,
+            updated_at=reader.updated_at if reader else None,
         ),
         topic_prefix=settings_of(request).mqtt_topic_prefix,
         accepted_24h=accepted,

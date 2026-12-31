@@ -38,6 +38,48 @@ test.describe("SCR-03 equipment analysis", () => {
     );
   });
 
+  test("journey: the control loop and its instruments, and linking another loop", async ({
+    page,
+  }) => {
+    const { leaves } = await mockApi(page, { sites: 1, units: 1, perUnit: 3 });
+    let sent: unknown = null;
+    await page.route("**/api/v1/assets/*/loops", (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      sent = route.request().postDataJSON();
+      return route.fulfill({ json: { loops: [], instruments: [] } });
+    });
+    await page.goto(`/assets/${leaves[0]!.id}`);
+    // One finding on the loop and one instrument that needs maintenance.
+    await page.getByRole("tab", { name: "Control loop (2)" }).click();
+    await expect(
+      page.getByText("Suspected: a valve that does not follow its signal"),
+    ).toBeVisible();
+    await expect(page.getByText("Signs of sticking, evidence 0.78 of 1")).toBeVisible();
+    await expect(page.getByRole("img", { name: /Evidence of a fault in loop/ })).toBeVisible();
+    const reported = page.getByRole("table", { name: "Conditions reported in this period" });
+    await expect(reported.getByRole("row", { name: /FV1001/ })).toContainText("Still active");
+    await expect(reported.getByRole("row", { name: /FT1001/ })).toContainText("Broken signal wire");
+
+    await page.getByRole("button", { name: "Link loops" }).click();
+    const dialog = page.getByRole("dialog", { name: /Control loops and instruments/ });
+    await dialog.getByLabel("Find").fill("1002");
+    await expect(dialog.getByRole("checkbox", { name: /FIC1001/ })).toBeChecked();
+    await dialog.getByRole("checkbox", { name: /PIC1002/ }).check();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    const site = "SITE-A";
+    expect(sent).toEqual({
+      loops: [
+        { site, loop_id: "FIC1001" },
+        { site, loop_id: "PIC1002" },
+      ],
+      instruments: [
+        { site, device_id: "d-1" },
+        { site, device_id: "d-2" },
+      ],
+    });
+  });
+
   test("journey: from an alert to its equipment", async ({ page }) => {
     const { alerts } = await mockApi(page, { sites: 1, units: 2, perUnit: 6 });
     const alert = alerts[0]!;

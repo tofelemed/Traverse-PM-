@@ -56,6 +56,20 @@ class Settings(BaseSettings):
     mqtt_password: SecretStr | None = None
     mqtt_ca_file: Path | None = None  # the broker's CA; the system's trust store if unset
     mqtt_client_id: str = "pmp-subscriber"
+    # Results of the plant's other applications (docs/gateway-icd.md §6), read from their Kafka
+    # topics; no servers: not read. `kafka_site` is the site of messages that name none.
+    kafka_servers: str | None = None  # host:9092,host:9092
+    kafka_site: str = "SITE"
+    kafka_topics: str = (
+        "traverse.cpa.clpm.gate.results.v1,domain.instrument.episode.opened,"
+        "domain.instrument.episode.closed,domain.instrument.device.health.changed"
+    )
+    kafka_group: str = "pmp-results"
+    kafka_security: Literal["plaintext", "ssl", "sasl_plaintext", "sasl_ssl"] = "plaintext"
+    kafka_username: str | None = None
+    kafka_password: SecretStr | None = None
+    kafka_sasl_mechanism: Literal["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] = "SCRAM-SHA-512"
+    kafka_ca_file: Path | None = None  # the cluster's CA; the system's trust store if unset
     # Direct history retrieval: a TOML file of connections (docs/gateway-icd.md §4.1). None:
     # no historian, history arrives as uploaded files and from the live feed.
     history_file: Path | None = None

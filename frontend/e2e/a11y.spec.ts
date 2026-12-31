@@ -51,6 +51,7 @@ test.describe("WCAG 2.1 AA (axe-core in the browser)", () => {
         [`/assets/${asset}?tab=diagnosis`, "main"],
         [`/assets/${asset}?tab=forecast`, "main"],
         [`/assets/${asset}?tab=sensors`, "table"],
+        [`/assets/${asset}?tab=loop`, "table"],
         ["/alerts", "table"],
         ["/cases", "main"],
         ["/actions", "main"],

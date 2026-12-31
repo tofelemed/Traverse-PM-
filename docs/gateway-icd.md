@@ -227,7 +227,55 @@ The same key may also read the alerts: `GET /api/v1/alerts?state=active` returns
 active alerts (paged, `next_cursor` for more) with asset, model, priority, severity, DI,
 raised time and forecast urgency.
 
-## 6. Open items with the gateway owner
+## 6. Results of other plant applications: Kafka
+
+A control loop performance application judges each control loop, and an instrument asset
+management application the condition of each instrument (NAMUR NE 107). PMP shows both on the
+equipment page, tab **Control loop**, as evidence beside its own model. They are not inputs of
+the models: the loop results cover 12 hours, and the valve models are trained on hourly values.
+
+PMP reads the topics that these applications already publish. It never writes to them, and its
+own consumer group leaves other readers unaffected.
+
+| Setting | Meaning |
+| ------- | ------- |
+| `PMP_KAFKA_SERVERS` | The brokers, `host:port`, comma-separated. Empty: not read |
+| `PMP_KAFKA_SITE` | The site of messages that name none; none of today's messages does |
+| `PMP_KAFKA_TOPICS` | The topics, comma-separated. Default: the four below |
+| `PMP_KAFKA_GROUP` | The consumer group. Default `pmp-results` |
+| `PMP_KAFKA_SECURITY` | `plaintext`, `ssl`, `sasl_plaintext` or `sasl_ssl`. Use an encrypted one outside a trusted network |
+| `PMP_KAFKA_USERNAME`, `_PASSWORD`, `_SASL_MECHANISM`, `_CA_FILE` | Sign-in (`SCRAM-SHA-512` by default) and the cluster's CA |
+
+| Topic | Message | What PMP does with it |
+| ----- | ------- | --------------------- |
+| `traverse.cpa.clpm.gate.results.v1` | `CPLM_GATE_RESULT`: one loop, one window | Keeps the 12 h windows that end on the full hour, `LIVE` or `BACKFILL`; a recalculated result stays |
+| `domain.instrument.episode.opened` | `EPISODE_OPENED`: a condition began | Keeps the condition with its NE 107 category, code and severity |
+| `domain.instrument.episode.closed` | `EPISODE_CLOSED`: it ended | Sets its end |
+| `domain.instrument.device.health.changed` | `DEVICE_HEALTH_CHANGED`: the instrument's new state | Sets the state |
+
+| Subject | Rule |
+| ------- | ---- |
+| Delivery | At least once. Offsets are committed after the database commit; a message that comes twice changes nothing |
+| Order | The three instrument topics are not ordered among each other. Each message is placed by the time it speaks of, and an older one never replaces a newer state |
+| A message that cannot be used | Written to the reject log with the reason (transport `kafka`); the reader goes on |
+| Sticking valves | Judged by the hypothesis `STICTION`, not by `diagnosis`, which names only the cause with the highest score, nor by a stiction index |
+| A window that was not judged | `INSUFFICIENT_DATA` and `EXCLUDED_…` are shown as not assessed. Their scores of 0 are not read as healthy |
+| Instrument state | Only changes are published, so PMP shows the last report with its time and cannot confirm it. A change missed for longer than the topic keeps it stays missed until the next one |
+| Cause and remedy | `fault_message`, `fault_cause` and `fault_remedy` in `EPISODE_OPENED`. The application is to add them; without them PMP shows the category, code and source |
+| Which equipment | The messages name no equipment. A model engineer links loops and instruments on the equipment page; PMP proposes those with the valve's number |
+
+PMP also reads the state of an instrument as a whole (`STATE_SNAPSHOT`, `STATE_EVENT`,
+`SOURCE_AVAILABILITY`), with cause, remedy and confirmation: add the topic that carries it to
+`PMP_KAFKA_TOPICS`. It then replaces the changes for that instrument, and "good" is shown only
+while it is confirmed.
+
+`pmp loops load FILE` reads messages from a file: one per line, bare or as
+`{"topic", "key", "value"}`. `pmp testdata valves --messages FILE` writes such a file for the
+simulated valves. The formats follow the applications' specifications; the product owner
+confirms the final payloads before pre-production. A change of a field name is made in one place,
+`backend/pmp/loops/messages.py`. Compare one message of each topic before the first use.
+
+## 7. Open items with the gateway owner
 
 1. Transport: MQTT is confirmed for live data (30 December 2026,
    [ADR-0001](decisions/0001-storage-and-architecture.md)). The topic layout is open.

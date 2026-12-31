@@ -43,6 +43,7 @@ export interface IngestionHealth {
   sources: SourceHealth[];
   tags: TagHealth[];
   broker: Broker;
+  results?: Broker; // the Kafka cluster with the results of other applications
   topic_prefix: string;
   accepted_24h: number;
   rejected_24h: number;
