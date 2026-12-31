@@ -194,8 +194,8 @@ export function AddEquipmentPage() {
     <>
       <PageHeader
         crumbs={[
-          { label: "Setup overview", to: "/setup" },
-          { label: "Equipment register", to: "/setup/equipment" },
+          { label: "Setup checklist", to: "/setup" },
+          { label: "Plant and equipment", to: "/setup/plant?view=list" },
           { label: "Add equipment" },
         ]}
         title="Add equipment"
@@ -219,7 +219,7 @@ export function AddEquipmentPage() {
                 </div>
               )}
             </span>
-            <Link className="btn btn-g" to="/setup/equipment">
+            <Link className="btn btn-g" to="/setup/plant?view=list">
               Cancel
             </Link>
           </>
@@ -248,7 +248,7 @@ export function AddEquipmentPage() {
                 {touched && !valid[1] && <span className="err">Choose the unit.</span>}
                 {units.length === 0 && (
                   <span className="sec s13">
-                    No units yet. <Link to="/setup/hierarchy">Add one in the plant hierarchy.</Link>
+                    No units yet. <Link to="/setup/plant">Add one in the plant hierarchy.</Link>
                   </span>
                 )}
               </div>
@@ -468,7 +468,7 @@ export function AddEquipmentPage() {
               Next, upload its history and train a model so it gets a health score.
             </p>
             <div className="acts">
-              <Link className="btn btn-p" to={`/setup/history/upload?asset=${save.data.id}`}>
+              <Link className="btn btn-p" to={`/setup/history?upload=1&asset=${save.data.id}`}>
                 Upload history
               </Link>
               <Link

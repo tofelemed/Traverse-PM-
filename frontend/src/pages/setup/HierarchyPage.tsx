@@ -394,7 +394,6 @@ export function HierarchyPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup overview", to: "/setup" }, { label: "Plant hierarchy" }]}
         title="Plant hierarchy"
         sub="Enterprise, site, area, unit and equipment positions (ISA-95)"
         actions={

@@ -161,7 +161,7 @@ export function ImportPackDialog({
       }
     >
       <p className="sec s13">
-        A pack is exported from Equipment types and roles at another site. It brings the type, its
+        A pack is exported from the Equipment library at another site. It brings the type, its
         roles, model templates, failure modes and role-level data-quality rules. The file is checked
         first; nothing is saved until you import it.
       </p>

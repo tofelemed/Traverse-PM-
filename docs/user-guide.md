@@ -16,15 +16,21 @@ always has a word and a shape as well as a colour.
 
 ## 2. Finding your way
 
-The side bar follows the work, top to bottom:
+The side bar has six modules, and shows the ones your role works with:
 
-| Group | Screens |
-| ----- | ------- |
-| Find problems | Overview, Unit view, Equipment, Alerts |
-| Check equipment | Equipment analysis, Sensor health |
-| Act | Cases, Reports |
-| Set up | Setup overview, Plant hierarchy, Equipment types and roles, Equipment register, Tags and mapping, Historical data, Models, Failure modes, Data-quality rules |
-| System | Ingestion health, Notifications, Users and access, Retention, Audit log |
+| Module | Question it answers | Screens |
+| ------ | ------------------- | ------- |
+| Monitor | What needs attention now? | Overview, Units, Equipment, Alerts, Sensor health |
+| Work | What must be done, by whom and by when? | Cases |
+| Performance | Is the programme working? | Performance |
+| Models | Can the models be trusted? | Models, Failure modes |
+| Plant data | Is the plant described and are data arriving? | Setup checklist, Plant and equipment, Equipment library, Tags and mapping, Historical data, Live data |
+| Administration | Who may do what, and what is kept? | Administration: users, API keys, roles, notification log, retention, plant settings, audit log |
+
+Viewers and maintenance users see Monitor, Work and Performance; reliability analysts also
+Models; model engineers also Plant data; administrators everything. A page outside your menu
+still opens from a link when your role may read it. Links and bookmarks from the earlier menu
+open the new pages.
 
 - The menu and the buttons show what your role allows (section 9). A page outside your role
   says so and names who can open it.
@@ -37,18 +43,19 @@ The side bar follows the work, top to bottom:
 
 - **Overview** opens first: the fleet figures, **Equipment needing attention** (worst first,
   with the likely cause), the deviation trend of the selected row and **Recent events**.
-- **Unit view** shows one unit: its health, open alerts and cases, the Deviation Index of
-  each piece of equipment and the open alerts over time.
+- **Units** lists every unit, the one that needs attention first. A unit opens to show its
+  health, open alerts and cases, the Deviation Index of each piece of equipment and the open
+  alerts over time.
 - **Equipment** lists every piece of equipment with its band, deviation, criticality, open
   alerts and coverage; filter by type and criticality.
 - A unit, area or site takes the worst band beneath it and the lowest Health beneath it,
   so an alert on one pump is never hidden by healthy neighbours.
 
-## 4. Checking equipment (Equipment analysis)
+## 4. Checking equipment (the equipment page)
 
 - **Window** (top of the page) sets the period: 1 hour to 90 days, or your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under
-  **System → Plant settings**. Every time on screen is shown in it, and every time you type
+  **Administration → Plant settings**. Every time on screen is shown in it, and every time you type
   is read in it, whatever the time zone of your own computer.
 - The **Deviation Index** and **Health** charts share one cursor and one zoom. Hover (or
   focus a chart and use the arrow keys) to read every value at a moment; drag across a
@@ -109,7 +116,7 @@ sensor puts it in Function check, out of every model, until the end you set.
 
 ## 6. Cases: from alert to recorded outcome
 
-1. **Create case** from an alert, the equipment analysis or a diagnosis. The case keeps a
+1. **Create case** from an alert, the equipment page or a diagnosis. The case keeps a
    snapshot of the evidence (trend, contributors, diagnosis, forecast) as it was, and
    acknowledges its alerts.
 2. Assign it, set the priority and due date, and add the likely failure mode.
@@ -128,7 +135,7 @@ sensor puts it in Function check, out of every model, until the end you set.
 
 Maintenance users see and work on the cases assigned to them.
 
-**Reports** shows the indicators of PHI-001 from the case history, for the plant scope
+**Performance** shows the indicators of PHI-001 from the case history, for the plant scope
 and a window you choose: false alerts per model-week (aim: at most one), early-warning lead
 time, diagnostic accuracy, case cycle time and avoided events. **Export CSV** saves the
 table with its scope and window.
@@ -142,13 +149,13 @@ come together in one summary. Shelved alerts are not e-mailed.
 
 ## 8. Setting up and models
 
-**Setup overview** walks through the order, each step building on the one before:
+**Setup checklist** walks through the order, each step building on the one before:
 
-1. **Plant hierarchy**: enterprise, site, area, unit and equipment positions (ISA-95).
+1. **Plant tree** (Plant and equipment): enterprise, site, area, unit and equipment positions (ISA-95).
 2. **Equipment**: add equipment with its type and criticality (A, B, C), or import the
    register. Each piece of equipment takes a type from the **equipment library**: the
    types and their sensor roles PMP ships with, classified to ISO 14224 and the same at
-   every site. **Equipment types and roles** and the **Role catalogue** show them; nobody
+   every site. **Equipment library** shows them, with the **Role catalogue** on its second tab; nobody
    adds, renames or deletes them, and a new one comes with a PMP release. A site can
    retire a type (no new equipment takes it) or a role (no new tag maps to it); what
    already uses it is kept. The roles export as CSV for preparing tag files. **Failure
@@ -161,7 +168,7 @@ come together in one summary. Shelved alerts are not e-mailed.
    registered as a new tag and mapped to the role.
 4. **Tag mapping**: each tag mapped to an equipment role.
 5. **Historical data**: upload history in four steps; it trains the models. Live data
-   then keeps arriving over MQTT (see **Ingestion health**). Files from another system
+   then keeps arriving over MQTT (see **Live data**). Files from another system
    (other column names, a semicolon separator, a decimal comma, local times, its own tag
    names or other units) are read with an **import profile** (below).
 6. **Models**: build one in the **Model builder** (Asset and sensors, Training period,
@@ -196,7 +203,7 @@ it would change. **History checks** warn when a tag's values look exported with 
 compression; export interpolated 1-minute values instead.
 
 **Model templates** build the same model for every piece of equipment of a type. Make one
-on **Equipment types and roles** with **New template**: the roles the models use (required
+on **Equipment library** with **New template**: the roles the models use (required
 or optional), the training and validation periods in days before the day it is applied,
 the operating-mode filters written with roles in braces (`{motor_current} > 90`) and the
 alert limits. Or open a model version that works well and choose **Save as template**: its
@@ -212,8 +219,8 @@ names that are not registered, **Add these names** opens the profile with them l
 map each one to its registry tag; the file is then checked again.
 
 **Equipment packs** carry an equipment type to another site: its roles, model templates,
-failure modes and role-level data-quality rules. **Export pack** on **Equipment types and
-roles** saves it as a file; **Import a pack** checks the file, lists every change (new,
+failure modes and role-level data-quality rules. **Export pack** on **Equipment
+library** saves it as a file; **Import a pack** checks the file, lists every change (new,
 changed, unchanged or refused) and imports it only if nothing is refused. A changed item
 shows each field before and after, and what it reaches here: a role's data-quality rule
 reaches the tags mapped to that role on equipment of the type; a failure mode reaches
@@ -231,12 +238,12 @@ trained on, or when the typical Deviation Index has risen above its validation l
 an alert. Rule out a slowly developing fault first: a model trained on one learns it as
 normal, which is why nothing is retrained automatically. Deploying a new
 version closes every open request; a model engineer can also close one with a note of what
-was done. Requests to tune a sensor's data-quality rules are on **Data-quality rules**, and
+was done. Requests to tune a sensor's data-quality rules are on **Sensor health**, tab **Data-quality rules**, and
 close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
 
 **Failure modes** holds the library of failure modes per equipment type, with their
 symptoms and recommended tasks, and what closed cases have confirmed. **Data-quality
-rules** sets the checks run on every sample before any analytics. The stale, out-of-range
+rules** (a tab of **Sensor health**) sets the checks run on every sample before any analytics. The stale, out-of-range
 and spike checks are always on; only their thresholds change. A genuinely constant sensor
 can be kept in scoring despite the flatline rule, with a reason and an end date.
 

@@ -261,7 +261,7 @@ class BrokerTestOut(BaseModel):
 @router.get(
     "/health",
     response_model=IngestionHealthOut,
-    summary="Ingestion health per source and tag (administrators, FR-ING-07)",
+    summary="Ingestion health per source and tag (model engineers and administrators, FR-ING-07)",
 )
 def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
     config = broker_config(settings_of(request))
@@ -301,10 +301,10 @@ def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
 @router.get(
     "/rejects",
     response_model=list[RejectOut],
-    summary="The reject log: refused samples and messages, newest first (administrators)",
+    summary="The reject log, newest first (model engineers and administrators)",
 )
 def get_rejects(request: Request, user: User, limit: int = 100) -> list[RejectOut]:
-    authorize(user.actor, Permission.ADMINISTRATION, what="the reject log")
+    authorize(user.actor, Permission.REGISTRY, what="the reject log")
     with database_of(request).session() as session:
         rows = list_rejections(session, max(1, min(limit, 1000)))
     return [RejectOut(**asdict(r)) for r in rows]

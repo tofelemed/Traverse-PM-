@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import { endExclusion } from "../../api/admin";
 import { fetchAllAlerts } from "../../api/alerts";
@@ -27,7 +27,6 @@ import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
-import { useScope } from "../../app/scope";
 import { NE107_CODE, alertState, plainDescription, shortTag } from "../../app/words";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
@@ -74,28 +73,6 @@ import { RequestReviewButton } from "../models/Reviews";
 import { ExcludeDialog } from "./ExcludeDialog";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors";
-
-/** /assets without an id: the worst equipment in scope. */
-export function AnalysisIndexPage() {
-  const scope = useScope();
-  if (!scope.tree.length) return <p className="sec s13">Loading…</p>;
-  const order: Record<string, number> = { Alert: 0, Watch: 1, Unknown: 2, Healthy: 3 };
-  const pick = [...scope.equipment].sort(
-    (a, b) =>
-      (order[a.band ?? "z"] ?? 9) - (order[b.band ?? "z"] ?? 9) ||
-      (a.health ?? 101) - (b.health ?? 101),
-  )[0];
-  if (!pick)
-    return (
-      <>
-        <PageHeader title="Equipment analysis" />
-        <Panel>
-          <Empty>No equipment in this scope yet. Add equipment in Set up.</Empty>
-        </Panel>
-      </>
-    );
-  return <Navigate to={`/assets/${pick.id}`} replace />;
-}
 
 function needsAck(a: Alert): boolean {
   return a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged";
@@ -324,7 +301,7 @@ export function AnalysisPage() {
         {!m ? (
           <Panel>
             <Empty>
-              No model scores this equipment yet. <Link to="/models">Build a model</Link> in Set up.
+              No model scores this equipment yet. <Link to="/models">Build a model</Link>.
             </Empty>
           </Panel>
         ) : tab === "trends" ? (

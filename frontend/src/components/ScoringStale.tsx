@@ -16,7 +16,7 @@ function age(ms: number): string {
 /**
  * Says so when scoring has stopped (no gateway data, or the worker down), on the screens
  * operators watch: otherwise every machine turns Unknown and every sensor fails with no word
- * of the one cause. Everyone sees it; the cause itself is on Ingestion health.
+ * of the one cause. Everyone sees it; the cause itself is on Live data.
  */
 export function ScoringStale() {
   const { lastCycle } = useLive();
@@ -30,8 +30,8 @@ export function ScoringStale() {
     <p className="notice warn" role="alert">
       <b>Scoring has stopped.</b> The last cycle was at {formatDateTime(lastCycle)},{" "}
       {age(now - lastCycle.getTime())} ago, so the health shown is as of then. Usually the gateways
-      have stopped sending data or the scoring service is down: an administrator can see which on
-      Ingestion health.
+      have stopped sending data or the scoring service is down: a model engineer or administrator
+      can see which on Live data.
     </p>
   );
 }

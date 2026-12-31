@@ -126,10 +126,8 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
       {type && templates.isSuccess && !templates.data.length && (
         <p className="sec">
           This type has no template yet. Make one on{" "}
-          <Link to={`/setup/types?type=${encodeURIComponent(type)}`}>
-            Equipment types and roles
-          </Link>
-          , or with Save as template on a model version.
+          <Link to={`/setup/types?type=${encodeURIComponent(type)}`}>the equipment library</Link>,
+          or with Save as template on a model version.
         </p>
       )}
       {template && (

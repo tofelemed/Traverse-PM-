@@ -8,28 +8,10 @@ import type { AssetNode } from "../../api/types";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { find, flatten, nodesOfLevel, useScope } from "../../app/scope";
-import { worstUnit } from "./unitModel";
 import { trendPoints } from "../../components/chartData";
 import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
 
 const DAY = 86_400_000;
-
-/** /units without an id: the unit that needs attention first. */
-export function UnitIndexPage() {
-  const scope = useScope();
-  const units = nodesOfLevel(scope.node ? [scope.node] : scope.tree, "unit");
-  if (!scope.tree.length) return <p className="sec s13">Loading…</p>;
-  if (!units.length)
-    return (
-      <>
-        <PageHeader title="Unit view" />
-        <Panel>
-          <Empty>No units in this scope. Add them in Plant hierarchy.</Empty>
-        </Panel>
-      </>
-    );
-  return <Navigate to={`/units/${worstUnit(units).id}`} replace />;
-}
 
 export function UnitPage() {
   const { assetId } = useParams();
@@ -86,7 +68,7 @@ export function UnitPage() {
   );
   const top = Math.max(4, ...counts);
   const crumbs = [
-    { label: "Overview", to: "/fleet" },
+    { label: "Units", to: "/units" },
     ...unitAncestors(scope.tree, unit),
     { label: unit.name },
   ];

@@ -13,8 +13,9 @@ import { Placeholder } from "../pages/Placeholder";
 import { NotAllowedPage } from "../pages/NotAllowedPage";
 import { SignInPage } from "../pages/SignInPage";
 import { RequireAuth } from "./auth";
+import { movedTo } from "./legacy";
 import { useCan } from "./permissions";
-import { REDIRECTS, SCREENS, type Screen } from "./screens";
+import { SCREENS, type Screen } from "./screens";
 
 type Page = LazyExoticComponent<ComponentType>;
 const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K): Page =>
@@ -23,54 +24,45 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
 /** Screen id -> page component. Pages load on demand, so charts stay out of the first load. */
 const PAGES: Record<string, Page> = {
   overview: page(() => import("../pages/find/OverviewPage"), "OverviewPage"),
-  units: page(() => import("../pages/find/UnitPage"), "UnitIndexPage"),
+  units: page(() => import("../pages/find/UnitsPage"), "UnitsPage"),
   unit: page(() => import("../pages/find/UnitPage"), "UnitPage"),
   equipment: page(() => import("../pages/find/EquipmentPage"), "EquipmentPage"),
-  alerts: page(() => import("../pages/alerts/AlertsPage"), "AlertsPage"),
-  "analysis-pick": page(() => import("../pages/check/AnalysisPage"), "AnalysisIndexPage"),
-  sensors: page(() => import("../pages/check/SensorHealthPage"), "SensorHealthPage"),
   analysis: page(() => import("../pages/check/AnalysisPage"), "AnalysisPage"),
+  alerts: page(() => import("../pages/alerts/AlertsPage"), "AlertsPage"),
+  sensors: page(() => import("../pages/check/SensorsPage"), "SensorsPage"),
   cases: page(() => import("../pages/act/CasesPage"), "CasesPage"),
   case: page(() => import("../pages/act/CasePage"), "CasePage"),
-  reports: page(() => import("../pages/reports/ReportsPage"), "ReportsPage"),
+  performance: page(() => import("../pages/reports/ReportsPage"), "ReportsPage"),
+  models: page(() => import("../pages/Framed"), "ModelManagementPage"),
+  builder: page(() => import("../pages/Framed"), "NewModelPage"),
+  version: page(() => import("../pages/Framed"), "ModelVersionPage"),
+  library: page(() => import("../pages/setup/FailureModesPage"), "FailureModesPage"),
   setup: page(() => import("../pages/setup/SetupOverviewPage"), "SetupOverviewPage"),
-  register: page(() => import("../pages/setup/EquipmentRegisterPage"), "EquipmentRegisterPage"),
+  plant: page(() => import("../pages/setup/PlantEquipmentPage"), "PlantEquipmentPage"),
   "add-equipment": page(() => import("../pages/setup/AddEquipmentPage"), "AddEquipmentPage"),
+  types: page(() => import("../pages/setup/EquipmentLibraryPage"), "EquipmentLibraryPage"),
   tags: page(() => import("../pages/setup/TagMappingPage"), "TagMappingPage"),
   history: page(() => import("../pages/setup/HistoryPage"), "HistoryPage"),
-  upload: page(() => import("../pages/setup/HistoryPage"), "HistoryPage"),
-  hierarchy: page(() => import("../pages/setup/HierarchyPage"), "HierarchyPage"),
-  types: page(() => import("../pages/setup/TypesPage"), "TypesPage"),
-  roles: page(() => import("../pages/setup/RolesPage"), "RolesPage"),
-  coverage: page(() => import("../pages/system/CoveragePage"), "CoveragePage"),
-  models: page(() => import("../pages/Framed"), "ModelManagementPage"),
-  version: page(() => import("../pages/Framed"), "ModelVersionPage"),
-  builder: page(() => import("../pages/Framed"), "NewModelPage"),
-  library: page(() => import("../pages/setup/FailureModesPage"), "FailureModesPage"),
-  dq: page(() => import("../pages/Framed"), "DataQualityPage"),
-  ingestion: page(() => import("../pages/system/IngestionPage"), "IngestionPage"),
+  live: page(() => import("../pages/system/IngestionPage"), "IngestionPage"),
+  admin: page(() => import("../pages/admin/AdministrationPage"), "AdministrationPage"),
   notifications: page(() => import("../pages/system/NotificationsPage"), "NotificationsPage"),
-  users: page(() => import("../pages/system/UsersPage"), "UsersPage"),
-  retention: page(() => import("../pages/system/RetentionPage"), "RetentionPage"),
-  plant: page(() => import("../pages/system/PlantPage"), "PlantPage"),
-  audit: page(() => import("../pages/system/AuditPage"), "AuditPage"),
 };
 
-/** A screen the user's role does not include says so, instead of showing empty data. */
+/** An old tab address opens its new place. A screen the user's role does not include says so,
+ * instead of showing empty data. */
 function Allowed({ screen, children }: { screen: Screen; children: ReactNode }) {
   const may = useCan();
+  const { pathname, search } = useLocation();
+  const moved = movedTo(pathname, search);
+  if (moved) return <Navigate to={moved} replace />;
   return screen.needs && !may(screen.needs) ? <NotAllowedPage screen={screen} /> : children;
 }
 
-/** Old links (the previous navigation) open their new place. */
+/** Addresses of earlier menus open their new place. */
 function Redirector() {
-  const location = useLocation();
-  const exact = REDIRECTS[location.pathname + location.search];
-  const byPath = REDIRECTS[location.pathname];
-  const diagnostics = location.pathname.match(/^\/assets\/(\d+)\/diagnostics$/);
-  if (diagnostics) return <Navigate to={`/assets/${diagnostics[1]}?tab=diagnosis`} replace />;
-  if (exact ?? byPath) return <Navigate to={exact ?? byPath!} replace />;
-  return <NotFoundPage />;
+  const { pathname, search } = useLocation();
+  const target = movedTo(pathname, search);
+  return target ? <Navigate to={target} replace /> : <NotFoundPage />;
 }
 
 export const routes: RouteObject[] = [

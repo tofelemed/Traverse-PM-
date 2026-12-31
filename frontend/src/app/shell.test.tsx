@@ -8,7 +8,7 @@ import { renderApp } from "../test/renderApp";
 describe("sign-in", () => {
   it("sends a signed-out deep link to sign-in and back to the same view afterwards", async () => {
     const { calls } = fakeApi(sessionRoutes(false));
-    const { router } = renderApp("/coverage?x=1");
+    const { router } = renderApp("/units?x=1");
     const user = userEvent.setup();
 
     await user.type(await screen.findByLabelText("User name or e-mail"), "admin");
@@ -16,8 +16,8 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("Password"), "correct-horse-battery");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    await screen.findByRole("heading", { name: "Use-case coverage" });
-    expect(router.state.location.pathname).toBe("/coverage");
+    await screen.findByRole("heading", { name: "Units" });
+    expect(router.state.location.pathname).toBe("/units");
     expect(router.state.location.search).toBe("?x=1");
     const login = calls.find((c) => c.path === "/auth/login");
     expect(login?.body).toEqual({ username: "admin", password: "correct-horse-battery" });
@@ -52,14 +52,14 @@ describe("a password set by an administrator", () => {
       return { status: 204 };
     };
     const { calls } = fakeApi(routes);
-    renderApp("/coverage");
+    renderApp("/units");
     const user = userEvent.setup();
     await screen.findByRole("heading", { name: "Choose your password" });
     await user.type(screen.getByLabelText("Current password"), "correct-horse-battery");
     await user.type(screen.getByLabelText("New password"), "a passphrase of my own");
     await user.type(screen.getByLabelText("New password, again"), "a passphrase of my own");
     await user.click(screen.getByRole("button", { name: "Save and continue" }));
-    await screen.findByRole("heading", { name: "Use-case coverage" });
+    await screen.findByRole("heading", { name: "Units" });
     expect(calls.find((c) => c.path === "/auth/password")?.body).toEqual({
       current_password: "correct-horse-battery",
       new_password: "a passphrase of my own",
@@ -72,22 +72,9 @@ describe("app shell", () => {
     fakeApi(sessionRoutes(true));
     renderApp("/alerts");
     const nav = await screen.findByRole("navigation", { name: "Predictive Maintenance" });
-    for (const group of ["Find problems", "Check equipment", "Act", "Set up", "System"])
-      expect(within(nav).getByText(group)).toBeInTheDocument();
-    for (const label of [
-      "Overview",
-      "Equipment",
-      "Alerts",
-      "Equipment analysis",
-      "Sensor health",
-      "Cases",
-      "Setup overview",
-      "Equipment register",
-      "Historical data",
-      "Models",
-      "Users and access",
-      "Audit log",
-    ])
+    for (const group of ["Monitor", "Work", "Performance", "Models", "Plant data"])
+      expect(within(nav).getAllByText(group)[0]).toBeInTheDocument();
+    for (const label of ["Overview", "Units", "Cases", "Setup checklist", "Administration"])
       expect(
         within(nav).getByRole("link", { name: new RegExp(`^${label}( \\d+)?$`) }),
       ).toBeInTheDocument();

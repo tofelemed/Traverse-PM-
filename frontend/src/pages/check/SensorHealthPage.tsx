@@ -173,7 +173,7 @@ export function SensorHealthPage() {
                       </span>
                     </td>
                     <td className="mono">{shortTag(s.source_name)}</td>
-                    <td>{plainDescription(s.source_name, desc(s.tag_id))}</td>
+                    <td className="wn">{plainDescription(s.source_name, desc(s.tag_id))}</td>
                     <td>
                       {id ? (
                         <IdChip to={`/assets/${id}?tab=sensors`}>{s.asset_code}</IdChip>
@@ -181,9 +181,9 @@ export function SensorHealthPage() {
                         s.asset_code
                       )}
                     </td>
-                    <td className="w">{why}</td>
+                    <td className="wn">{why}</td>
                     <td className="num sec">{formatDateTime(new Date(s.since))}</td>
-                    <td className="mono sec">{s.models.join(", ") || "—"}</td>
+                    <td className="mono sec wn">{s.models.join(", ") || "—"}</td>
                     <td className="sec">{EFFECT[s.effect] ?? s.effect}</td>
                     <td className="r">
                       {!mayExclude ? null : s.exclusion ? (

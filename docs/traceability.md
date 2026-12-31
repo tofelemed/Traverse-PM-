@@ -348,3 +348,29 @@ what is built.
 | G13 | Removing a model or an alert would remove its history | Fixed (step 6) | The database refuses it (migration 0031): a model keeps its versions, alerts, forecasts and review requests; an alert keeps its events and its case link |
 | G14 | Anyone with registry rights could create equipment types and roles: two sites, or two engineers, could describe one thing differently (PHI-001 §5.2: types follow the ISO 14224 taxonomy) | Fixed | An equipment library of types and roles ships with PMP and is loaded by `pmp migrate`, which stops if the database holds anything outside it. No screen, API, import or pack creates, edits or deletes a type or role; a site retires what it does not use (a retired role takes no new tag). The library is checked whole: units of the role's quantity, an ISO 14224 class per type, no look-alikes. Starter set: the demo plant's six types, to be checked against ISO 14224:2016 Annex A |
 | G15 | A tag's unit could change after history was stored in it: the old values would then read in the new unit | Fixed (batch 6) | Once a tag has history its unit is fixed; a signal in another unit is registered as a new tag and mapped to the role. Before any history, a unit change still needs confirmation and sends models in service for retraining |
+
+## Use cases and the screens that carry them
+
+Moved here from the application, where it was a page until the menu was arranged in modules.
+
+| Use case | What happens | Who | Release | Screens | What the screens show |
+| --- | --- | --- | --- | --- | --- |
+| UC-01 | Plant data arrives over MQTT and is saved | OT gateway | R1 | Live data | Broker state, sources with clock skew and rates, tags with a stale filter, unregistered tags, reject log |
+| UC-02 | Past data is loaded from a CSV or Parquet file | Model engineer | R1 | Historical data, Historical data (Upload history) | Four-step upload: file, column mapping, check, import; coverage per equipment |
+| UC-03 | The plant tree and tag list are set up, by hand or by import | Model engineer, administrator | R1 | Plant and equipment, Plant and equipment (Import registry), Equipment library, Plant and equipment (list), Tags and mapping | Levels, workbook import with problems by sheet and row, roles with unit, kind and required |
+| UC-04 | Rules that catch bad sensors are set and previewed | Model engineer | R1 | Sensor health (Data-quality rules), Sensor health | Inherit, on or off per scope, preview then save; NE 107 categories per sensor |
+| UC-05 | A model is built, trained and tested in the browser | Model engineer | R1 | Models (New model) | Six steps: sensors, periods, cleansing, training, validation with the false-alert estimate, limits |
+| UC-06 | A model version is deployed, paused, replaced or retired | Model engineer | R1 | Models | One live version per model, confirmations, re-score a period, limits in force, playback |
+| UC-07 | Models are created for all machines of one type in one go | Model engineer | R2 | Apply a template, Equipment library | Pick type and template, check the equipment, preview, create the models |
+| UC-08 | The live fleet health is watched | Reliability engineer, supervisor | R1 | Overview, Units, Equipment | Scope, figures, equipment needing attention, units, recent events |
+| UC-09 | An alert is investigated: trends, contributors, failure-mode match | Reliability engineer | R1–R2 | Equipment, Alerts | Deviation and health, sensors compared, contributors, ranked failure modes with checks |
+| UC-10 | An alert is acknowledged, or shelved with a reason and an end time | Reliability engineer | R1 | Alerts | ISA-18.2 states, persistence, shelving up to 7 days with a reason |
+| UC-11 | The time to reach a limit is forecast, with an urgency | Reliability engineer | R2 | Equipment | Load-corrected trend with an interval; already past the limit is Immediate |
+| UC-12 | A case is opened from an alert, assigned and tracked | Reliability, maintenance | R2 | Cases | Status, priority and overdue; assignee, due date, work order; actions and checks |
+| UC-13 | A case is closed with an outcome and lessons learned | Maintenance, reliability | R2 | Cases | Outcome required; the confirmed failure mode for a true finding; lessons |
+| UC-14 | A sensor is taken out of the calculation for a set time | Reliability, model engineer | R2 | Sensor health | Exclude or override until a date, with a reason; end the exclusion |
+| UC-15 | People receive e-mail about important alerts and cases | Everyone | R2 | My notifications | Subscriptions by scope and priority, immediate or daily digest, quiet hours, log |
+| UC-16 | Failure modes, symptoms and checks are maintained | Model engineer | R2 | Failure modes | Modes by type, ISO 14224 code, symptoms with weights, checks, versions |
+| UC-17 | Users, roles and machine keys are managed | Administrator | R1 | Administration (Users, API keys) | Five roles with scope, lockout, ingest and results-read keys shown once |
+| UC-18 | Plant systems read results through the API | Plant systems | R2 | Administration (Users, API keys) | Health, alerts and forecasts at /api/v1/results with a results-read key; OpenAPI description at /api/v1/docs |
+| UC-19 | Who changed what, and when, is looked up | Administrator | R1 | Administration (Audit log), Administration (Retention) | Filter by date, user and record; before and after; export; retention minimums |

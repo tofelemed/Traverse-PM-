@@ -633,7 +633,7 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     row.line,
                     "source",
                     f"gateway source {row.get('source')!r} is not registered; add it to the "
-                    "sources sheet or register it on Ingestion health",
+                    "sources sheet or register it on Live data",
                 )
             )
         elif source != row.get("source"):

@@ -9,9 +9,9 @@ All commands run on the PMP host, in the folder holding the PMP release, with
 
 ## 1. Daily check (5 minutes)
 
-1. Sign in as an administrator and open **Administration**. The **Operational alerts**
-   panel at the top appears only when something needs attention (section 3).
-2. **Administration → Ingestion health:** every source "Receiving", no clock skew, the
+1. Sign in as an administrator and open **Plant data → Live data**. The
+   **Operational alerts** panel at the top appears only when something needs attention (section 3).
+2. On the same page: every source "Receiving", no clock skew, the
    rejected count not growing.
 3. **Fleet overview:** no "No new scores" banner (a model not scored for three cycles), and
    no unexpected models in "Unknown".
@@ -44,17 +44,17 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | N background jobs failed in the last 24 h; the latest (type): reason | A job that cannot succeed: a file it cannot read, a model that cannot train, or a defect | The reason names the cause. Fix the input and start it again from the screen that started it. A job that keeps failing for the same reason is a defect: send the reason and `$DC logs --tail 200 worker`. The worker keeps running after any failure. |
 | Backup failed / no successful backup for N h | Disk full, database unreachable, backup service stopped | `$DC logs --tail 50 backup`; `df -h`; then run one now: `$DC run --rm --no-deps backup backup`. |
 
-Clock skew on a source (Ingestion health): the gateway's clock differs from PMP's by over
+Clock skew on a source (Live data): the gateway's clock differs from PMP's by over
 60 s. Fix the gateway's NTP; scores use sample times, so a skewed clock shifts them.
 
 ## 4. Users and access
 
 | Task | Where |
 | ---- | ----- |
-| Add a user, give roles (optionally limited to part of the hierarchy) | Administration → Users and roles, or `$DC exec -it web pmp user create <name> --name "Full Name" --email <e-mail> --role analyst` |
+| Add a user, give roles (optionally limited to part of the hierarchy) | Administration → Users, or `$DC exec -it web pmp user create <name> --name "Full Name" --email <e-mail> --role analyst` |
 | Leaver | Deactivate (Users and roles, or `pmp user deactivate <name>`): sign-in stops and sessions end; the account stays for the audit trail. |
 | Forgotten password or locked account (5 failures lock for 15 minutes) | Reset the password (Users and roles, or `pmp user reset-password <name>`): unlocks and ends their sessions. The password is temporary: at the next sign-in the user chooses their own before anything else, as after an account is created. |
-| Plant time zone | System → Plant settings (administrators). Times are stored in UTC; the zone sets how every screen shows them and when quiet hours and the daily digest fall. Until it is chosen, `PMP_PLANT_TIMEZONE` applies. |
+| Plant time zone | Administration → Plant settings. Times are stored in UTC; the zone sets how every screen shows them and when quiet hours and the daily digest fall. Until it is chosen, `PMP_PLANT_TIMEZONE` applies. |
 | Who changed what | Administration → Audit log (filter, export CSV), or `pmp audit --from -7d`. Sign-ins of known users (and failed or refused ones) and refused deployments are there too; attempts with an unknown user name are only in the security log. |
 
 Roles (ARC §9.2): Viewer reads; Reliability Analyst handles alerts, forecasts and cases;
@@ -75,7 +75,7 @@ have leaked. Key use is logged in the security log.
 
 | Task | How |
 | ---- | --- |
-| Import history | Administration → Registry and import → History import (preview first; see the ICD) |
+| Import history | Plant data → Historical data → Upload history (preview first; see the ICD) |
 | Re-score a period (after a fix to data or limits) | Model version page → Re-score…, or `pmp score rescore <asset> <model> --days 30`. Replaces scores only: no alerts, no e-mails. |
 | Scores after an outage | Nothing to do. When scoring runs again after five minutes or more without it, one job per model adds the missed cycles, ten minutes later so that gateways can first send what they kept. It raises no alerts and sends no e-mails for that time. A model of 50 sensors takes about 15 s per missed day. At most the last 7 days are added; for a longer outage, or data that arrived after the job, re-score the period. |
 | Change retention | Administration → Retention (default 24 months raw, 60 months hourly). The samples that models in service were trained and validated on stay beyond that, until the version is replaced or retired; the run's summary counts them. |

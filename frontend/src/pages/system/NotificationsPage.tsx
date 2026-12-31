@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
 
 import { fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
@@ -27,13 +26,10 @@ import {
   Panel,
   Pill,
   Problems,
-  Tabs,
 } from "../../components/ui";
-import { NotificationLogTab } from "../admin/NotificationLogTab";
 import { isAdministrator } from "../admin/adminModel";
 import { eventsFor } from "../admin/notificationModel";
 
-type Tab = "mine" | "log";
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
 const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
@@ -402,17 +398,11 @@ function MyNotifications({
 export function NotificationsPage() {
   const me = useMe();
   const admin = isAdministrator(me.data);
-  const [params, setParams] = useSearchParams();
   const [adding, setAdding] = useState(false);
-  const tab: Tab = admin && params.get("tab") === "log" ? "log" : "mine";
-  const setTab = (t: Tab) => {
-    params.set("tab", t);
-    setParams(params, { replace: true });
-  };
   return (
     <>
       <PageHeader
-        title="Notifications"
+        title="My notifications"
         sub="E-mail when an alert or case you follow changes"
         actions={
           <>
@@ -427,26 +417,7 @@ export function NotificationsPage() {
           </>
         }
       />
-      {admin && (
-        <Tabs
-          label="Notifications"
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { value: "mine", label: "My notifications" },
-            { value: "log", label: "Notification log (admin)" },
-          ]}
-        />
-      )}
-      {tab === "log" ? (
-        <Panel className="fill">
-          <div className="legacy">
-            <NotificationLogTab />
-          </div>
-        </Panel>
-      ) : (
-        <MyNotifications admin={admin} adding={adding} onAdded={() => setAdding(false)} />
-      )}
+      <MyNotifications admin={admin} adding={adding} onAdded={() => setAdding(false)} />
     </>
   );
 }

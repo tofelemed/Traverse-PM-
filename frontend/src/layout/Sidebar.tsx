@@ -3,8 +3,8 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import { fetchFleetKpis } from "../api/fleet";
-import { useCan } from "../app/permissions";
 import { menuFor } from "../app/screens";
+import { useMe } from "../app/session";
 import { findScreen } from "../app/useScreen";
 import { Icon } from "../components/ui";
 
@@ -16,7 +16,7 @@ function sum(record: Record<string, number> | undefined): number {
 
 export function Sidebar() {
   const location = useLocation();
-  const may = useCan();
+  const me = useMe().data;
   const active = findScreen(location.pathname)?.nav;
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -46,7 +46,7 @@ export function Sidebar() {
 
   return (
     <nav className={`sb${collapsed ? " sb-collapsed" : ""}`} aria-label="Predictive Maintenance">
-      {menuFor(may).map((group) => (
+      {menuFor(me).map((group) => (
         <div key={group.label} style={{ display: "contents" }}>
           <div className="sbg">{group.label}</div>
           {group.links.map((link) => {

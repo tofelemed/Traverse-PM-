@@ -155,7 +155,7 @@ def test_a_stopped_feed_is_stale_within_3_scan_intervals(plant: Database) -> Non
         (fresh,) = source_health(s, stop + timedelta(seconds=60))
         (stale,) = source_health(s, stop + timedelta(seconds=121))
         with pytest.raises(AccessDeniedError):
-            ingestion_health(s, actor(plant, "moe"), stop)
+            ingestion_health(s, actor(plant, "ana"), stop)
         screen = ingestion_health(s, Actor.system(), stop + timedelta(seconds=121))
     assert (fresh.source, fresh.interval_s, fresh.tags) == ("gw-1", 60, 4)
     assert not fresh.stale

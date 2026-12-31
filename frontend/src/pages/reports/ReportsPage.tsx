@@ -67,7 +67,7 @@ export function ReportsPage() {
   return (
     <>
       <PageHeader
-        title="Reports"
+        title="Performance"
         sub={`Performance indicators from the case history, ${scope.label}`}
         actions={
           <>

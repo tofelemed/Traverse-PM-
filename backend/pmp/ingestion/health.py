@@ -118,8 +118,8 @@ def source_health(session: Session, now: datetime) -> list[SourceHealth]:
 
 
 def ingestion_health(session: Session, actor: Actor, now: datetime) -> IngestionHealth:
-    """The ingestion-health screen (SCR-14 Administration): administrators."""
-    authorize(actor, Permission.ADMINISTRATION, what="ingestion health")
+    """The live-data screen (SCR-14): those who map tags and administrators."""
+    authorize(actor, Permission.REGISTRY, what="ingestion health")
     tags = list_tags(session)
     last = read_last_samples_many(session, (t.id for t in tags), now, 1)
     tag_health = [

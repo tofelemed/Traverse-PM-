@@ -49,7 +49,7 @@ function fmtDate(iso: string): string {
 
 export function SetupOverviewPage() {
   const may = useCan();
-  const seesSources = may("administration");
+  const seesSources = may("registry");
   const [params, setParams] = useSearchParams();
   const { rows, loading, tags, coverage, coverageKnown, scope } = useEquipmentSetup();
   const unmapped = useUnmapped();
@@ -159,7 +159,7 @@ export function SetupOverviewPage() {
         kind: "History",
         text: `${r.node.code} has no stored history`,
         action: "Upload",
-        to: "/setup/history/upload",
+        to: "/setup/history?upload=1",
         needs: "registry" as const,
       })),
     ...rows
@@ -201,8 +201,8 @@ export function SetupOverviewPage() {
         />
       ),
       actions: (
-        <Link className="btn btn-p" to="/setup/hierarchy">
-          Open plant hierarchy
+        <Link className="btn btn-p" to="/setup/plant">
+          Open the plant tree
         </Link>
       ),
     },
@@ -218,8 +218,8 @@ export function SetupOverviewPage() {
       ),
       actions: (
         <>
-          <Link className="btn btn-s" to="/setup/equipment">
-            Equipment register
+          <Link className="btn btn-s" to="/setup/plant?view=list">
+            Equipment list
           </Link>
           {may("registry") && (
             <Link className="btn btn-p" to="/setup/equipment/new">
@@ -292,7 +292,7 @@ export function SetupOverviewPage() {
           <Link className="btn btn-s" to="/setup/history">
             Past uploads
           </Link>
-          <Link className="btn btn-p" to="/setup/history/upload">
+          <Link className="btn btn-p" to="/setup/history?upload=1">
             Upload history
           </Link>
         </>
@@ -326,7 +326,7 @@ export function SetupOverviewPage() {
   return (
     <>
       <PageHeader
-        title="Setup overview"
+        title="Setup checklist"
         sub="Set up in order. Each step builds on the one before it."
         actions={
           <HowTo title="How setup works" label="How setup works">
@@ -427,7 +427,7 @@ export function SetupOverviewPage() {
             Stale, frozen, range and spike checks
           </p>
           <span>
-            <Link className="btn btn-s" to="/setup/data-quality">
+            <Link className="btn btn-s" to="/sensors?tab=rules">
               {may("data_quality_rules") ? "Edit rules" : "See rules"}
             </Link>
           </span>
@@ -452,7 +452,7 @@ export function SetupOverviewPage() {
             </p>
             <span>
               <Link className="btn btn-s" to="/system/ingestion">
-                Ingestion health
+                Live data
               </Link>
             </span>
           </Panel>

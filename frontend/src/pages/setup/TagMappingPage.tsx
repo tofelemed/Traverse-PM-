@@ -474,7 +474,7 @@ export function TagMappingPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup overview", to: "/setup" }, { label: "Tags and mapping" }]}
+        crumbs={[{ label: "Setup checklist", to: "/setup" }, { label: "Tags and mapping" }]}
         title="Tags and mapping"
         sub={`${withRole} of ${allTags.length} tags mapped to an equipment role`}
         actions={
@@ -492,7 +492,7 @@ export function TagMappingPage() {
                 <button className="btn btn-s" type="button" onClick={() => setRegister("new")}>
                   Register a tag
                 </button>
-                <Link className="btn btn-s" to="/setup/hierarchy?import=1">
+                <Link className="btn btn-s" to="/setup/plant?import=1">
                   Import workbook
                 </Link>
               </>
