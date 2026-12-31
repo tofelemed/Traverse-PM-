@@ -214,9 +214,7 @@ describe("history upload with a profile", () => {
     const csv = "Timestamp;Point;Val;Status\n01/10/2026 04:00;P410_TI_01;212,0;Good\n";
     await user.upload(screen.getByLabelText(/^File/), new File([csv], "dcs.csv"));
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(
-      screen.getByText(/Read with the profile DCS export: 1 tag alias and 1 unit rule/),
-    ).toBeVisible();
+    expect(screen.getByText(/Read with the profile DCS export/)).toBeVisible();
     expect(screen.getByLabelText("Separator")).toHaveValue(";");
     await user.click(screen.getByRole("button", { name: "Check the file" }));
     const add = await screen.findByRole("button", { name: "Add these names to DCS export" });

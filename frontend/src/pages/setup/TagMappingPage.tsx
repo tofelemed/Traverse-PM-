@@ -159,11 +159,7 @@ function ChooseTagDialog({
           </div>
         </div>
       )}
-      {choices.length === 0 && (
-        <p className="sec s13">
-          No free tags. Register the tag first, or import the registry workbook.
-        </p>
-      )}
+      {choices.length === 0 && <p className="sec s13">No free tags. Register the tag first.</p>}
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
   );
@@ -486,9 +482,8 @@ export function TagMappingPage() {
         actions={
           <>
             <HowTo title="Roles and tags">
-              Each equipment type has roles: the positions a sensor can measure, such as drive-end
-              bearing temperature. Mapping a tag to a role lets templates, models and failure modes
-              find it. Required roles must be mapped before a model can be trained.
+              A role is the position a sensor measures, such as drive-end bearing temperature.
+              Required roles must be mapped before a model can be trained.
             </HowTo>
             <button className="btn btn-s" type="button" onClick={exportCsv}>
               Export mapping
@@ -577,9 +572,7 @@ export function TagMappingPage() {
           )}
         </FilterBar>
         {roles.length === 0 && extra.length === 0 ? (
-          <Empty>
-            This equipment has no type, so it has no roles. Set its type in the plant tree.
-          </Empty>
+          <Empty>This equipment has no type. Set it in the plant tree.</Empty>
         ) : (
           <div className="tw">
             <table className="tb">

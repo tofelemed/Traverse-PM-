@@ -58,12 +58,9 @@ export function TypesPage() {
         actions={
           <>
             <HowTo title="Types and roles">
-              A role is a sensor position on a type of equipment, such as drive-end bearing
-              temperature on a centrifugal pump. Tags are mapped to roles, so one failure mode and
-              one model template serve every pump of the same type. Types and roles come from the
-              equipment library PMP ships with, classified to ISO 14224; they are the same at every
-              site and change only with a PMP release. A site can retire a type or role it does not
-              use.
+              A role is a sensor position on a type of equipment, so one failure mode and one
+              template serve every equipment of the type. Types follow ISO 14224 and change only
+              with a PMP release.
             </HowTo>
             {editable && (
               <button className="btn btn-s" type="button" onClick={() => setImporting(true)}>
@@ -137,14 +134,9 @@ export function TypesPage() {
               </table>
             </div>
             {type.retired && (
-              <p className="sec s13">
-                Retired: its equipment, roles, failure modes and templates are kept, but no new
-                equipment can be given this type.
-              </p>
+              <p className="sec s13">Retired: no new equipment can be given this type.</p>
             )}
-            {type.roles.length === 0 && (
-              <p className="sec s13">The library gives this type no sensor roles.</p>
-            )}
+            {type.roles.length === 0 && <p className="sec s13">This type has no sensor roles.</p>}
           </Panel>
           <Panel
             title={`Model templates for ${type.name}`}
@@ -169,11 +161,7 @@ export function TypesPage() {
             }
           >
             {typeTemplates.length === 0 ? (
-              <p className="sec s13">
-                No template for this type yet. A template builds the same model for every piece of
-                equipment of the type; start one here, or with Save as template on a model version
-                that works well.
-              </p>
+              <p className="sec s13">No template for this type yet.</p>
             ) : (
               <div className="tw">
                 <table className="tb">
@@ -234,7 +222,7 @@ export function TypesPage() {
           title={`${typeAction === "retire" ? "Retire" : "Restore"} ${type.name}?`}
           consequence={
             typeAction === "retire"
-              ? "Its equipment, roles, failure modes and templates are kept. No new equipment can be given this type."
+              ? "No new equipment can be given this type. What exists is kept."
               : "New equipment can be given this type again."
           }
           confirmLabel={typeAction === "retire" ? "Retire type" : "Restore type"}
@@ -260,7 +248,7 @@ export function TypesPage() {
           open
           onOpenChange={(o) => !o && setRemoving(null)}
           title={`Remove template ${removing.name}?`}
-          consequence="Models already made from it are kept. The template can no longer be applied."
+          consequence="The template can no longer be applied. Its models are kept."
           confirmLabel="Remove template"
           danger
           onConfirm={async () => {

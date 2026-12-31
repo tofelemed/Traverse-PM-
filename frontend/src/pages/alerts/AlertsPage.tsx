@@ -258,11 +258,9 @@ export function AlertsPage() {
         title="Alerts"
         actions={
           <HowTo title="How to read this view">
-            Shape and text carry the state; colour only supports them. Related sensor alerts sit
-            under the equipment&apos;s main alert. The equipment opens its analysis on the
-            alert&apos;s time window. Opening an alert does not acknowledge it. The watch list holds
-            warnings: they need no acknowledgement, close by themselves, and move to Alerts when
-            they pass the alert limit.
+            Sensor alerts sit under the main alert of their equipment. Opening an alert does not
+            acknowledge it. Warnings are on the watch list: they close by themselves, or move to
+            Alerts when they pass the alert limit.
           </HowTo>
         }
       />
@@ -415,6 +413,7 @@ export function AlertsPage() {
               />
               <FilterSelect
                 label="Sort"
+                wide="mid"
                 all={null}
                 value={filter.sort}
                 options={SORTS.map(([value, label]) => ({ value, label }))}
@@ -612,11 +611,8 @@ function historyText(h: AlertDetail["history"][number]): string {
   if (h.action === "observation")
     return `Observation by ${h.user ?? "System"}: "${h.comment ?? ""}"`;
   const what = HISTORY[h.action] ?? h.action;
-  const states = h.from_state
-    ? `${alertState(h.from_state).label.toLowerCase()} to ${alertState(h.to_state).label.toLowerCase()}`
-    : alertState(h.to_state).label.toLowerCase();
-  const who = h.user ?? "System";
-  return `${what}: ${states}. ${h.priority} ${h.severity.toLowerCase()}. ${who}${h.comment ? `: "${h.comment}"` : "."}`;
+  const who = h.user ? ` by ${h.user}` : "";
+  return `${what}${who}, ${h.priority} ${h.severity.toLowerCase()}${h.comment ? `: "${h.comment}"` : ""}`;
 }
 
 /** What someone saw or heard at the equipment. It does not acknowledge the alert. */
@@ -642,7 +638,7 @@ function ObservationForm({ id }: { id: number }) {
         className="in"
         style={{ flex: 1, minWidth: 0 }}
         aria-label="Observation"
-        placeholder="What you saw or heard at the equipment"
+        placeholder="Add an observation"
         maxLength={2000}
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -760,12 +756,10 @@ export function AlertInspector({
           </div>
           <span className="cap">Based on</span>
           <p className="s13" style={{ margin: "4px 0 8px" }}>
-            Cycle {trace.cycle ? formatDateTime(new Date(trace.cycle)) : "—"}:{" "}
             {trace.rule?.kind === "di" ? "Deviation Index" : `|z| of ${a.tag ?? "the sensor"}`}{" "}
-            {typeof trace.value === "number" ? trace.value.toFixed(1) : "—"} against warning{" "}
-            {trace.rule?.warning ?? "—"} and alert {trace.rule?.alert ?? "—"}. Deviation{" "}
-            {typeof trace.di === "number" ? `${trace.di.toFixed(1)} %` : "—"}, health{" "}
-            {typeof trace.health === "number" ? Math.round(trace.health) : "—"}.
+            {typeof trace.value === "number" ? trace.value.toFixed(1) : "—"} at{" "}
+            {trace.cycle ? formatDateTime(new Date(trace.cycle)) : "—"}. Limits: warning{" "}
+            {trace.rule?.warning ?? "—"}, alert {trace.rule?.alert ?? "—"}.
           </p>
           {ins.length > 0 && (
             <button

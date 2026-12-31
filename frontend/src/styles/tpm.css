@@ -1762,17 +1762,6 @@ button.idc {
   border-radius: 6px;
   font-size: 13px;
 }
-.statusbar {
-  display: flex;
-  gap: 16px;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--traverse-text-secondary);
-  border-top: 1px solid var(--traverse-border-subtle);
-  padding-top: 12px;
-  margin-top: 8px;
-}
 .login .in {
   height: 40px;
 }
@@ -1864,6 +1853,7 @@ button.idc {
 }
 /* A number and the text after it must not read as one value. */
 .tb th.num + th:not(.num),
+.tb th.r + th:not(.r):not(.num),
 .tb td.num + td:not(.num) {
   padding-left: 28px;
 }

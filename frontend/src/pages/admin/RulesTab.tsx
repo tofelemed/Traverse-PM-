@@ -105,7 +105,6 @@ export function RulesTab() {
               onChange={setTagId}
             />
           )}
-          <span className="meta">The most specific rules win.</span>
         </FilterBar>
         {scope === null ? null : rules.isPending ? (
           <Skeleton rows={6} />

@@ -32,9 +32,8 @@ export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
       actions={
         <>
           <HowTo title="Import profiles" label="About import profiles">
-            A profile says how one data source writes its files: columns, separator, time format and
-            zone, its names for tags and the units it records them in. Pick it when uploading. Files
-            in the plain format (ISO 8601 times, registry tag names, registry units) need none.
+            How one data source writes its files: columns, separator, time format, tag names and
+            units. Files in the plain format need none.
           </HowTo>
           {editable && (
             <button className="btn btn-s" type="button" onClick={() => setEditing("new")}>
@@ -107,7 +106,7 @@ export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
           open
           onOpenChange={(o) => !o && setRemoving(null)}
           title={`Remove import profile ${removing.name}?`}
-          consequence="History already imported with it is kept. Uploads can no longer pick it."
+          consequence="Uploads can no longer pick it. Imported history is kept."
           confirmLabel="Remove profile"
           danger
           onConfirm={async () => {

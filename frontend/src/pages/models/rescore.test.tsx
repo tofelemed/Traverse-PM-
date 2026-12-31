@@ -66,7 +66,7 @@ describe("re-score (FR-RUN-05)", () => {
     expect(screen.getByLabelText("From")).toHaveValue(
       toLocalInput(new Date("2026-10-28T12:00:00Z")),
     );
-    expect(screen.getByText(/No alert changes and no e-mail is sent/)).toBeInTheDocument();
+    expect(screen.getByText(/Alerts do not change/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Re-score" }));
     expect(await screen.findByText("Re-scoring… 40 %")).toBeInTheDocument();
     expect(

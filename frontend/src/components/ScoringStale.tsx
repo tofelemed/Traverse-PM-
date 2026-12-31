@@ -28,10 +28,8 @@ export function ScoringStale() {
   if (!lastCycle || now - lastCycle.getTime() < STALE_AFTER_MS) return null;
   return (
     <p className="notice warn" role="alert">
-      <b>Scoring has stopped.</b> The last cycle was at {formatDateTime(lastCycle)},{" "}
-      {age(now - lastCycle.getTime())} ago, so the health shown is as of then. Usually the gateways
-      have stopped sending data or the scoring service is down: a model engineer or administrator
-      can see which on Live data.
+      <b>Scoring has stopped.</b> Health is as of {formatDateTime(lastCycle)},{" "}
+      {age(now - lastCycle.getTime())} ago. An administrator can see the cause on Live data.
     </p>
   );
 }

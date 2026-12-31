@@ -73,7 +73,6 @@ import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
 import { findings, useAssetLoops } from "./loopModel";
-import { algorithmName } from "../models/algorithmName";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
 
@@ -151,7 +150,6 @@ export function AnalysisPage() {
     forecasts.data?.find((f) => worst && f.alert_id === worst.id) ?? forecasts.data?.[0];
   const openCase = (cases.data ?? []).find((c) => c.asset_id === id);
   const sensors = latest.data?.sensors ?? [];
-  const used = sensors.filter((s) => s.used !== false).length;
   const health = chosen ? chosen.health : a.health.health;
   const band = chosen ? chosen.band : a.health.band;
   const setTab = (t: Tab) => {
@@ -168,11 +166,6 @@ export function AnalysisPage() {
     model: m,
     now,
   });
-  const statusText = m?.runtime
-    ? `${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`
-    : m
-      ? "Not deployed"
-      : "No model";
   const caseCandidates = open.filter((x) => !x.case_id && !x.closed_at);
 
   return (
@@ -194,9 +187,9 @@ export function AnalysisPage() {
         actions={
           <>
             <HowTo title="How to read this page">
-              The model predicts what every sensor should read now. The Deviation Index measures how
-              far the actual values are from those predictions; health is 100 at normal and 50 at
-              the alert limit. Hatched periods were not scored normally.
+              The Deviation Index measures how far the sensors are from what the model predicts.
+              Health is 100 at normal and 50 at the alert limit. Hatched periods were not scored
+              normally.
             </HowTo>
             {may("alert_actions") && unack.length > 0 && (
               <button className="btn btn-s" type="button" onClick={() => setDialog("ack")}>
@@ -256,13 +249,16 @@ export function AnalysisPage() {
                 <Link
                   to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
                 >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
-                , {algorithmName(m.latest.algorithm)}
-                {sensors.length ? `, ${used} of ${sensors.length} sensors used` : ""}
                 {m.runtime?.last_cycle
                   ? `, last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
                   : ", not scored yet"}
-                . {statusText}
-                {m.runtime?.reason ? `: ${m.runtime.reason}` : ""}
+                {!m.runtime
+                  ? ". Not deployed"
+                  : m.runtime.status !== "Running" &&
+                    `. ${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`}
+                {m.runtime?.reason && (
+                  <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
+                )}
               </>
             ) : modelId ? (
               <span className="sec">
@@ -301,7 +297,7 @@ export function AnalysisPage() {
         ) : !m ? (
           <Panel>
             <Empty>
-              No model scores this equipment yet. <Link to="/models">Build a model</Link>.
+              No model yet. <Link to="/models">Build a model</Link>.
             </Empty>
           </Panel>
         ) : latest.isLoading ? (
@@ -330,6 +326,12 @@ export function AnalysisPage() {
       )}
     </>
   );
+}
+
+/** A reason that lists many tags, cut after the third; the whole is in its title. */
+function shortList(reason: string): string {
+  const parts = reason.split(", ");
+  return parts.length > 4 ? `${parts.slice(0, 3).join(", ")} and ${parts.length - 3} more` : reason;
 }
 
 /**
@@ -742,9 +744,8 @@ function DiagnosisTab({
         title="Failure modes that match"
         actions={
           <HowTo title="How the match is scored">
-            The score is the weighted agreement of the sensors with the symptoms of the mode, not a
-            probability. The order is the score multiplied by the share of the whole deviation that
-            the symptoms explain.
+            The score is how well the sensors match the symptoms, not a probability. The order also
+            counts how much of the deviation the symptoms explain.
           </HowTo>
         }
       >
@@ -762,8 +763,7 @@ function DiagnosisTab({
           )}
           {diag.data?.at && (
             <p className="meta" role="status">
-              Matched at {formatDateTime(new Date(diag.data.at))}
-              {when === "latest" ? ", the latest usable cycle" : ", when the alert was raised"}
+              At {formatDateTime(new Date(diag.data.at))}
             </p>
           )}
         </div>
@@ -907,7 +907,7 @@ const SCORING_CYCLE_MS = 60_000; // PHI-001 §8: every model is scored every 60 
 const REFERENCE_TEXT = {
   estimate_median: "median of the model's estimate over training",
   estimate_p90: "P90 of the model's estimate over training",
-  sensor_median: "the sensor's training median (version trained before the estimate was kept)",
+  sensor_median: "the sensor's training median",
 } as const;
 
 /** The alarm limit a sensor forecast defaults to: high for an upper limit, low for a lower. */
@@ -1037,9 +1037,9 @@ export function ForecastTab({
                 value={series}
                 onChange={(e) => setSeries(e.target.value as typeof series)}
               >
-                <option value="corrected">Load-corrected (at a reference load)</option>
+                <option value="corrected">Load-corrected</option>
                 <option value="actual">Measured value</option>
-                <option value="residual">Residual (measured minus expected)</option>
+                <option value="residual">Residual</option>
               </select>
             </div>
             {series === "corrected" && (
@@ -1051,8 +1051,8 @@ export function ForecastTab({
                   value={reference}
                   onChange={(e) => setReference(e.target.value as Reference)}
                 >
-                  <option value="median">Typical load (median of the model's estimate)</option>
-                  <option value="p90">High load (P90 of the model's estimate)</option>
+                  <option value="median">Typical (median)</option>
+                  <option value="p90">High (P90)</option>
                 </select>
               </div>
             )}
@@ -1064,8 +1064,8 @@ export function ForecastTab({
                 value={direction}
                 onChange={(e) => setDirection(e.target.value as "up" | "down")}
               >
-                <option value="up">Upper limit: the value must stay below it</option>
-                <option value="down">Lower limit: the value must stay above it</option>
+                <option value="up">Upper</option>
+                <option value="down">Lower</option>
               </select>
             </div>
             {series !== "residual" && alarm !== null && (
@@ -1130,7 +1130,7 @@ export function ForecastTab({
 
       <Problems messages={run.isError ? errorMessages(run.error) : []} />
       {!f || !chart ? (
-        <Empty>No forecast yet. Choose a target and run one.</Empty>
+        <Empty>No forecast yet.</Empty>
       ) : (
         <>
           <Chart
@@ -1187,11 +1187,12 @@ export function ForecastTab({
             ]}
           />
           <p className="s13" style={{ marginTop: 8 }}>
-            {f.summary.replace(/\.?$/, ".")}{" "}
+            {f.valid && f.upper_h === 0
+              ? "The limit is already passed."
+              : f.summary.replace(/\.?$/, ".")}{" "}
             {f.onset_at && `The change began about ${formatDateTime(new Date(f.onset_at))}. `}
             Run {formatDateTime(new Date(f.created_at))}
-            {f.alert_id ? `, stored with alert A-${f.alert_id}` : ""}. Method:{" "}
-            {methodText(f).replace(/^method: /, "")}.
+            {f.alert_id ? ` for alert A-${f.alert_id}` : ""}, {methodText(f)}.
           </p>
           {f.reference_value !== null && f.reference_basis && (
             <p className="meta">

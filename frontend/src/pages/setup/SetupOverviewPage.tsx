@@ -202,9 +202,8 @@ export function SetupOverviewPage() {
         title="Setup checklist"
         actions={
           <HowTo title="How setup works" label="How setup works">
-            Build the plant tree, register each piece of equipment, map its tags to roles, upload
-            history covering normal operation, then train and deploy a model. Equipment gets a
-            health score once its model is deployed.
+            Equipment gets a health score once its tags are mapped, its history is uploaded and its
+            model is deployed.
           </HowTo>
         }
       />

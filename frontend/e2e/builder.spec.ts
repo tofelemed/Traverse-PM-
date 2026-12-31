@@ -278,7 +278,7 @@ test.describe("SCR-06 model builder", () => {
     );
     await page.getByRole("button", { name: "Request approval" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Request approval" }).click();
-    await expect(page.getByText(/Awaiting approval by a second model engineer/)).toBeVisible();
+    await expect(page.getByText(/Awaiting approval since/)).toBeVisible();
     approve(); // the second engineer, on another computer
     await page.reload();
     await page.getByRole("button", { name: "Deploy version 1" }).click();

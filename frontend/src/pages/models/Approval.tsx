@@ -23,8 +23,8 @@ export function ApprovalPanel({ model, version }: { model: ModelDetail; version:
     return (
       <Panel title="Approval">
         <p>
-          A second model engineer approves v{version.version} and its alert limits before it is
-          deployed. The approval is requested in step 6 of the builder.
+          A second model engineer must approve v{version.version} before it is deployed. Request it
+          in step 6 of the builder.
         </p>
       </Panel>
     );
@@ -97,7 +97,7 @@ export function ApprovalPanel({ model, version }: { model: ModelDetail; version:
         open={approving}
         onOpenChange={setApproving}
         title={`Approve ${model.asset_code} / ${model.name} version ${version.version}?`}
-        consequence="You confirm that you have reviewed the training periods, the validation report and the limits. The version can then be deployed with these limits; approving does not deploy it."
+        consequence="You confirm that you reviewed the training periods, the validation report and the limits. Approving does not deploy the version."
         confirmLabel="Approve"
         reasonLabel="Note"
         reasonOptional

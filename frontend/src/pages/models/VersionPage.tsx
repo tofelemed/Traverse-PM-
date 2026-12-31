@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { fetchAudit, fetchModel, fetchScores, fetchStatusPeriods } from "../../api/models";
 import type { AuditEntry, ModelDetail, VersionDetail } from "../../api/types";
-import { formatDateTime, formatIso, formatLimit } from "../../app/format";
+import { formatDateTime, formatDuration, formatIso, formatLimit } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { RANGE_PARAMS, useTimeRange } from "../../app/timeRange";
@@ -209,12 +209,7 @@ export function VersionPage() {
                   version.validation_period ? period(version.validation_period) : "—",
                 ],
                 ["Operating mode", (version.mode_filters ?? []).join(" and ") || "Always"],
-                [
-                  "Parameters",
-                  Object.entries(version.params)
-                    .map(([k, v]) => `${k} ${String(v)}`)
-                    .join(", ") || "—",
-                ],
+                ["Parameters", parametersText(version.params) || "—"],
                 ...cyclesKept(version),
               ]}
             />
@@ -228,7 +223,7 @@ export function VersionPage() {
             </Panel>
           ) : version.metrics ? (
             <Panel title="Validation report">
-              <Empty>This version was trained before validation reports were kept.</Empty>
+              <Empty>No report was kept for this version.</Empty>
             </Panel>
           ) : null}
           <SensorsAndLimits model={m} version={version} />
@@ -261,6 +256,27 @@ function period(p: { start: string; end: string }): string {
 }
 
 /** The other versions of the model; nothing while there is only one. */
+const PARAMETERS: Record<string, string> = {
+  cycle_s: "Scoring cycle",
+  settle_s: "Settling time",
+  duty_sensors: "Duty sensors",
+};
+
+/** The training parameters in words. The random seed is in the audit record only. */
+function parametersText(params: VersionDetail["params"]): string {
+  return Object.entries(params)
+    .filter(([k, v]) => k !== "seed" && v !== 0 && !(Array.isArray(v) && !v.length))
+    .map(([k, v]) => {
+      const shown = Array.isArray(v)
+        ? v.join(", ")
+        : k.endsWith("_s") && typeof v === "number"
+          ? formatDuration(v * 1000)
+          : String(v);
+      return `${PARAMETERS[k] ?? k} ${shown}`;
+    })
+    .join("; ");
+}
+
 function VersionPicker({ model, current }: { model: ModelDetail; current: number }) {
   const navigate = useNavigate();
   if (model.versions.length < 2) return null;
@@ -312,11 +328,11 @@ function SensorsAndLimits({ model, version }: { model: ModelDetail; version: Ver
       </>
     ) : (
       <td colSpan={4} className="sec">
-        No rule of its own
+        —
       </td>
     );
   return (
-    <Panel title={`Sensors and alert limits in force (${version.sensors.length} sensors)`}>
+    <Panel title={`Sensors and alert limits (${version.sensors.length})`}>
       <div className="tw">
         <table className="tb">
           <thead>

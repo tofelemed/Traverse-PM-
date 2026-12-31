@@ -289,7 +289,7 @@ describe("validation report (plan 7.3)", () => {
     expect(screen.getByLabelText("DI alert (%)")).toHaveValue(21);
     await user.clear(screen.getByLabelText("DI warning (%)"));
     await user.type(screen.getByLabelText("DI warning (%)"), "9");
-    expect(screen.getByText(/below the proposed 12 %/)).toBeInTheDocument();
+    expect(screen.getByText(/Below the proposed 12 %/)).toBeInTheDocument();
   });
 
   it("starts the limits from the proposal when the engineer comes back after training", async () => {
@@ -426,7 +426,7 @@ describe("SCR-06 model builder", () => {
 
     await user.click(await screen.findByRole("button", { name: "Deploy version 2" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("version 1 is superseded");
+    expect(dialog).toHaveTextContent("replaces version 1 from the next cycle");
     await user.click(within(dialog).getByRole("button", { name: "Deploy" }));
     await waitFor(() =>
       expect(calls.map((c) => `${c.method} ${c.path}`)).toContain("POST /versions/4/deploy"),
@@ -475,7 +475,7 @@ describe("SCR-06 model builder", () => {
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/Note for the approver/), "Trained on May");
     await user.click(within(dialog).getByRole("button", { name: "Request approval" }));
-    expect(await screen.findByText(/Awaiting approval by a second model engineer/)).toBeVisible();
+    expect(await screen.findByText(/Awaiting approval since/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Request approval" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deploy version 1" })).not.toBeInTheDocument();
     const sent = calls.find((c) => c.path === "/versions/4/approval-request")!.body;
@@ -544,7 +544,7 @@ describe("SCR-06 model builder", () => {
     const shadow = await screen.findByRole("region", { name: /^Shadow operation/ });
     expect(shadow).toHaveTextContent("2.9 days (95 % of the cycles)");
     expect(shadow).toHaveTextContent("1 alert (2.3 a week): Deviation Index 1");
-    expect(screen.getByText(/At least 7 days of scored cycles are recommended/)).toBeVisible();
+    expect(screen.getByText(/At least 7 days are recommended/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Approve v1" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Approve" }));

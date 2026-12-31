@@ -1,6 +1,9 @@
 import { fromZoneInput, toZoneInput } from "../../app/format";
 import { medianText } from "../diagnostics/forecastModel";
 
+/** "1 alert", "42 alerts". */
+export const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
 export const percent = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)} %`);
 
 /** Hours as "40 min", "12 h", "3.5 d"; a cycle under an hour is still a time, not "now". */

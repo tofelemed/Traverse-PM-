@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
+import { nameBeside } from "../app/format";
 import { type Asset, fetchAllAssets } from "../api/assets";
 import { assetPath, matchAssets } from "../app/assetSearch";
 import { timeRangeParams } from "../app/timeRange";
@@ -127,7 +128,7 @@ export function AssetSearch() {
               onMouseEnter={() => setActive(i)}
             >
               <span className="mono">{asset.code}</span>
-              <span className="sec s13">{asset.name}</span>
+              <span className="sec s13">{nameBeside(asset.code, asset.name)}</span>
             </div>
           ))}
         </div>

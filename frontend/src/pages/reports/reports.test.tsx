@@ -62,11 +62,11 @@ describe("reports (PHI-001 §13.2)", () => {
     const table = await screen.findByRole("table", { name: "Case-history indicators" });
     const row = (name: string) => within(table).getByRole("row", { name: new RegExp(name) });
     expect(row("False-alert rate")).toHaveTextContent("0.5 per model-week");
-    expect(row("False-alert rate")).toHaveTextContent("3 of 12 alerts (25 %)");
+    expect(row("False-alert rate")).toHaveTextContent("3 of 12 alerts");
     expect(row("Early-warning lead time")).toHaveTextContent("2.2 d");
     expect(row("Diagnostic accuracy")).toHaveTextContent("50 %");
     expect(row("Case cycle time")).toHaveTextContent("30 h");
-    expect(row("Avoided events")).toHaveTextContent("of 2");
+    expect(row("Avoided events")).toHaveTextContent("Of 2 true findings");
     expect(calls.find((c) => c.path === "/reports/indicators")!.query.get("start")).toBeTruthy();
     const units = await screen.findByRole("table", { name: "Indicators by unit" });
     expect(within(units).getByRole("row", { name: /Ammonia unit/ })).toHaveTextContent(

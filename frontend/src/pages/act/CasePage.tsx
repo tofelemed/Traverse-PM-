@@ -51,18 +51,6 @@ function statusChangeText(data: Record<string, unknown>, body: string): string {
   return `${move}${how}${reason}` || body;
 }
 
-const KIND: Record<string, string> = {
-  created: "Created",
-  comment: "Comment",
-  attachment: "Attachment",
-  action: "Action",
-  state_change: "Status",
-  assignment: "Assignment",
-  update: "Update",
-  link: "Link",
-  closure: "Closed",
-};
-
 function day(d: string | null): string {
   return d ? formatDateTime(new Date(`${d}T12:00:00`)).slice(0, 6) : "no date";
 }
@@ -483,7 +471,6 @@ function ActivityPanel({
             <tr>
               <th>Time</th>
               <th>Person</th>
-              <th>Kind</th>
               <th>Entry</th>
             </tr>
           </thead>
@@ -492,7 +479,6 @@ function ActivityPanel({
               <tr key={e.id}>
                 <td className="sec">{formatDateTime(new Date(e.ts))}</td>
                 <td>{e.author ?? "System"}</td>
-                <td>{KIND[e.type] ?? e.type}</td>
                 <td className="w">
                   {e.type === "attachment" && e.attachment_id ? (
                     <a href={attachmentUrl(c.id, e.attachment_id)}>{e.body || "Attachment"}</a>
@@ -547,7 +533,8 @@ function ActionsPanel({
           <span className="grow s13">
             {a.description}{" "}
             <span className="meta">
-              {a.owner ?? "No owner"}, due {day(a.due)}
+              {a.owner ?? "No owner"}
+              {a.status !== "done" && `, due ${day(a.due)}`}
             </span>
           </span>
           {a.status === "done" ? (
@@ -612,8 +599,8 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
     >
       {(m.outside_envelope ?? 0) >= OUTSIDE_ENVELOPE_NOTICE && (
         <p className="form-warning" role="status">
-          {Math.round((m.outside_envelope ?? 0) * 100)} % of this alert&apos;s cycles were outside
-          the range the model was trained on. Check the operating conditions before acting.
+          {Math.round((m.outside_envelope ?? 0) * 100)} % of the cycles were outside the training
+          range. Check the operating conditions first.
         </p>
       )}
       {pts.length ? (
@@ -778,9 +765,7 @@ function CloseDialog({
             </option>
           ))}
         </select>
-        {tried && !outcome && (
-          <span className="err">Select an outcome. A case cannot close without one.</span>
-        )}
+        {tried && !outcome && <span className="err">Select an outcome.</span>}
       </div>
       <div className="fld">
         <label htmlFor="cl-m">
@@ -858,10 +843,7 @@ function CloseDialog({
               onChange={(e) => setFailure(e.target.value)}
             />
           </div>
-          <p className="meta span2">
-            These give the early-warning lead time and whether the failure was avoided. Leave blank
-            what did not happen.
-          </p>
+          <p className="meta span2">Leave blank what did not happen.</p>
         </div>
       )}
       {outcome === "sensor_issue" && (
@@ -884,20 +866,18 @@ function CloseDialog({
       )}
       {outcome === "false_alert" && (
         <div className="notice">
-          Closing as a false alert asks the model engineers to review the {c.asset_code} model's
-          alert limits and training coverage.
+          The model engineers will be asked to review the alert limits of {c.asset_code}.
         </div>
       )}
       {outcome === "known_condition" && (
         <div className="notice">
-          Closing as a known condition asks the model engineers to add the condition to the training
-          data or the operating-mode filter, and retrain.
+          The model engineers will be asked to train on this condition or filter it out.
         </div>
       )}
       {outcome === "sensor_issue" && (
         <div className="notice">
-          Closing as a sensor issue asks the model engineers to tune the sensor's data-quality
-          rules. Raise an instrument work order if the sensor needs work.
+          The model engineers will be asked to tune the data-quality rules. Raise a work order if
+          the sensor needs repair.
         </div>
       )}
       <Problems messages={close.isError ? errorMessages(close.error) : []} />
@@ -945,10 +925,7 @@ function CancelDialog({
         </>
       }
     >
-      <p className="sec s13">
-        A cancelled case keeps its record but has no outcome. Use it for duplicates or cases opened
-        by mistake.
-      </p>
+      <p className="sec s13">For duplicates and mistakes. The record is kept.</p>
       <div className="fld">
         <label htmlFor="cn-r">Reason (required)</label>
         <textarea

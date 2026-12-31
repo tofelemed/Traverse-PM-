@@ -9,7 +9,7 @@ test.describe("SCR-03 equipment analysis", () => {
     await mockApi(page, { sites: 1, units: 1, perUnit: 3 });
     await page.goto("/fleet");
     await page
-      .getByRole("region", { name: "Deviation of S0U0E0, Pump S0U0E0" })
+      .getByRole("region", { name: "Deviation of Pump S0U0E0" })
       .getByRole("link", { name: "Review" })
       .click(); // 1
     await expect(page.getByRole("heading", { level: 1, name: "Pump S0U0E0" })).toBeVisible();

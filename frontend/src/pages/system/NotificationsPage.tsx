@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { nameBeside } from "../../app/format";
 import { fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
 import {
@@ -125,7 +126,7 @@ function SubscriptionDialog({
             <option value="">Everything I can see</option>
             {(assets.data ?? []).map((a) => (
               <option key={a.id} value={a.id}>
-                {a.level === "equipment" ? `${a.code} ${a.name}` : a.name}
+                {a.level === "equipment" ? `${a.code} ${nameBeside(a.code, a.name)}` : a.name}
               </option>
             ))}
           </select>
@@ -256,9 +257,7 @@ function MyNotifications({
         }
       >
         {(subs.data ?? []).length === 0 ? (
-          <p className="sec s13">
-            No subscriptions. Add one to get e-mail when an alert or case changes.
-          </p>
+          <p className="sec s13">No subscriptions yet.</p>
         ) : (
           <div className="tw">
             <table className="tb">
@@ -349,8 +348,8 @@ function MyNotifications({
           )}
         </div>
         <p className="meta" style={{ margin: "8px 0 0" }}>
-          At most one e-mail per alert every {p?.per_alert_minutes ?? 30} minutes. Messages held
-          during quiet hours go out in the next summary.
+          At most one e-mail per alert every {p?.per_alert_minutes ?? 30} minutes. Quiet hours hold
+          messages for the next summary.
         </p>
         {test.isSuccess && <p className="notice">Test e-mail sent.</p>}
         <Problems
@@ -384,9 +383,8 @@ export function NotificationsPage() {
         actions={
           <>
             <HowTo title="Notifications">
-              Choose the equipment, the lowest priority and the events you want e-mail for. Repeated
-              e-mails about the same alert are held back by the throttle; a daily digest collects
-              everything into one e-mail.
+              Choose the equipment, the lowest priority and the events you want e-mail for. A daily
+              digest collects them into one e-mail.
             </HowTo>
             <button className="btn btn-p" type="button" onClick={() => setAdding(true)}>
               Add a subscription

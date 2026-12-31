@@ -270,10 +270,7 @@ export function EventList({ group, events }: { group: ChartGroupState; events: C
   return (
     <details className="chart-events">
       <summary>
-        What happened in this period{" "}
-        <span className="meta">
-          ({shown.length} event{shown.length === 1 ? "" : "s"})
-        </span>
+        Events in this period <span className="meta">({shown.length})</span>
       </summary>
       {shown.length === 0 ? (
         <p className="sec s13">No alerts, cases or model changes in this period.</p>

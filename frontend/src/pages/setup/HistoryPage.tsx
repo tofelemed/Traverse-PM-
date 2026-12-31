@@ -83,8 +83,6 @@ function readSettings(o: HistoryOptions): ReadSettings {
   };
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
 function guess(columns: string[], patterns: RegExp[], fallback: string): string {
   for (const p of patterns) {
     const hit = columns.find((c) => p.test(c));
@@ -318,10 +316,10 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
         <>
           <p className="sec s13">
             {profile
-              ? `Read with the profile ${profile.name}: ${count(Object.keys(profile.aliases).length, "tag alias", "tag aliases")} and ${count(Object.keys(profile.units).length, "unit rule", "unit rules")}. Changes here apply to this upload only.`
+              ? `Read with the profile ${profile.name}. Changes here apply to this upload only.`
               : sample
                 ? `Detected ${options.layout ?? "the"} format. Check what each column holds.`
-                : "Parquet files are read on the server. Name the columns if they differ from the defaults."}
+                : "Name the columns if they differ from the defaults."}
           </p>
           <ReadSettingsFields
             value={options}
@@ -388,7 +386,7 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
                   ? `Add these names to ${profile.name}`
                   : "Save a profile with these names as aliases"}
               </button>
-              <span className="meta">The file is checked again once the profile is saved.</span>
+              <span className="meta">The file is then checked again.</span>
             </div>
           )}
           <Problems messages={send.isError ? errorMessages(send.error) : []} />
@@ -559,9 +557,8 @@ export function HistoryPage() {
         actions={
           <>
             <HowTo title="Historical data">
-              Upload 6 to 12 months of 1-minute values covering every normal operating mode. Each
-              file is checked first: nothing is stored until you import it. Tags must be registered
-              before their history can be loaded.
+              Upload 6 to 12 months of 1-minute values covering every normal operating mode.
+              Register the tags first. Nothing is stored until you import it.
             </HowTo>
             <button className="btn btn-p" type="button" onClick={openUpload}>
               Upload history
@@ -613,10 +610,7 @@ export function HistoryPage() {
           },
         ]}
       />
-      <Panel
-        title="Coverage by equipment"
-        actions={<span className="meta">Hatched where no data is stored</span>}
-      >
+      <Panel title="Coverage by equipment" actions={<span className="meta">Hatched: no data</span>}>
         <div className="tw">
           <table className="tb">
             <thead>

@@ -175,10 +175,6 @@ function ToDo({ m }: { m: ModelSummary }) {
   }
   if ((m.open_reviews ?? 0) > 0) return <Link to="/reviews">Review requested</Link>;
   if (m.too_few_sensors)
-    return (
-      <span title="Made before the minimum of three sensors. It keeps running; a new version needs at least three.">
-        Fewer than 3 sensors
-      </span>
-    );
+    return <span title="A new version needs at least three sensors.">Fewer than 3 sensors</span>;
   return null;
 }

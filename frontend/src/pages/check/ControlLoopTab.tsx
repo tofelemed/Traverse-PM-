@@ -49,7 +49,7 @@ export function ControlLoopTab({
       {found.length + instruments.length === 0 ? (
         <Panel title="Control loop" actions={link}>
           <Empty>
-            No control loop or instrument is linked to this equipment.
+            No control loop or instrument is linked.
             {!mayLink && " A model engineer can link one."}
           </Empty>
         </Panel>
@@ -93,7 +93,7 @@ function LoopPanel({
   if (!last)
     return (
       <Panel title={`Control loop ${loop.loop_id}`} actions={actions}>
-        <Empty>No result is stored for this loop.</Empty>
+        <Empty>No result yet.</Empty>
       </Panel>
     );
   const grade = GRADE[last.grade];
@@ -128,7 +128,7 @@ function LoopPanel({
           ["Control mode", last.control_mode ? MODE[last.control_mode] : "Not evaluated"],
           [
             "Period",
-            `${formatDuration(Date.parse(last.window_end) - Date.parse(last.window_start))} to ${formatDateTime(new Date(last.window_end))}${loop.stale ? ". Nothing newer has arrived" : ""}`,
+            `${formatDuration(Date.parse(last.window_end) - Date.parse(last.window_start))} to ${formatDateTime(new Date(last.window_end))}`,
           ],
           ...(last.recommendation ? [["What to do", last.recommendation] as [string, string]] : []),
           ...figures(last),
@@ -142,7 +142,7 @@ function LoopPanel({
             height={150}
             yMin={0}
             yMax={1}
-            yTitle="Evidence, 0 to 1"
+            yTitle="Evidence over 12 h, 0 to 1"
             label={`Evidence of a fault in loop ${loop.loop_id}`}
             hatched={notAssessed(loop.results)}
             series={[
@@ -157,12 +157,9 @@ function LoopPanel({
               { cls: "st-off", label: "Not assessed" },
             ]}
           />
-          <p className="meta">
-            Each point covers the 12 hours before it. The evidence is not a probability of failure.
-          </p>
         </>
       ) : (
-        <Empty>No result falls in the period shown.</Empty>
+        <Empty>No result in this period.</Empty>
       )}
     </Panel>
   );
@@ -188,6 +185,7 @@ function InstrumentsPanel({
   actions: React.ReactNode;
 }) {
   const past = history(instruments);
+  const noted = instruments.some((i) => i.why_unknown);
   return (
     <Panel title="Instruments (NE 107)" actions={actions}>
       {instruments.length === 0 ? (
@@ -201,7 +199,7 @@ function InstrumentsPanel({
                 <th>Instrument</th>
                 <th>Condition</th>
                 <th>As of</th>
-                <th>Note</th>
+                {noted && <th>Note</th>}
               </tr>
             </thead>
             <tbody>
@@ -212,13 +210,11 @@ function InstrumentsPanel({
                     <Status status={i.status} />
                   </td>
                   <td>{formatDateTime(new Date(i.verified_at))}</td>
-                  <td className="sec">
-                    {i.why_unknown
-                      ? `${i.why_unknown}. Last known: ${i.last_known}`
-                      : i.changes_only
-                        ? "Last reported change"
-                        : "Confirmed"}
-                  </td>
+                  {noted && (
+                    <td className="sec">
+                      {i.why_unknown && `${i.why_unknown}. Last known: ${i.last_known}`}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

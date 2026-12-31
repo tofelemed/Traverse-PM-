@@ -56,9 +56,8 @@ function Form({ cells }: { cells: PriorityCell[] }) {
         actions={
           <>
             <HowTo title="Priority matrix">
-              P1 needs the fastest response and P4 the slowest. ISA-18.2 advises few alerts of the
-              highest priority, so that they stand out: about 5 % of all alerts. A change applies to
-              open alerts at once and is kept in the audit log.
+              P1 needs the fastest response. ISA-18.2 advises about 5 % of alerts at the highest
+              priority. A change applies to open alerts at once.
             </HowTo>
             <button
               className="btn btn-p"

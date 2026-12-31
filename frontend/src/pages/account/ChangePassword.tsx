@@ -95,7 +95,7 @@ export function ChangePasswordDialog({ onClose }: { onClose: () => void }) {
       }
     >
       {form.fields}
-      <p className="sec s13">Your other sessions end; this one stays signed in.</p>
+      <p className="sec s13">Your other sessions end.</p>
     </Dialog>
   );
 }

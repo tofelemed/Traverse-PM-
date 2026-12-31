@@ -9,7 +9,7 @@ import { fetchAllAlerts } from "../../api/alerts";
 import type { AssetNode, ModelDetail } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { useCases, useOpenAlerts, WINDOWS, windowMs, type WindowKey } from "../../app/data";
-import { formatDateTime } from "../../app/format";
+import { formatDateTime, nameBeside } from "../../app/format";
 import { ScoringStale } from "../../components/ScoringStale";
 import { useScope } from "../../app/scope";
 import { alertState, alertText, plainReason } from "../../app/words";
@@ -121,9 +121,8 @@ export function OverviewPage() {
         actions={
           <>
             <HowTo title="How to read this view">
-              Equipment is ranked by band, then health. Health is 100 at normal behaviour and 50 at
-              the alert limit. Unknown means the model cannot score, not that the equipment is
-              healthy. Select a row to see its deviation trend.
+              Ranked by band, then health. Health is 100 at normal and 50 at the alert limit.
+              Unknown means that the model cannot score, not that the equipment is healthy.
             </HowTo>
             <Seg
               label="Time window"
@@ -183,7 +182,7 @@ export function OverviewPage() {
                     </td>
                     <td>
                       <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
-                      <span className="sec s13">{n.name}</span>
+                      <span className="sec s13">{nameBeside(n.code, n.name)}</span>
                     </td>
                     <td className="w">{cause}</td>
                     <td>
@@ -201,7 +200,7 @@ export function OverviewPage() {
         <TrendPanel node={current} windowMs={windowMs(win)} />
       ) : (
         <Panel title="Deviation trend">
-          <Empty>No equipment is monitored in this scope yet.</Empty>
+          <Empty>No equipment is monitored in this scope.</Empty>
         </Panel>
       )}
       <Panel
@@ -275,7 +274,7 @@ function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: numbe
   });
   return (
     <Panel
-      title={`Deviation of ${node.code}, ${node.name}`}
+      title={`Deviation of ${node.name}${node.name.includes(node.code) ? "" : ` ${node.code}`}`}
       id="tr-h"
       actions={
         <Link className="btn btn-p btn-sm" to={`/assets/${node.id}`}>

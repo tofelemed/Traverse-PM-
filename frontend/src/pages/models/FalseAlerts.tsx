@@ -72,8 +72,8 @@ export function FalseAlertPanel({
       title="False alerts on the hold-out"
       actions={
         <HowTo title="False alerts on the hold-out" label="About false alerts">
-          The hold-out is normal operation, so every alert these rules would raise on it is a false
-          alert. At most one a week per model is accepted; deployment checks the same figure.
+          The hold-out is normal operation, so every alert on it is false. At most one a week per
+          model is accepted.
         </HowTo>
       }
     >
@@ -119,18 +119,17 @@ function Estimate({ estimate }: { estimate: FalseAlerts }) {
         </span>{" "}
         {estimate.accepted
           ? `Within the limit of ${estimate.allowed_per_week} a week.`
-          : `Over the limit of ${estimate.allowed_per_week} a week: deployment would be refused.`}{" "}
+          : `Over the limit of ${estimate.allowed_per_week} a week: deployment is refused.`}{" "}
         <span className="sec">Hold-out {estimate.holdout_days} days.</span>
       </p>
       {estimate.uncertain && (
         <p className="form-warning" role="status">
-          The hold-out covers less than a week, so this estimate is uncertain.
+          Uncertain: the hold-out covers less than a week.
         </p>
       )}
       {!estimate.per_rule && (
         <p className="sec s13">
-          This version was trained before the hold-out was kept: the figure is for the proposed
-          limits only. Retrain it to see each rule and to have limits suggested.
+          For the proposed limits only. Retrain to see each rule and suggested limits.
         </p>
       )}
       {noisy.length > 0 && (

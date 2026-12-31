@@ -116,7 +116,7 @@ function RequestDialog({
           className="ta"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="For example: the pump now runs at reduced flow at night, which training did not include"
+          placeholder="For example: reduced flow at night, not in training"
         />
         {tried && !reason.trim() && <span className="err">Enter a reason.</span>}
       </div>
@@ -276,7 +276,7 @@ function ResolveDialog({ review, onClose }: { review: ModelReview; onClose: () =
           className="ta"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="For example: warning limit raised from 15 % to 18 %; or reviewed, no change needed"
+          placeholder="For example: warning limit raised from 15 % to 18 %"
         />
         {tried && !note.trim() && <span className="err">Say what was done.</span>}
       </div>

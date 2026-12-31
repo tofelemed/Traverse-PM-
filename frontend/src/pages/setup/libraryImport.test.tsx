@@ -44,7 +44,7 @@ describe("import a failure-mode library", () => {
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
     await choose(user, JSON.stringify(FILE));
     await user.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("Valid. Nothing has been saved yet: Import applies it.");
+    await screen.findByText("Valid. Nothing has been saved yet.");
     await user.click(screen.getByRole("button", { name: "Import" }));
     await screen.findByText("Imported.");
     const sent = calls.filter((c) => c.method === "POST");

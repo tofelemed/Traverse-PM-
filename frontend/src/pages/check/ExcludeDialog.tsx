@@ -68,8 +68,8 @@ export function ExcludeDialog({
     >
       <p className="sec s13">
         {kind === "exclude"
-          ? "From the next cycle the sensor is Function check and left out of every model that uses it; the models predict it from the others. It returns to the normal rules at the end time."
-          : "The sensor's automatic status is set to Good until the end time, so models keep using it. Use this only when you have checked the instrument."}
+          ? "Every model leaves the sensor out until the end time."
+          : "Models keep using the sensor until the end time. Check the instrument first."}
       </p>
       <div className="fld">
         <label htmlFor="ex-a">Action</label>
@@ -84,8 +84,7 @@ export function ExcludeDialog({
         </select>
         {kind === "override" && (
           <span className="meta">
-            For a sensor that is genuinely constant. It overrides the flatline rule only: bad,
-            stale, out-of-range and spiking values are always set aside.
+            For a sensor that is genuinely constant. Only the flatline rule is overridden.
           </span>
         )}
       </div>

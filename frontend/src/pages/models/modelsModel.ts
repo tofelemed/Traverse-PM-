@@ -31,10 +31,10 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
         // Alerts belong to the model, not the version: they carry on under the new version.
         consequence:
           (!current
-            ? `v${latest.version} starts scoring at the next cycle and raises alerts by the model's rules.`
+            ? `v${latest.version} scores and raises alerts from the next cycle.`
             : current.status === "Paused"
-              ? `v${latest.version} replaces the paused v${current.version} (kept as Superseded) and starts scoring at the next cycle; the model's alerts come back into service.`
-              : `v${latest.version} replaces v${current.version} (kept as Superseded) from the next cycle; open alerts carry on and are judged by v${latest.version}'s scores.`) +
+              ? `v${latest.version} replaces the paused v${current.version} from the next cycle. The model's alerts come back into service.`
+              : `v${latest.version} replaces v${current.version} from the next cycle. Open alerts carry on.`) +
           limits,
         danger: false,
       });
@@ -43,7 +43,7 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
       action: "reject",
       version: latest,
       label: `Reject v${latest.version}`,
-      consequence: `v${latest.version} is kept as Rejected and cannot be deployed; saving the definition again starts a new version.`,
+      consequence: `v${latest.version} can no longer be deployed. Its record is kept.`,
       danger: false,
     });
   }
@@ -53,7 +53,7 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
       version: current,
       label: `Pause v${current.version}`,
       consequence:
-        "Scoring stops until resumed; the asset shows Unknown and its alerts go out of service.",
+        "Scoring stops until resumed. The equipment shows Unknown and its alerts go out of service.",
       danger: false,
     });
   }
@@ -62,7 +62,7 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
       action: "resume",
       version: current,
       label: `Resume v${current.version}`,
-      consequence: "Scoring restarts at the next cycle and alerts are evaluated again.",
+      consequence: "Scoring restarts at the next cycle.",
       danger: false,
     });
   }
@@ -71,8 +71,7 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
       action: "retire",
       version: current,
       label: `Retire v${current.version}`,
-      consequence:
-        "Scoring stops for good. The asset is no longer monitored by this model; its history is kept.",
+      consequence: "Scoring stops for good. The history is kept.",
       danger: true,
     });
   }

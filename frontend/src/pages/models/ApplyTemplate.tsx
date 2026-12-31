@@ -125,9 +125,8 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
       </div>
       {type && templates.isSuccess && !templates.data.length && (
         <p className="sec">
-          This type has no template yet. Make one on{" "}
-          <Link to={`/setup/types?type=${encodeURIComponent(type)}`}>the equipment library</Link>,
-          or with Save as template on a model version.
+          No template for this type yet. Make one in the{" "}
+          <Link to={`/setup/types?type=${encodeURIComponent(type)}`}>equipment library</Link>.
         </p>
       )}
       {template && (
@@ -163,10 +162,7 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
               checked={healthy}
               onChange={(e) => setHealthy(e.target.checked)}
             />
-            <span>
-              The equipment was healthy in the template's training periods, on every asset chosen.
-              Anything in training is learnt as normal.
-            </span>
+            <span>Every equipment chosen was healthy in the training periods.</span>
           </label>
           <div className="form-actions">
             <button

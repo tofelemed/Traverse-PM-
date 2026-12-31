@@ -65,9 +65,8 @@ export function StandardContentPage() {
         title="Standard content"
         actions={
           <HowTo title="How standard content works">
-            Each release brings failure modes and model templates. An upgrade does not change your
-            own: it offers what is new here, and a model engineer decides. A version you keep is
-            offered again only when the standard changes. Existing models are not affected.
+            Each release brings standard failure modes and model templates. Yours do not change
+            until a model engineer takes one over. Existing models are not affected.
           </HowTo>
         }
       />
@@ -167,8 +166,8 @@ export function StandardContentPage() {
         >
           <p className="s13">
             {replacing.kind === "template"
-              ? "The standard replaces your template. The audit log keeps yours. Existing models are not affected."
-              : "The standard becomes the current version, used from the next diagnosis. Your version stays in the version history."}
+              ? "The standard replaces your template. The audit log keeps yours."
+              : "The standard is used from the next diagnosis. Your version stays in the history."}
           </p>
           <Changes item={replacing} />
         </Dialog>

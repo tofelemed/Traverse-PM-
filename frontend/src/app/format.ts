@@ -107,3 +107,13 @@ export function formatDuration(ms: number): string {
   if (hours) return mins ? `${hours} h ${mins} min` : `${hours} h`;
   return `${mins} min`;
 }
+
+/** The name without the code, for a list that shows the code beside it. */
+export function nameBeside(code: string, name: string): string {
+  const rest = name
+    .split(" ")
+    .filter((word) => word !== code)
+    .join(" ")
+    .trim();
+  return rest || name;
+}

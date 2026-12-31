@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
+import { nameBeside } from "../../app/format";
 import { type Asset, fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
 import { CRITICALITIES, type Level, changeAsset, createAsset } from "../../api/registry";
@@ -381,7 +382,7 @@ export function HierarchyPage() {
                   whiteSpace: "nowrap",
                 }}
               >
-                {a.level === "equipment" ? `${a.code} ${a.name}` : a.name}
+                {a.level === "equipment" ? `${a.code} ${nameBeside(a.code, a.name)}` : a.name}
               </button>
               {a.level !== "equipment" && <span className="meta">{LEVEL_LABEL[a.level]}</span>}
             </div>
@@ -398,8 +399,8 @@ export function HierarchyPage() {
         actions={
           <>
             <HowTo title="Plant hierarchy">
-              Build the tree from the top: site, area, unit, then equipment. Health rolls up from
-              equipment to site, and a user's access can be limited to one branch.
+              Site, area, unit, then equipment. Health rolls up, and a user's access can be limited
+              to one branch.
             </HowTo>
             {editable && (
               <>
@@ -419,9 +420,7 @@ export function HierarchyPage() {
         }
       />
       {!editable && (
-        <p className="notice">
-          You can look at the registry; Model Engineers and Administrators change it.
-        </p>
+        <p className="notice">Model engineers and administrators change the register.</p>
       )}
       <div className="side3">
         <Panel title="Tree" actions={<Badge>{all.length} nodes</Badge>}>
@@ -494,7 +493,9 @@ export function HierarchyPage() {
                         <tr key={a.id}>
                           <td>
                             <button type="button" className="idc" onClick={() => pick(a.id)}>
-                              {a.level === "equipment" ? `${a.code} ${a.name}` : a.name}
+                              {a.level === "equipment"
+                                ? `${a.code} ${nameBeside(a.code, a.name)}`
+                                : a.name}
                             </button>
                           </td>
                           <td>{LEVEL_LABEL[a.level]}</td>

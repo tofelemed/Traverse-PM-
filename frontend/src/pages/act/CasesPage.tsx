@@ -81,9 +81,8 @@ export function CasesPage() {
         actions={
           <>
             <HowTo title="How cases work">
-              A case starts from one or more alerts of one equipment and freezes the evidence at
-              that moment. Assigning it starts the investigation. Actions track the work. A case
-              closes only with an outcome; a true finding also needs the confirmed failure mode.
+              A case collects the alerts of one equipment and freezes the evidence. Assigning it
+              starts the investigation; closing it needs an outcome.
             </HowTo>
             {may("manage_cases") && (
               <Link className="btn btn-p" to="/alerts?case=no">
@@ -135,7 +134,7 @@ export function CasesPage() {
           }
           end={<Count shown={rows.length} of={cases.length} what="cases" />}
         >
-          <FilterSearch placeholder="Case or equipment" value={q} onChange={(v) => set("q", v)} />
+          <FilterSearch placeholder="Search" value={q} onChange={(v) => set("q", v)} />
           <FilterSelect
             label="Status"
             value={status}
@@ -197,7 +196,6 @@ export function CasesPage() {
                   </td>
                   <td>{c.assignee ?? <span className="sec">Unassigned</span>}</td>
                   <td
-                    className={c.overdue ? "" : "num"}
                     style={
                       c.overdue
                         ? { color: "var(--traverse-status-danger-fg)", fontWeight: 600 }

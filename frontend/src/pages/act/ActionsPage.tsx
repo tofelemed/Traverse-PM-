@@ -82,10 +82,8 @@ export function ActionsPage() {
         title="Action plan"
         actions={
           <HowTo title="How the plan works">
-            Every action of an open case is listed here, the earliest due first. An action without a
-            date of its own takes the date of its case. The time to limit is the soonest forecast of
-            the case&apos;s alerts: plan the work before its lower end. When the last action of a
-            case is done, the case goes to monitoring.
+            Actions of open cases, the earliest due first. An action without a date takes the date
+            of its case. Plan the work before the lower end of the time to limit.
           </HowTo>
         }
       />

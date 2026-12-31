@@ -121,7 +121,7 @@ export function SourceActions({ source }: { source: GatewaySource }) {
         open={removing}
         onOpenChange={setRemoving}
         title={`Delete ${source.code}?`}
-        consequence="No tag names this source. It is removed from the register, and new tags can no longer name it."
+        consequence="No tag uses this source. New tags can no longer name it."
         confirmLabel="Delete source"
         danger
         onConfirm={async () => {

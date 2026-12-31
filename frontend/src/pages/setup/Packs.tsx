@@ -161,9 +161,8 @@ export function ImportPackDialog({
       }
     >
       <p className="sec s13">
-        A pack is exported from the Equipment library at another site. It brings the type, its
-        roles, model templates, failure modes and role-level data-quality rules. The file is checked
-        first; nothing is saved until you import it.
+        A pack from another site brings an equipment type with its roles, templates, failure modes
+        and data-quality rules. Nothing is saved until you import it.
       </p>
       <div className="fld">
         <label htmlFor="pk-f">Pack file (.json)</label>
@@ -182,9 +181,9 @@ export function ImportPackDialog({
         <>
           <p className="s13" style={{ margin: 0 }}>
             {refused > 0
-              ? `${refused} item${refused === 1 ? " is" : "s are"} refused, so nothing can be imported. Fix the pack, or the registry, and choose the file again.`
+              ? `${refused} item${refused === 1 ? " is" : "s are"} refused. Fix the pack or the register, and choose the file again.`
               : changes === 0
-                ? `Everything in this pack is already here, as it is. Nothing to import.`
+                ? `Everything in this pack is already here.`
                 : `Importing makes ${changes} change${changes === 1 ? "" : "s"} for ${report.asset_type}.`}
           </p>
           <ReportTable report={report} />

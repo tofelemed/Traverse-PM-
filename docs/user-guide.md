@@ -109,7 +109,8 @@ open the new pages.
   condition of its instruments (NE 107) with when each began and ended. It stands beside the
   model's conclusion and does not change it: an instrument with a failure may explain a
   deviation that is none of the machine. "Not assessed" means that the loop could not be judged,
-  for example in manual, not that it is healthy. A model engineer chooses the loops and
+  for example in manual, not that it is healthy. Each point of the evidence trend covers the
+  12 hours before it and is not a probability of failure. A model engineer chooses the loops and
   instruments with **Link loops**.
 - **Request a model review**, under **⋯** at the top right, asks the model engineers to review
   the alert limits or retrain the model, with your reason (section 8).

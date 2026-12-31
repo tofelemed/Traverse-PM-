@@ -66,12 +66,12 @@ export function fitValue(fit: Forecast["fit"], t: number): number {
   return p.a! + p.b! * t;
 }
 
-/** "method: exponential fit, 7-day window, R² 0.91" (PDS §4.4). */
+/** "exponential fit, 7-day window, R² 0.91" (PDS §4.4). */
 export function methodText(f: Forecast): string {
   const window = `${Number(f.window_days.toFixed(1))}-day window`;
   if (!f.fit.method) return window;
   const r2 = f.fit.r2 === null ? "" : `, R² ${f.fit.r2.toFixed(2)}`;
-  return `method: ${f.fit.method === "levelling" ? "levelling-off" : f.fit.method} fit, ${window}${r2}`;
+  return `${f.fit.method === "levelling" ? "levelling-off" : f.fit.method} fit, ${window}${r2}`;
 }
 
 /**
@@ -174,6 +174,7 @@ export function forecastLine(f: Forecast): string {
     return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
   if (f.median_h === null || f.median_h > HORIZON_H)
     return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
-  if (f.upper_h === 0) return `${f.urgency}, ${limit} limit already passed`;
+  if (f.upper_h === 0)
+    return `${limit.charAt(0).toUpperCase()}${limit.slice(1)} limit already passed`;
   return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
 }
