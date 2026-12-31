@@ -296,6 +296,15 @@ export interface HistoryReport {
   problems: { row: number; reason: string; detail: string }[];
   /** Tags that look exported with historian compression (PHI-001 §5.2), worst first. */
   compression?: { tag: string; repeat_share: number; longest_run: number }[];
+  /** Only for an import from a history connection: what the system answered. */
+  history?: {
+    connection: string;
+    tags: number;
+    readings: number;
+    without_value: number;
+    empty_tags: string[];
+    failed_tags: Record<string, string>;
+  };
 }
 
 export function uploadHistory(
@@ -314,6 +323,60 @@ export function uploadHistory(
 /** Import a file that was uploaded for a preview, without sending it again. */
 export function loadHistory(uploadId: string, options: HistoryOptions): Promise<QueuedJob> {
   return api<QueuedJob>(`/ingest/backfill/${uploadId}/load`, { method: "POST", body: options });
+}
+
+/** A historian, or another system with history, that an administrator set up on the server. */
+export interface HistoryConnection {
+  name: string;
+  kind: string;
+  source: string;
+}
+
+export interface FoundTag {
+  name: string;
+  unit: string;
+  description: string;
+}
+
+export interface HistoryRequest {
+  start: string;
+  end: string;
+  tags: string[];
+  /** Seconds per average; null reads the values as recorded. */
+  every_s: number | null;
+  mode: "skip" | "overwrite";
+  preview: boolean;
+}
+
+const connections = "/ingest/history-connections";
+
+export function fetchHistoryConnections(signal?: AbortSignal): Promise<HistoryConnection[]> {
+  return api<HistoryConnection[]>(connections, { signal });
+}
+
+export function testHistoryConnection(name: string): Promise<{ ok: boolean; message: string }> {
+  return api(`${connections}/${encodeURIComponent(name)}/test`, { method: "POST" });
+}
+
+export function findHistoryTags(
+  name: string,
+  pattern: string,
+  signal?: AbortSignal,
+): Promise<FoundTag[]> {
+  return api<FoundTag[]>(`${connections}/${encodeURIComponent(name)}/tags`, {
+    query: { pattern },
+    signal,
+  });
+}
+
+export function importFromHistory(
+  name: string,
+  request: HistoryRequest,
+): Promise<{ job_id: number; preview: boolean }> {
+  return api(`${connections}/${encodeURIComponent(name)}/import`, {
+    method: "POST",
+    body: request,
+  });
 }
 
 /** A history import that ran (previews are not listed). */

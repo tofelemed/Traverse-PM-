@@ -206,6 +206,15 @@ export async function mockApi(
         last_cycle: new Date().toISOString(),
       });
     }
+    if (path === "/ingest/history-connections")
+      return json(route, [{ name: "plant-pi", kind: "pi_web_api", source: "gw-1" }]);
+    if (path === "/priority-matrix")
+      return json(
+        route,
+        ["A", "B", "C"].flatMap((criticality) =>
+          ["Alert", "Warning"].map((severity) => ({ criticality, severity, priority: "P2" })),
+        ),
+      );
     if (path === "/models") return json(route, models);
     if (path === "/model-reviews") {
       const first = models[0]!;

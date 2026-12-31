@@ -2,6 +2,7 @@ import { useTab } from "../../app/useTab";
 import { PageHeader, PageTabs, Panel } from "../../components/ui";
 import { AuditPage } from "../system/AuditPage";
 import { PlantPage } from "../system/PlantPage";
+import { PriorityMatrixPage } from "../system/PriorityMatrixPage";
 import { RetentionPage } from "../system/RetentionPage";
 import { UsersPage } from "../system/UsersPage";
 import { NotificationLogTab } from "./NotificationLogTab";
@@ -11,6 +12,7 @@ const TABS = [
   { value: "keys", label: "API keys" },
   { value: "roles", label: "Roles" },
   { value: "notification-log", label: "Notification log" },
+  { value: "priority", label: "Priority matrix" },
   { value: "retention", label: "Retention" },
   { value: "plant", label: "Plant settings" },
   { value: "audit", label: "Audit log" },
@@ -33,6 +35,8 @@ export function AdministrationPage() {
             </div>
           </Panel>
         </>
+      ) : tab === "priority" ? (
+        <PriorityMatrixPage />
       ) : tab === "retention" ? (
         <RetentionPage />
       ) : tab === "plant" ? (

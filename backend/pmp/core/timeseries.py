@@ -84,6 +84,11 @@ class TimeSeriesStore:
             return SeriesRows()
         return SeriesRows(answer.get("timestamps") or [], dict(zip(names, values, strict=True)))
 
+    def has(self, path: str) -> bool:
+        """Whether any series matches the path (which may hold wildcards)."""
+        found = self.query(f"count timeseries {path}").columns
+        return any(int(n) > 0 for column in found.values() for n in column[:1])
+
     def execute(self, sql: str) -> None:
         self._send("/rest/v2/nonQuery", {"sql": sql})
 
