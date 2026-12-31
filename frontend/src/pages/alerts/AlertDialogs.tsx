@@ -3,13 +3,13 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { acknowledgeAlerts, fetchAlertSettings, shelveAlerts } from "../../api/alerts";
-import { addModeTasks, createCase, fetchAssetPeople, updateCase } from "../../api/cases";
+import { createCase, fetchAssetPeople } from "../../api/cases";
 import { errorMessages } from "../../api/client";
 import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Alert } from "../../api/types";
-import { formatDateTime } from "../../app/format";
+import { formatDateTime, toZoneInput } from "../../app/format";
 import { Dialog, Pill, Problems } from "../../components/ui";
-import { modelText, shelveChoices } from "./alertsModel";
+import { modelText, proposedDue, shelveChoices } from "./alertsModel";
 
 function useRefresh() {
   const client = useQueryClient();
@@ -150,6 +150,7 @@ export function ShelveDialog({
       }
     >
       <p className="sec s13">Shelved alerts are silent until the shelf ends.</p>
+      {alerts.length > 1 && <Selected alerts={alerts} />}
       <div className="fld">
         <label htmlFor="sh-r">Reason (required)</label>
         <textarea
@@ -193,11 +194,6 @@ export function ShelveDialog({
   );
 }
 
-function dueIn(days: number): string {
-  const d = new Date(Date.now() + days * 86_400_000);
-  return d.toISOString().slice(0, 10);
-}
-
 /** Create a case from alerts of one equipment: title, priority, assignee, due date and the
  * recommended tasks of the best-matching failure mode. */
 export function CaseDialog({
@@ -220,7 +216,7 @@ export function CaseDialog({
     queryFn: ({ signal }) => fetchDiagnosis(first!.model_id, null, signal),
     enabled: !!first,
   });
-  const top = diag.data?.modes.find((m) => !m.insufficient_evidence && (m.score ?? 0) > 0);
+  const cause = diag.data?.cause;
   const people = useQuery({
     queryKey: ["people", assetId],
     queryFn: ({ signal }) => fetchAssetPeople(assetId, signal),
@@ -228,24 +224,22 @@ export function CaseDialog({
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState(prio);
   const [assignee, setAssignee] = useState<number | null>(null);
-  const [due, setDue] = useState(dueIn(prio === "P1" ? 3 : prio === "P2" ? 7 : 14));
-  const [tasks, setTasks] = useState(true);
+  const [due, setDue] = useState(() => toZoneInput(proposedDue(alerts, prio)).slice(0, 10));
+  // Until the person decides: only the tasks of a cause that its symptoms confirm.
+  const [picked, setTasks] = useState<boolean | null>(null);
+  const tasks = picked ?? !!cause?.confirmed;
   const shownTitle =
-    title || (top ? `${assetLabel.split(" ")[0]} ${top.mode.name.toLowerCase()} suspected` : "");
+    title || (cause ? `${assetLabel.split(" ")[0]} ${cause.name.toLowerCase()} suspected` : "");
   const create = useMutation({
-    mutationFn: async () => {
-      const made = await createCase(
-        alerts.map((a) => a.id),
-        shownTitle.trim() || null,
-      );
-      const patch: { priority?: string; assignee_id?: number; due?: string } = {};
-      if (priority !== made.priority) patch.priority = priority;
-      if (assignee !== null) patch.assignee_id = assignee;
-      if (due) patch.due = due;
-      if (Object.keys(patch).length) await updateCase(made.id, patch);
-      if (tasks && top) await addModeTasks(made.id, top.mode.id);
-      return made;
-    },
+    mutationFn: () =>
+      createCase({
+        alert_ids: alerts.map((a) => a.id),
+        title: shownTitle.trim() || null,
+        priority,
+        assignee_id: assignee,
+        due: due || null,
+        mode_id: tasks && cause ? cause.mode_id : null,
+      }),
     onSuccess: async (made) => {
       await refresh();
       onClose(true);
@@ -330,10 +324,11 @@ export function CaseDialog({
           />
         </div>
       </div>
-      {top && (
+      {cause && (
         <label className="chk">
           <input type="checkbox" checked={tasks} onChange={(e) => setTasks(e.target.checked)} />
-          Add the recommended tasks of {top.mode.name.toLowerCase()}
+          Add the recommended tasks of {cause.name.toLowerCase()}
+          {!cause.confirmed && ", not confirmed"}
         </label>
       )}
       <div className="notice">

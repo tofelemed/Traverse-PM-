@@ -73,7 +73,7 @@ def test_any_state_goes_out_of_service(state: AlertState) -> None:
         (S.RTN_UNACK, Trigger.SHELVE),
         (S.SHELVED, Trigger.ACK),
         (S.OUT_OF_SERVICE, Trigger.ACK),
-        (S.ACTIVE_ACK, Trigger.RAISE),
+        (S.ACTIVE_UNACK, Trigger.RAISE),
     ],
 )
 def test_other_transitions_are_refused(state: AlertState, trigger: Trigger) -> None:

@@ -3,7 +3,8 @@
 A fresh `pmp_test` database is created once per test run and migrated to head, so
 tests exercise the real migrations and triggers. Time series go to the IoTDB server at
 PMP_TEST_IOTDB_URL (the development one by default), into the database root.pmp_test, which is
-emptied before every test.
+emptied before every test. PMP_TEST_NAME gives both databases another name, so that parts of
+the suite can run at the same time.
 """
 
 from __future__ import annotations
@@ -25,11 +26,11 @@ from pmp.registry import sync_library
 ADMIN_URL = os.environ.get(
     "PMP_TEST_DATABASE_URL", "postgresql+psycopg://pmp:pmp@localhost:5433/pmp"
 )
-TEST_DB = "pmp_test"
+TEST_DB = os.environ.get("PMP_TEST_NAME", "pmp_test")
 # Set for the code under test too, so that a developer's own .env never decides where the
 # tests write.
 os.environ["PMP_IOTDB_URL"] = os.environ.get("PMP_TEST_IOTDB_URL", "http://localhost:18080")
-os.environ["PMP_IOTDB_DATABASE"] = "root.pmp_test"
+os.environ["PMP_IOTDB_DATABASE"] = f"root.{TEST_DB}"
 os.environ["PMP_IOTDB_USERNAME"] = "root"
 os.environ["PMP_IOTDB_PASSWORD"] = "root"
 os.environ["PMP_IOTDB_ALLOW_HTTP"] = "true"

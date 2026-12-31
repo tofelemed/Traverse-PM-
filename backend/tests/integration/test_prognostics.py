@@ -357,6 +357,23 @@ def test_an_open_alert_is_forecast_by_itself_and_again_with_the_same_settings(
         assert latest_for_alerts(s, [alert_id])[alert_id].threshold == 30
 
 
+def test_after_an_escalation_the_passed_limit_is_neither_shown_nor_repeated(
+    deployed: Database,  # noqa: F811
+) -> None:
+    """It read "Immediate, limit passed" for as long as the alert was open."""
+    alert_id = _raise_one(deployed)
+    seed_di_ramp(deployed)
+    now = datetime.now(UTC)
+    assert forecast_alerts(deployed, now) == {alert_id: True}
+    with deployed.session() as s:
+        assert alert_id in latest_for_alerts(s, [alert_id])
+        s.execute(text("UPDATE alert SET severity = 'Alert' WHERE id = :id"), {"id": alert_id})
+    with deployed.session() as s:
+        assert latest_for_alerts(s, [alert_id]) == {}
+    # no sensor nears a plant alarm here, so there is nothing to forecast
+    assert forecast_alerts(deployed, now + REPEAT_EVERY * 2) == {alert_id: False}
+
+
 def test_an_alert_past_its_limit_is_forecast_on_the_sensor_nearing_an_alarm(
     deployed: Database,  # noqa: F811
 ) -> None:

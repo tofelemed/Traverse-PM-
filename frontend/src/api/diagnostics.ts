@@ -56,11 +56,21 @@ export interface ModeMatch {
   mode: FailureMode;
   score: number | null; // 0 to 100: a relative match, not a probability
   insufficient_evidence: boolean;
+  supported: boolean; // a symptom is past 3 sigma in the expected direction
   explained: number; // 0 to 1: share of the equipment's deviation the mode accounts for
   evaluated_weight: number;
   total_weight: number;
   symptoms: SymptomMatch[];
   trend: { ts: string; score: number | null }[];
+}
+
+/** The one failure mode every page names, by the server's rule (FR-DIA-02). */
+export interface LikelyCause {
+  mode_id: number;
+  name: string;
+  confirmed: boolean; // false: under half of its symptoms are measured
+  not_measured: string[]; // roles
+  explains_largest: boolean; // false: the largest deviation has another cause
 }
 
 export interface Diagnosis {
@@ -70,6 +80,8 @@ export interface Diagnosis {
   version_id: number | null;
   at: string | null;
   note: string;
+  cause: LikelyCause | null; // null: no clear match
+  largest: { tag_id: number | null; source_name: string | null; z: number } | null;
   modes: ModeMatch[];
 }
 

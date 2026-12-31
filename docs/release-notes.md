@@ -2,6 +2,24 @@
 
 ## Unreleased: maintenance
 
+- **Fixed: alert states.** An unacknowledged alert that returns at warning level stays an alert; it
+  used to move to the watch list and close with nobody having seen it. An acknowledgement at the
+  moment the scoring cycle clears the same alert no longer leaves it open for good, silencing the
+  next fault; an alert already in that state is raised again. Opening a case is all or nothing
+  (`POST /cases` now takes the priority, the assignee, the due date and the failure mode whose
+  tasks to add).
+- **One rule for the likely cause.** A failure mode is named only when one of its symptoms is past
+  3 sigma in the expected direction. Otherwise every page says "No clear match" with the sensor
+  that deviates most. A cause with too few measured symptoms is named as possible, not confirmed,
+  instead of being left out in favour of a weaker one. The equipment page, the overview, the case
+  and `pmp diagnose` name the same cause (`GET /models/{id}/diagnostics`: `cause`, `largest`,
+  `supported`); diagnostic accuracy is measured against it.
+- **Time to limit names its limit** ("4-9 d to alarm 95 °C"). Once an alert is past the model's own
+  limit, the forecast moves on to the plant's alarm limit instead of reading "Immediate, limit
+  passed" for good, and somebody's trial forecast is no longer shown as the equipment's.
+- **Alert list:** the most urgent alert stands for its equipment, a closed group is selected as a
+  whole, and each action applies to the selected alerts that take it. A link to an alert opens the
+  equipment on that alert. A case is due by priority, or before the forecast limit if earlier.
 - **Less text.** Help texts, dialogs, empty states and table notes are about half as long, and what a
   page says twice is said once. The equipment page names the model and when it last scored; why a
   model is not scoring is shown only when it is not. Lists leave the equipment code out of the name

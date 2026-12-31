@@ -110,6 +110,7 @@ export interface CaseSnapshot {
       version: number;
       score: number | null;
       insufficient_evidence: boolean;
+      supported?: boolean; // not in snapshots taken before 1 January 2027
     }[];
     forecast: {
       id: number;
@@ -183,8 +184,18 @@ export function fetchCasePeople(id: number, signal?: AbortSignal): Promise<CaseP
   return api<CasePerson[]>(`/cases/${id}/people`, { signal });
 }
 
-export function createCase(alertIds: number[], title: string | null): Promise<CaseDetail> {
-  return api<CaseDetail>("/cases", { method: "POST", body: { alert_ids: alertIds, title } });
+export interface CaseIn {
+  alert_ids: number[];
+  title: string | null;
+  priority?: string;
+  assignee_id?: number | null;
+  due?: string | null;
+  /** Add this failure mode's recommended tasks as actions. */
+  mode_id?: number | null;
+}
+
+export function createCase(body: CaseIn): Promise<CaseDetail> {
+  return api<CaseDetail>("/cases", { method: "POST", body });
 }
 
 export interface CasePatch {

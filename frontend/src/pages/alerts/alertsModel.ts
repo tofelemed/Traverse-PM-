@@ -194,21 +194,57 @@ export function shelveChoices(maxDays: number): (readonly [number, string])[] {
   const choices = SHELVE_FOR.filter(([m]) => m < max);
   return [...choices, [max, `${maxDays} day${maxDays === 1 ? "" : "s"} (the most allowed)`]];
 }
-/** What the selection allows (bulk actions are all or nothing on the server). */
-export function allowed(selected: readonly Alert[]) {
-  const any = selected.length > 0;
+/** Whether somebody still has to acknowledge the alert. A warning asks nobody (ISA-18.2). */
+export function needsAck(a: Alert): boolean {
+  return a.severity !== "Warning" && a.state.endsWith("-Unacknowledged");
+}
+
+/** Which of the selected alerts take each action; the server takes all of a list or none. */
+export function applicable(selected: readonly Alert[]) {
   return {
-    ack:
-      any &&
-      selected.every(
-        (a) => a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged",
-      ),
+    ack: selected.filter(needsAck),
     // UCS Figure 6: only an active alert can be shelved.
-    shelve:
-      any &&
-      selected.every(
-        (a) => a.state === "Active-Unacknowledged" || a.state === "Active-Acknowledged",
-      ),
-    unshelve: any && selected.every((a) => a.state === "Shelved"),
+    shelve: selected.filter((a) => a.state.startsWith("Active-")),
+    unshelve: selected.filter((a) => a.state === "Shelved"),
   };
+}
+
+/** Most urgent first: not acknowledged, then active before returned, then priority, then the
+ * equipment's own deviation before one sensor's, then the newest. */
+export function byUrgency(a: Alert, b: Alert): number {
+  const rank = (x: Alert) => [
+    needsAck(x) ? 0 : 1,
+    x.state.startsWith("Active-") ? 0 : 1,
+    Number((x.priority ?? "P9").slice(1)),
+    x.kind === "di" ? 0 : 1,
+    -Date.parse(x.raised_at),
+  ];
+  const [p, q] = [rank(a), rank(b)];
+  const i = p.findIndex((v, k) => v !== q[k]);
+  return i < 0 ? b.id - a.id : p[i]! - q[i]!;
+}
+
+/** One group per equipment, in the order of the list. The most urgent alert stands for the
+ * group, so a row can never read "Acknowledged" while one of its alerts is not. */
+export function groupByEquipment(rows: readonly Alert[]): { lead: Alert; rest: Alert[] }[] {
+  const groups = new Map<number, Alert[]>();
+  rows.forEach((a) => groups.set(a.asset_id, [...(groups.get(a.asset_id) ?? []), a]));
+  return [...groups.values()].map((all) => {
+    const lead = [...all].sort(byUrgency)[0]!;
+    return { lead, rest: all.filter((a) => a.id !== lead.id) };
+  });
+}
+
+const PRIORITY_DAYS: Record<string, number> = { P1: 3, P2: 7 };
+
+/** The due date a case is offered: by priority, or earlier when the forecast reaches a limit
+ * before that. */
+export function proposedDue(alerts: readonly Alert[], priority: string, now = Date.now()): Date {
+  const hours = alerts
+    .map((a) => (a.forecast_urgency && a.forecast_urgency !== "None" ? a.forecast_lower_h : null))
+    .filter((h): h is number => h != null);
+  return new Date(
+    now +
+      Math.min((PRIORITY_DAYS[priority] ?? 14) * 86_400_000, ...hours.map((h) => h * 3_600_000)),
+  );
 }

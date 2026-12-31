@@ -13,6 +13,8 @@ from pmp.diagnostics import (
     SymptomResult,
     agreement,
     check_mode,
+    largest_deviation,
+    likely_cause,
     match_mode,
     rank,
 )
@@ -87,6 +89,49 @@ def test_modes_rank_by_score_with_insufficient_evidence_last() -> None:
     readings = {"x": Reading(-3.0, True)}
     ranked = rank([match_mode(m, readings) for m in (a, b, c)])
     assert [m.spec.code for m in ranked] == ["b", "a", "c"]  # c: 1 of 6 evaluated
+
+
+def _cause(readings: dict[str, Reading], *modes: ModeSpec) -> tuple[str, bool, bool] | None:
+    found = likely_cause(
+        rank([match_mode(m, readings) for m in modes]), largest_deviation(readings)
+    )
+    return found and (found.match.spec.code, found.confirmed, found.explains_largest)
+
+
+def test_a_cause_is_named_only_with_a_clear_symptom() -> None:
+    fouling = ModeSpec("fouling", "Fouling", (Symptom("flow", DOWN, 1), Symptom("dp", UP, 1)))
+    # nothing past 3 sigma in the expected direction: no clear match, whatever the score
+    assert _cause({"flow": Reading(-2.9, True), "dp": Reading(2.9, True)}, fouling) is None
+    assert _cause({"flow": Reading(9.0, True), "dp": Reading(0.1, True)}, fouling) is None
+    assert _cause({"flow": Reading(-9.0, False), "dp": Reading(0.1, True)}, fouling) is None
+    assert _cause({}, fouling) is None
+    assert _cause({"flow": Reading(-3.0, True), "dp": Reading(0.1, True)}, fouling) == (
+        "fouling",
+        True,
+        True,
+    )
+    # the largest deviation is somewhere else, and the page says so
+    readings = {"flow": Reading(-3.5, True), "dp": Reading(0.1, True), "temp": Reading(8.0, True)}
+    assert _cause(readings, fouling) == ("fouling", True, False)
+
+
+def test_a_possible_cause_comes_before_one_that_explains_less() -> None:
+    """A bearing fault on a machine without vibration sensors must not read "misalignment"."""
+    bearing = ModeSpec(
+        "bearing", "Bearing wear", (Symptom("bearing_temp", UP, 2), Symptom("vibration", UP, 3))
+    )
+    other = ModeSpec(
+        "other", "Other", (Symptom("bearing_temp", UP, 1), Symptom("motor_current", UP, 3))
+    )
+    readings = {"bearing_temp": Reading(12.0, True), "motor_current": Reading(0.2, True)}
+    first, second = rank([match_mode(m, readings) for m in (other, bearing)])
+    assert (first.spec.code, first.insufficient, first.not_measured) == (
+        "bearing",
+        True,
+        ("vibration",),
+    )
+    assert second.score == pytest.approx(100 * (1 + 3 * 0.2 / 3) / 4)
+    assert _cause(readings, other, bearing) == ("bearing", False, True)
 
 
 def test_an_equal_score_ranks_the_mode_with_more_matched_evidence_first() -> None:

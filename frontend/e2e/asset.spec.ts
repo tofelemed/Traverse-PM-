@@ -95,7 +95,7 @@ test.describe("SCR-03 equipment analysis", () => {
       page.getByRole("heading", { level: 1, name: `Pump ${alert.asset_code}` }),
     ).toBeVisible();
     const conclusion = page.getByRole("region", { name: "Conclusion" });
-    await expect(conclusion.getByText(/P1, unacknowledged since/)).toBeVisible();
+    await expect(conclusion.getByText(/P1, unacknowledged, raised/)).toBeVisible();
     // The cause and what to check stand above the evidence.
     await expect(conclusion).toContainText("Seal leak");
     await expect(conclusion).toContainText("Inspect the mechanical seal");

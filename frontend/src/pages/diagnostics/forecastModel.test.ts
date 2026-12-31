@@ -6,7 +6,9 @@ import {
   defaultTarget,
   fitValue,
   forecastAlertId,
+  forecastLine,
   intervalText,
+  statedForecast,
   urgencyText,
 } from "./forecastModel";
 
@@ -41,6 +43,54 @@ describe("which alert a forecast sets the urgency of (PHI-001 §12)", () => {
     expect(intervalText(0, 0)).toBe("limit passed"); // the value is beyond it now
     expect(intervalText(5.2, 5.4)).toBe("about 5 h");
     expect(intervalText(6, 30)).toBe("6–30 h");
+  });
+});
+
+describe("the forecast a page states", () => {
+  const now = Date.parse("2027-01-01T12:00:00Z");
+  const f = (extra: Partial<Forecast>) =>
+    ({
+      id: 1,
+      alert_id: null,
+      target: "di",
+      tag_id: null,
+      threshold_kind: "alert",
+      threshold: 30,
+      created_at: "2027-01-01T11:00:00Z",
+      valid: true,
+      urgency: "High",
+      lower_h: 96,
+      median_h: 150,
+      upper_h: 216,
+      ...extra,
+    }) as Forecast;
+  const alert = { ...DI_ALERT, severity: "Alert" } as Alert;
+
+  it("is the alert's own, and never the model's limit once it is passed", () => {
+    const trial = f({ id: 3, target: "corrected", tag_id: 12, threshold_kind: "custom" });
+    const own = f({ id: 1, alert_id: 1 });
+    const alarm = f({ id: 2, alert_id: 1, target: "corrected", threshold_kind: "alarm" });
+    expect(statedForecast([trial, own], { ...alert, severity: "Warning" }, now)).toBe(own);
+    expect(statedForecast([trial, own], alert, now)).toBeUndefined();
+    expect(statedForecast([trial, own, alarm], alert, now)).toBe(alarm);
+  });
+
+  it("without an alert is a recent one of the DI against its alert limit", () => {
+    expect(
+      statedForecast([f({ threshold_kind: "custom" }), f({ id: 2 })], undefined, now)?.id,
+    ).toBe(2);
+    expect(
+      statedForecast([f({ created_at: "2026-12-25T00:00:00Z" })], undefined, now),
+    ).toBeUndefined();
+  });
+
+  it("names the limit it is about", () => {
+    const alarm = f({ target: "corrected", threshold_kind: "alarm", threshold: 95 });
+    expect(forecastLine(alarm, "°C")).toBe("High, 4–9 d to alarm 95.0 °C");
+    expect(forecastLine(f({ valid: false }))).toBe("No trend towards alert limit 30.0 %");
+    expect(forecastLine(f({ lower_h: 0, median_h: 0, upper_h: 0 }))).toBe(
+      "Alert limit 30.0 % already passed",
+    );
   });
 });
 

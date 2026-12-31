@@ -82,8 +82,8 @@ def test_priority_numbers_and_file_names() -> None:
     assert safe_filename("..") == "attachment"
 
 
-def test_the_mode_ranked_first_is_the_best_evaluable_match() -> None:
-    """PHI-001 §13.2 diagnostic accuracy compares the confirmed mode with this one."""
+def test_diagnostic_accuracy_compares_with_the_cause_the_pages_named() -> None:
+    """PHI-001 §13.2. The list of a snapshot is in the order of the pages."""
     from pmp.cases.service import _ranked_first
 
     snapshot = {
@@ -97,5 +97,12 @@ def test_the_mode_ranked_first_is_the_best_evaluable_match() -> None:
             },
         ]
     }
-    assert _ranked_first(snapshot) == 4
+    assert _ranked_first(snapshot) == 1
+    del snapshot["models"][0]
+    assert _ranked_first(snapshot) == 4  # an older snapshot: the first with enough evidence
+    snapshot["models"][0]["diagnosis"] = [
+        {"mode_id": 5, "score": 0.0, "insufficient_evidence": False, "supported": False},
+        {"mode_id": 6, "score": 90.0, "insufficient_evidence": True, "supported": True},
+    ]
+    assert _ranked_first(snapshot) == 6
     assert _ranked_first({"models": [{"diagnosis": []}]}) is None

@@ -55,11 +55,19 @@ export function OverviewPage() {
     (a) => a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged",
   ).length;
 
+  // The most urgent open alert of each equipment ranks it within its band.
+  const priority = new Map<number, string>();
+  (alerts.data ?? []).forEach((a) => {
+    const p = a.priority ?? "P9";
+    if (a.severity !== "Warning" && p < (priority.get(a.asset_id) ?? "P9"))
+      priority.set(a.asset_id, p);
+  });
   const attention = monitored
     .filter((n) => n.band !== "Healthy")
     .sort(
       (a, b) =>
         (ORDER[a.band ?? "Unknown"] ?? 9) - (ORDER[b.band ?? "Unknown"] ?? 9) ||
+        (priority.get(a.id) ?? "P9").localeCompare(priority.get(b.id) ?? "P9") ||
         (a.health ?? 101) - (b.health ?? 101),
     );
   const [picked, setPicked] = useState<number | null>(null);
@@ -160,12 +168,11 @@ export function OverviewPage() {
             <tbody>
               {attention.slice(0, 8).map((n, i) => {
                 const diag = causes[i]?.data;
-                const top = diag?.modes.find((m) => !m.insufficient_evidence && (m.score ?? 0) > 0);
                 const cause =
                   n.band === "Unknown"
                     ? plainReason(worstModel(n.models)?.reason)
-                    : top
-                      ? top.mode.name
+                    : diag?.cause
+                      ? `${diag.cause.name}${diag.cause.confirmed ? "" : ", not confirmed"}`
                       : causes[i]?.isPending
                         ? "…"
                         : "No clear match";

@@ -9,8 +9,10 @@ target is the limit still ahead:
   moving to, load-corrected, against that limit;
 - a sensor's alert: that sensor against its alarm limit.
 
-An alert without such a limit gets no forecast; an engineer can still run one against a
-limit of their own, and the repeats then keep those settings.
+The target is chosen afresh at every repeat, so an alert that grew from a warning moves on
+from the DI limit it passed to the plant's own alarm. An alert without such a limit gets no
+forecast. An engineer can still run one against a limit of their own; the repeats then keep
+those settings.
 """
 
 from __future__ import annotations
@@ -68,7 +70,7 @@ def _sensor_request(
 
 
 def request_for(session: Session, alert: AlertView) -> ForecastRequest | None:
-    """What to forecast for an alert nobody has forecast yet; None: no limit is ahead."""
+    """What to forecast for an alert nobody chose a target for; None: no limit is ahead."""
     if alert.kind is RuleKind.DI and alert.severity is Severity.WARNING:
         return ForecastRequest(alert.model_id, alert_id=alert.id)
     inputs = alert.trace.get("inputs") or {}
@@ -84,7 +86,7 @@ def request_for(session: Session, alert: AlertView) -> ForecastRequest | None:
 
 
 def repeat_of(last: ForecastView) -> ForecastRequest:
-    """The same forecast on newer data, so that an engineer's choice of target stays."""
+    """A person's forecast on newer data, so that an engineer's choice of target stays."""
     custom = last.threshold_kind is ThresholdKind.CUSTOM
     return ForecastRequest(
         last.model_id,
@@ -127,7 +129,8 @@ def forecast_alerts(
         out[alert.id] = False
         try:
             with database.session() as session:
-                request = repeat_of(last) if last is not None else request_for(session, alert)
+                chosen = last is not None and last.created_by is not None
+                request = repeat_of(last) if chosen and last else request_for(session, alert)
                 if request is not None:
                     run_forecast(session, Actor.system(), request, bands)
                     out[alert.id] = True

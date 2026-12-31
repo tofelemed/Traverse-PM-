@@ -17,10 +17,18 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from pmp.alerting import AlertError, RuleKind, get_alert, list_alert_rules, list_alerts
+from pmp.alerting import (
+    AlertError,
+    RuleKind,
+    Severity,
+    alert_severities,
+    get_alert,
+    list_alert_rules,
+    list_alerts,
+)
 from pmp.core import Actor, Permission, authorize
 from pmp.modelling import (
     ArtefactError,
@@ -416,13 +424,21 @@ def list_forecasts(
 
 
 def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, ForecastView]:
-    """The newest forecast stored with each alert (the alert list's urgency, FR-PRG-02)."""
-    ids = sorted(set(alert_ids))
-    if not ids:
+    """The newest forecast stored with each alert (the alert list's urgency, FR-PRG-02). Once
+    an alert is past the model's own DI limit, a forecast against that limit is over: it would
+    read "limit passed" where the plant's alarm is what counts."""
+    severities = alert_severities(session, alert_ids)
+    if not severities:
         return {}
+    past = [i for i, severity in severities.items() if severity is Severity.ALERT]
+    over = and_(
+        ForecastRow.alert_id.in_(past),
+        ForecastRow.target == Target.DI.value,
+        ForecastRow.threshold_kind != ThresholdKind.CUSTOM.value,
+    )
     newest = (
         select(func.max(ForecastRow.id))
-        .where(ForecastRow.alert_id.in_(ids))
+        .where(ForecastRow.alert_id.in_(severities), ~over)
         .group_by(ForecastRow.alert_id)
     )
     rows = session.scalars(select(ForecastRow).where(ForecastRow.id.in_(newest))).all()

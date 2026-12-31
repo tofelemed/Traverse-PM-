@@ -247,7 +247,9 @@ class Scheduler:
         service (paused or retired models; UC-10)."""
         deployed = [v.model_id for v in active if v.status.value == "Deployed"]
         with self.database.session() as session:
-            changes = expire_shelves(session, now) + sync_out_of_service(session, deployed, now)
+            changes = expire_shelves(session, now)
+        with self.database.session() as session:  # its own locks, in the order of the alerts
+            changes += sync_out_of_service(session, deployed, now)
         for change in changes:
             self.bus.publish(change)
 

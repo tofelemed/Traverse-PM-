@@ -481,6 +481,7 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
                     "version": d.mode.version,
                     "score": None if d.match.score is None else round(d.match.score, 1),
                     "insufficient_evidence": d.match.insufficient,
+                    "supported": d.match.supported,
                 }
                 for d in found.modes[:SNAPSHOT_MODES]
             ]
@@ -1198,14 +1199,15 @@ class ClosedCase:
 
 
 def _ranked_first(snapshot: dict[str, Any]) -> int | None:
-    """The best-matching evaluable mode across the snapshot's models."""
-    ranked = [
-        d
-        for m in snapshot.get("models", [])
-        for d in m.get("diagnosis", [])
-        if d.get("score") is not None and not d.get("insufficient_evidence")
-    ]
-    return int(max(ranked, key=lambda d: d["score"])["mode_id"]) if ranked else None
+    """The likely cause the case showed: the first mode of a model's list, which is in the
+    order of the pages. A case from before `supported` was kept named the first mode with
+    enough evidence."""
+    for model in snapshot.get("models", []):
+        for d in model.get("diagnosis", []):
+            named = d.get("supported", not d.get("insufficient_evidence"))
+            if d.get("score") is not None and named:
+                return int(d["mode_id"])
+    return None
 
 
 def closed_cases(session: Session, start: datetime, end: datetime) -> list[ClosedCase]:

@@ -251,10 +251,30 @@ class ModeMatchOut(BaseModel):
         "for; the modes are ordered by score x explained"
     )
     insufficient_evidence: bool
+    supported: bool = Field(
+        description="one of its symptoms is past 3 sigma in the expected direction; "
+        "these come first, and only these may be named as a cause"
+    )
     evaluated_weight: float
     total_weight: float
     symptoms: list[SymptomOut]
     trend: list[TrendPoint]
+
+
+class CauseOut(BaseModel):
+    mode_id: int
+    name: str
+    confirmed: bool = Field(
+        description="false: under half of the mode's symptoms are measured, so it is possible only"
+    )
+    not_measured: list[str] = Field(description="roles of the symptoms without a usable sensor")
+    explains_largest: bool = Field(description="false: the largest deviation has another cause")
+
+
+class DeviationOut(BaseModel):
+    tag_id: int | None
+    source_name: str | None
+    z: float
 
 
 class DiagnosisOut(BaseModel):
@@ -264,6 +284,10 @@ class DiagnosisOut(BaseModel):
     version_id: int | None
     at: datetime | None = Field(description="the cycle matched; null: never scored")
     note: str = "Relative match, not probability: the score ranks failure modes."
+    cause: CauseOut | None = Field(
+        description="the likely cause every page names; null: no clear match"
+    )
+    largest: DeviationOut | None = Field(description="the largest deviation, if past 3 sigma")
     modes: list[ModeMatchOut]
 
 
@@ -296,12 +320,29 @@ def get_diagnostics(
         asset_type=result.asset_type,
         version_id=result.version_id,
         at=result.at,
+        cause=CauseOut(
+            mode_id=next(d.mode.id for d in result.modes if d.match is result.cause.match),
+            name=result.cause.match.spec.name,
+            confirmed=result.cause.confirmed,
+            not_measured=list(result.cause.match.not_measured),
+            explains_largest=result.cause.explains_largest,
+        )
+        if result.cause
+        else None,
+        largest=DeviationOut(
+            tag_id=result.largest.tag_id,
+            source_name=result.largest.source_name,
+            z=result.largest.z or 0.0,
+        )
+        if result.largest
+        else None,
         modes=[
             ModeMatchOut(
                 mode=_out(d.mode),
                 score=None if d.match.score is None else round(d.match.score, 1),
                 explained=round(d.match.explained, 3),
                 insufficient_evidence=d.match.insufficient,
+                supported=d.match.supported,
                 evaluated_weight=d.match.evaluated_weight,
                 total_weight=d.match.total_weight,
                 symptoms=[

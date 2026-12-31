@@ -1,0 +1,111 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+
+import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
+import type { Alert, ModelDetail } from "../../api/types";
+import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { Conclusion } from "./Conclusion";
+
+const ALERT = ALERTS[0] as unknown as Alert;
+const CAUSE: LikelyCause = {
+  mode_id: 4,
+  name: "Bearing wear",
+  confirmed: true,
+  not_measured: [],
+  explains_largest: true,
+};
+
+function show(
+  diagnosis: Pick<Diagnosis, "cause" | "largest">,
+  props: Partial<ComponentProps<typeof Conclusion>> = {},
+) {
+  const { calls } = fakeApi({
+    "GET /models/1/diagnostics": () => ({
+      status: 200,
+      body: {
+        model_id: 1,
+        modes: [{ mode: { id: 4, name: "Bearing wear", tasks: ["Inspect the bearing"] } }],
+        ...diagnosis,
+      },
+    }),
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Conclusion
+          model={{ id: 1, in_service: { version: 1 } } as unknown as ModelDetail}
+          loading={false}
+          health={10}
+          band="Alert"
+          alert={ALERT}
+          others={0}
+          alertsUrl="/alerts?scope=K-101"
+          openCase={undefined}
+          forecast={undefined}
+          facts={null}
+          {...props}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return calls;
+}
+
+describe("the likely cause (one rule for every page)", () => {
+  it("names a confirmed cause with its tasks", async () => {
+    show({ cause: CAUSE, largest: null });
+    expect(await screen.findByText("Bearing wear")).toBeVisible();
+    expect(screen.getByText("Inspect the bearing")).toBeVisible();
+    expect(screen.getByText("No forecast to a plant limit")).toBeVisible();
+  });
+
+  it("names none without a clear symptom, and says what deviates most", async () => {
+    show({ cause: null, largest: { tag_id: 9, source_name: "K101.TI1016.PV", z: 7 } });
+    expect(await screen.findByText("No clear match")).toBeVisible();
+    expect(screen.getByText("Largest deviation: TI-1016")).toBeVisible();
+    expect(screen.queryByText("Inspect the bearing")).not.toBeInTheDocument();
+  });
+
+  it("says when a cause is not confirmed, and when it leaves the largest deviation open", async () => {
+    show({
+      cause: {
+        ...CAUSE,
+        confirmed: false,
+        not_measured: ["de_vibration", "axial_displacement", "lube_oil_pressure"],
+        explains_largest: false,
+      },
+      largest: { tag_id: 9, source_name: "K101.TI1016.PV", z: 7 },
+    });
+    expect(await screen.findByText("Possibly bearing wear")).toBeVisible();
+    expect(
+      screen.getByText("Not confirmed: de vibration, axial displacement not measured"),
+    ).toBeVisible();
+    expect(screen.getByText("Does not explain the largest deviation, TI-1016")).toBeVisible();
+  });
+
+  it("diagnoses an alert that returned to normal at the moment it was raised", async () => {
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      { alert: { ...ALERT, condition_active: false, state: "RTN-Unacknowledged" }, others: 2 },
+    );
+    expect(await screen.findByText("Likely cause when raised")).toBeVisible();
+    expect(calls[0]!.query.get("at")).toBe(ALERT.raised_at);
+    expect(screen.getByRole("link", { name: "2 more open" })).toHaveAttribute(
+      "href",
+      "/alerts?scope=K-101",
+    );
+  });
+
+  it("asks nobody to acknowledge a warning", async () => {
+    show(
+      { cause: null, largest: null },
+      { band: "Watch", alert: { ...ALERT, id: 53, severity: "Warning" } },
+    );
+    expect(await screen.findByRole("link", { name: "Warning A-53" })).toBeVisible();
+    expect(screen.getByText(/closes by itself, raised/)).toBeVisible();
+    expect(screen.queryByText(/unacknowledged/)).not.toBeInTheDocument();
+  });
+});

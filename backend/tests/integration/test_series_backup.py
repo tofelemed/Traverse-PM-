@@ -177,7 +177,7 @@ def test_a_store_that_fails_makes_the_backup_fail(
     clean_models: Database, database_url: str, series: TimeSeriesStore, tmp_path: Path
 ) -> None:
     _fill(clean_models, series)
-    broken = TimeSeriesStore(series.client, "root.pmp_test")
+    broken = TimeSeriesStore(series.client, series.database)
 
     def refuse(*_: object) -> None:
         raise OSError("disk full")

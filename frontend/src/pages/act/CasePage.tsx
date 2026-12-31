@@ -515,7 +515,7 @@ function ActionsPanel({
     caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
   const modes = c.snapshot.models.flatMap((m) =>
-    (m.diagnosis ?? []).filter((d) => d.mode_id && !d.insufficient_evidence).slice(0, 2),
+    (m.diagnosis ?? []).filter((d) => d.mode_id && named(d)).slice(0, 2),
   );
   return (
     <Panel
@@ -571,6 +571,11 @@ function ActionsPanel({
   );
 }
 
+/** Whether a page may name the mode as a cause; older snapshots only say if it was evaluated. */
+function named(d: NonNullable<CaseDetail["snapshot"]["models"][number]["diagnosis"]>[number]) {
+  return d.supported ?? !d.insufficient_evidence;
+}
+
 /** From this share of the alert's cycles outside the training envelope, the case says so. */
 const OUTSIDE_ENVELOPE_NOTICE = 0.5;
 
@@ -589,7 +594,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
     .filter((s) => (s.contribution ?? 0) > 0)
     .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))
     .slice(0, 3);
-  const mode = m.diagnosis?.find((d) => !d.insufficient_evidence);
+  const mode = m.diagnosis?.find(named);
   return (
     <Panel
       title="Evidence when the case was opened"

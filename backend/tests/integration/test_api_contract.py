@@ -831,7 +831,12 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     # cases (8.4)
     call("POST", f"{v1}/alerts/{alert_id}/observations", 200, json={"text": "Noise at the pump"})
     call("POST", f"{v1}/alerts/{alert_id}/ack", 200, json={"comment": "seen"})
-    case = call("POST", f"{v1}/cases", 201, json={"alert_ids": [alert_id]}).json()
+    # all of a new case or nothing: this one names a failure mode that does not exist
+    call("POST", f"{v1}/cases", 404, json={"alert_ids": [alert_id], "mode_id": 999999})
+    assert call("GET", f"{v1}/cases", 200).json() == []
+    body = {"alert_ids": [alert_id], "priority": "P1", "due": "2027-02-01"}
+    case = call("POST", f"{v1}/cases", 201, json=body).json()
+    assert (case["priority"], case["due"]) == ("P1", "2027-02-01")
     case_url = f"{v1}/cases/{case['id']}"
     call("POST", f"{v1}/cases", 409, json={"alert_ids": [alert_id]})
     call("GET", f"{v1}/cases", 200, params={"open_only": "true"})

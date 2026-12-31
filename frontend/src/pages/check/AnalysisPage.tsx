@@ -59,13 +59,16 @@ import {
   Tabs,
 } from "../../components/ui";
 import { AckDialog, CaseDialog } from "../alerts/AlertDialogs";
+import { byUrgency, needsAck } from "../alerts/alertsModel";
 import {
   WINDOW_CHOICES,
   defaultTarget,
   forecastAlertId,
   forecastChart,
   intervalText,
+  limitName,
   methodText,
+  statedForecast,
 } from "../diagnostics/forecastModel";
 import { RequestReviewMenu } from "../models/Reviews";
 import { worstModel } from "../asset/assetModel";
@@ -75,10 +78,6 @@ import { ExcludeDialog } from "./ExcludeDialog";
 import { findings, useAssetLoops } from "./loopModel";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
-
-function needsAck(a: Alert): boolean {
-  return a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged";
-}
 
 export function AnalysisPage() {
   const { assetId } = useParams();
@@ -95,9 +94,18 @@ export function AnalysisPage() {
     queryKey: ["assets", id],
     queryFn: ({ signal }) => fetchAsset(id, signal),
   });
-  // Several models may score one equipment: the worst first, or the one chosen.
+  const alerts = useQuery({
+    queryKey: ["alerts", "asset", asset.data?.code],
+    queryFn: async ({ signal }) =>
+      (await fetchAllAlerts({ asset: asset.data!.code }, signal)).items,
+    enabled: !!asset.data,
+  });
+  const open = (alerts.data ?? []).filter((x) => !x.closed_at);
+  // A link from the alert list or an e-mail names its alert; the page is then about that one.
+  const askedAlert = open.find((x) => x.id === Number(params.get("alert")));
+  // Several models may score one equipment: the one chosen, the alert's, or the worst.
   const models = asset.data?.health.models ?? [];
-  const asked = Number(params.get("model"));
+  const asked = Number(params.get("model")) || askedAlert?.model_id;
   const chosen = models.find((x) => x.model_id === asked) ?? worstModel(models);
   const modelId = chosen?.model_id;
   const model = useQuery({
@@ -109,12 +117,6 @@ export function AnalysisPage() {
     queryKey: ["models", modelId, "latest"],
     queryFn: ({ signal }) => fetchLatest(modelId!, null, signal),
     enabled: !!model.data?.in_service,
-  });
-  const alerts = useQuery({
-    queryKey: ["alerts", "asset", asset.data?.code],
-    queryFn: async ({ signal }) =>
-      (await fetchAllAlerts({ asset: asset.data!.code }, signal)).items,
-    enabled: !!asset.data,
   });
   const history = useQuery({
     queryKey: ["alerts", "asset", asset.data?.code, "history"],
@@ -140,14 +142,18 @@ export function AnalysisPage() {
 
   const m = model.data;
   const loadingModel = !!modelId && model.isPending;
-  const open = (alerts.data ?? []).filter((x) => !x.closed_at);
   const unack = open.filter(needsAck);
-  const worst = open
+  // What is wrong now comes before what is over but not acknowledged: the button counts those.
+  const ofModel = open
     .filter((x) => x.model_id === modelId)
-    .sort((x, y) => (x.priority ?? "P9").localeCompare(y.priority ?? "P9"))[0];
-  // the alert's own forecast before one somebody ran to explore
-  const lastForecast =
-    forecasts.data?.find((f) => worst && f.alert_id === worst.id) ?? forecasts.data?.[0];
+    .sort((x, y) => Number(y.condition_active) - Number(x.condition_active) || byUrgency(x, y));
+  const shownAlert = ofModel.find((x) => x.id === askedAlert?.id) ?? ofModel[0];
+  const forecast = statedForecast(forecasts.data ?? [], shownAlert);
+  // a link may name an alert that has closed since
+  const closedAlert =
+    alerts.isSuccess && !askedAlert
+      ? history.data?.find((x) => x.id === Number(params.get("alert")) && x.closed_at)
+      : undefined;
   const openCase = (cases.data ?? []).find((c) => c.asset_id === id);
   const sensors = latest.data?.sensors ?? [];
   const health = chosen ? chosen.health : a.health.health;
@@ -218,9 +224,13 @@ export function AnalysisPage() {
           loading={loadingModel}
           health={health}
           band={band}
-          alert={worst}
+          alert={shownAlert}
+          others={open.length - (shownAlert ? 1 : 0)}
+          alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
+          closedAlert={closedAlert}
           openCase={openCase}
-          forecast={lastForecast}
+          forecast={forecast}
+          forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
           picker={
             models.length > 1 && (
               <select
@@ -230,6 +240,7 @@ export function AnalysisPage() {
                 onChange={(e) => {
                   params.set("model", e.target.value);
                   params.delete("version");
+                  params.delete("alert");
                   setParams(params, { replace: true });
                 }}
               >
@@ -302,15 +313,23 @@ export function AnalysisPage() {
           </Panel>
         ) : latest.isLoading ? (
           <Loading what="the latest cycle" />
+        ) : tab === "forecast" && forecasts.isLoading ? (
+          <Loading what="the forecasts" />
         ) : tab === "trends" ? (
           <>
             <DeviationPanel model={m} events={events} period={period} />
             <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
           </>
         ) : tab === "diagnosis" ? (
-          <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={worst} />
+          <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={shownAlert} />
         ) : tab === "forecast" ? (
-          <ForecastTab key={m.id} model={m} sensors={sensors} alert={worst} last={lastForecast} />
+          <ForecastTab
+            key={`${m.id}-${shownAlert?.id}`}
+            model={m}
+            sensors={sensors}
+            alert={shownAlert}
+            last={forecast ?? forecasts.data?.[0]}
+          />
         ) : (
           <SensorsTab model={m} sensors={sensors} />
         )}
@@ -796,7 +815,7 @@ function DiagnosisTab({
                   {mm.insufficient_evidence ? (
                     // PHI-001 §11.1: under half the mode's weight could be evaluated
                     <span className="meta" style={{ width: 200, textAlign: "right" }}>
-                      Insufficient evidence
+                      {mm.supported ? "Possible, not confirmed" : "Insufficient evidence"}
                     </span>
                   ) : (
                     <>
@@ -928,17 +947,27 @@ export function ForecastTab({
 }) {
   const client = useQueryClient();
   const [target, setTarget] = useState<string>(() => defaultTarget(sensors, alert, last));
-  const [kind, setKind] = useState<"alert" | "warning">("alert");
-  const [series, setSeries] = useState<"corrected" | "actual" | "residual">("corrected");
+  const [kind, setKind] = useState<"alert" | "warning">(
+    last?.threshold_kind === "warning" ? "warning" : "alert",
+  );
+  const [series, setSeries] = useState<"corrected" | "actual" | "residual">(
+    last && last.target !== "di" ? last.target : "corrected",
+  );
   const [reference, setReference] = useState<Reference>("median");
   const [limit, setLimit] = useState("");
   const mayRun = useCan()("run_forecasts");
   const onSensor = target !== "di";
   const sensor = sensors.find((s) => String(s.tag_id) === target);
   const [direction, setDirection] = useState<"up" | "down">(() =>
-    sensor?.alarm_hi == null && sensor?.alarm_lo != null ? "down" : "up",
+    last && String(last.tag_id) === target
+      ? last.direction
+      : sensor?.alarm_hi == null && sensor?.alarm_lo != null
+        ? "down"
+        : "up",
   );
-  const [windowDays, setWindowDays] = useState(7);
+  const [windowDays, setWindowDays] = useState<number>(
+    WINDOW_CHOICES.find((w) => w === last?.window_days) ?? 7,
+  );
   const alarm = alarmFor(sensor, direction);
   // A tag alarm limit is in the sensor's units: it applies to the measured and the
   // load-corrected value, not to the residual.
@@ -1133,6 +1162,10 @@ export function ForecastTab({
         <Empty>No forecast yet.</Empty>
       ) : (
         <>
+          <h3 className="pt">
+            {f.target === "di" ? "Deviation Index" : tagName(f.tag_id)} to{" "}
+            {limitName(f, sensors.find((s) => s.tag_id === f.tag_id)?.unit)}
+          </h3>
           <Chart
             from={chart.from}
             to={chart.to}
@@ -1192,7 +1225,7 @@ export function ForecastTab({
               : f.summary.replace(/\.?$/, ".")}{" "}
             {f.onset_at && `The change began about ${formatDateTime(new Date(f.onset_at))}. `}
             Run {formatDateTime(new Date(f.created_at))}
-            {f.alert_id ? ` for alert A-${f.alert_id}` : ""}, {methodText(f)}.
+            {f.alert_id ? ` for alert A-${f.alert_id}` : ", a trial"}, {methodText(f)}.
           </p>
           {f.reference_value !== null && f.reference_basis && (
             <p className="meta">

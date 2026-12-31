@@ -25,11 +25,14 @@ from pmp.diagnostics.domain import (
     DEFAULT_Z_REF,
     Direction,
     LibraryError,
+    LikelyCause,
     ModeMatch,
     ModeSpec,
     Reading,
     Symptom,
     check_mode,
+    largest_deviation,
+    likely_cause,
     match_mode,
     rank,
 )
@@ -270,6 +273,8 @@ class Diagnosis:
     version_id: int | None
     at: datetime | None  # the cycle matched; None: never scored
     modes: list[ModeDiagnosis]  # ranked, best match first
+    cause: LikelyCause | None = None  # the mode a page may name; None: no clear match
+    largest: Reading | None = None  # the largest deviation past 3 sigma
 
 
 def diagnose(
@@ -333,7 +338,17 @@ def diagnose(
             point = match_mode(match.spec, r)
             trend.append((ts, None if point.insufficient else point.score))
         result.append(ModeDiagnosis(by_code[match.spec.code], match, trend))
-    return Diagnosis(model_id, model.asset_code, asset_type, version_id, cycle, result)
+    largest = largest_deviation(now)
+    return Diagnosis(
+        model_id,
+        model.asset_code,
+        asset_type,
+        version_id,
+        cycle,
+        result,
+        likely_cause(matched, largest),
+        largest[1] if largest else None,
+    )
 
 
 def mode_from_dict(raw: Any) -> tuple[str, ModeSpec]:
