@@ -33,6 +33,11 @@ test.describe("SCR-01 overview, 500 assets", () => {
       .click();
     await expect(page).toHaveURL(/\/assets\/\d+/);
     await expect(page.getByRole("heading", { level: 1, name: "Pump S0U0E3" })).toBeVisible();
+    await expect(page.getByText(/^Site 0, Unit 0\.0\. /)).toBeVisible();
+    await page.getByRole("link", { name: "Back to Unit 0.0" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Unit 0.0" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to Units" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Units" })).toBeVisible();
   });
 
   test("an equipment's analysis is one click from the overview, or found by search (NFR-USE-01)", async ({

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { Alert } from "../../api/types";
 import { asRole, ALERTS, fakeApi } from "../../test/fakeApi";
 import { ShelveDialog } from "../alerts/AlertDialogs";
-import { RequestReviewButton, ReviewsPanel } from "./Reviews";
+import { RequestReviewMenu, ReviewsPanel } from "./Reviews";
 
 const OPEN = {
   id: 4,
@@ -87,8 +87,9 @@ describe("model review requests", () => {
       "GET /auth/me": me("analyst"),
       "POST /models/1/reviews": () => ({ status: 201, body: { ...OPEN, source: "user" } }),
     });
-    const user = wrap(<RequestReviewButton modelId={1} asset="K-101" />);
-    await user.click(await screen.findByRole("button", { name: "Request review" }));
+    const user = wrap(<RequestReviewMenu modelId={1} asset="K-101" />);
+    await user.click(await screen.findByRole("button", { name: "Actions for K-101" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Request a model review" }));
     await user.selectOptions(screen.getByLabelText("What to do"), "retrain");
     await user.type(screen.getByLabelText("Reason (required)"), "Night turndown not in training");
     await user.click(screen.getByRole("button", { name: "Send request" }));
@@ -100,9 +101,9 @@ describe("model review requests", () => {
 
   it("is not offered to viewers", async () => {
     fakeApi({ "GET /auth/me": me("viewer") });
-    wrap(<RequestReviewButton modelId={1} asset="K-101" />);
+    wrap(<RequestReviewMenu modelId={1} asset="K-101" />);
     await new Promise((r) => setTimeout(r, 50));
-    expect(screen.queryByRole("button", { name: "Request review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Actions for K-101" })).not.toBeInTheDocument();
   });
 
   it("asks for a retrain when an alert is shelved for an unseen operating condition", async () => {

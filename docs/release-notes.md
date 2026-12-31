@@ -2,6 +2,11 @@
 
 ## Unreleased: maintenance
 
+- **One navigation on each page.** The breadcrumb trail is gone: a page opened from another one has
+  one back arrow beside its title, and the line under the title says where the equipment or unit
+  is. On the equipment page the tabs are the only way to the evidence and the forecast, the period
+  stands beside them, and a request for a model review is under **⋯**. Buttons that cannot be used
+  are left out. The unit page no longer shows zero alerts while they are being read.
 - **Control loop** on the equipment page (migration 0041): what the plant's control loop
   performance application concludes about the loop, and the NE 107 condition of its instruments
   with their history, beside PMP's own model. PMP reads both from Kafka

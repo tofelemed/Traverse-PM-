@@ -329,33 +329,6 @@
 .legacy .skip-link:focus {
   top: 8px;
 }
-.legacy .crumbs {
-  flex: 1;
-  min-width: 0;
-}
-.legacy .crumbs ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  gap: 6px;
-}
-.legacy .crumbs ol {
-  align-items: baseline;
-  min-width: 0;
-}
-.legacy .crumb {
-  display: flex;
-  gap: 6px;
-  white-space: nowrap;
-  color: var(--text-muted);
-}
-.legacy .crumb a {
-  text-decoration: none;
-}
-.legacy .crumb a:hover {
-  text-decoration: underline;
-}
 .legacy .time-range {
   display: flex;
   align-items: center;

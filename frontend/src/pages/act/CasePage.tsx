@@ -110,7 +110,7 @@ export function CasePage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Cases", to: "/cases" }, { label: c.number }]}
+        parent={{ label: "Cases", to: "/cases" }}
         title={`${c.number} ${c.title}`}
         sub={
           <span className="chips" style={{ alignItems: "center" }}>

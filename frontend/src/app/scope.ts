@@ -47,6 +47,24 @@ export function flatten(nodes: readonly AssetNode[]): AssetNode[] {
   return out;
 }
 
+/** The nodes above one node, from the top of the tree. */
+export function nodesAbove(tree: readonly AssetNode[], id: number): AssetNode[] {
+  for (const n of tree) {
+    if (n.children.some((c) => c.id === id)) return [n];
+    const below = nodesAbove(n.children, id);
+    if (below.length) return [n, ...below];
+  }
+  return [];
+}
+
+/** Where a node is in the plant, as text: "Site A, Ammonia unit". */
+export function placeText(tree: readonly AssetNode[], id: number): string {
+  return nodesAbove(tree, id)
+    .filter((n) => n.level !== "enterprise")
+    .map((n) => n.name)
+    .join(", ");
+}
+
 /** Nodes of a level below `root` (or in the whole tree), skipping levels in between. */
 export function nodesOfLevel(roots: readonly AssetNode[], level: string): AssetNode[] {
   return flatten(roots).filter((n) => n.level === level);

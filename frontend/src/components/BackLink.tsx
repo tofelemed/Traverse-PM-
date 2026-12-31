@@ -10,7 +10,8 @@ export function BackLink({ parent }: { parent: { label: string; to: string } }) 
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const from = cameFrom(pathname);
-  const label = `Back to ${(from && findScreen(from.pathname)?.title) || parent.label}`;
+  const elsewhere = from && from.pathname !== parent.to.split("?")[0];
+  const label = `Back to ${(elsewhere && findScreen(from.pathname)?.title) || parent.label}`;
   return (
     <Link
       className="iconbtn back"

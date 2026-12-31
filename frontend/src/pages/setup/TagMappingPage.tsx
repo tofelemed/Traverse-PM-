@@ -482,7 +482,6 @@ export function TagMappingPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup checklist", to: "/setup" }, { label: "Tags and mapping" }]}
         title="Tags and mapping"
         actions={
           <>

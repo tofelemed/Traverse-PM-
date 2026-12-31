@@ -193,23 +193,14 @@ export function AddEquipmentPage() {
   return (
     <>
       <PageHeader
-        crumbs={[
-          { label: "Setup checklist", to: "/setup" },
-          { label: "Plant and equipment", to: "/setup/plant?view=list" },
-          { label: "Add equipment" },
-        ]}
+        parent={{ label: "Plant and equipment", to: "/setup/plant?view=list" }}
         title="Add equipment"
         actions={
-          <>
-            {HELP[step] && (
-              <HowTo title={HELP[step][0]} label="Help for this step">
-                <p>{HELP[step][1]}</p>
-              </HowTo>
-            )}
-            <Link className="btn btn-g" to="/setup/plant?view=list">
-              Cancel
-            </Link>
-          </>
+          HELP[step] && (
+            <HowTo title={HELP[step][0]} label="Help for this step">
+              <p>{HELP[step][1]}</p>
+            </HowTo>
+          )
         }
       />
       <Steps steps={steps} label="Steps" />
@@ -481,14 +472,11 @@ export function AddEquipmentPage() {
         )}
         {!(step === 4 && save.isSuccess) && (
           <div className="wfoot">
-            <button
-              className="btn btn-s"
-              type="button"
-              disabled={step === 1}
-              onClick={() => setStep(step - 1)}
-            >
-              Back
-            </button>
+            {step > 1 && (
+              <button className="btn btn-s" type="button" onClick={() => setStep(step - 1)}>
+                Back
+              </button>
+            )}
             {step < 4 ? (
               <button className="btn btn-p" type="button" onClick={next}>
                 Continue

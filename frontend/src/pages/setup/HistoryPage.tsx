@@ -555,7 +555,6 @@ export function HistoryPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Setup checklist", to: "/setup" }, { label: "Historical data" }]}
         title="Historical data"
         actions={
           <>
