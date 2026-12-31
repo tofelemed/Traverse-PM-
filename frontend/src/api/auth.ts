@@ -37,12 +37,15 @@ export interface User {
   must_change_password?: boolean;
   /** The release of PMP that answered. */
   app_version?: string;
+  /** Which installation this is, such as Pre-production; empty for production. */
+  environment?: string;
 }
 
 interface SessionOut {
   user: User;
   csrf_token: string;
   version?: string;
+  environment?: string;
 }
 
 /** The signed-in user, or null when there is no session. */
@@ -50,7 +53,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<User | null> {
   try {
     const session = await api<SessionOut>("/auth/me", { signal });
     setCsrfToken(session.csrf_token);
-    return { ...session.user, app_version: session.version };
+    return { ...session.user, app_version: session.version, environment: session.environment };
   } catch (error) {
     if (error instanceof ApiError && error.unauthenticated) {
       setCsrfToken(null);
@@ -66,7 +69,7 @@ export async function signIn(username: string, password: string): Promise<User> 
     body: { username, password },
   });
   setCsrfToken(session.csrf_token);
-  return { ...session.user, app_version: session.version };
+  return { ...session.user, app_version: session.version, environment: session.environment };
 }
 
 export async function signOut(): Promise<void> {

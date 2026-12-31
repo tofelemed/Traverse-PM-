@@ -142,10 +142,18 @@ def limits_for(session: Session, model: LoadedModel) -> Limits:
     return Limits(di_warning=di[0], di_alert=di[1], sensors=sensors)
 
 
+STEADY = Reference(range=None, std=0.0)
+
+
 def references_for(models: Iterable[LoadedModel]) -> dict[int, Reference]:
     """Training statistics per tag for the data-quality rules. Pass models oldest
-    deployment first: a tag in several models takes the latest one's statistics."""
-    refs: dict[int, Reference] = {}
+    deployment first: a tag in several models takes the latest one's statistics.
+
+    A tag that only an operating-mode filter reads, such as a controller's mode, is steady
+    by nature: it gets a spread of zero, so the flatline rule does not apply to it. Training
+    judges it the same way, over the cycles in operating mode."""
+    models = list(models)
+    refs = {t: STEADY for model in models for t in model.filter_tag_ids.values()}
     for model in models:
         for name in model.sensors:
             refs[model.tag_ids[name]] = Reference(

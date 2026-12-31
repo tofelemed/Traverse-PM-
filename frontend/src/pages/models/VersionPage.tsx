@@ -170,7 +170,7 @@ export function VersionPage() {
                   <tbody>
                     <tr>
                       <th scope="row">Algorithm</th>
-                      <td>{version.algorithm}</td>
+                      <td>{version.algorithm.toUpperCase()}</td>
                     </tr>
                     <tr>
                       <th scope="row">Parameters</th>

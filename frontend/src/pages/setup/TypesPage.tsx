@@ -93,8 +93,7 @@ export function TypesPage() {
                     color: "var(--traverse-text-primary)",
                   }}
                 >
-                  {t.name}
-                  {t.iso_class && <Badge>{t.iso_class}</Badge>}
+                  {t.name} {t.iso_class && <Badge>{t.iso_class}</Badge>}
                   {t.retired && <Badge tone="neutral">Retired</Badge>}
                   <br />
                   <span className="meta">
@@ -217,7 +216,7 @@ export function TypesPage() {
                               <b>{t.name}</b>
                               {t.description && <div className="meta">{t.description}</div>}
                             </td>
-                            <td className="mono">{def.algorithm ?? "default"}</td>
+                            <td className="mono">{def.algorithm?.toUpperCase() ?? "Default"}</td>
                             <td>
                               {used === type.roles.length
                                 ? `All ${used} roles`

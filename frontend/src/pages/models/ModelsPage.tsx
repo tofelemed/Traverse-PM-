@@ -143,7 +143,7 @@ export function ModelsPage() {
                       </td>
                       <td>
                         {current ? (
-                          `v${current.version} · ${current.algorithm} · ${current.status}`
+                          `v${current.version} · ${current.algorithm.toUpperCase()} · ${current.status}`
                         ) : (
                           <span className="sec">none</span>
                         )}

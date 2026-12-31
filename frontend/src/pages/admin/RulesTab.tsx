@@ -65,14 +65,14 @@ export function RulesTab() {
       <div className="side3" style={{ alignItems: "start" }}>
         <section className="pnl" aria-labelledby="scope-title">
           <h2 id="scope-title" className="pt">
-            Applies to
+            Scope
           </h2>
           <p className="sec s13">
-            Rules apply everywhere unless an asset-type role or a tag has its own; the most specific
-            wins. Bad source quality is always excluded and cannot be switched off.
+            Rules apply everywhere unless an equipment-type role or a tag has its own; the most
+            specific wins. Bad source quality is always excluded and cannot be switched off.
             {!editable && " Model Engineers change the rules."}
           </p>
-          <div className="fg">
+          <div className="rules-scope">
             <Field label="Applies to">
               <select
                 className="in"
@@ -80,7 +80,7 @@ export function RulesTab() {
                 onChange={(e) => setKind(e.target.value as typeof kind)}
               >
                 <option value="global">Everywhere</option>
-                <option value="role">A role of an asset type</option>
+                <option value="role">A role of an equipment type</option>
                 <option value="tag">One tag</option>
               </select>
             </Field>
@@ -236,7 +236,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
       </table>
       {editable && (
         <>
-          <div className="fg">
+          <div className="fg rules-why">
             <Field label="Why (kept with the version)">
               <input className="in" value={comment} onChange={(e) => setComment(e.target.value)} />
             </Field>

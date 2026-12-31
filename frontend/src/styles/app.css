@@ -263,6 +263,9 @@ textarea.in {
 .legacy .btn-d {
   color: var(--traverse-action-on);
 }
+.legacy .btn:disabled {
+  color: var(--traverse-text-muted);
+}
 .legacy .btn-s {
   color: var(--traverse-text-primary);
 }
@@ -926,4 +929,18 @@ textarea.in {
   .chk {
     align-items: center;
   }
+}
+
+/* Data-quality rules. */
+.rules-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.rules-scope select {
+  width: 100%;
+}
+.rules-why {
+  margin: 16px 0 12px;
 }

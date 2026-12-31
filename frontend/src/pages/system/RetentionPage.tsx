@@ -10,7 +10,7 @@ const YEAR = 365;
 const stamp = (iso: string | null) => (iso ? formatDateTime(new Date(iso)) : "Not yet");
 
 function size(bytes: number | null): string {
-  if (bytes === null) return "n/a";
+  if (bytes === null) return "In IoTDB";
   if (bytes < 0.1 * 1024 ** 3) return "<0.1 GB";
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
@@ -25,9 +25,13 @@ function toDays(item: RetentionItem, value: string): number {
   return item.unit === "years" ? Math.round(n * YEAR) : Math.round(n);
 }
 
+function count(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
 function minText(item: RetentionItem): string {
   return item.unit === "years" && item.min_days >= YEAR
-    ? `${Math.round((item.min_days / YEAR) * 10) / 10} years`
+    ? count(Math.round((item.min_days / YEAR) * 10) / 10, "year")
     : `${item.min_days} days`;
 }
 
@@ -77,10 +81,12 @@ function Form({ r }: { r: Retention }) {
         aria-label="Storage and clean-up"
       >
         <div>
-          <span className="l">Database size</span>
+          <span className="l">Application database</span>
           <span className="v">
-            {(r.database_bytes / 1024 ** 3).toFixed(1)}
-            <small>GB</small>
+            {(r.database_bytes / (r.database_bytes < 1024 ** 3 ? 1024 ** 2 : 1024 ** 3)).toFixed(
+              r.database_bytes < 1024 ** 3 ? 0 : 1,
+            )}
+            <small>{r.database_bytes < 1024 ** 3 ? "MB" : "GB"}</small>
           </span>
         </div>
         <div>

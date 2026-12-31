@@ -14,6 +14,12 @@
   new on Equipment library, Standard content (`GET` and `POST /standard-content`,
   `pmp content`). They were tested on simulated equipment only: have a reliability engineer review
   them.
+- **Fixed: control valve models were not scored live.** A controller stays in automatic for weeks,
+  so its mode is constant; the flatline rule took that for a stuck sensor and the model reported
+  "Not in operating mode". The rule no longer applies to a tag that only an operating-mode filter
+  reads. Re-score valve models that were in service (`pmp score rescore`).
+- **Installation name:** `PMP_ENVIRONMENT`, such as Pre-production, is shown beside the product
+  name. It replaces the fixed text "PoC"; leave it out in production.
 - **Fixed:** a model template whose operating filter used a role that is not one of its sensors was
   refused with an internal error.
 - **Numbered releases and an installation for each customer**

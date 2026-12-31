@@ -12,6 +12,7 @@ import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Badge, HowTo, Loading, PageHeader, Panel } from "../../components/ui";
 import { canEditRegistry } from "../registry/registryModel";
+import { useTypeName } from "./typeName";
 
 type Action = { role: CatalogueRole; kind: "retire" | "restore" };
 
@@ -41,6 +42,7 @@ export function RolesPage() {
     queryFn: ({ signal }) => fetchUnits(signal),
     staleTime: Infinity,
   });
+  const typeName = useTypeName();
   const [action, setAction] = useState<Action | null>(null);
   if (roles.isPending) return <Loading what="the role catalogue" />;
   const quantityName = (c: string) => units.data?.find((q) => q.code === c)?.name ?? c;
@@ -89,7 +91,9 @@ export function RolesPage() {
                   </td>
                   <td className="sec">{quantityName(r.quantity)}</td>
                   <td className="sec">{r.unit}</td>
-                  <td style={{ whiteSpace: "normal" }}>{r.types.join(", ") || "No type"}</td>
+                  <td style={{ whiteSpace: "normal" }}>
+                    {r.types.map(typeName).join(", ") || "No type"}
+                  </td>
                   <td>
                     {r.retired ? <Badge>Retired</Badge> : <Badge tone="success">Current</Badge>}
                   </td>

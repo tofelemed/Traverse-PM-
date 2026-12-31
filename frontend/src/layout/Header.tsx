@@ -203,6 +203,7 @@ export function Header() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const day = theme === "day";
   const narrow = useNarrow();
+  const environment = useMe().data?.environment;
   return (
     <header className="hd">
       {narrow && <MenuButton />}
@@ -212,9 +213,11 @@ export function Header() {
       <ScopePicker />
       <AssetSearch />
       <div className="grow" />
-      <span className="env" aria-label="Environment: proof of concept">
-        PoC
-      </span>
+      {environment && (
+        <span className="env" aria-label={`Environment: ${environment}`}>
+          {environment}
+        </span>
+      )}
       <button
         className="iconbtn"
         type="button"

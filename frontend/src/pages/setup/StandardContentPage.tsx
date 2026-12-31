@@ -15,6 +15,7 @@ import {
   Problems,
 } from "../../components/ui";
 import { useStandardContent, waitingContent } from "./standardContentModel";
+import { useTypeName } from "./typeName";
 
 const KIND = { failure_mode: "Failure mode", template: "Model template" } as const;
 
@@ -199,6 +200,7 @@ function ContentTable({
   items: ContentItem[];
   actions: (item: ContentItem) => React.ReactNode;
 }) {
+  const typeName = useTypeName();
   return (
     <div className="tw">
       <table className="tb">
@@ -216,7 +218,7 @@ function ContentTable({
             <tr key={keyOf(i)}>
               <td>{KIND[i.kind]}</td>
               <td>{i.name}</td>
-              <td className="mono">{i.asset_type}</td>
+              <td>{typeName(i.asset_type)}</td>
               <td style={{ whiteSpace: "normal" }}>
                 <Pill tone={STATE[i.state].tone}>{STATE[i.state].label}</Pill>
                 {STATE[i.state].text && <div className="meta">{STATE[i.state].text}</div>}
