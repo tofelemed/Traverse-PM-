@@ -1,7 +1,7 @@
 {
   "name": "pmp-frontend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.0.0",
   "description": "Predictive Maintenance Platform front end (PMP-PDS-001)",
   "type": "module",
   "engines": {

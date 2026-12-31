@@ -100,6 +100,12 @@ def test_a_backup_restores_into_an_empty_database(
     finally:
         restored.dispose()
 
+    # The way back from an upgrade: the application's data only, whatever IoTDB holds.
+    _admin(f"DROP DATABASE {RESTORED} WITH (FORCE)")
+    _admin(f"CREATE DATABASE {RESTORED}")
+    summary = restore(empty_url, result.dump, result.artefacts, target, None)
+    assert (_counts(empty_url), summary["series_rows"]) == (before, 0)
+
     with pytest.raises(BackupError, match="not empty"):
         restore(empty_url, result.dump, None, target, other)
 

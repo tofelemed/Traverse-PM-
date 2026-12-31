@@ -1,6 +1,6 @@
 # One image, three commands: `pmp web`, `pmp worker` and `pmp backup` (ARC-001 §2.2, §10.1,
 # ADR-01, NFR-PORT-01).
-# Build from the repository root:  docker build -f deploy/Dockerfile -t pmp .
+# Build from the repository root: `make image`.
 
 # ---------------------------------------------------------------- front-end build stage
 FROM node:22-bookworm-slim AS frontend
@@ -66,6 +66,14 @@ ENV PATH=/opt/venv/bin:$PATH \
     PMP_ARTEFACT_DIR=/data/artefacts \
     PMP_BACKUP_DIR=/data/backups \
     PMP_FRONTEND_DIR=/app/frontend
+
+# Last, so that a new commit rebuilds nothing above it.
+ARG PMP_VERSION=dev
+ARG PMP_REVISION=
+ENV PMP_REVISION=$PMP_REVISION
+LABEL org.opencontainers.image.title="PMP" \
+      org.opencontainers.image.version=$PMP_VERSION \
+      org.opencontainers.image.revision=$PMP_REVISION
 
 USER pmp
 WORKDIR /app

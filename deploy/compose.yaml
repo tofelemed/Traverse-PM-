@@ -1,16 +1,15 @@
 # The production stack (ARC §10.1, plan 9.1): reverse proxy, web and worker roles from one
 # image, the databases (PostgreSQL, and IoTDB for time series: ADR-0001) and the nightly
 # backup. Needs deploy/.env (copy .env.example).
-# Start with `make up`; users and the gateway reach https://$PMP_HOSTNAME through the proxy.
+# Start with `./pmpctl install` from a release, or `make up` from the source; users and the
+# gateway reach https://$PMP_HOSTNAME through the proxy. Each customer has an installation of
+# its own (ADR-0002): COMPOSE_PROJECT_NAME in .env keeps two on one host apart.
 name: pmp
 
 x-database-url: &database-url postgresql+psycopg://pmp:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/pmp
 
 x-app: &app
   image: ${PMP_IMAGE:-pmp:local}
-  build:
-    context: ..
-    dockerfile: deploy/Dockerfile
   env_file: .env
   environment:
     PMP_DATABASE_URL: *database-url

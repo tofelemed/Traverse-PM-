@@ -35,11 +35,14 @@ export interface User {
   permissions: Partial<Record<Permission, Grant>>;
   /** The password was set by an administrator: the user changes it before anything else. */
   must_change_password?: boolean;
+  /** The release of PMP that answered. */
+  app_version?: string;
 }
 
 interface SessionOut {
   user: User;
   csrf_token: string;
+  version?: string;
 }
 
 /** The signed-in user, or null when there is no session. */
@@ -47,7 +50,7 @@ export async function fetchMe(signal?: AbortSignal): Promise<User | null> {
   try {
     const session = await api<SessionOut>("/auth/me", { signal });
     setCsrfToken(session.csrf_token);
-    return session.user;
+    return { ...session.user, app_version: session.version };
   } catch (error) {
     if (error instanceof ApiError && error.unauthenticated) {
       setCsrfToken(null);
@@ -63,7 +66,7 @@ export async function signIn(username: string, password: string): Promise<User> 
     body: { username, password },
   });
   setCsrfToken(session.csrf_token);
-  return session.user;
+  return { ...session.user, app_version: session.version };
 }
 
 export async function signOut(): Promise<void> {

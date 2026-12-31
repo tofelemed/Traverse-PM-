@@ -4,7 +4,9 @@ name: CI
 
 on:
   push:
+    branches: ["**"]  # a tag runs it through release.yml
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -119,7 +121,7 @@ jobs:
     name: Container image and smoke test
     runs-on: ubuntu-24.04
     needs: backend
-    timeout-minutes: 20
+    timeout-minutes: 35
     env:
       # Not 80 and 443: on GitHub's runners 443 is sometimes taken already ("address already
       # in use", 2 of 14 jobs on 30 December 2026).
@@ -170,6 +172,25 @@ jobs:
           pmp up -d --wait
           curl --fail --silent --show-error --insecure https://localhost:8443/healthz
 
+      # Its own two installations need the memory.
+      - name: Stop the stack
+        run: make down
+
+      - name: Pack the release
+        run: make bundle
+
+      - name: Two installations, an upgrade refused, failed and taken back, and one that works
+        run: make test-install
+
+      - name: Keep the package of a release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: dist/pmp-*.tar*
+          compression-level: 0
+          retention-days: 5
+
       - name: Software bill of materials (CycloneDX)
         run: make sbom
 
@@ -190,6 +211,6 @@ jobs:
           docker compose -f deploy/compose.yaml logs
           sudo ss --listening --tcp --udp --numeric --processes
 
-      - name: Stop the stack
+      - name: Remove the stack
         if: always()
         run: make down

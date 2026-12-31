@@ -184,6 +184,14 @@ function UserMenu() {
             >
               Sign out
             </DropdownMenu.Item>
+            {user.app_version && (
+              <>
+                <DropdownMenu.Separator className="menu-sep" />
+                <DropdownMenu.Label className="menu-label">
+                  <span className="meta">PMP version {user.app_version}</span>
+                </DropdownMenu.Label>
+              </>
+            )}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

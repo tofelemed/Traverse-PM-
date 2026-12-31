@@ -27,6 +27,7 @@ from types import FrameType
 import uvicorn
 from sqlalchemy.orm import Session
 
+import pmp
 from pmp.alerting import (
     DEPLOY_CHECKS,
     AlertChanged,
@@ -62,10 +63,12 @@ from pmp.core import (
     BackupError,
     Database,
     JobRegistry,
+    NewerDatabaseError,
     RetentionError,
     Role,
     RoleAssignment,
     Settings,
+    TimeSeriesError,
     UserError,
     Worker,
     apply_retention,
@@ -80,6 +83,7 @@ from pmp.core import (
     list_api_keys,
     list_users,
     open_database,
+    pending_migrations,
     query_audit,
     reset_password,
     restore,
@@ -207,11 +211,13 @@ from pmp.registry import (
     ImportReport,
     RegistryError,
     TagView,
+    equipment_library,
     find_asset,
     get_asset_by_id,
     get_tags,
     import_files,
     list_tags,
+    outside_library,
     sync_library,
 )
 from pmp.retained import retention_plan
@@ -294,6 +300,11 @@ def _attach_relative_times(argv: Sequence[str]) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pmp", description="Predictive Maintenance Platform")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"pmp {pmp.__version__}" + (f" ({pmp.REVISION[:12]})" if pmp.REVISION else ""),
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     web = commands.add_parser("web", help="run the web role (REST API, live events, front end)")
@@ -305,6 +316,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     commands.add_parser("worker", help="run the worker role (jobs; scheduler from phase 4)")
     commands.add_parser("migrate", help="upgrade the database to the latest migration")
+    commands.add_parser(
+        "upgrade-check",
+        help="whether this release can take over the database; changes nothing",
+    )
     backup = commands.add_parser(
         "backup",
         help="database, artefacts and time series; keeps 14 daily and 8 weekly copies",
@@ -320,6 +335,11 @@ def build_parser() -> argparse.ArgumentParser:
     restore_cmd.add_argument("dump", type=Path, help="a pmp-<time>.dump file")
     restore_cmd.add_argument(
         "--artefacts", type=Path, help="its pmp-<time>-artefacts.tar.gz (default: alongside)"
+    )
+    restore_cmd.add_argument(
+        "--keep-series",
+        action="store_true",
+        help="leave the time series as they are, to go back after an upgrade",
     )
     commands.add_parser(
         "restore-series",
@@ -810,6 +830,35 @@ def _migrate(settings: Settings) -> None:
     logger.info("Time series: %s", store.check())
 
 
+def _run_upgrade_check(settings: Settings) -> int:
+    """Asked of the new release before an upgrade stops anything (deploy/pmpctl)."""
+    url = settings.database_url.get_secret_value()
+    problems = []
+    try:
+        pending = pending_migrations(url)
+        print(f"Release {pmp.__version__}: {len(pending)} migrations to run")
+    except NewerDatabaseError as error:
+        problems.append(str(error))
+    database = Database(url)
+    try:
+        with database.session() as session:
+            outside = outside_library(session)
+    finally:
+        database.dispose()
+    if outside:
+        problems.append(
+            f"This release's equipment library ({equipment_library().release}) lacks what the "
+            "database holds: " + "; ".join(outside)
+        )
+    try:
+        print(f"Time series: {time_series_store(settings).check()}")
+    except TimeSeriesError as error:
+        problems.append(f"Time series: {error}")
+    for problem in problems:
+        print(f"Error: {problem}", file=sys.stderr)
+    return 1 if problems else 0
+
+
 def _sync_library(url: str) -> None:
     database = Database(url)
     try:
@@ -901,7 +950,7 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
             dump,
             artefacts,
             settings.artefact_dir,
-            time_series_store(settings),
+            None if args.keep_series else time_series_store(settings),
         )
     except BackupError as error:
         print(f"Error: {error}", file=sys.stderr)
@@ -2243,6 +2292,8 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     if args.command == "migrate":
         _migrate(settings)
+    elif args.command == "upgrade-check":
+        sys.exit(_run_upgrade_check(settings))
     elif args.command == "backup":
         sys.exit(_run_backup(settings, args))
     elif args.command == "restore":

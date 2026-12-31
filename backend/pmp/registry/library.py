@@ -209,7 +209,9 @@ def sync_library(session: Session, library: Library | None = None) -> SyncReport
     return SyncReport(library.release, types_added, roles_added, links_added)
 
 
-def _require_nothing_outside(session: Session, library: Library) -> None:
+def outside_library(session: Session, library: Library | None = None) -> list[str]:
+    """The types, roles and type roles of the database that the library does not have."""
+    library = library or equipment_library()
     roles = {r.code for r in library.roles}
     types = {t.code: set(t.roles) for t in library.types}
     outside = [f"role {c}" for c in session.scalars(select(Role.code)).all() if c not in roles]
@@ -225,10 +227,15 @@ def _require_nothing_outside(session: Session, library: Library) -> None:
         ).all()
         if t in types and r not in types[t]
     ]
+    return sorted(outside)
+
+
+def _require_nothing_outside(session: Session, library: Library) -> None:
+    outside = outside_library(session, library)
     if outside:
         raise RegistryError(
             f"The database holds what equipment library {library.release} does not: "
-            + "; ".join(sorted(outside))
+            + "; ".join(outside)
             + ". They were made before the library: a PMP release must add them to it before "
             "this database can be migrated."
         )

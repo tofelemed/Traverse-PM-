@@ -324,10 +324,11 @@ def restore(
     dump: Path,
     artefacts: Path | None,
     artefact_dir: Path,
-    store: TimeSeriesStore,
+    store: TimeSeriesStore | None,
 ) -> Mapping[str, object]:
     """Load `dump` into the (empty) database and unpack `artefacts` into `artefact_dir`,
-    then load the time series copied with it into `store`."""
+    then load the time series copied with it into `store`. Without a store the time series
+    are left as they are: the way back from an upgrade, which does not touch them."""
     if not dump.is_file():
         raise BackupError(f"No such dump: {dump}")
     if artefacts is not None and not artefacts.is_file():
@@ -338,10 +339,11 @@ def restore(
             "(create one, point PMP_DATABASE_URL at it, then restore)"
         )
     series = series_beside(dump)
-    try:
-        check_copy(store, series)  # before anything is written
-    except (SeriesBackupError, TimeSeriesError) as error:
-        raise BackupError(str(error)) from error
+    if store is not None:
+        try:
+            check_copy(store, series)  # before anything is written
+        except (SeriesBackupError, TimeSeriesError) as error:
+            raise BackupError(str(error)) from error
     _run(
         [
             "pg_restore",
@@ -364,6 +366,6 @@ def restore(
                     continue
                 tar.extract(member, artefact_dir, filter="data")
                 unpacked += 1
-    rows = restore_series(store, series)
+    rows = 0 if store is None else restore_series(store, series)
     tables = _table_count(database_url)
     return {"tables": tables, "artefact_files": unpacked, "series_rows": rows}
