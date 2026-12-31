@@ -406,12 +406,26 @@ def test_an_observation_is_kept_and_does_not_acknowledge(db: Database) -> None:
     assert (last.action, last.comment, last.user_id) == ("observation", "Seal is dripping", 42)
     with db.session() as s, pytest.raises(AlertError, match="Describe"):
         observe(s, operator, alert_id, LIVE, "  ")
-    with db.session() as s, pytest.raises(AccessDeniedError):
-        acknowledge(s, operator, [alert_id], LIVE)
     for role in (Role.VIEWER, Role.MANAGER):
         reader = Actor.user(Principal(43, "vic", (RoleAssignment(role),)))
         with db.session() as s, pytest.raises(AccessDeniedError):
             observe(s, reader, alert_id, LIVE, "Seen")
+        with db.session() as s, pytest.raises(AccessDeniedError):
+            acknowledge(s, reader, [alert_id], LIVE)
+
+
+def test_an_operator_acknowledges_and_shelves(db: Database) -> None:
+    alert_id = _raise_one(db)
+    operator = Actor.user(Principal(42, "ola", (RoleAssignment(Role.OPERATOR),)))
+    with db.session() as s:
+        acknowledge(s, operator, [alert_id], LIVE)
+        assert get_alert(s, alert_id).state is AlertState.ACTIVE_ACK
+    with db.session() as s:
+        shelve(s, operator, [alert_id], LIVE, reason="Pump test", duration=timedelta(hours=2))
+        assert get_alert(s, alert_id).state is AlertState.SHELVED
+    with db.session() as s:
+        history = alert_history(s, alert_id)
+    assert {h.user_id for h in history[-2:]} == {42}
 
 
 @pytest.mark.parametrize("change", ["remove", "switch off"])

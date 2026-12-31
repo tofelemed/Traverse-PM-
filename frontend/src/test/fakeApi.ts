@@ -34,7 +34,7 @@ const ENGINEER = {
 /** The ARC §9.2 matrix per role, as /auth/me returns it. */
 const PERMISSIONS: Record<string, User["permissions"]> = {
   viewer: VIEW,
-  operator: { ...VIEW, observe: "yes" },
+  operator: { ...VIEW, observe: "yes", alert_actions: "yes" },
   manager: VIEW,
   analyst: ANALYST,
   maintenance: {

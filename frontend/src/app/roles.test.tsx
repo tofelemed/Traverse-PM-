@@ -73,7 +73,7 @@ describe("screens follow the role (ARC §9.2)", () => {
     expect(startOf(both)).toBe("/fleet");
   });
 
-  it("lets an operator add an observation to an alert, and not acknowledge it", async () => {
+  it("lets an operator add an observation to an alert, and acknowledge it", async () => {
     const routes = signedInAs("operator");
     const alert = ALERTS[0]!;
     routes[`GET /alerts/${alert.id}`] = () => ({
@@ -86,7 +86,7 @@ describe("screens follow the role (ARC §9.2)", () => {
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText("Observation"), "Seal is dripping{Enter}");
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ text: "Seal is dripping" });
-    expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Acknowledge" })).not.toHaveLength(0);
   });
 
   it("says that a page is not part of the role instead of showing empty data", async () => {
@@ -107,11 +107,12 @@ describe("screens follow the role (ARC §9.2)", () => {
     expect(can(null, "view")).toBe(false);
   });
 
-  it("offers a viewer no alert actions, and an analyst all of them", async () => {
+  it("offers a viewer no alert actions, an operator all but a case, and an analyst all", async () => {
     const alert = { ...ALERTS[0]!, id: 72, severity: "Alert", state: "Active-Unacknowledged" };
     for (const [role, offered] of [
-      ["viewer", false],
-      ["analyst", true],
+      ["viewer", []],
+      ["operator", ["Acknowledge", "Shelve", "Unshelve"]],
+      ["analyst", ["Acknowledge", "Shelve", "Unshelve", "Create case"]],
     ] as const) {
       const routes = signedInAs(role);
       routes["GET /alerts"] = () => ({ status: 200, body: { items: [alert], next_cursor: null } });
@@ -120,9 +121,11 @@ describe("screens follow the role (ARC §9.2)", () => {
       const table = await screen.findByRole("region", { name: "Alert queue" });
       await within(table).findByRole("button", { name: "Details" });
       for (const name of ["Acknowledge", "Shelve", "Unshelve", "Create case"])
-        expect(screen.queryAllByRole("button", { name })).toHaveLength(offered ? 1 : 0);
+        expect(screen.queryAllByRole("button", { name })).toHaveLength(
+          (offered as readonly string[]).includes(name) ? 1 : 0,
+        );
       expect(screen.queryAllByRole("checkbox", { name: /Select alert/ })).toHaveLength(
-        offered ? 1 : 0,
+        offered.length ? 1 : 0,
       );
       unmount();
     }

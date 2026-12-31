@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { errorMessages } from "../../api/client";
 import { type ModelReview, fetchReviews, requestReview, resolveReview } from "../../api/models";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { Dialog, Panel, Problems } from "../../components/ui";
 import { isModelEngineer } from "../admin/adminModel";
@@ -23,11 +24,6 @@ const ACTION: Record<ModelReview["action"], string> = {
   dq_rules: "Tune the data-quality rules",
 };
 
-/** Analysts and model engineers may ask for a review (alert actions in the role matrix). */
-function canRequest(roles: readonly { role: string }[] | undefined): boolean {
-  return !!roles?.some((r) => ["analyst", "model_engineer", "administrator"].includes(r.role));
-}
-
 function useInvalidate() {
   const client = useQueryClient();
   return () =>
@@ -39,9 +35,9 @@ function useInvalidate() {
 
 /** "Request review": ask the model engineers to review the limits or retrain (UC-09 3a). */
 export function RequestReviewButton({ modelId, asset }: { modelId: number; asset: string }) {
-  const me = useMe();
+  const can = useCan();
   const [open, setOpen] = useState(false);
-  if (!canRequest(me.data?.roles)) return null;
+  if (!can("alert_actions")) return null;
   return (
     <>
       <button className="btn btn-s" type="button" onClick={() => setOpen(true)}>

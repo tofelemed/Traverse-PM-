@@ -25,7 +25,7 @@ from pmp.core import (
 ARC_9_2 = """
 view               | ✔ | ✔ | ✔ | ✔ | ✔        | ✔ | ✔
 observe            |   | ✔ |   | ✔ | assigned | ✔ | ✔
-alert_actions      |   |   |   | ✔ |          | ✔ | ✔
+alert_actions      |   | ✔ |   | ✔ |          | ✔ | ✔
 run_forecasts      |   |   |   | ✔ |          | ✔ | ✔
 manage_cases       |   |   |   | ✔ | assigned | ✔ | ✔
 work_on_cases      |   |   |   | ✔ | assigned | ✔ | ✔
