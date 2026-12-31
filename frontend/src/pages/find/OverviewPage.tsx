@@ -11,7 +11,6 @@ import { chartEvents } from "../../app/chartEvents";
 import { useCases, useOpenAlerts, WINDOWS, windowMs, type WindowKey } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { ScoringStale } from "../../components/ScoringStale";
-import { useLive } from "../../app/liveContext";
 import { useScope } from "../../app/scope";
 import { alertState, alertText, plainReason } from "../../app/words";
 import { Chart, Legend } from "../../components/Chart";
@@ -29,8 +28,7 @@ import {
   Empty,
   HealthBar,
   HowTo,
-  ICONS,
-  IdChip,
+  RecordLink,
   Kpis,
   PageHeader,
   Panel,
@@ -42,7 +40,6 @@ const ORDER: Record<string, number> = { Alert: 0, Watch: 1, Unknown: 2, Healthy:
 
 export function OverviewPage() {
   const scope = useScope();
-  const live = useLive();
   const [params, setParams] = useSearchParams();
   const win = (params.get("window") as WindowKey | null) ?? "7d";
   const alerts = useOpenAlerts();
@@ -83,37 +80,31 @@ export function OverviewPage() {
   const tone = <T extends string>(n: number, t: T) => (n > 0 ? t : undefined);
   const kpis = [
     {
-      label: "Equipment monitored",
+      label: "Monitored",
       value: monitored.length,
-      sub: `${byBand("Healthy")} healthy`,
-      icon: ICONS.equipment,
       to: "/equipment",
     },
     {
       label: "In alert",
       value: byBand("Alert"),
-      icon: ICONS.alert,
       tone: tone(byBand("Alert"), "danger"),
       to: "/equipment?band=Alert",
     },
     {
       label: "In watch",
       value: byBand("Watch"),
-      icon: ICONS.watch,
       tone: tone(byBand("Watch"), "warning"),
       to: "/equipment?band=Watch",
     },
     {
-      label: "Unknown, cannot score",
+      label: "Unknown",
       value: byBand("Unknown"),
-      icon: ICONS.unknown,
       tone: tone(byBand("Unknown"), "unknown"),
       to: "/equipment?band=Unknown",
     },
     {
-      label: "Unacknowledged alerts",
+      label: "Unacknowledged",
       value: unack,
-      icon: ICONS.bell,
       tone: tone(unack, "warning"),
       to: "/alerts",
     },
@@ -121,15 +112,12 @@ export function OverviewPage() {
 
   const events = [...scopedAlerts]
     .sort((a, b) => b.raised_at.localeCompare(a.raised_at))
-    .slice(0, 6);
-  const last = live.lastCycle;
-  const sub = `Scope: ${scope.label.split(" · ")[0]}. Scored every 60 s${last ? `, last at ${formatDateTime(last)}` : ", not scored yet"}.`;
+    .slice(0, 5);
 
   return (
     <>
       <PageHeader
         title="Overview"
-        sub={sub}
         actions={
           <>
             <HowTo title="How to read this view">
@@ -151,85 +139,77 @@ export function OverviewPage() {
       />
       <ScoringStale />
       <Kpis label="Fleet summary" items={kpis} />
-      <div className="two">
-        <Panel
-          title="Equipment needing attention"
-          id="att-h"
-          actions={
-            <Link className="btn btn-s" to="/equipment">
-              View all →
-            </Link>
-          }
-        >
-          <div className="tw fill">
-            <table className="tb">
-              <thead>
-                <tr>
-                  <th>Band</th>
-                  <th>Equipment</th>
-                  <th>Likely cause</th>
-                  <th>Health</th>
-                </tr>
-              </thead>
-              <tbody>
-                {attention.slice(0, 8).map((n, i) => {
-                  const diag = causes[i]?.data;
-                  const top = diag?.modes.find(
-                    (m) => !m.insufficient_evidence && (m.score ?? 0) > 0,
-                  );
-                  const cause =
-                    n.band === "Unknown"
-                      ? plainReason(worstModel(n.models)?.reason)
-                      : top
-                        ? top.mode.name
-                        : causes[i]?.isPending
-                          ? "…"
-                          : "No clear match";
-                  return (
-                    <tr
-                      key={n.id}
-                      className={`click${current?.id === n.id ? " sel" : ""}`}
-                      tabIndex={0}
-                      onClick={() => setPicked(n.id)}
-                      onKeyDown={(e) => e.key === "Enter" && setPicked(n.id)}
-                    >
-                      <td>
-                        <BandPill band={n.band} />
-                      </td>
-                      <td>
-                        <IdChip to={`/assets/${n.id}`}>{n.code}</IdChip>{" "}
-                        <span className="sec s13">{n.name}</span>
-                      </td>
-                      <td>
-                        <Pill trunc title={cause}>
-                          {cause}
-                        </Pill>
-                      </td>
-                      <td>
-                        <HealthBar health={n.health} band={n.band} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {attention.length === 0 && <Empty>Nothing needs attention in this scope.</Empty>}
-          </div>
-        </Panel>
-        {current ? (
-          <TrendPanel node={current} windowMs={windowMs(win)} />
-        ) : (
-          <Panel title="Deviation trend">
-            <Empty>No equipment is monitored in this scope yet.</Empty>
-          </Panel>
-        )}
-      </div>
       <Panel
-        title="Recent events"
+        title="Equipment needing attention"
+        id="att-h"
+        actions={
+          <Link className="btn btn-g btn-sm" to="/equipment">
+            View all
+          </Link>
+        }
+      >
+        <div className="tw">
+          <table className="tb">
+            <thead>
+              <tr>
+                <th>Band</th>
+                <th>Equipment</th>
+                <th>Likely cause</th>
+                <th>Health</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attention.slice(0, 8).map((n, i) => {
+                const diag = causes[i]?.data;
+                const top = diag?.modes.find((m) => !m.insufficient_evidence && (m.score ?? 0) > 0);
+                const cause =
+                  n.band === "Unknown"
+                    ? plainReason(worstModel(n.models)?.reason)
+                    : top
+                      ? top.mode.name
+                      : causes[i]?.isPending
+                        ? "…"
+                        : "No clear match";
+                return (
+                  <tr
+                    key={n.id}
+                    className={`click${current?.id === n.id ? " sel" : ""}`}
+                    tabIndex={0}
+                    onClick={() => setPicked(n.id)}
+                    onKeyDown={(e) => e.key === "Enter" && setPicked(n.id)}
+                  >
+                    <td>
+                      <BandPill band={n.band} />
+                    </td>
+                    <td>
+                      <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
+                      <span className="sec s13">{n.name}</span>
+                    </td>
+                    <td className="w">{cause}</td>
+                    <td>
+                      <HealthBar health={n.health} band={n.band} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {attention.length === 0 && <Empty>Nothing needs attention in this scope.</Empty>}
+        </div>
+      </Panel>
+      {current ? (
+        <TrendPanel node={current} windowMs={windowMs(win)} />
+      ) : (
+        <Panel title="Deviation trend">
+          <Empty>No equipment is monitored in this scope yet.</Empty>
+        </Panel>
+      )}
+      <Panel
+        title="Latest alerts"
         id="ev-h"
         actions={
-          <Link className="btn btn-s" to="/alerts">
-            All events →
+          <Link className="btn btn-g btn-sm" to="/alerts">
+            All alerts
           </Link>
         }
       >
@@ -239,7 +219,7 @@ export function OverviewPage() {
               <tr>
                 <th>Opened</th>
                 <th>Equipment</th>
-                <th>Event</th>
+                <th>Alert</th>
                 <th>Priority</th>
                 <th>State</th>
               </tr>
@@ -249,9 +229,9 @@ export function OverviewPage() {
                 const st = alertState(e.state);
                 return (
                   <tr key={e.id}>
-                    <td className="num sec">{formatDateTime(new Date(e.raised_at))}</td>
+                    <td className="sec">{formatDateTime(new Date(e.raised_at))}</td>
                     <td>
-                      <IdChip to={`/assets/${e.asset_id}`}>{e.asset_code}</IdChip>
+                      <RecordLink to={`/assets/${e.asset_id}`}>{e.asset_code}</RecordLink>
                     </td>
                     <td>{alertText(e)}</td>
                     <td>
@@ -293,22 +273,16 @@ function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: numbe
     model: model.data,
     now: to,
   });
-  const di = worstModel(node.models) ? model.data?.runtime?.di : null;
   return (
     <Panel
-      title={`${node.code} ${node.name}`}
+      title={`Deviation of ${node.code}, ${node.name}`}
       id="tr-h"
       actions={
-        <Link className="btn btn-p" to={`/assets/${node.id}`}>
-          Review →
+        <Link className="btn btn-p btn-sm" to={`/assets/${node.id}`}>
+          Review
         </Link>
       }
     >
-      <div className="chips" style={{ marginBottom: 8 }}>
-        <Pill>Health {node.health === null ? "n/a" : Math.round(node.health)}</Pill>
-        <Pill>Deviation {di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`}</Pill>
-        <BandPill band={node.band} />
-      </div>
       {modelId && model.data ? (
         <ChartGroup from={from} to={to}>
           <TrendChartBody model={model.data} code={node.code} events={events} />
@@ -345,8 +319,7 @@ function TrendChartBody({
       <Chart
         from={group.extent.from}
         to={group.extent.to}
-        width={420}
-        height={250}
+        height={280}
         yMin={0}
         yTitle="Deviation, %"
         unit="%"

@@ -14,7 +14,6 @@ import {
 } from "../../api/registry";
 import type { Tag } from "../../api/types";
 import {
-  Badge,
   Dialog,
   HowTo,
   Loading,
@@ -22,18 +21,14 @@ import {
   Panel,
   Pill,
   Problems,
+  Empty,
 } from "../../components/ui";
 import { EditTagDialog } from "./EditTagDialog";
-import {
-  defaultRange,
-  type EquipmentSetup,
-  roleKind,
-  useEquipmentSetup,
-  useUnmapped,
-} from "./setupModel";
+import { defaultRange, type EquipmentSetup, useEquipmentSetup, useUnmapped } from "./setupModel";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { downloadCsv } from "../../app/csv";
+import { FilterSelect, FilterBar, Count, FilterCheck } from "../../components/filters";
 
 type Choice = { kind: "tag"; tag: Tag } | { kind: "unmapped"; item: Unmapped };
 
@@ -403,13 +398,13 @@ export function RegisterDialog({
   );
 }
 
-/** "lo 5 · hi 95 °C", "hi 95 °C", "none". */
+/** "Low 5, high 95 °C", "High 95 °C", "—". */
 function alarmText(t: Tag): string {
   const parts = [
-    t.alarm_lo !== null ? `lo ${t.alarm_lo}` : null,
-    t.alarm_hi !== null ? `hi ${t.alarm_hi}` : null,
+    t.alarm_lo !== null ? `low ${t.alarm_lo}` : null,
+    t.alarm_hi !== null ? `high ${t.alarm_hi}` : null,
   ].filter(Boolean);
-  return parts.length ? `${parts.join(" · ")} ${t.unit}` : "none";
+  return parts.length ? `${parts.join(", ")} ${t.unit}` : "—";
 }
 
 export function TagMappingPage() {
@@ -417,6 +412,7 @@ export function TagMappingPage() {
   const [params, setParams] = useSearchParams();
   const { rows, loading, tags } = useEquipmentSetup();
   const unmapped = useUnmapped();
+  const [missing, setMissing] = useState(false);
   const [choose, setChoose] = useState<Role | null>(null);
   const [register, setRegister] = useState<Unmapped | "new" | null>(null);
   const [editing, setEditing] = useState<Tag | null>(null);
@@ -430,10 +426,9 @@ export function TagMappingPage() {
   if (loading) return <Loading what="tags" />;
 
   const allTags = tags.data ?? [];
-  const withRole = allTags.filter((t) => t.role).length;
   const value = (tagId: number) => {
     const s = latest.data?.sensors.find((x) => x.tag_id === tagId);
-    return s?.actual == null ? "n/a" : `${s.actual.toFixed(1)} ${s.unit}`;
+    return s?.actual == null ? "—" : `${s.actual.toFixed(1)} ${s.unit}`;
   };
   const exportCsv = () =>
     downloadCsv("tag-mapping.csv", [
@@ -470,13 +465,25 @@ export function TagMappingPage() {
   const required = new Set(row?.template?.required_roles ?? []);
   const extra = row ? row.tags.filter((t) => !t.role || !roles.some((r) => r.code === t.role)) : [];
   const waiting = unmapped.data ?? [];
+  const tagName = (t: Tag) =>
+    editable ? (
+      <button
+        type="button"
+        className="idc"
+        aria-label={`Edit tag ${t.source_name}`}
+        onClick={() => setEditing(t)}
+      >
+        {t.source_name}
+      </button>
+    ) : (
+      t.source_name
+    );
 
   return (
     <>
       <PageHeader
         crumbs={[{ label: "Setup checklist", to: "/setup" }, { label: "Tags and mapping" }]}
         title="Tags and mapping"
-        sub={`${withRole} of ${allTags.length} tags mapped to an equipment role`}
         actions={
           <>
             <HowTo title="Roles and tags">
@@ -500,222 +507,139 @@ export function TagMappingPage() {
           </>
         }
       />
-      <div className="side3">
-        <Panel title="Equipment" actions={<Badge>{rows.length}</Badge>}>
-          <div
-            style={{ display: "flex", flexDirection: "column", gap: 2 }}
-            role="listbox"
-            aria-label="Equipment"
-          >
-            {rows.map((r) => {
-              const on = r.node.id === row?.node.id;
-              return (
-                <button
-                  key={r.node.id}
-                  type="button"
-                  role="option"
-                  aria-selected={on}
-                  onClick={() => pick(r.node.id)}
-                  className="lst"
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "8px 12px",
-                    border: 0,
-                    borderLeft: `3px solid ${on ? "var(--traverse-action-primary)" : "transparent"}`,
-                    borderRadius: 6,
-                    background: on ? "var(--traverse-surface-selected)" : "transparent",
-                    font: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer",
-                    color: "var(--traverse-text-primary)",
-                  }}
-                >
-                  <span style={{ minWidth: 0 }}>
-                    <b className="mono">{r.node.code}</b>
-                    <br />
-                    <span className="sec s13">{r.node.name}</span>
-                  </span>
-                  {r.missingRequired.length ? (
-                    <Badge tone="warning">Required missing</Badge>
-                  ) : (
-                    <Badge>
-                      {r.rolesMapped} of {r.rolesTotal}
-                    </Badge>
-                  )}
-                </button>
-              );
-            })}
+      {waiting.length > 0 && (
+        <Panel title={`Arriving but not registered (${waiting.length})`}>
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Tag</th>
+                  <th>Source</th>
+                  <th>First seen</th>
+                  <th className="num">Samples</th>
+                  {editable && <th aria-label="Actions" />}
+                </tr>
+              </thead>
+              <tbody>
+                {waiting.map((u) => (
+                  <tr key={`${u.source}/${u.source_name}`}>
+                    <td>
+                      <b>{u.source_name}</b>
+                    </td>
+                    <td>{u.source}</td>
+                    <td>{formatDateTime(new Date(u.first_seen))}</td>
+                    <td className="num">{u.count.toLocaleString()}</td>
+                    {editable && (
+                      <td className="r">
+                        <button className="btn btn-s" type="button" onClick={() => setRegister(u)}>
+                          Register and map
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </Panel>
-        <div className="col">
-          {row && (
-            <Panel
-              title={
-                <>
-                  {row.node.code} {row.node.name} {row.type && <Badge>{row.type.name}</Badge>}
-                </>
-              }
-              actions={
-                <Link
-                  className="btn btn-s btn-sm"
-                  to={`/setup/types${row.type ? `?type=${row.type.code}` : ""}`}
-                >
-                  {editable ? "Edit roles" : "See roles"}
-                </Link>
-              }
-            >
-              <div className="tw">
-                <table className="tb">
-                  <thead>
-                    <tr>
-                      <th>Role</th>
-                      <th>Kind</th>
-                      <th>Tag</th>
-                      <th style={{ textAlign: "right" }}>Latest value</th>
-                      <th>Alarm limits</th>
-                      <th>Status</th>
-                      <th aria-label="Actions" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {roles.map((r) => {
-                      const tag = row.tags.find((t) => t.role === r.code);
-                      const req = required.has(r.code);
-                      return (
-                        <tr key={r.code}>
-                          <td>
-                            <b>{r.name}</b> {req && <Badge>Required</Badge>}
-                          </td>
-                          <td>
-                            <Badge>{roleKind(r.code)}</Badge>
-                          </td>
-                          <td className="mono">
-                            {tag ? (
-                              tag.source_name
-                            ) : editable ? (
+      )}
+      <Panel>
+        <FilterBar
+          end={
+            <Count
+              shown={allTags.filter((t) => t.role).length}
+              of={allTags.length}
+              what="tags mapped"
+            />
+          }
+        >
+          <FilterSelect
+            label="Equipment"
+            wide
+            all={null}
+            value={row ? String(row.node.id) : ""}
+            options={rows
+              .filter((r) => !missing || r.missingRequired.length > 0 || r === row)
+              .map((r) => ({
+                value: String(r.node.id),
+                label: `${r.node.code} (${r.rolesMapped} of ${r.rolesTotal})`,
+              }))}
+            onChange={(v) => pick(Number(v))}
+          />
+          <FilterCheck
+            label="Only with a required role missing"
+            checked={missing}
+            onChange={setMissing}
+          />
+          {row?.type && (
+            <Link className="s13" to={`/setup/types?type=${row.type.code}`}>
+              Roles of a {row.type.name.toLowerCase()}
+            </Link>
+          )}
+        </FilterBar>
+        {roles.length === 0 && extra.length === 0 ? (
+          <Empty>
+            This equipment has no type, so it has no roles. Set its type in the plant tree.
+          </Empty>
+        ) : (
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Required</th>
+                  <th>Tag</th>
+                  <th className="num">Latest value</th>
+                  <th>Alarm limits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roles.map((r) => {
+                  const tag = row!.tags.find((t) => t.role === r.code);
+                  const req = required.has(r.code);
+                  return (
+                    <tr key={r.code}>
+                      <td>{r.name}</td>
+                      <td>{req ? "Yes" : ""}</td>
+                      <td>
+                        {tag ? (
+                          tagName(tag)
+                        ) : (
+                          <span className="acts">
+                            <Pill tone={req ? "warning" : "unknown"}>
+                              {req ? "Required, missing" : "Not mapped"}
+                            </Pill>
+                            {editable && (
                               <button
-                                className="btn btn-s btn-sm"
+                                className="btn btn-s"
                                 type="button"
                                 onClick={() => setChoose(r)}
                               >
                                 Choose tag
                               </button>
-                            ) : (
-                              "n/a"
                             )}
-                          </td>
-                          <td className="num" style={{ textAlign: "right" }}>
-                            {tag ? value(tag.id) : "n/a"}
-                          </td>
-                          <td className="num">{tag ? alarmText(tag) : ""}</td>
-                          <td>
-                            {tag ? (
-                              <Pill>Mapped</Pill>
-                            ) : req ? (
-                              <Pill tone="warning">Required, missing</Pill>
-                            ) : (
-                              <Pill tone="unknown">Not mapped</Pill>
-                            )}
-                          </td>
-                          <td style={{ textAlign: "right" }}>
-                            {tag && editable && (
-                              <button
-                                className="btn btn-s btn-sm"
-                                type="button"
-                                aria-label={`Edit tag ${tag.source_name}`}
-                                onClick={() => setEditing(tag)}
-                              >
-                                Edit
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {extra.map((t) => (
-                      <tr key={t.id}>
-                        <td className="sec">{t.description || "No role"}</td>
-                        <td>
-                          <Badge>Other</Badge>
-                        </td>
-                        <td className="mono">{t.source_name}</td>
-                        <td className="num" style={{ textAlign: "right" }}>
-                          {value(t.id)}
-                        </td>
-                        <td className="num">{alarmText(t)}</td>
-                        <td>
-                          <Pill tone="unknown">No role</Pill>
-                        </td>
-                        <td style={{ textAlign: "right" }}>
-                          {editable && (
-                            <button
-                              className="btn btn-s btn-sm"
-                              type="button"
-                              aria-label={`Edit tag ${t.source_name}`}
-                              onClick={() => setEditing(t)}
-                            >
-                              Edit
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {roles.length === 0 && (
-                <p className="sec s13" style={{ padding: 12 }}>
-                  This equipment has no type, so it has no roles. Set its type in the equipment
-                  register.
-                </p>
-              )}
-            </Panel>
-          )}
-          <Panel
-            title={
-              <>
-                Arriving but not registered{" "}
-                <Badge tone={waiting.length ? "warning" : null}>{waiting.length}</Badge>
-              </>
-            }
-          >
-            {waiting.length === 0 ? (
-              <p className="sec s13">Every tag arriving from the gateways is registered.</p>
-            ) : (
-              waiting.map((u) => (
-                <div
-                  key={`${u.source}/${u.source_name}`}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "6px 0",
-                    borderTop: "1px solid var(--traverse-border-subtle)",
-                  }}
-                >
-                  <b className="mono">{u.source_name}</b>
-                  <span className="sec s13 grow">
-                    {u.source}, first seen {formatDateTime(new Date(u.first_seen))},{" "}
-                    {u.count.toLocaleString()} samples
-                  </span>
-                  {editable && (
-                    <button
-                      className="btn btn-p btn-sm"
-                      type="button"
-                      onClick={() => setRegister(u)}
-                    >
-                      Register and map
-                    </button>
-                  )}
-                </div>
-              ))
-            )}
-          </Panel>
-        </div>
-      </div>
+                          </span>
+                        )}
+                      </td>
+                      <td className="num">{tag ? value(tag.id) : "—"}</td>
+                      <td>{tag ? alarmText(tag) : "—"}</td>
+                    </tr>
+                  );
+                })}
+                {extra.map((t) => (
+                  <tr key={t.id}>
+                    <td className="sec">{t.description || "No role"}</td>
+                    <td />
+                    <td>{tagName(t)}</td>
+                    <td className="num">{value(t.id)}</td>
+                    <td>{alarmText(t)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
       {choose && row && (
         <ChooseTagDialog
           row={row}

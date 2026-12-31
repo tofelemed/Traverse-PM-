@@ -56,7 +56,6 @@ function Form({ r }: { r: Retention }) {
     <>
       <PageHeader
         title="Retention"
-        sub="How long each kind of data is kept before the nightly clean-up removes it"
         actions={
           <>
             <HowTo title="Retention">
@@ -114,7 +113,7 @@ function Form({ r }: { r: Retention }) {
           <span className="v">{stamp(r.next_run_at)}</span>
         </div>
       </section>
-      <Panel title="Retention periods" className="fill">
+      <Panel title="Retention periods">
         <div className="tw">
           <table className="tb">
             <thead>
@@ -136,7 +135,7 @@ function Form({ r }: { r: Retention }) {
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <input
                         className="in num"
-                        style={{ width: 80, height: 32 }}
+                        style={{ width: 72 }}
                         aria-label={`${i.label}, ${i.unit}`}
                         value={values[i.kind] ?? ""}
                         onChange={(e) => setValues({ ...values, [i.kind]: e.target.value })}
@@ -148,7 +147,7 @@ function Form({ r }: { r: Retention }) {
                   <td className="num" style={{ textAlign: "right" }}>
                     {size(i.size_bytes)}
                   </td>
-                  <td className="sec">{i.note || "None"}</td>
+                  <td className="sec">{i.note}</td>
                 </tr>
               ))}
             </tbody>

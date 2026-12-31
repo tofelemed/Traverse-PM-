@@ -1,5 +1,5 @@
 import { useTab } from "../../app/useTab";
-import { PageHeader, PageTabs, Panel } from "../../components/ui";
+import { PageHeader, PageTabs } from "../../components/ui";
 import { AuditPage } from "../system/AuditPage";
 import { PlantPage } from "../system/PlantPage";
 import { PriorityMatrixPage } from "../system/PriorityMatrixPage";
@@ -28,12 +28,8 @@ export function AdministrationPage() {
     <PageTabs title="Administration" value={tab} onChange={setTab} tabs={TABS}>
       {tab === "notification-log" ? (
         <>
-          <PageHeader title="Notification log" sub="Every e-mail sent, held back or failed" />
-          <Panel className="fill">
-            <div className="legacy">
-              <NotificationLogTab />
-            </div>
-          </Panel>
+          <PageHeader title="Notification log" />
+          <NotificationLogTab />
         </>
       ) : tab === "priority" ? (
         <PriorityMatrixPage />

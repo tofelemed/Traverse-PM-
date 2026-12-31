@@ -43,6 +43,8 @@ export interface ChartColors {
   watchText: string;
   fault: string;
   unknown: string;
+  /** The measured value: the same colour as on every other chart. */
+  actual: string;
 }
 
 export function chartColors(element: Element = document.documentElement): ChartColors {
@@ -60,5 +62,6 @@ export function chartColors(element: Element = document.documentElement): ChartC
     watchText: read("--watch-text", "#805a00"),
     fault: read("--fault", "#a3007d"),
     unknown: read("--unknown", "#7a7f87"),
+    actual: read("--traverse-chart-pv", "#006b83"),
   };
 }

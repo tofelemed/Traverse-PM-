@@ -196,7 +196,7 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
             <tr>
               <th scope="col">Asset</th>
               <th scope="col">Outcome</th>
-              <th scope="col">Sensors (role → tag)</th>
+              <th scope="col">Sensors by role</th>
               <th scope="col">Gaps (left out)</th>
               <th scope="col">Model</th>
             </tr>
@@ -211,7 +211,7 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
                 </td>
                 <td className="s13">
                   {Object.entries(r.tags)
-                    .map(([role, tag]) => `${role} → ${tag}`)
+                    .map(([role, tag]) => `${role}: ${tag}`)
                     .join(", ") || "—"}
                 </td>
                 <td>{r.missing_optional.join(", ") || "—"}</td>

@@ -6,6 +6,7 @@ import type { ModelDetail, VersionSummary } from "../../api/types";
 import { formatDateTime, fromZoneInput } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
 import { timeZoneLabel, useTimeRange } from "../../app/timeRange";
+import { Dialog } from "../../components/ui";
 import { Problems } from "../registry/common";
 import { toLocalInput } from "./modelsModel";
 
@@ -41,18 +42,6 @@ export function RescorePanel({ model, version }: { model: ModelDetail; version: 
       q.state.data && ["succeeded", "failed"].includes(q.state.data.status) ? false : 2000,
   });
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        className="btn btn-s"
-        style={{ alignSelf: "flex-start" }}
-        onClick={() => setOpen(true)}
-      >
-        Re-score…
-      </button>
-    );
-  }
   const start = fromZoneInput(from);
   const end = fromZoneInput(to);
   const valid = !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start < end;
@@ -60,77 +49,87 @@ export function RescorePanel({ model, version }: { model: ModelDetail; version: 
   const result = job.data?.result as { cycles?: number; end?: string } | null | undefined;
 
   return (
-    <section className="pnl" aria-labelledby="rescore-title">
-      <h2 id="rescore-title" className="pt">
-        Re-score v{version.version}
-      </h2>
-      <p className="sec s13">
-        Replaces this version's scores and sensor outputs for the period, computed again from the
-        stored samples with the current DI limits. No alert changes and no e-mail is sent; the
-        latest live cycle is kept.
-      </p>
-      <form
-        className="field-row"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError(null);
-          try {
-            const queued = await rescoreVersion(version.id, start, end);
-            setJobId(queued.job_id);
-          } catch (caught) {
-            setError(caught);
-          } finally {
-            setBusy(false);
-          }
-        }}
+    <>
+      <button type="button" className="btn btn-s" onClick={() => setOpen(true)}>
+        Re-score…
+      </button>
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title={`Re-score v${version.version}`}
+        footer={
+          <>
+            <button type="button" className="btn btn-s" onClick={() => setOpen(false)}>
+              Close
+            </button>
+            <button
+              type="submit"
+              form="rescore-form"
+              className="btn btn-p"
+              disabled={!valid || busy || running}
+            >
+              Re-score
+            </button>
+          </>
+        }
       >
-        <span className="meta">{timeZoneLabel()}</span>
-        <label className="fld fld-inline">
-          <span>From</span>
-          <input
-            className="in"
-            type="datetime-local"
-            value={from}
-            required
-            onChange={(e) => setFrom(e.target.value)}
-          />
-        </label>
-        <label className="fld fld-inline">
-          <span>To</span>
-          <input
-            className="in"
-            type="datetime-local"
-            value={to}
-            required
-            onChange={(e) => setTo(e.target.value)}
-          />
-        </label>
-        <button type="submit" className="btn btn-p" disabled={!valid || busy || running}>
-          Re-score
-        </button>
-        <button
-          type="button"
-          className="btn btn-s"
-          onClick={() => setOpen(false)}
-          disabled={running}
-        >
-          Close
-        </button>
-      </form>
-      {!valid && <p className="err">The period must end after it starts.</p>}
-      <Problems error={error} />
-      {jobId !== null && (
-        <p role="status">
-          {job.data?.status === "succeeded"
-            ? `Done: ${result?.cycles ?? 0} cycles re-scored up to ${
-                result?.end ? formatDateTime(new Date(result.end)) : "the end"
-              }.`
-            : job.data?.status === "failed"
-              ? `Failed: ${job.data.error ?? "unknown error"}`
-              : `Re-scoring… ${Math.round(job.data?.progress ?? 0)} %`}
+        <p className="s13" style={{ marginTop: 0 }}>
+          Computes this version's scores for the period again, with the current limits. No alert
+          changes and no e-mail is sent.
         </p>
-      )}
-    </section>
+        <form
+          id="rescore-form"
+          className="fg"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError(null);
+            try {
+              const queued = await rescoreVersion(version.id, start, end);
+              setJobId(queued.job_id);
+            } catch (caught) {
+              setError(caught);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <label className="fld">
+            <span>From</span>
+            <input
+              className="in"
+              type="datetime-local"
+              value={from}
+              required
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </label>
+          <label className="fld">
+            <span>To</span>
+            <input
+              className="in"
+              type="datetime-local"
+              value={to}
+              required
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </label>
+        </form>
+        <p className="meta">Times are in {timeZoneLabel()}.</p>
+        {!valid && <p className="err">The period must end after it starts.</p>}
+        <Problems error={error} />
+        {jobId !== null && (
+          <p role="status">
+            {job.data?.status === "succeeded"
+              ? `Done: ${result?.cycles ?? 0} cycles re-scored up to ${
+                  result?.end ? formatDateTime(new Date(result.end)) : "the end"
+                }.`
+              : job.data?.status === "failed"
+                ? `Failed: ${job.data.error ?? "unknown error"}`
+                : `Re-scoring… ${Math.round(job.data?.progress ?? 0)} %`}
+          </p>
+        )}
+      </Dialog>
+    </>
   );
 }

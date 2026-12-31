@@ -21,7 +21,6 @@ import {
   fetchScores,
   fetchStatusPeriods,
 } from "../../api/models";
-import type { CaseSummary } from "../../api/cases";
 import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { useCases, useSensorHealth } from "../../app/data";
@@ -139,6 +138,7 @@ export function AnalysisPage() {
   if (!a) return <p className="sec s13">Loading…</p>;
 
   const m = model.data;
+  const loadingModel = !!modelId && model.isPending;
   const open = (alerts.data ?? []).filter((x) => !x.closed_at);
   const unack = open.filter(needsAck);
   const worst = open
@@ -184,13 +184,12 @@ export function AnalysisPage() {
       <PageHeader
         crumbs={crumbs}
         title={`${a.name}${a.name.includes(a.code) ? "" : ` ${a.code}`}`}
-        sub={
-          <span className="chips" style={{ alignItems: "center" }}>
-            {a.criticality && <Badge>Criticality {a.criticality}</Badge>}
-            {a.asset_type && <Badge>{a.health.asset_type_name ?? a.asset_type}</Badge>}
-            <TimeRangePicker />
-          </span>
-        }
+        sub={[
+          a.criticality && `Criticality ${a.criticality}`,
+          a.health.asset_type_name ?? a.asset_type,
+        ]
+          .filter(Boolean)
+          .join(", ")}
         actions={
           <>
             <HowTo title="How to read this page">
@@ -198,6 +197,7 @@ export function AnalysisPage() {
               far the actual values are from those predictions; health is 100 at normal and 50 at
               the alert limit. Hatched periods were not scored normally.
             </HowTo>
+            <TimeRangePicker />
             {m && <RequestReviewButton modelId={m.id} asset={a.code} />}
             {may("alert_actions") && (
               <button
@@ -231,6 +231,7 @@ export function AnalysisPage() {
       <ChartGroup from={from} to={now}>
         <Conclusion
           model={m}
+          loading={loadingModel}
           health={health}
           band={band}
           alert={worst}
@@ -240,9 +241,8 @@ export function AnalysisPage() {
           picker={
             models.length > 1 && (
               <select
-                className="sl"
+                className="sl modelpick"
                 aria-label="Model shown"
-                style={{ height: 32, width: "auto" }}
                 value={modelId}
                 onChange={(e) => {
                   params.set("model", e.target.value);
@@ -267,30 +267,33 @@ export function AnalysisPage() {
                   to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
                 >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
                 , {algorithmName(m.latest.algorithm)}
-                {sensors.length ? ` · ${used} of ${sensors.length} sensors used` : ""} ·{" "}
+                {sensors.length ? `, ${used} of ${sensors.length} sensors used` : ""}
                 {m.runtime?.last_cycle
-                  ? `last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
-                  : "not scored yet"}{" "}
-                · {statusText}
+                  ? `, last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
+                  : ", not scored yet"}
+                . {statusText}
                 {m.runtime?.reason ? `: ${m.runtime.reason}` : ""}
               </>
+            ) : modelId ? (
+              <span className="sec">
+                {model.isError ? "The model could not be read" : "Loading…"}
+              </span>
             ) : (
               <Link to={`/models?asset=${a.code}`}>No model yet: build one</Link>
             )
           }
         />
-        <DeviationPanel model={m} events={events} period={period} />
         <Tabs
           label="Analysis"
           value={tab}
           onChange={setTab}
           tabs={[
-            { value: "trends", label: "Trends and contributors" },
+            { value: "trends", label: "Trends" },
             { value: "diagnosis", label: "Diagnosis" },
             { value: "forecast", label: "Time to limit" },
             {
               value: "sensors",
-              label: latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
+              label: loadingModel || latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
             },
             {
               value: "loop",
@@ -300,6 +303,10 @@ export function AnalysisPage() {
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
+        ) : loadingModel ? (
+          <Loading what="the model" />
+        ) : model.isError ? (
+          <Problems messages={errorMessages(model.error)} />
         ) : !m ? (
           <Panel>
             <Empty>
@@ -309,17 +316,12 @@ export function AnalysisPage() {
         ) : latest.isLoading ? (
           <Loading what="the latest cycle" />
         ) : tab === "trends" ? (
-          <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
+          <>
+            <DeviationPanel model={m} events={events} period={period} />
+            <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
+          </>
         ) : tab === "diagnosis" ? (
-          <DiagnosisTab
-            key={m.id}
-            model={m}
-            openCase={openCase}
-            sensors={sensors}
-            alert={worst}
-            onCase={() => setDialog("case")}
-            onForecast={() => setTab("forecast")}
-          />
+          <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={worst} />
         ) : tab === "forecast" ? (
           <ForecastTab key={m.id} model={m} sensors={sensors} alert={worst} last={lastForecast} />
         ) : (
@@ -432,6 +434,7 @@ function DeviationPanel({
   const { extent } = group;
   const shown = useSettledWindow(group.window);
   const [version, setVersion] = useShownVersion();
+  const [measure, setMeasure] = useState<"di" | "health">("di");
   const id = model?.id;
   // The zoomed window is fetched at full resolution; the whole period once, for the overview.
   const scores = useQuery({
@@ -459,19 +462,22 @@ function DeviationPanel({
   const health = scores.data ? trendPoints(scores.data, "health") : [];
   return (
     <Panel
-      title="Deviation Index and health"
+      title={measure === "di" ? "Deviation Index" : "Health"}
       actions={
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
-          {rule && (
-            <span className="meta">
-              Warning {formatLimit(rule.warning)} % · alert {formatLimit(rule.alert)} %
-            </span>
-          )}
+        <>
+          <Seg
+            label="Measure"
+            value={measure}
+            onChange={setMeasure}
+            options={[
+              { value: "di", label: "Deviation" },
+              { value: "health", label: "Health" },
+            ]}
+          />
           {model && model.versions.some(scored) && (
             <select
               className="sl"
               aria-label="Model version shown"
-              style={{ height: 32, width: "auto" }}
               value={version ?? ""}
               onChange={(e) => setVersion(e.target.value ? Number(e.target.value) : null)}
             >
@@ -483,48 +489,43 @@ function DeviationPanel({
               ))}
             </select>
           )}
-        </span>
+        </>
       }
     >
       {!id ? (
         <Empty>No model yet.</Empty>
       ) : (
         <>
-          <ChartControls group={group} />
           <Chart
+            tools={<ChartControls group={group} />}
             from={extent.from}
             to={extent.to}
-            width={1100}
-            height={170}
+            height={240}
             yMin={0}
-            yTitle="Deviation, %"
-            unit="%"
-            label={`Deviation Index, ${period}`}
+            yMax={measure === "health" ? 100 : undefined}
+            unit={measure === "di" ? "%" : undefined}
+            label={`${measure === "di" ? "Deviation Index" : "Health"}, ${period}`}
             hatched={hatched}
             events={events}
-            zones={rule ? diZones(rule.warning, rule.alert) : undefined}
-            series={[{ points: di, cls: "pv", name: "Deviation Index", unit: "%" }]}
+            zones={
+              rule &&
+              (measure === "di"
+                ? diZones(rule.warning, rule.alert)
+                : healthZones(rule.warning, rule.alert))
+            }
+            series={[
+              measure === "di"
+                ? { points: di, cls: "pv", name: "Deviation Index", unit: "%" }
+                : { points: health, cls: "s4", name: "Health" },
+            ]}
             limits={
-              rule
+              rule && measure === "di"
                 ? [
                     { value: rule.warning, cls: "lw" },
                     { value: rule.alert, cls: "la" },
                   ]
                 : []
             }
-          />
-          <Chart
-            from={extent.from}
-            to={extent.to}
-            width={1100}
-            height={130}
-            yMin={0}
-            yMax={100}
-            yTitle="Health"
-            label={`Health, ${period}`}
-            hatched={hatched}
-            zones={rule ? healthZones(rule.warning, rule.alert) : undefined}
-            series={[{ points: health, cls: "s4", name: "Health" }]}
           />
           <ChartOverview
             group={group}
@@ -534,15 +535,18 @@ function DeviationPanel({
           />
           <Legend
             items={[
-              { label: "Deviation" },
-              { cls: "hp", label: "Health" },
-              { cls: "w", label: "Warning" },
-              { cls: "a", label: "Alert" },
+              ...(measure === "di"
+                ? [
+                    { label: "Deviation" },
+                    { cls: "w" as const, label: "Warning" },
+                    { cls: "a" as const, label: "Alert" },
+                  ]
+                : [{ cls: "hp" as const, label: "Health" }]),
               { cls: "st-envelope", label: "Outside training envelope" },
               { cls: "st-off", label: "Not scored normally" },
             ]}
           />
-          <EventLegend events={events} />
+          <EventLegend events={events.filter((e) => e.t >= extent.from && e.t <= extent.to)} />
           <EventList group={group} events={events} />
         </>
       )}
@@ -553,10 +557,7 @@ function DeviationPanel({
 function sensorLabel(s: { source_name: string; description: string }) {
   return (
     <>
-      <span className="mono" style={{ fontWeight: 700 }}>
-        {shortTag(s.source_name)}
-      </span>{" "}
-      {plainDescription(s.source_name, s.description)}
+      <b>{shortTag(s.source_name)}</b> {plainDescription(s.source_name, s.description)}
     </>
   );
 }
@@ -605,8 +606,8 @@ function TrendsTab({
     setPicked(base.includes(name) ? base.filter((n) => n !== name) : [...base, name].slice(-4));
   };
   return (
-    <div className="twor">
-      <Panel title="Top contributors now">
+    <>
+      <Panel title="Largest contributors now">
         {ranked.length === 0 ? (
           <Empty>No contributions in the latest cycle.</Empty>
         ) : (
@@ -622,16 +623,17 @@ function TrendsTab({
                   aria-pressed={on}
                   onClick={() => toggle(s.source_name)}
                 >
-                  <span className="s13" style={{ flex: 1, minWidth: 0 }}>
-                    {sensorLabel(s)}
-                  </span>
-                  <span className="bar8" style={{ width: 70 }}>
+                  <span style={{ width: 320, minWidth: 0 }}>{sensorLabel(s)}</span>
+                  <span className="bar8 grow">
                     <i style={{ width: `${share}%` }} />
                   </span>
                   <span className="num" style={{ width: 44, textAlign: "right" }}>
                     {share} %
                   </span>
-                  <span className="meta" style={{ width: 52, textAlign: "right" }}>
+                  <span
+                    className="meta num"
+                    style={{ width: 72, textAlign: "right", whiteSpace: "nowrap" }}
+                  >
                     {s.z === null
                       ? ""
                       : `${s.z > 0 ? "▲" : "▼"} ${s.z > 0 ? "+" : "−"}${Math.abs(s.z).toFixed(1)}σ`}
@@ -639,9 +641,6 @@ function TrendsTab({
                 </button>
               );
             })}
-            <p className="meta" style={{ marginTop: 8 }}>
-              Select a sensor to chart it; select again to remove it.
-            </p>
           </div>
         )}
       </Panel>
@@ -649,7 +648,7 @@ function TrendsTab({
         {chosen.length === 0 ? (
           <Empty>Select a sensor to chart it.</Empty>
         ) : (
-          <div className="half">
+          <div className="col">
             {chosen.map((name) => {
               const s = sensors.find((x) => x.source_name === name);
               const t = outputs.data?.find((o) => o.source_name === name);
@@ -664,21 +663,15 @@ function TrendsTab({
                       .map(([tt, v]) => [tt, v - width, v + width] as [number, number, number]);
               return (
                 <div key={name}>
-                  <div className="pt s13">
-                    {s ? (
-                      <>
-                        {shortTag(s.source_name)} {plainDescription(s.source_name, s.description)}:
-                        actual (solid) vs predicted (dashed)
-                      </>
-                    ) : (
-                      name
-                    )}
-                  </div>
                   <Chart
                     from={from}
                     to={to}
-                    width={420}
-                    height={230}
+                    height={220}
+                    yTitle={
+                      s
+                        ? `${shortTag(s.source_name)} ${plainDescription(s.source_name, s.description)}${s.unit ? `, ${s.unit}` : ""}`
+                        : name
+                    }
                     label={`${name} actual and predicted`}
                     band={band}
                     bandName="Expected band"
@@ -721,7 +714,7 @@ function TrendsTab({
           ]}
         />
       </Panel>
-    </div>
+    </>
   );
 }
 
@@ -729,22 +722,15 @@ function DiagnosisTab({
   model,
   sensors,
   alert,
-  openCase,
-  onCase,
-  onForecast,
 }: {
   model: ModelDetail;
   sensors: SensorNow[];
-  openCase?: CaseSummary;
   /** The equipment's most urgent open alert, if any: its moment can be diagnosed. */
   alert?: Alert;
-  onCase: () => void;
-  onForecast: () => void;
 }) {
   // The latest cycle with data, or the alert's moment (PHI-001 §13.1: the evidence is
   // what was seen when it happened). The server matches the newest cycle with a DI at or
   // before the time asked, and says which cycle it was.
-  const may = useCan();
   const [when, setWhen] = useState<"latest" | "alert">("latest");
   const at = when === "alert" && alert ? alert.raised_at : null;
   const diag = useQuery({
@@ -762,40 +748,34 @@ function DiagnosisTab({
   return (
     <div className="two">
       <Panel
-        title="Failure-mode match"
+        title="Failure modes that match"
         actions={
-          openCase ? (
-            <Link className="btn btn-s btn-sm" to={`/cases/${openCase.id}`}>
-              Open {openCase.number}
-            </Link>
-          ) : (
-            may("manage_cases") && (
-              <button className="btn btn-s btn-sm" type="button" disabled={!alert} onClick={onCase}>
-                Create case
-              </button>
-            )
-          )
+          <HowTo title="How the match is scored">
+            The score is the weighted agreement of the sensors with the symptoms of the mode, not a
+            probability. The order is the score multiplied by the share of the whole deviation that
+            the symptoms explain.
+          </HowTo>
         }
       >
-        {alert && (
-          <Seg
-            label="Diagnose at"
-            value={when}
-            onChange={setWhen}
-            options={[
-              { value: "latest", label: "Latest data" },
-              { value: "alert", label: `Alert A-${alert.id}` },
-            ]}
-          />
-        )}
-        {diag.data?.at && (
-          <p className="meta" role="status">
-            Matched at {formatDateTime(new Date(diag.data.at))}
-            {when === "latest"
-              ? ", the latest cycle with usable data"
-              : ", when the alert was raised"}
-          </p>
-        )}
+        <div className="fbar">
+          {alert && (
+            <Seg
+              label="Diagnose at"
+              value={when}
+              onChange={setWhen}
+              options={[
+                { value: "latest", label: "Latest data" },
+                { value: "alert", label: `Alert A-${alert.id}` },
+              ]}
+            />
+          )}
+          {diag.data?.at && (
+            <p className="meta" role="status">
+              Matched at {formatDateTime(new Date(diag.data.at))}
+              {when === "latest" ? ", the latest usable cycle" : ", when the alert was raised"}
+            </p>
+          )}
+        </div>
         {diag.isPending ? (
           <p className="sec s13">Loading…</p>
         ) : modes.length === 0 ? (
@@ -806,13 +786,6 @@ function DiagnosisTab({
           <>
             {modes.slice(0, 6).map((mm, i) => {
               const score = Math.round(mm.score ?? 0);
-              const tr = mm.trend.filter((p) => p.score !== null);
-              const d = tr
-                .map(
-                  (p, j) =>
-                    `${j ? "L" : "M"}${((j / Math.max(1, tr.length - 1)) * 70).toFixed(1)},${(18 - ((p.score ?? 0) / 100) * 16).toFixed(1)}`,
-                )
-                .join("");
               return (
                 <button
                   key={mm.mode.id}
@@ -822,8 +795,7 @@ function DiagnosisTab({
                   onClick={() => setPick(i)}
                 >
                   <span style={{ flex: 1 }}>
-                    <b>{mm.mode.name}</b>{" "}
-                    <span className="meta">ISO 14224: {mm.mode.iso_code}</span>
+                    <b>{mm.mode.name}</b>
                   </span>
                   {!mm.insufficient_evidence && (
                     <span className="meta" style={{ width: 92, textAlign: "right" }}>
@@ -845,33 +817,16 @@ function DiagnosisTab({
                       </span>
                     </>
                   )}
-                  <svg
-                    className="mspark"
-                    viewBox="0 0 70 20"
-                    width="70"
-                    height="20"
-                    aria-hidden="true"
-                  >
-                    <path d={d} />
-                  </svg>
                 </button>
               );
             })}
-            <p className="meta" style={{ margin: "8px 0 12px" }}>
-              Score = weighted agreement of the observed residual signature with the mode&apos;s
-              defined symptoms, not a calibrated probability. The order is the score multiplied by
-              the share of the equipment&apos;s whole deviation that the mode&apos;s symptoms
-              explain, so a mode with a slightly lower score can stand first.
-            </p>
             {cur && (
               <>
-                <span className="pt">Symptoms: {cur.mode.name}</span>{" "}
-                {!cur.insufficient_evidence && (
-                  <span className="meta">
-                    explains {Math.round(cur.explained * 100)} % of the deviation
-                  </span>
-                )}
-                <div className="tw" style={{ marginTop: 8 }}>
+                <h3 className="pt" style={{ marginTop: 12 }}>
+                  Symptoms of {cur.mode.name.toLowerCase()}{" "}
+                  <span className="meta">ISO 14224 {cur.mode.iso_code}</span>
+                </h3>
+                <div className="tw">
                   <table className="tb">
                     <thead>
                       <tr>
@@ -910,7 +865,7 @@ function DiagnosisTab({
                               }
                             >
                               {s.result === "match"
-                                ? "✓ Match"
+                                ? "Match"
                                 : s.result === "partial"
                                   ? "Partial"
                                   : s.result === "no match"
@@ -950,25 +905,6 @@ function DiagnosisTab({
         ) : (
           <Empty>No tasks for this mode.</Empty>
         )}
-        <div
-          style={{
-            marginTop: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            paddingTop: 16,
-          }}
-        >
-          <p className="meta">Tasks are copied into a case with its snapshot.</p>
-          <button
-            className="btn btn-s"
-            type="button"
-            style={{ alignSelf: "flex-start" }}
-            onClick={onForecast}
-          >
-            Time to limit →
-          </button>
-        </div>
       </Panel>
     </div>
   );
@@ -1052,215 +988,20 @@ export function ForecastTab({
     return () => window.clearInterval(timer);
   }, [viewing, mutate]);
   const f = shown ?? last;
+  const tagName = (id: number | null) =>
+    shortTag(sensors.find((s) => s.tag_id === id)?.source_name ?? "Sensor value");
   const chart = f ? forecastChart(f) : null;
   const toPts = (pts: [number, number | null][] | undefined): Pt[] => pts ?? [];
   return (
-    <div className="two">
-      <Panel
-        title="Time-to-threshold forecast"
-        actions={
-          f ? (
+    <Panel
+      title="Time to limit"
+      actions={
+        <>
+          {f && (
             <Pill tone={f.urgency === "Immediate" || f.urgency === "High" ? "warning" : "neutral"}>
               {f.urgency}
             </Pill>
-          ) : undefined
-        }
-      >
-        {!f || !chart ? (
-          <Empty>No forecast yet. Choose a target and run one.</Empty>
-        ) : (
-          <>
-            <Chart
-              from={chart.from}
-              to={chart.to}
-              height={260}
-              label="Forecast"
-              yTitle={
-                f.target === "di"
-                  ? "Deviation Index, %"
-                  : f.target === "corrected"
-                    ? "At reference load"
-                    : "Sensor value"
-              }
-              toolbar
-              unit={f.target === "di" ? "%" : undefined}
-              now={Date.parse(f.at)}
-              series={[
-                { points: toPts(chart.data.actual), cls: "pv1", name: "Measured" },
-                { points: toPts(chart.data.predicted), cls: "est", name: "Projected" },
-              ]}
-              cone={chart.data.band}
-              limits={[{ value: f.threshold, cls: "thr", label: "Threshold" }]}
-              events={
-                f.valid && f.median_h !== null
-                  ? [
-                      {
-                        t: Date.parse(f.at) + f.median_h * 3_600_000,
-                        kind: "forecast",
-                        title: `Likely to reach the threshold (${formatLimit(f.threshold)})`,
-                        detail:
-                          f.lower_h !== null
-                            ? `between ${intervalText(f.lower_h, f.upper_h)} from the forecast`
-                            : undefined,
-                      },
-                    ]
-                  : undefined
-              }
-            />
-            <Legend
-              items={[
-                {
-                  label:
-                    f.target === "di"
-                      ? "Deviation Index"
-                      : f.target === "corrected"
-                        ? "At reference load"
-                        : f.target === "residual"
-                          ? "Residual"
-                          : "Measured value",
-                },
-                { cls: "ds", label: "Projection" },
-                { cls: "cx", label: "80 % interval" },
-              ]}
-            />
-            <p className="s13" style={{ marginTop: 8 }}>
-              {f.summary}{" "}
-              {f.onset_at && `The change began about ${formatDateTime(new Date(f.onset_at))}. `}
-              Run {formatDateTime(new Date(f.created_at))}
-              {f.alert_id ? `; stored with alert A-${f.alert_id}` : ""}.
-            </p>
-            {f.reference_value !== null && f.reference_basis && (
-              <p className="meta">
-                Reference load: {REFERENCE_TEXT[f.reference_basis]},{" "}
-                {Number(f.reference_value.toPrecision(5))}
-                {sensors.find((s) => s.tag_id === f.tag_id)?.unit
-                  ? ` ${sensors.find((s) => s.tag_id === f.tag_id)!.unit}`
-                  : ""}
-                .
-              </p>
-            )}
-          </>
-        )}
-      </Panel>
-      <Panel title="Settings">
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div className="fld">
-            <label htmlFor="fc-t">Target</label>
-            <select
-              id="fc-t"
-              className="sl"
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-            >
-              <option value="di">Deviation Index</option>
-              {sensors.map((s) => (
-                <option key={s.tag_id} value={s.tag_id}>
-                  {shortTag(s.source_name)} {plainDescription(s.source_name, s.description)}
-                </option>
-              ))}
-            </select>
-          </div>
-          {onSensor ? (
-            <>
-              <div className="fld">
-                <label htmlFor="fc-s">Trend</label>
-                <select
-                  id="fc-s"
-                  className="sl"
-                  value={series}
-                  onChange={(e) => setSeries(e.target.value as typeof series)}
-                >
-                  <option value="corrected">Load-corrected (at a reference load)</option>
-                  <option value="actual">Measured value</option>
-                  <option value="residual">Residual (measured minus expected)</option>
-                </select>
-              </div>
-              {series === "corrected" && (
-                <div className="fld">
-                  <label htmlFor="fc-r">Reference load</label>
-                  <select
-                    id="fc-r"
-                    className="sl"
-                    value={reference}
-                    onChange={(e) => setReference(e.target.value as Reference)}
-                  >
-                    <option value="median">Typical load (median of the model's estimate)</option>
-                    <option value="p90">High load (P90 of the model's estimate)</option>
-                  </select>
-                </div>
-              )}
-              <div className="fld">
-                <label htmlFor="fc-d">Limit type</label>
-                <select
-                  id="fc-d"
-                  className="sl"
-                  value={direction}
-                  onChange={(e) => setDirection(e.target.value as "up" | "down")}
-                >
-                  <option value="up">Upper limit: the value must stay below it</option>
-                  <option value="down">Lower limit: the value must stay above it</option>
-                </select>
-              </div>
-              {series !== "residual" && alarm !== null && (
-                <label className="chk">
-                  <input
-                    type="checkbox"
-                    checked={!custom}
-                    onChange={(e) => setCustom(!e.target.checked)}
-                  />
-                  <span>
-                    Alarm {direction === "up" ? "high" : "low"} of the tag: {alarm}
-                    {sensor?.unit ? ` ${sensor.unit}` : ""}
-                  </span>
-                </label>
-              )}
-              {!useAlarm && (
-                <div className="fld">
-                  <label htmlFor="fc-l">Limit{sensor?.unit ? ` (${sensor.unit})` : ""}</label>
-                  <input
-                    id="fc-l"
-                    className="in num"
-                    inputMode="decimal"
-                    placeholder={
-                      series === "residual" ? "Residual limit" : "No alarm limit on the tag"
-                    }
-                    value={limit}
-                    onChange={(e) => setLimit(e.target.value)}
-                  />
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="fld">
-              <label htmlFor="fc-h">Threshold</label>
-              <select
-                id="fc-h"
-                className="sl"
-                value={kind}
-                onChange={(e) => setKind(e.target.value as "alert" | "warning")}
-              >
-                <option value="alert">Alert limit</option>
-                <option value="warning">Warning limit</option>
-              </select>
-            </div>
           )}
-          <div className="fld">
-            <label htmlFor="fc-w">Fit window</label>
-            <select
-              id="fc-w"
-              className="sl"
-              value={windowDays}
-              onChange={(e) => setWindowDays(Number(e.target.value))}
-            >
-              {WINDOW_CHOICES.map((w) => (
-                <option key={w} value={w}>
-                  {w === 1 ? "24 hours" : `${w} days`}
-                </option>
-              ))}
-            </select>
-          </div>
-          {f && <p className="meta">Method: {methodText(f).replace(/^method: /, "")}.</p>}
-          <Problems messages={run.isError ? errorMessages(run.error) : []} />
           {mayRun && (
             <button
               className="btn btn-p"
@@ -1271,14 +1012,209 @@ export function ForecastTab({
                 (onSensor && !useAlarm && (limit.trim() === "" || !Number.isFinite(Number(limit))))
               }
               onClick={() => run.mutate(settings())}
-              style={{ alignSelf: "flex-start" }}
             >
               {run.isPending ? "Running…" : "Run forecast"}
             </button>
           )}
+        </>
+      }
+    >
+      <div className="fline">
+        <div className="fld">
+          <label htmlFor="fc-t">Target</label>
+          <select
+            id="fc-t"
+            className="sl"
+            value={target}
+            onChange={(e) => setTarget(e.target.value)}
+          >
+            <option value="di">Deviation Index</option>
+            {sensors.map((s) => (
+              <option key={s.tag_id} value={s.tag_id}>
+                {shortTag(s.source_name)} {plainDescription(s.source_name, s.description)}
+              </option>
+            ))}
+          </select>
         </div>
-      </Panel>
-    </div>
+        {onSensor ? (
+          <>
+            <div className="fld">
+              <label htmlFor="fc-s">Trend</label>
+              <select
+                id="fc-s"
+                className="sl"
+                value={series}
+                onChange={(e) => setSeries(e.target.value as typeof series)}
+              >
+                <option value="corrected">Load-corrected (at a reference load)</option>
+                <option value="actual">Measured value</option>
+                <option value="residual">Residual (measured minus expected)</option>
+              </select>
+            </div>
+            {series === "corrected" && (
+              <div className="fld">
+                <label htmlFor="fc-r">Reference load</label>
+                <select
+                  id="fc-r"
+                  className="sl"
+                  value={reference}
+                  onChange={(e) => setReference(e.target.value as Reference)}
+                >
+                  <option value="median">Typical load (median of the model's estimate)</option>
+                  <option value="p90">High load (P90 of the model's estimate)</option>
+                </select>
+              </div>
+            )}
+            <div className="fld">
+              <label htmlFor="fc-d">Limit type</label>
+              <select
+                id="fc-d"
+                className="sl"
+                value={direction}
+                onChange={(e) => setDirection(e.target.value as "up" | "down")}
+              >
+                <option value="up">Upper limit: the value must stay below it</option>
+                <option value="down">Lower limit: the value must stay above it</option>
+              </select>
+            </div>
+            {series !== "residual" && alarm !== null && (
+              <label className="chk">
+                <input
+                  type="checkbox"
+                  checked={!custom}
+                  onChange={(e) => setCustom(!e.target.checked)}
+                />
+                <span>
+                  Alarm {direction === "up" ? "high" : "low"} of the tag: {alarm}
+                  {sensor?.unit ? ` ${sensor.unit}` : ""}
+                </span>
+              </label>
+            )}
+            {!useAlarm && (
+              <div className="fld">
+                <label htmlFor="fc-l">Limit{sensor?.unit ? ` (${sensor.unit})` : ""}</label>
+                <input
+                  id="fc-l"
+                  className="in num"
+                  inputMode="decimal"
+                  placeholder={
+                    series === "residual" ? "Residual limit" : "No alarm limit on the tag"
+                  }
+                  value={limit}
+                  onChange={(e) => setLimit(e.target.value)}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="fld">
+            <label htmlFor="fc-h">Threshold</label>
+            <select
+              id="fc-h"
+              className="sl"
+              value={kind}
+              onChange={(e) => setKind(e.target.value as "alert" | "warning")}
+            >
+              <option value="alert">Alert limit</option>
+              <option value="warning">Warning limit</option>
+            </select>
+          </div>
+        )}
+        <div className="fld">
+          <label htmlFor="fc-w">Fit window</label>
+          <select
+            id="fc-w"
+            className="sl"
+            value={windowDays}
+            onChange={(e) => setWindowDays(Number(e.target.value))}
+          >
+            {WINDOW_CHOICES.map((w) => (
+              <option key={w} value={w}>
+                {w === 1 ? "24 hours" : `${w} days`}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <Problems messages={run.isError ? errorMessages(run.error) : []} />
+      {!f || !chart ? (
+        <Empty>No forecast yet. Choose a target and run one.</Empty>
+      ) : (
+        <>
+          <Chart
+            from={chart.from}
+            to={chart.to}
+            height={260}
+            label="Forecast"
+            yTitle={
+              f.target === "di"
+                ? "Deviation Index, %"
+                : f.target === "corrected"
+                  ? `${tagName(f.tag_id)} at reference load`
+                  : tagName(f.tag_id)
+            }
+            toolbar
+            unit={f.target === "di" ? "%" : undefined}
+            now={Date.parse(f.at)}
+            series={[
+              { points: toPts(chart.data.actual), cls: "pv1", name: "Measured" },
+              { points: toPts(chart.data.predicted), cls: "est", name: "Projected" },
+            ]}
+            cone={chart.data.band}
+            limits={[{ value: f.threshold, cls: "thr", label: "Threshold" }]}
+            events={
+              f.valid && f.median_h !== null
+                ? [
+                    {
+                      t: Date.parse(f.at) + f.median_h * 3_600_000,
+                      kind: "forecast",
+                      title: `Likely to reach the threshold (${formatLimit(f.threshold)})`,
+                      detail:
+                        f.lower_h !== null
+                          ? `between ${intervalText(f.lower_h, f.upper_h)} from the forecast`
+                          : undefined,
+                    },
+                  ]
+                : undefined
+            }
+          />
+          <Legend
+            items={[
+              {
+                label:
+                  f.target === "di"
+                    ? "Deviation Index"
+                    : f.target === "corrected"
+                      ? "At reference load"
+                      : f.target === "residual"
+                        ? "Residual"
+                        : "Measured value",
+              },
+              { cls: "ds", label: "Projection" },
+              { cls: "cx", label: "80 % interval" },
+            ]}
+          />
+          <p className="s13" style={{ marginTop: 8 }}>
+            {f.summary.replace(/\.?$/, ".")}{" "}
+            {f.onset_at && `The change began about ${formatDateTime(new Date(f.onset_at))}. `}
+            Run {formatDateTime(new Date(f.created_at))}
+            {f.alert_id ? `, stored with alert A-${f.alert_id}` : ""}. Method:{" "}
+            {methodText(f).replace(/^method: /, "")}.
+          </p>
+          {f.reference_value !== null && f.reference_basis && (
+            <p className="meta">
+              Reference load: {REFERENCE_TEXT[f.reference_basis]},{" "}
+              {Number(f.reference_value.toPrecision(5))}
+              {sensors.find((s) => s.tag_id === f.tag_id)?.unit
+                ? ` ${sensors.find((s) => s.tag_id === f.tag_id)!.unit}`
+                : ""}
+              .
+            </p>
+          )}
+        </>
+      )}
+    </Panel>
   );
 }
 
@@ -1331,7 +1267,7 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
               return (
                 <tr key={s.tag_id}>
                   <td>
-                    <span className="mono">{shortTag(s.source_name)}</span>{" "}
+                    <b>{shortTag(s.source_name)}</b>{" "}
                     {plainDescription(s.source_name, s.description)}
                   </td>
                   <td>
@@ -1354,14 +1290,14 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
                   </td>
                   <td className="r">
                     <Link
-                      className="btn btn-g btn-sm"
+                      className="btn btn-g"
                       to={`?tab=trends&sensor=${encodeURIComponent(s.source_name)}`}
                     >
                       Chart
                     </Link>{" "}
                     {!mayExclude ? null : exclusion ? (
                       <button
-                        className="btn btn-s btn-sm"
+                        className="btn btn-s"
                         type="button"
                         disabled={end.isPending}
                         onClick={() => end.mutate(exclusion.id)}
@@ -1369,11 +1305,7 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
                         End
                       </button>
                     ) : (
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() => setExcluding(s)}
-                      >
+                      <button className="btn btn-s" type="button" onClick={() => setExcluding(s)}>
                         Exclude
                       </button>
                     )}

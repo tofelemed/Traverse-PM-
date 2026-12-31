@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { fetchAudit, fetchModel, fetchScores, fetchStatusPeriods } from "../../api/models";
 import type { AuditEntry, ModelDetail, VersionDetail } from "../../api/types";
@@ -12,11 +12,14 @@ import { useTab } from "../../app/useTab";
 import { TimeRangePicker } from "../../components/TimeRangePicker";
 import { ReviewsPanel } from "./Reviews";
 import { SaveAsTemplateButton } from "./SaveAsTemplate";
-import { TrendChart } from "../../components/TrendChart";
-import { excludedPeriods, linePoints, sensorLabel } from "../asset/assetModel";
-import { Skeleton } from "../fleet/FleetPage";
+import { Chart, Legend } from "../../components/Chart";
+import { trendPoints } from "../../components/chartData";
+import { diZones } from "../../components/chartModel";
+import { excludedPeriods, sensorLabel } from "../asset/assetModel";
+import { Skeleton } from "../../components/Skeleton";
 import { isModelEngineer } from "../admin/adminModel";
-import { PageHeader, Pill, Tabs } from "../../components/ui";
+import { FilterSelect } from "../../components/filters";
+import { Empty, KeyValues, PageHeader, Panel, Pill, Tabs } from "../../components/ui";
 import { ComparisonPanel } from "./Comparison";
 import { ApprovalPanel } from "./Approval";
 import { LifecycleActions } from "./LifecycleActions";
@@ -97,7 +100,7 @@ export function VersionPage() {
     );
   }
   const di = m.alert_rules.find((r) => r.kind === "di");
-  const tagNames = new Map(version.sensors.map((s) => [s.tag_id, sensorLabel(s)]));
+  const report = validationReport(version.metrics);
 
   const inService = m.in_service?.id === version.id;
   return (
@@ -108,32 +111,33 @@ export function VersionPage() {
           { label: `${m.asset_code} / ${m.name}` },
           { label: `v${version.version}` },
         ]}
-        title={`${m.asset_code} / ${m.name} · v${version.version}`}
+        title={`${m.asset_code} / ${m.name} v${version.version}`}
         sub={
-          <span className="chips" style={{ alignItems: "center" }}>
+          <span className="chips">
+            <Pill tone={inService ? "info" : "neutral"}>
+              {inService ? "In service" : version.status}
+            </Pill>
             <span>
-              {`${algorithmName(version.algorithm)}. ${version.status}${
-                version.status_changed_at
-                  ? ` since ${formatDateTime(new Date(version.status_changed_at))}`
-                  : ""
-              }, created ${formatDateTime(new Date(version.created_at))}.`}
+              {algorithmName(version.algorithm)}, created{" "}
+              {formatDateTime(new Date(version.created_at))}
             </span>
-            <TimeRangePicker />
           </span>
         }
         actions={
           <>
-            {inService && <Pill tone="info">In service</Pill>}
             <VersionPicker model={m} current={number} />
-            <LifecycleActions model={m} />
+            {isModelEngineer(me.data) && canRescore(version) && (
+              <RescorePanel key={version.id} model={m} version={version} />
+            )}
             {isModelEngineer(me.data) && <SaveAsTemplateButton versionId={version.id} />}
             {isModelEngineer(me.data) && (
               <Link className="btn btn-p" to={`/models/${m.id}/build/1`}>
                 {["Draft", "Training", "Failed", "Validated"].includes(m.latest.status)
-                  ? `Version ${m.latest.version} in the builder`
+                  ? `Edit v${m.latest.version}`
                   : "New version"}
               </Link>
             )}
+            <LifecycleActions model={m} buttons />
           </>
         }
       />
@@ -142,7 +146,7 @@ export function VersionPage() {
         value={tab}
         onChange={setTab}
         tabs={[
-          { value: "version", label: "Version" },
+          { value: "version", label: `Version ${version.version}` },
           { value: "comparison", label: "Algorithm comparison" },
         ]}
       />
@@ -155,153 +159,105 @@ export function VersionPage() {
               {version.error}
             </p>
           )}
-          <div className="version legacy">
-            <ShadowPanel key={`shadow-${version.id}`} model={m} version={version} />
-            <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
-            {isModelEngineer(me.data) && canRescore(version) && (
-              <RescorePanel key={version.id} model={m} version={version} />
-            )}
-
-            <div className="version-grid">
-              <section className="pnl" aria-labelledby="config-title">
-                <h2 id="config-title" className="pt">
-                  Configuration and training definition
-                </h2>
-                <table className="tb">
-                  <tbody>
-                    <tr>
-                      <th scope="row">Algorithm</th>
-                      <td>{algorithmName(version.algorithm)}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Parameters</th>
-                      <td>
-                        {Object.entries(version.params)
-                          .map(([k, v]) => `${k} ${String(v)}`)
-                          .join(" · ") || "—"}
-                      </td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Training periods</th>
-                      <td>{(version.training_periods ?? []).map(period).join("; ") || "—"}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Validation period</th>
-                      <td>{version.validation_period ? period(version.validation_period) : "—"}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Operating mode</th>
-                      <td>{(version.mode_filters ?? []).join(" and ") || "always"}</td>
-                    </tr>
-                    <tr>
-                      <th scope="row">Artefact</th>
-                      <td className="mono">
-                        {version.artefact_sha256
-                          ? `SHA-256 ${version.artefact_sha256.slice(0, 16)}…`
-                          : "not trained"}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                <h3 className="pt">Sensors ({version.sensors.length})</h3>
-                <ul className="plain-list">
-                  {version.sensors.map((s) => (
-                    <li key={s.tag_id}>
-                      {sensorLabel(s)}
-                      {s.required ? <b> · required</b> : null}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-
-              <section className="pnl" aria-labelledby="metrics-title">
-                <h2 id="metrics-title" className="pt">
-                  Training and validation
-                </h2>
-                <MetricsAndReport version={version} />
-                <h3 className="pt">Alert limits (active)</h3>
-                <table className="tb">
-                  <thead>
-                    <tr>
-                      <th scope="col">Rule</th>
-                      <th scope="col" className="num">
-                        Warning
-                      </th>
-                      <th scope="col" className="num">
-                        Alert
-                      </th>
-                      <th scope="col">Persistence</th>
-                      <th scope="col">State</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {m.alert_rules.map((r) => (
-                      <tr key={r.id}>
-                        <td>
-                          {r.kind === "di"
-                            ? "Deviation Index (%)"
-                            : `|z| of ${tagNames.get(r.tag_id ?? -1) ?? r.tag_id}`}
-                        </td>
-                        <td className="num">{formatLimit(r.warning)}</td>
-                        <td className="num">{formatLimit(r.alert)}</td>
-                        <td>
-                          {r.persistence_n !== undefined
-                            ? `${r.persistence_n} of ${r.persistence_m}`
-                            : "—"}
-                        </td>
-                        <td>{STATE_TEXT[r.state] ?? r.state}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="sec s13">
-                  The limits the validation proposed are in its report above; these are the ones in
-                  force.
-                </p>
-              </section>
-            </div>
-
-            <section className="pnl" aria-label="Playback">
-              {playable ? (
-                <TrendChart
-                  title={`Playback: Deviation Index scored by v${version.version} (%)`}
-                  data={{
-                    actual: scores.data ? linePoints(scores.data, "di") : [],
-                    limits: di ? { warning: [di.warning], alert: [di.alert] } : undefined,
-                    excluded: excludedPeriods(periods.data ?? [], null, range.to.getTime()),
-                  }}
-                  settings={{
-                    from: range.from.getTime(),
-                    to: range.to.getTime(),
-                    unit: "%",
-                    actualName: "DI",
-                  }}
-                  height={200}
-                  loading={scores.isPending}
-                />
-              ) : (
-                <p className="sec">
-                  v{version.version} has not been in service, so there is nothing to play back yet.
-                </p>
-              )}
-            </section>
-
-            <section className="pnl" aria-labelledby="audit-title">
-              <h2 id="audit-title" className="pt">
-                Audit history
-              </h2>
-              {!can("audit_log") ? (
-                <p className="sec">The audit history is shown to administrators.</p>
-              ) : audit.isPending ? (
+          <ShadowPanel key={`shadow-${version.id}`} model={m} version={version} />
+          <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
+          {playable && (
+            <Panel title="Deviation Index as scored" actions={<TimeRangePicker />}>
+              <Chart
+                from={range.from.getTime()}
+                to={range.to.getTime()}
+                height={240}
+                yMin={0}
+                unit="%"
+                toolbar
+                label={`Deviation Index scored by v${version.version}`}
+                hatched={excludedPeriods(periods.data ?? [], null, range.to.getTime()).map((p) => ({
+                  ...p,
+                  kind: p.reason.startsWith("Outside training envelope") ? "envelope" : "off",
+                }))}
+                zones={di && diZones(di.warning, di.alert)}
+                series={
+                  scores.data
+                    ? [
+                        {
+                          points: trendPoints(scores.data, "di"),
+                          cls: "pv",
+                          name: "Deviation Index",
+                          unit: "%",
+                        },
+                      ]
+                    : []
+                }
+                limits={
+                  di
+                    ? [
+                        { value: di.warning, cls: "lw" },
+                        { value: di.alert, cls: "la" },
+                      ]
+                    : []
+                }
+              />
+              <Legend
+                items={[
+                  { label: "Deviation" },
+                  { cls: "w", label: "Warning" },
+                  { cls: "a", label: "Alert" },
+                  { cls: "st-envelope", label: "Outside training envelope" },
+                  { cls: "st-off", label: "Not scored normally" },
+                ]}
+              />
+            </Panel>
+          )}
+          <Panel title="Training">
+            <KeyValues
+              cols={2}
+              rows={[
+                [
+                  version.training_periods && version.training_periods.length > 1
+                    ? "Training periods"
+                    : "Training period",
+                  (version.training_periods ?? []).map(period).join("; ") || "—",
+                ],
+                [
+                  "Validation period",
+                  version.validation_period ? period(version.validation_period) : "—",
+                ],
+                ["Operating mode", (version.mode_filters ?? []).join(" and ") || "Always"],
+                [
+                  "Parameters",
+                  Object.entries(version.params)
+                    .map(([k, v]) => `${k} ${String(v)}`)
+                    .join(", ") || "—",
+                ],
+                ...cyclesKept(version),
+              ]}
+            />
+          </Panel>
+          {report ? (
+            <Panel title="Validation report">
+              <ValidationReportTable
+                report={report}
+                limitsSet={!["Draft", "Training", "Validated", "Failed"].includes(version.status)}
+              />
+            </Panel>
+          ) : version.metrics ? (
+            <Panel title="Validation report">
+              <Empty>This version was trained before validation reports were kept.</Empty>
+            </Panel>
+          ) : null}
+          <SensorsAndLimits model={m} version={version} />
+          <ReviewsPanel modelId={m.id} />
+          {can("audit_log") && (
+            <Panel title="History">
+              {audit.isPending ? (
                 <Skeleton rows={4} />
               ) : audit.isError ? (
-                <p className="sec">{audit.error.message}</p>
+                <p role="alert">{audit.error.message}</p>
               ) : (
-                <AuditList entries={audit.data} />
+                <AuditTable entries={audit.data} />
               )}
-            </section>
-          </div>
-          <ReviewsPanel modelId={m.id} />
+            </Panel>
+          )}
         </>
       )}
     </>
@@ -309,79 +265,114 @@ export function VersionPage() {
 }
 
 const STATE_TEXT: Record<string, string> = {
-  "Active-Unacknowledged": "Active · unack",
-  "Active-Acknowledged": "Active · ack",
-  "RTN-Unacknowledged": "RTN · unack",
+  "Active-Unacknowledged": "Active, not acknowledged",
+  "Active-Acknowledged": "Active, acknowledged",
+  "RTN-Unacknowledged": "Returned, not acknowledged",
 };
 
 function period(p: { start: string; end: string }): string {
-  return `${formatDateTime(new Date(p.start))} – ${formatDateTime(new Date(p.end))}`;
+  return `${formatDateTime(new Date(p.start))} to ${formatDateTime(new Date(p.end))}`;
 }
 
+/** The other versions of the model; nothing while there is only one. */
 function VersionPicker({ model, current }: { model: ModelDetail; current: number }) {
+  const navigate = useNavigate();
+  if (model.versions.length < 2) return null;
   return (
-    <nav aria-label="Versions" className="fld fld-inline">
-      {model.versions.map((v) =>
-        v.version === current ? (
-          <b key={v.id} aria-current="page">
-            v{v.version}
-          </b>
-        ) : (
-          <Link key={v.id} to={`/models/${model.id}/versions/${v.version}`} title={v.status}>
-            v{v.version}
-          </Link>
-        ),
-      )}
-    </nav>
+    <FilterSelect
+      label="Version"
+      all={null}
+      value={String(current)}
+      options={[...model.versions]
+        .reverse()
+        .map((v) => ({ value: String(v.version), label: `v${v.version}, ${v.status}` }))}
+      onChange={(v) => void navigate(`/models/${model.id}/versions/${v}`, { replace: true })}
+    />
   );
 }
 
-function Metrics({ version }: { version: VersionDetail }) {
-  const metrics = version.metrics ?? {};
+function cyclesKept(version: VersionDetail): [string, string][] {
+  const metrics = version.metrics;
+  if (!metrics) return [];
   const value = (key: string) =>
     typeof metrics[key] === "number" ? metrics[key].toLocaleString("en-GB") : "—";
   const floored = Array.isArray(metrics.floored_sensors)
     ? (metrics.floored_sensors as string[])
     : [];
-  if (!version.metrics) return <p className="sec">Not trained yet.</p>;
-  return (
-    <table className="tb">
-      <tbody>
-        <tr>
-          <th scope="row">Training cycles kept</th>
-          <td>
-            {value("training_retained")} of {value("training_cycles")}
-          </td>
-        </tr>
-        <tr>
-          <th scope="row">Validation cycles kept</th>
-          <td>
-            {value("validation_retained")} of {value("validation_cycles")}
-          </td>
-        </tr>
-        <tr>
-          <th scope="row">Floored sensors</th>
-          <td>{floored.length ? floored.join(", ") : "none"}</td>
-        </tr>
-      </tbody>
-    </table>
-  );
+  return [
+    ["Training cycles kept", `${value("training_retained")} of ${value("training_cycles")}`],
+    ["Validation cycles kept", `${value("validation_retained")} of ${value("validation_cycles")}`],
+    ...(floored.length
+      ? ([["Sensors at their scale floor", floored.join(", ")]] as [string, string][])
+      : []),
+  ];
 }
 
-function MetricsAndReport({ version }: { version: VersionDetail }) {
-  const report = validationReport(version.metrics);
+/** One row per sensor with the limits in force on it, below the rule on the Deviation Index. */
+function SensorsAndLimits({ model, version }: { model: ModelDetail; version: VersionDetail }) {
+  const di = model.alert_rules.find((r) => r.kind === "di");
+  const ruleOf = new Map(
+    model.alert_rules.filter((r) => r.kind !== "di").map((r) => [r.tag_id, r]),
+  );
+  const cells = (r: ModelDetail["alert_rules"][number] | undefined) =>
+    r ? (
+      <>
+        <td className="num">{formatLimit(r.warning)}</td>
+        <td className="num">{formatLimit(r.alert)}</td>
+        <td className="num">
+          {r.persistence_n !== undefined ? `${r.persistence_n} of ${r.persistence_m}` : "—"}
+        </td>
+        <td>{STATE_TEXT[r.state] ?? r.state}</td>
+      </>
+    ) : (
+      <td colSpan={4} className="sec">
+        No rule of its own
+      </td>
+    );
   return (
-    <>
-      <Metrics version={version} />
-      {report ? (
-        <ValidationReportTable
-          report={report}
-          limitsSet={!["Draft", "Training", "Validated", "Failed"].includes(version.status)}
-        />
-      ) : version.metrics ? (
-        <p className="sec s13">This version was trained before validation reports were kept.</p>
-      ) : null}
-    </>
+    <Panel title={`Sensors and alert limits in force (${version.sensors.length} sensors)`}>
+      <div className="tw">
+        <table className="tb">
+          <thead>
+            <tr>
+              <th scope="col">Rule on</th>
+              <th scope="col">Measure</th>
+              <th scope="col">Required</th>
+              <th scope="col" className="num">
+                Warning
+              </th>
+              <th scope="col" className="num">
+                Alert
+              </th>
+              <th scope="col" className="num">
+                Cycles
+              </th>
+              <th scope="col">State</th>
+            </tr>
+          </thead>
+          <tbody>
+            {di && (
+              <tr>
+                <td>
+                  <b>Deviation Index</b>
+                </td>
+                <td>DI, %</td>
+                <td />
+                {cells(di)}
+              </tr>
+            )}
+            {version.sensors.map((s) => (
+              <tr key={s.tag_id}>
+                <td>{sensorLabel(s)}</td>
+                <td>{ruleOf.has(s.tag_id) ? "|z|" : ""}</td>
+                <td>{s.required ? "Yes" : ""}</td>
+                {cells(ruleOf.get(s.tag_id))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 
@@ -395,23 +386,39 @@ const AUDIT_ACTIONS: Record<string, string> = {
   train_failed: "Training failed",
 };
 
-function AuditList({ entries }: { entries: AuditEntry[] }) {
-  if (!entries.length) return <p className="sec">No changes recorded.</p>;
+function AuditTable({ entries }: { entries: AuditEntry[] }) {
+  if (!entries.length) return <Empty>No changes recorded.</Empty>;
   return (
-    <ol className="history">
-      {entries.map((e) => (
-        <li key={e.id}>
-          <time dateTime={e.ts} title={formatIso(new Date(e.ts))}>
-            {formatDateTime(new Date(e.ts))}
-          </time>{" "}
-          <b>{AUDIT_ACTIONS[e.action] ?? e.action.replace(/_/g, " ")}</b> ·{" "}
-          {e.entity.replace("_", " ")} {e.entity_id} ·{" "}
-          {e.actor_type === "system" ? "system" : `user ${e.user_id ?? "?"}`}
-          {e.after && "status" in e.after ? (
-            <span className="sec"> → {String(e.after.status)}</span>
-          ) : null}
-        </li>
-      ))}
-    </ol>
+    <div className="tw">
+      <table className="tb">
+        <thead>
+          <tr>
+            <th scope="col">Time</th>
+            <th scope="col">Change</th>
+            <th scope="col">Status after</th>
+            <th scope="col">By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((e) => (
+            <tr key={e.id}>
+              <td>
+                <time dateTime={e.ts} title={formatIso(new Date(e.ts))}>
+                  {formatDateTime(new Date(e.ts))}
+                </time>
+              </td>
+              <td>{AUDIT_ACTIONS[e.action] ?? sentence(e.action)}</td>
+              <td>{e.after && "status" in e.after ? String(e.after.status) : "—"}</td>
+              <td>{e.actor_type === "system" ? "System" : `User ${e.user_id ?? "?"}`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
+}
+
+function sentence(code: string): string {
+  const text = code.replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

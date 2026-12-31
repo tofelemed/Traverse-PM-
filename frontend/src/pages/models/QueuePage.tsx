@@ -4,7 +4,7 @@ import type { ModelSummary } from "../../api/types";
 import { useModels } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
-import { Empty, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
+import { Empty, HowTo, PageHeader, Panel, Pill, Problems, RecordLink } from "../../components/ui";
 import { errorMessages } from "../../api/client";
 import { useStandardContent, waitingContent } from "../setup/standardContentModel";
 import { ReviewsPanel } from "./Reviews";
@@ -19,12 +19,13 @@ export function QueuePage() {
     <>
       <PageHeader
         title="Reviews and approvals"
-        sub="Versions that wait for a decision, and requests to review a model or a sensor"
         actions={
           <HowTo title="How approval works">
             A validated version is deployed after a second model engineer has approved it with its
             alert limits. While it waits it runs in shadow operation: it is scored on live data
-            without raising alerts, so the approver sees what it would have done.
+            without raising alerts, so the approver sees what it would have done. A review request
+            closes when a new version is deployed, or when the data-quality rules of its sensor are
+            saved.
           </HowTo>
         }
       />
@@ -42,10 +43,9 @@ export function QueuePage() {
                 <tr>
                   <th>Next step</th>
                   <th>Model</th>
-                  <th>Version</th>
+                  <th>Algorithm</th>
                   <th>In service now</th>
                   <th>Validated</th>
-                  <th className="r">Open</th>
                 </tr>
               </thead>
               <tbody>
@@ -91,19 +91,14 @@ function Row({ m, step }: { m: ModelSummary; step: keyof typeof STEP }) {
       <td>
         <Pill tone={STEP[step].tone}>{STEP[step].label}</Pill>
       </td>
-      <td className="mono">
-        {m.asset_code} / {m.name}
-      </td>
       <td>
-        v{m.latest.version}, {algorithmName(m.latest.algorithm)}
+        <RecordLink to={`/models/${m.id}/versions/${m.latest.version}`}>
+          {m.asset_code} / {m.name} v{m.latest.version}
+        </RecordLink>
       </td>
-      <td>{m.in_service ? `v${m.in_service.version}` : <span className="sec">none</span>}</td>
-      <td className="num">{formatDateTime(new Date(when))}</td>
-      <td className="r">
-        <Link className="btn btn-s btn-sm" to={`/models/${m.id}/versions/${m.latest.version}`}>
-          Review v{m.latest.version}
-        </Link>
-      </td>
+      <td>{algorithmName(m.latest.algorithm)}</td>
+      <td>{m.in_service ? `v${m.in_service.version}` : <span className="sec">None</span>}</td>
+      <td>{formatDateTime(new Date(when))}</td>
     </tr>
   );
 }

@@ -39,7 +39,7 @@ test.describe("SCR-05 and SCR-09 cases", () => {
 
     const status = page.getByRole("list", { name: "Case status" });
     await page.getByLabel("Assignee").selectOption({ label: "Max Maintenance" });
-    await page.getByRole("button", { name: "Save fields" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(status.getByRole("listitem").first()).toHaveText(/✓\s*Open/);
 
     const activity = page.getByRole("region", { name: "Activity" });
@@ -54,7 +54,7 @@ test.describe("SCR-05 and SCR-09 cases", () => {
     // The work is done, so the case is monitored (PHI-001 §13.1), and only then closed.
     await actions.getByRole("button", { name: "Mark done" }).click();
     await expect(status.getByRole("listitem").nth(3)).toHaveClass(/on/);
-    await expect(activity).toContainText("Action required → Monitoring (automatic)");
+    await expect(activity).toContainText("Action required to Monitoring (automatic)");
 
     // Close: a true finding with its confirmed failure mode.
     await page.getByRole("button", { name: "Close case" }).click();

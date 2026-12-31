@@ -10,9 +10,11 @@ import {
 } from "../../api/registry";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Badge, HowTo, Loading, PageHeader, Panel } from "../../components/ui";
+import { HowTo, Loading, PageHeader, Panel } from "../../components/ui";
 import { canEditRegistry } from "../registry/registryModel";
 import { useTypeName } from "./typeName";
+import { Count, FilterSearch, FilterSelect, FilterBar } from "../../components/filters";
+import { RowMenu } from "../../components/RowMenu";
 
 type Action = { role: CatalogueRole; kind: "retire" | "restore" };
 
@@ -43,16 +45,23 @@ export function RolesPage() {
     staleTime: Infinity,
   });
   const typeName = useTypeName();
+  const [q, setQ] = useState("");
+  const [type, setType] = useState("");
   const [action, setAction] = useState<Action | null>(null);
   if (roles.isPending) return <Loading what="the role catalogue" />;
   const quantityName = (c: string) => units.data?.find((q) => q.code === c)?.name ?? c;
   const all = roles.data ?? [];
+  const types = [...new Set(all.flatMap((r) => r.types))].sort();
+  const needle = q.trim().toLowerCase();
+  const shown = all.filter(
+    (r) =>
+      (!type || r.types.includes(type)) && `${r.code} ${r.name}`.toLowerCase().includes(needle),
+  );
 
   return (
     <>
       <PageHeader
         title="Role catalogue"
-        sub="Every sensor role in the equipment library, defined once and shared by the types that have it"
         actions={
           <>
             <HowTo title="The role catalogue">
@@ -67,7 +76,16 @@ export function RolesPage() {
           </>
         }
       />
-      <Panel title="Roles" actions={<Badge>{all.length}</Badge>}>
+      <Panel>
+        <FilterBar end={<Count shown={shown.length} of={all.length} what="roles" />}>
+          <FilterSearch placeholder="Code or name" value={q} onChange={setQ} />
+          <FilterSelect
+            label="Type"
+            value={type}
+            options={types.map((t) => ({ value: t, label: typeName(t) }))}
+            onChange={setType}
+          />
+        </FilterBar>
         <div className="tw">
           <table className="tb">
             <thead>
@@ -82,32 +100,33 @@ export function RolesPage() {
               </tr>
             </thead>
             <tbody>
-              {all.map((r) => (
+              {shown.map((r) => (
                 <tr key={r.code}>
                   <td className="mono">{r.code}</td>
-                  <td style={{ whiteSpace: "normal" }}>
-                    {r.name}
-                    {r.description && <div className="meta">{r.description}</div>}
-                  </td>
+                  <td title={r.description || undefined}>{r.name}</td>
                   <td className="sec">{quantityName(r.quantity)}</td>
                   <td className="sec">{r.unit}</td>
-                  <td style={{ whiteSpace: "normal" }}>
-                    {r.types.map(typeName).join(", ") || "No type"}
+                  <td title={r.types.map(typeName).join(", ")}>
+                    {r.types.length === 0
+                      ? "No type"
+                      : r.types.length === 1
+                        ? typeName(r.types[0]!)
+                        : `${r.types.length} types`}
                   </td>
-                  <td>
-                    {r.retired ? <Badge>Retired</Badge> : <Badge tone="success">Current</Badge>}
-                  </td>
+                  <td>{r.retired ? "Retired" : "Current"}</td>
                   {editable && (
-                    <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() =>
-                          setAction({ role: r, kind: r.retired ? "restore" : "retire" })
-                        }
-                      >
-                        {r.retired ? "Restore" : "Retire"}
-                      </button>
+                    <td className="r">
+                      <RowMenu
+                        of={r.name}
+                        actions={[
+                          {
+                            label: r.retired ? "Restore" : "Retire",
+                            danger: !r.retired,
+                            onSelect: () =>
+                              setAction({ role: r, kind: r.retired ? "restore" : "retire" }),
+                          },
+                        ]}
+                      />
                     </td>
                   )}
                 </tr>

@@ -41,14 +41,14 @@
   font-size: 14px;
 }
 .legacy .button {
-  height: 40px;
+  height: var(--ui-control);
   border-radius: 6px;
 }
 .legacy .button-small {
-  height: 32px;
+  height: var(--ui-control-row);
 }
 .legacy .control {
-  height: 40px;
+  height: var(--ui-control);
   border-radius: 6px;
   border-color: var(--traverse-border-strong);
 }
@@ -102,8 +102,6 @@
 .legacy .panel-title {
   font-size: var(--size-body);
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
   margin-bottom: 8px;
 }
@@ -262,8 +260,6 @@
   background: var(--panel);
   text-align: left;
   font-size: var(--size-th);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
   border-bottom: 1px solid var(--line);
   padding: 5px 6px;
@@ -542,8 +538,6 @@
 .legacy .tree-table th {
   text-align: left;
   font-size: var(--size-th);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--text-muted);
   border-bottom: 1px solid var(--line);
   padding: 5px 6px;

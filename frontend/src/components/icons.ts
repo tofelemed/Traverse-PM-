@@ -1,7 +1,9 @@
 /** Icon outlines, 24 x 24 SVG path data. */
 export const ICONS = {
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7M12 17v.3",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
   close: "M6 6l12 12M18 6L6 18",
+  forward: "M9 6l6 6-6 6",
   chevron: "M6 9l6 6 6-6",
   back: "M15 6l-6 6 6 6",
   plus: "M12 5v14M5 12h14",

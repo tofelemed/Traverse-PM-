@@ -23,7 +23,9 @@ import { ChartGroup } from "../../components/ChartGroup";
 import { useChartGroup, useSettledWindow } from "../../components/chartModel";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { TrendChart } from "../../components/TrendChart";
-import { Skeleton } from "../fleet/FleetPage";
+import { FilterBar, FilterSelect } from "../../components/filters";
+import { HowTo, KeyValues } from "../../components/ui";
+import { Skeleton } from "../../components/Skeleton";
 import {
   type BuilderDraft,
   DEFAULT_SENSOR,
@@ -74,7 +76,7 @@ function StepFooter({
   problems,
   go,
   next,
-  nextLabel = "Next →",
+  nextLabel = "Next",
   busy = false,
   error,
 }: {
@@ -100,7 +102,7 @@ function StepFooter({
       <div className="builder-buttons">
         {step > 1 && (
           <button type="button" className="btn btn-s" onClick={() => go(step - 1)}>
-            ← Back
+            Back
           </button>
         )}
         {next && (
@@ -121,10 +123,20 @@ function StepFooter({
   );
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
+/** One step. Its title is already marked in the steps above, so it is only read out here. */
+function Step({
+  title,
+  actions,
+  children,
+}: {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="pnl" aria-label={title}>
-      <h2 className="pt">{title}</h2>
+      <h2 className="sr">{title}</h2>
+      {actions}
       {children}
     </section>
   );
@@ -169,13 +181,9 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
   }
 
   return (
-    <Panel title="1. Asset and sensors">
-      <div className="builder-fields">
-        {model ? (
-          <p>
-            Asset <strong>{model.asset_code}</strong>, model <strong>{model.name}</strong>
-          </p>
-        ) : (
+    <Step title="Asset and sensors">
+      <div className="fline">
+        {model ? null : (
           <>
             <label className="fld">
               <span>Asset</span>
@@ -204,7 +212,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
             </label>
           </>
         )}
-        <label className="fld builder-wide">
+        <label className="fld grow">
           <span>Description</span>
           <input
             className="in"
@@ -221,10 +229,9 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
         ) : (
           <>
             <div className="builder-row">
-              <p className="sec">
-                {draft.sensors.length} of {tags.data.length} tags selected. A required sensor must
-                be usable for the model to score.
-              </p>
+              <span className="count">
+                {draft.sensors.length} of {tags.data.length} tags selected
+              </span>
               <button
                 type="button"
                 className="btn btn-s btn-sm"
@@ -243,7 +250,12 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                   <th scope="col">Description</th>
                   <th scope="col">Unit</th>
                   <th scope="col">Role</th>
-                  <th scope="col">Required</th>
+                  <th
+                    scope="col"
+                    title="The model scores only while every required sensor is usable"
+                  >
+                    Required
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -259,10 +271,10 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                           onChange={(e) => toggle(t.source_name, e.target.checked)}
                         />
                       </td>
-                      <td className="mono">{t.source_name}</td>
+                      <td>{t.source_name}</td>
                       <td>{t.description}</td>
                       <td>{t.unit}</td>
-                      <td>{t.role ?? <span className="sec">—</span>}</td>
+                      <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
                       <td>
                         <input
                           type="checkbox"
@@ -294,7 +306,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
         go={go}
         next={() => go(2)}
       />
-    </Panel>
+    </Step>
   );
 }
 
@@ -417,7 +429,6 @@ function PeriodChartBody({
       <Chart
         from={group.extent.from}
         to={group.extent.to}
-        width={820}
         height={230}
         toolbar
         yTitle={unit ? `${name}, ${unit}` : name}
@@ -482,175 +493,170 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
     setDraft({ ...draft, training: draft.training.map((q, j) => (j === i ? value : q)) });
   return (
     <>
-      <div className="two">
-        <section className="pnl" aria-label="2. Training period">
-          <div className="pnlh">
-            <span className="pt">2. Training period</span>
-            <span className="meta">
-              {lead
-                ? `${lead.tag!.description || lead.tag!.source_name}, stored history`
-                : "Choose sensors first"}
-            </span>
-          </div>
-          {lead && (
-            <PeriodChart
-              draft={draft}
-              tagId={lead.tag!.id}
-              name={lead.tag!.source_name}
-              unit={lead.tag!.unit}
-              from={from}
-              to={to}
-            />
-          )}
-          <p className="meta" style={{ margin: "12px 0 0" }}>
-            Times are in {timeZoneLabel()}.
-          </p>
-          {draft.training.map((p, i) => (
-            <div key={i} className="fg f4" style={{ marginTop: 12, alignItems: "end" }}>
-              <div className="fld">
-                <label htmlFor={`tp-s-${i}`}>
-                  Training from{draft.training.length > 1 ? ` (${i + 1})` : ""}
-                </label>
-                <input
-                  id={`tp-s-${i}`}
-                  className="in"
-                  type="datetime-local"
-                  value={p.start}
-                  onChange={(e) => setTraining(i, { ...p, start: e.target.value })}
-                />
-              </div>
-              <div className="fld">
-                <label htmlFor={`tp-e-${i}`}>Training to</label>
-                <input
-                  id={`tp-e-${i}`}
-                  className="in"
-                  type="datetime-local"
-                  value={p.end}
-                  onChange={(e) => setTraining(i, { ...p, end: e.target.value })}
-                />
-              </div>
-              {i === 0 ? (
-                <>
-                  <div className="fld">
-                    <label htmlFor="vp-s">Validation from</label>
-                    <input
-                      id="vp-s"
-                      className="in"
-                      type="datetime-local"
-                      value={draft.validation.start}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          validation: { ...draft.validation, start: e.target.value },
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="fld">
-                    <label htmlFor="vp-e">Validation to</label>
-                    <input
-                      id="vp-e"
-                      className="in"
-                      type="datetime-local"
-                      value={draft.validation.end}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          validation: { ...draft.validation, end: e.target.value },
-                        })
-                      }
-                    />
-                  </div>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-g btn-sm"
-                  onClick={() =>
-                    setDraft({ ...draft, training: draft.training.filter((_, j) => j !== i) })
-                  }
-                >
-                  Remove period {i + 1}
-                </button>
-              )}
-            </div>
-          ))}
-          <div style={{ display: "flex", gap: 16, alignItems: "end", marginTop: 8 }}>
-            <button
-              type="button"
-              className="btn btn-g btn-sm"
-              onClick={() =>
-                setDraft({ ...draft, training: [...draft.training, { start: "", end: "" }] })
-              }
-            >
-              Add another training period
-            </button>
-            <div className="fld" style={{ width: 160 }}>
-              <label htmlFor="tp-c">Scoring cycle (seconds)</label>
+      <section className="pnl" aria-label="Training period">
+        <div className="pnlh">
+          <span className="pt">Training and validation periods</span>
+          <span className="meta">
+            {lead
+              ? `${lead.tag!.description || lead.tag!.source_name}, stored history`
+              : "Choose sensors first"}
+          </span>
+        </div>
+        {lead && (
+          <PeriodChart
+            draft={draft}
+            tagId={lead.tag!.id}
+            name={lead.tag!.source_name}
+            unit={lead.tag!.unit}
+            from={from}
+            to={to}
+          />
+        )}
+        {draft.training.map((p, i) => (
+          <div key={i} className="fline" style={{ marginTop: 12 }}>
+            <div className="fld">
+              <label htmlFor={`tp-s-${i}`}>
+                Training from{draft.training.length > 1 ? ` (${i + 1})` : ""}
+              </label>
               <input
-                id="tp-c"
+                id={`tp-s-${i}`}
                 className="in"
-                type="number"
-                min={MIN_CYCLE_S}
-                step={1}
-                value={draft.cycleS}
-                onChange={(e) => setDraft({ ...draft, cycleS: Number(e.target.value) })}
+                type="datetime-local"
+                value={p.start}
+                onChange={(e) => setTraining(i, { ...p, start: e.target.value })}
               />
             </div>
-          </div>
-        </section>
-        <section className="pnl" aria-label="History available">
-          <div className="pnlh">
-            <span className="pt">History available</span>
-            <Link className="btn btn-s btn-sm" to="/setup/history?upload=1">
-              Upload more
-            </Link>
-          </div>
-          <p className="sec s13" style={{ marginBottom: 8 }}>
-            Training uses history uploaded under Historical data. Each sensor needs it for the whole
-            period.
-          </p>
-          <div className="fill">
-            {used.map((s) => {
-              const c = cov.get(s.tag!.id);
-              const ok = covers(c);
-              return (
-                <div
-                  key={s.tag!.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    minHeight: 34,
-                    borderBottom: "1px solid var(--traverse-border-subtle)",
-                  }}
-                >
-                  <span className="mono grow">{s.tag!.source_name}</span>
-                  <span className="num sec s13">
-                    {c
-                      ? `${day(c.first_ts)} to ${day(c.last_ts)}`
-                      : coverage.isSuccess
-                        ? "No history"
-                        : coverage.isError
-                          ? "Could not be read"
-                          : "Checking…"}
-                  </span>
-                  {coverage.isSuccess && (
-                    <span className={`pill${ok ? "" : " p-warning"}`}>
-                      <span className="d" />
-                      {ok ? "Covers" : "Short"}
-                    </span>
-                  )}
+            <div className="fld">
+              <label htmlFor={`tp-e-${i}`}>Training to</label>
+              <input
+                id={`tp-e-${i}`}
+                className="in"
+                type="datetime-local"
+                value={p.end}
+                onChange={(e) => setTraining(i, { ...p, end: e.target.value })}
+              />
+            </div>
+            {i === 0 ? (
+              <>
+                <div className="fld">
+                  <label htmlFor="vp-s">Validation from</label>
+                  <input
+                    id="vp-s"
+                    className="in"
+                    type="datetime-local"
+                    value={draft.validation.start}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        validation: { ...draft.validation, start: e.target.value },
+                      })
+                    }
+                  />
                 </div>
-              );
-            })}
+                <div className="fld">
+                  <label htmlFor="vp-e">Validation to</label>
+                  <input
+                    id="vp-e"
+                    className="in"
+                    type="datetime-local"
+                    value={draft.validation.end}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        validation: { ...draft.validation, end: e.target.value },
+                      })
+                    }
+                  />
+                </div>
+                <div className="fld" style={{ width: 120 }}>
+                  <label htmlFor="tp-c">Scoring cycle (s)</label>
+                  <input
+                    id="tp-c"
+                    className="in"
+                    type="number"
+                    min={MIN_CYCLE_S}
+                    step={1}
+                    value={draft.cycleS}
+                    onChange={(e) => setDraft({ ...draft, cycleS: Number(e.target.value) })}
+                  />
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-g btn-sm"
+                onClick={() =>
+                  setDraft({ ...draft, training: draft.training.filter((_, j) => j !== i) })
+                }
+              >
+                Remove period {i + 1}
+              </button>
+            )}
           </div>
-          <p className="s13" style={{ marginTop: 8 }}>
-            <b>{trainCycles.toLocaleString()}</b> training cycles,{" "}
-            <b>{cycles(draft.validation).toLocaleString()}</b> validation cycles ({draft.cycleS} s)
-          </p>
-        </section>
-      </div>
+        ))}
+        <div className="fline" style={{ marginBottom: 0 }}>
+          <button
+            type="button"
+            className="btn btn-s"
+            onClick={() =>
+              setDraft({ ...draft, training: [...draft.training, { start: "", end: "" }] })
+            }
+          >
+            Add another training period
+          </button>
+          <span className="meta">
+            Times are in {timeZoneLabel()}. {trainCycles.toLocaleString()} training and{" "}
+            {cycles(draft.validation).toLocaleString()} validation cycles.
+          </span>
+        </div>
+      </section>
+      <section className="pnl" aria-label="History available">
+        <div className="pnlh">
+          <span className="pt">History available</span>
+          <Link className="btn btn-s btn-sm" to="/setup/history?upload=1">
+            Upload more
+          </Link>
+        </div>
+        <div className="tw">
+          <table className="tb">
+            <thead>
+              <tr>
+                <th scope="col">Sensor</th>
+                <th scope="col">Stored history</th>
+                <th scope="col">Covers both periods</th>
+              </tr>
+            </thead>
+            <tbody>
+              {used.map((s) => {
+                const c = cov.get(s.tag!.id);
+                const ok = covers(c);
+                return (
+                  <tr key={s.tag!.id}>
+                    <td>{s.tag!.source_name}</td>
+                    <td>
+                      {c
+                        ? `${day(c.first_ts)} to ${day(c.last_ts)}`
+                        : coverage.isSuccess
+                          ? "No history"
+                          : coverage.isError
+                            ? "Could not be read"
+                            : "Checking…"}
+                    </td>
+                    <td>
+                      {coverage.isSuccess && (
+                        <span className={`pill${ok ? "" : " p-warning"}`}>
+                          <span className="d" />
+                          {ok ? "Yes" : "No"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
       <StepFooter step={2} problems={stepProblems(2, draft)} go={go} next={() => go(3)} />
     </>
   );
@@ -717,13 +723,16 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
   const trend = useMemo(() => (data && shown ? trainingTrend(data, shown) : null), [data, shown]);
 
   return (
-    <Panel title="3. Cleanse data">
+    <Step title="Cleanse data">
       <fieldset className="builder-filters">
-        <legend>Operating-mode filters</legend>
-        <p className="sec s13">
-          Only cycles that satisfy every filter are used, for example{" "}
-          <code>K101.II1001.PV &gt; 120</code> (motor running). Name tags by their source name.
-        </p>
+        <legend>
+          Operating mode
+          <HowTo title="Operating mode" label="About the operating mode">
+            Only cycles that satisfy every filter are used, for example K101.II1001.PV &gt; 120
+            (motor running). Cycles within the settling time after a start are neither trained on
+            nor scored, so bearings and oil can reach their running temperature.
+          </HowTo>
+        </legend>
         {draft.modeFilters.map((f, i) => (
           <div key={i} className="builder-row">
             <label className="fld builder-wide">
@@ -777,10 +786,8 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
           >
             Apply filters
           </button>
-        </div>
-        <div className="builder-row">
           <label className="fld fld-inline">
-            <span>Settling time after a start (minutes)</span>
+            <span>Settling time after a start (min)</span>
             <input
               className="in"
               type="number"
@@ -791,21 +798,19 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
             />
           </label>
         </div>
-        <p className="sec s13">
-          Cycles this soon after the filters were last not met are neither trained on nor scored, so
-          bearings and oil can reach their running temperature.
-        </p>
       </fieldset>
       <fieldset className="builder-filters">
-        <legend>Duty sensors</legend>
-        <p className="sec s13">
-          Choose what the process sets, such as flow or speed. A cycle is not scored while one of
-          them is outside the range seen in training, because the model does not know the machine
-          there. Do not choose a sensor that a fault would move, such as a bearing temperature.
-        </p>
+        <legend>
+          Duty sensors
+          <HowTo title="Duty sensors" label="About duty sensors">
+            Choose what the process sets, such as flow or speed. A cycle is not scored while one of
+            them is outside the range seen in training. Do not choose a sensor that a fault would
+            move, such as a bearing temperature.
+          </HowTo>
+        </legend>
         <div className="builder-row">
           {draft.sensors.map((s) => (
-            <label key={s.tag} className="fld-inline">
+            <label key={s.tag} className="chk">
               <input
                 type="checkbox"
                 checked={duty.includes(s.tag)}
@@ -817,8 +822,8 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                       : duty.filter((t) => t !== s.tag),
                   })
                 }
-              />{" "}
-              <span className="mono">{s.tag}</span>
+              />
+              {s.tag}
             </label>
           ))}
         </div>
@@ -827,121 +832,114 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
       {preview.isPending ? (
         <Skeleton rows={6} />
       ) : !data ? null : (
-        <div className="builder-cleanse">
-          <div>
-            <label className="fld fld-inline">
-              <span>Training data of</span>
-              <select className="in" value={shown} onChange={(e) => setSensor(e.target.value)}>
-                {data.sensors.map((s) => (
-                  <option key={s.source_name} value={s.source_name}>
-                    {s.source_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {trend && (
-              <TrendChart
-                title={`Training data · ${shown} · shaded = excluded · drag across the trend to exclude a period`}
-                group="builder"
-                data={{ actual: trend.points, excluded: trend.excluded }}
-                settings={{
-                  from: trend.from,
-                  to: trend.to,
-                  unit: tags.data?.find((t) => t.source_name === shown)?.unit ?? "",
-                  actualName: shown,
-                  selecting: true,
-                }}
-                onSelect={exclude}
-              />
-            )}
-            <table className="tb">
-              <caption>Cleansing rules applied</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Rule</th>
-                  <th scope="col">Definition</th>
-                  <th scope="col" className="num">
-                    Effect
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">Data quality and coverage</th>
-                  <td>
-                    Bad, stale and flatline samples; at least 70 % of sensors and every required
-                    sensor usable
-                  </td>
-                  <td className="num">{share(data.quality_removed, data.cycles)} removed</td>
-                </tr>
-                <tr>
-                  <th scope="row">Operating mode</th>
-                  <td className="mono">
-                    {applied.modeFilters.length ? applied.modeFilters.join(" and ") : "None"}
-                  </td>
-                  <td className="num">{share(data.mode_removed, data.cycles)} removed</td>
-                </tr>
-                <tr>
-                  <th scope="row">Outliers</th>
-                  <td>Any sensor more than 4 robust standard deviations from its median</td>
-                  <td className="num">{share(data.outlier_removed, data.cycles)} removed</td>
-                </tr>
-                <tr>
-                  <th scope="row">Multivariate outliers</th>
-                  <td>Further from every operating cluster than 99.9 % of the data</td>
-                  <td className="num">{share(data.multivariate_removed, data.cycles)} removed</td>
-                </tr>
-                <tr>
-                  <th scope="row">Excluded on the trend</th>
-                  <td>
-                    {exclusions.length
-                      ? `${exclusions.length} period${exclusions.length === 1 ? "" : "s"}`
-                      : "None"}
-                  </td>
-                  <td className="num">{share(data.excluded_removed, data.cycles)} removed</td>
-                </tr>
-              </tbody>
-            </table>
-            <fieldset className="builder-filters">
-              <legend>Excluded periods</legend>
-              {exclusions.length === 0 && (
-                <p className="sec s13">
-                  Drag across the trend over a period that was not normal operation (a trip, a test,
-                  a known fault), or add one by its times.
-                </p>
-              )}
-              {exclusions.map((p, i) => (
-                <div key={i} className="builder-row">
-                  <PeriodFields
-                    label={`Excluded period ${i + 1}`}
-                    value={p}
-                    onChange={(value) =>
-                      setExclusions(exclusions.map((q, j) => (j === i ? value : q)))
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-s btn-sm"
-                    onClick={() => setExclusions(exclusions.filter((_, j) => j !== i))}
-                  >
-                    Remove excluded period {i + 1}
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="btn btn-s btn-sm"
-                onClick={() => {
-                  const first = draft.training[0];
-                  if (!first) return;
-                  const start = fromLocalInput(first.start).getTime();
-                  exclude(start, start + 3_600_000);
-                }}
-              >
-                Add an excluded period
-              </button>
-            </fieldset>
-          </div>
+        <>
+          <FilterBar label="Sensor shown">
+            <FilterSelect
+              wide
+              label="Sensor"
+              all={null}
+              value={shown ?? ""}
+              options={data.sensors.map((s) => s.source_name)}
+              onChange={setSensor}
+            />
+            <span className="meta">
+              Shaded periods are excluded. Drag across the trend to exclude another.
+            </span>
+          </FilterBar>
+          {trend && (
+            <TrendChart
+              title={`Training data of ${shown}`}
+              group="builder"
+              data={{ actual: trend.points, excluded: trend.excluded }}
+              settings={{
+                from: trend.from,
+                to: trend.to,
+                unit: tags.data?.find((t) => t.source_name === shown)?.unit ?? "",
+                actualName: shown,
+                selecting: true,
+              }}
+              onSelect={exclude}
+            />
+          )}
+          <table className="tb">
+            <caption>Cleansing rules applied</caption>
+            <thead>
+              <tr>
+                <th scope="col">Rule</th>
+                <th scope="col">Definition</th>
+                <th scope="col" className="num">
+                  Effect
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Data quality and coverage</th>
+                <td>
+                  Bad, stale and flatline samples; at least 70 % of sensors and every required
+                  sensor usable
+                </td>
+                <td className="num">{share(data.quality_removed, data.cycles)} removed</td>
+              </tr>
+              <tr>
+                <th scope="row">Operating mode</th>
+                <td>{applied.modeFilters.length ? applied.modeFilters.join(" and ") : "None"}</td>
+                <td className="num">{share(data.mode_removed, data.cycles)} removed</td>
+              </tr>
+              <tr>
+                <th scope="row">Outliers</th>
+                <td>Any sensor more than 4 robust standard deviations from its median</td>
+                <td className="num">{share(data.outlier_removed, data.cycles)} removed</td>
+              </tr>
+              <tr>
+                <th scope="row">Multivariate outliers</th>
+                <td>Further from every operating cluster than 99.9 % of the data</td>
+                <td className="num">{share(data.multivariate_removed, data.cycles)} removed</td>
+              </tr>
+              <tr>
+                <th scope="row">Excluded on the trend</th>
+                <td>
+                  {exclusions.length
+                    ? `${exclusions.length} period${exclusions.length === 1 ? "" : "s"}`
+                    : "None"}
+                </td>
+                <td className="num">{share(data.excluded_removed, data.cycles)} removed</td>
+              </tr>
+            </tbody>
+          </table>
+          <fieldset className="builder-filters">
+            <legend>Excluded periods</legend>
+            {exclusions.map((p, i) => (
+              <div key={i} className="builder-row">
+                <PeriodFields
+                  label={`Excluded period ${i + 1}`}
+                  value={p}
+                  onChange={(value) =>
+                    setExclusions(exclusions.map((q, j) => (j === i ? value : q)))
+                  }
+                />
+                <button
+                  type="button"
+                  className="btn btn-s btn-sm"
+                  onClick={() => setExclusions(exclusions.filter((_, j) => j !== i))}
+                >
+                  Remove excluded period {i + 1}
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn btn-s btn-sm"
+              onClick={() => {
+                const first = draft.training[0];
+                if (!first) return;
+                const start = fromLocalInput(first.start).getTime();
+                exclude(start, start + 3_600_000);
+              }}
+            >
+              Add an excluded period
+            </button>
+          </fieldset>
           <table className="tb">
             <caption>Training data summary</caption>
             <tbody>
@@ -951,18 +949,18 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                   {draft.training
                     .map(
                       (p) =>
-                        `${formatDateTime(fromLocalInput(p.start))} – ${formatDateTime(fromLocalInput(p.end))}`,
+                        `${formatDateTime(fromLocalInput(p.start))} to ${formatDateTime(fromLocalInput(p.end))}`,
                     )
                     .join("; ")}
                 </td>
               </tr>
               <tr>
                 <th scope="row">Cycles ({data.cycle_s} s)</th>
-                <td className="num">{data.cycles.toLocaleString("en-GB")}</td>
+                <td>{data.cycles.toLocaleString("en-GB")}</td>
               </tr>
               <tr>
                 <th scope="row">Retained</th>
-                <td className="num">
+                <td>
                   {share(data.retained, data.cycles)} ({data.retained.toLocaleString("en-GB")};{" "}
                   {removed.toLocaleString("en-GB")} removed)
                 </td>
@@ -989,7 +987,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                   {clusters.text}
                   {clusters.small.length > 0 && (
                     <div className="form-warning">
-                      ⚠ Cluster{clusters.small.length === 1 ? "" : "s"} {clusters.small.join(", ")}{" "}
+                      Cluster{clusters.small.length === 1 ? "" : "s"} {clusters.small.join(", ")}{" "}
                       hold
                       {clusters.small.length === 1 ? "s" : ""} under 5 % of the data: that operating
                       state may be learnt poorly. Extend the training period to include more of it.
@@ -1001,15 +999,15 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                 <th scope="row">Minimum data</th>
                 <td>
                   {data.blocked ? (
-                    <span className="err">✖ {data.blocked}</span>
+                    <span className="err">{data.blocked}</span>
                   ) : (
-                    "✔ passes (2,000 cycles and 50 % of the period)"
+                    "Passes (2,000 cycles and 50 % of the period)"
                   )}
                 </td>
               </tr>
             </tbody>
           </table>
-        </div>
+        </>
       )}
       <label className="chk" style={{ marginTop: 12 }}>
         <input
@@ -1027,11 +1025,11 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
         problems={problems}
         go={go}
         next={() => train.mutate()}
-        nextLabel="Train model →"
+        nextLabel="Train model"
         busy={train.isPending}
         error={train.error}
       />
-    </Panel>
+    </Step>
   );
 }
 
@@ -1070,7 +1068,7 @@ export function StepTrain({ draft, setDraft, model, go, saved }: StepProps) {
   const percent = job.data?.progress ?? null;
 
   return (
-    <Panel title="4. Train and validate">
+    <Step title="Train and validate">
       <p>
         Version {latest.version} <strong>{latest.status}</strong>
       </p>
@@ -1114,45 +1112,33 @@ export function StepTrain({ draft, setDraft, model, go, saved }: StepProps) {
         </div>
       )}
       {latest.status === "Validated" && (
-        <div className="half">
-          <table className="tb" style={{ alignSelf: "start" }}>
-            <caption className="cap" style={{ textAlign: "left", paddingBottom: 6 }}>
-              Training and validation
-            </caption>
-            <tbody>
-              <tr>
-                <th scope="row">Training cycles retained</th>
-                <td className="num">
-                  {metric(metrics, "training_retained").toLocaleString("en-GB")} of{" "}
-                  {metric(metrics, "training_cycles").toLocaleString("en-GB")} (
-                  {share(metric(metrics, "training_retained"), metric(metrics, "training_cycles"))})
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Validation cycles retained</th>
-                <td className="num">
-                  {metric(metrics, "validation_retained").toLocaleString("en-GB")} of{" "}
-                  {metric(metrics, "validation_cycles").toLocaleString("en-GB")}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Sensors at their scale floor</th>
-                <td>
-                  {((metrics?.floored_sensors as string[] | undefined) ?? []).join(", ") || "None"}
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">Details</th>
-                <td>
-                  <Link to={`/models/${model.id}/versions/${latest.version}`}>
-                    Version {latest.version} in full
-                  </Link>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <>
+          <KeyValues
+            cols={2}
+            rows={[
+              [
+                "Training cycles kept",
+                `${metric(metrics, "training_retained").toLocaleString("en-GB")} of ${metric(metrics, "training_cycles").toLocaleString("en-GB")} (${share(metric(metrics, "training_retained"), metric(metrics, "training_cycles"))})`,
+              ],
+              [
+                "Validation cycles kept",
+                `${metric(metrics, "validation_retained").toLocaleString("en-GB")} of ${metric(metrics, "validation_cycles").toLocaleString("en-GB")}`,
+              ],
+              [
+                "Sensors at their scale floor",
+                ((metrics?.floored_sensors as string[] | undefined) ?? []).join(", ") || "None",
+              ],
+              [
+                "Details",
+                <Link key="v" to={`/models/${model.id}/versions/${latest.version}`}>
+                  Version {latest.version} in full
+                </Link>,
+              ],
+            ]}
+          />
+          {report && <h3 className="pt">Validation report</h3>}
           {report && <ValidationReportTable report={report} />}
-        </div>
+        </>
       )}
       {retrain.error !== null && (
         <ul role="alert" className="err">
@@ -1170,7 +1156,7 @@ export function StepTrain({ draft, setDraft, model, go, saved }: StepProps) {
           go(5);
         }}
       />
-    </Panel>
+    </Step>
   );
 }
 
@@ -1444,24 +1430,24 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
   return (
     <>
       <div className="two">
-        <Panel title="5. Alert limits">
-          <p className="sec">
-            {report
-              ? `The limits start at those proposed from the validation period (DI warning 1.2 × P99 = ${report.proposed.di_warning} %, alert 1.5 × P99.9, at least 10 % = ${report.proposed.di_alert} %; sensor |z| 3 and 5). You can change them; the false alerts they would raise are counted as you go.`
-              : "The limits start at the defaults (Deviation Index warning 15 % and alert 25 %; sensor |z| 3 and 5)."}
-            {live &&
-              ` Version ${live.version} keeps its current limits until this version is deployed.`}
-          </p>
+        <Step title="Alert limits">
+          <div className="pnlh">
+            <span className="pt">Deviation Index</span>
+            <HowTo title="Proposed limits" label="About the proposed limits">
+              {report
+                ? `The limits start at those proposed from the validation period: warning ${report.proposed.di_warning} % (1.2 × P99), alert ${report.proposed.di_alert} % (1.5 × P99.9, at least 10 %), sensor |z| 3 and 5.`
+                : "The limits start at the defaults: Deviation Index warning 15 % and alert 25 %, sensor |z| 3 and 5."}
+              {live &&
+                ` Version ${live.version} keeps its current limits until this version is deployed.`}
+            </HowTo>
+          </div>
           {report && di.warning < report.proposed.di_warning && (
             <p className="form-warning" role="status">
-              ⚠ The DI warning is below the proposed {report.proposed.di_warning} %: expect more
-              false alerts than estimated.
+              The DI warning is below the proposed {report.proposed.di_warning} %: expect more false
+              alerts than estimated.
             </p>
           )}
-          <div className="cap" style={{ marginTop: 16 }}>
-            Deviation Index rule
-          </div>
-          <div className="fg f4" style={{ margin: "6px 0 16px" }}>
+          <div className="fg f4" style={{ marginBottom: 12 }}>
             <div className="fld">
               <span aria-hidden="true">Warning (%)</span>
               <NumberCell
@@ -1479,7 +1465,7 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
               />
             </div>
             <div className="fld">
-              <span aria-hidden="true">Persistence: n cycles</span>
+              <span aria-hidden="true">Cycles over limit</span>
               <NumberCell
                 label="Persistence n"
                 step={1}
@@ -1488,7 +1474,7 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
               />
             </div>
             <div className="fld">
-              <span aria-hidden="true">of the last m</span>
+              <span aria-hidden="true">Of the last</span>
               <NumberCell
                 label="Persistence m"
                 step={1}
@@ -1520,9 +1506,9 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
                         onChange={(e) => setRule(s.tag, e.target.checked ? {} : null)}
                       />
                     </td>
-                    <td className="mono">
+                    <td>
                       {s.tag}
-                      {s.required && <span className="sec"> · required</span>}
+                      {s.required && <span className="sec">, required</span>}
                     </td>
                     <td>
                       {rule && (
@@ -1547,7 +1533,7 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
               })}
             </tbody>
           </table>
-        </Panel>
+        </Step>
         {model && validated && (
           <div className="col">
             <FalseAlertPanel
@@ -1612,73 +1598,45 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
 
   const rules = alertRules(draft);
   return (
-    <Panel title="6. Deploy">
-      <table className="tb">
-        <caption>
-          {model.asset_code} / {model.name} version {latest.version}
-        </caption>
-        <tbody>
-          <tr>
-            <th scope="row">Status</th>
-            <td>
-              <strong>{latest.status}</strong>
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Sensors</th>
-            <td>
-              {draft.sensors.length} ({draft.sensors.filter((s) => s.required).length} required)
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Training retained</th>
-            <td>
-              {share(metric(metrics, "training_retained"), metric(metrics, "training_cycles"))}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Operating mode</th>
-            <td className="mono">{draft.modeFilters.join(" and ") || "None"}</td>
-          </tr>
-          <tr>
-            <th scope="row">Settling time after a start</th>
-            <td>{draft.settleMin ? `${draft.settleMin} min` : "None"}</td>
-          </tr>
-          <tr>
-            <th scope="row">Duty sensors</th>
-            <td className="mono">{dutySensors(draft).join(", ") || "None"}</td>
-          </tr>
-          <tr>
-            <th scope="row">DI limits</th>
-            <td>
-              warning {rules.di.warning} %, alert {rules.di.alert} %, {rules.di.persistence_n} of{" "}
-              {rules.di.persistence_m} cycles
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Sensor |z| rules</th>
-            <td>
-              {rules.sensors.length
-                ? rules.sensors.map((r) => `${r.tag} ${r.warning}/${r.alert}`).join(", ")
-                : "None"}
-            </td>
-          </tr>
-          <tr>
-            <th scope="row">Shadow operation</th>
-            <td>{latest.status === "Validated" ? <ShadowSummary version={latest} /> : "—"}</td>
-          </tr>
-          <tr>
-            <th scope="row">In service now</th>
-            <td>{live ? `Version ${live.version} (${live.status})` : "None"}</td>
-          </tr>
-        </tbody>
-      </table>
+    <Step title="Deploy">
+      <KeyValues
+        cols={2}
+        rows={[
+          ["Status", latest.status],
+          ["In service now", live ? `Version ${live.version} (${live.status})` : "None"],
+          [
+            "Sensors",
+            `${draft.sensors.length} (${draft.sensors.filter((s) => s.required).length} required)`,
+          ],
+          [
+            "Training cycles kept",
+            share(metric(metrics, "training_retained"), metric(metrics, "training_cycles")),
+          ],
+          ["Operating mode", draft.modeFilters.join(" and ") || "Always"],
+          ["Settling time after a start", draft.settleMin ? `${draft.settleMin} min` : "None"],
+          ["Duty sensors", dutySensors(draft).join(", ") || "None"],
+          [
+            "Deviation Index limits",
+            `Warning ${rules.di.warning} %, alert ${rules.di.alert} %, ${rules.di.persistence_n} of ${rules.di.persistence_m} cycles`,
+          ],
+          [
+            "Sensor |z| rules",
+            rules.sensors.length
+              ? rules.sensors.map((r) => `${r.tag} ${r.warning} and ${r.alert}`).join(", ")
+              : "None",
+          ],
+          [
+            "Shadow operation",
+            latest.status === "Validated" ? <ShadowSummary key="s" version={latest} /> : "—",
+          ],
+        ]}
+      />
       {latest.status !== "Validated" ? (
         <p role="alert">Only a Validated version can be deployed; this one is {latest.status}.</p>
       ) : (
-        <div className="builder-buttons">
+        <div className="builder-buttons" style={{ marginTop: 16 }}>
           <button type="button" className="btn btn-s" onClick={() => go(5)}>
-            ← Back
+            Back
           </button>
           {mayDeploy ? (
             <button type="button" className="btn btn-p" onClick={() => setConfirming(true)}>
@@ -1729,6 +1687,6 @@ export function StepDeploy({ draft, model, go, done }: StepProps) {
         confirmLabel="Deploy"
         onConfirm={deploy}
       />
-    </Panel>
+    </Step>
   );
 }

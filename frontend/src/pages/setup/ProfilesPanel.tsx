@@ -6,10 +6,11 @@ import { type ImportProfile, deleteProfile, fetchProfiles } from "../../api/prof
 import type { Tag } from "../../api/types";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Badge, Panel, Problems } from "../../components/ui";
+import { Panel, Problems, HowTo, Empty } from "../../components/ui";
 import { canEditRegistry } from "../registry/registryModel";
 import { ProfileEditor } from "./ProfileEditor";
 import { settingsSummary } from "./profileForm";
+import { RowMenu } from "../../components/RowMenu";
 
 /** The import profiles: one per data source whose files differ from the plain format. */
 export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
@@ -30,26 +31,23 @@ export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
       title="Import profiles"
       actions={
         <>
-          <Badge>{items.length}</Badge>
+          <HowTo title="Import profiles" label="About import profiles">
+            A profile says how one data source writes its files: columns, separator, time format and
+            zone, its names for tags and the units it records them in. Pick it when uploading. Files
+            in the plain format (ISO 8601 times, registry tag names, registry units) need none.
+          </HowTo>
           {editable && (
-            <button className="btn btn-s btn-sm" type="button" onClick={() => setEditing("new")}>
+            <button className="btn btn-s" type="button" onClick={() => setEditing("new")}>
               New profile
             </button>
           )}
         </>
       }
     >
-      <p className="sec s13" style={{ marginTop: 0 }}>
-        A profile says how one data source writes its files: columns, separator, time format and
-        zone, its names for tags and the units it records them in. Pick it when uploading.
-      </p>
       {profiles.isError ? (
         <Problems messages={errorMessages(profiles.error)} />
       ) : items.length === 0 ? (
-        <p className="sec s13">
-          No profiles yet. Files in the plain format (ISO 8601 times, registry tag names, registry
-          units) need none.
-        </p>
+        <Empty>No profiles yet.</Empty>
       ) : (
         <div className="tw">
           <table className="tb">
@@ -67,10 +65,9 @@ export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
               {items.map((p) => (
                 <tr key={p.id}>
                   <td>
-                    <b>{p.name}</b>
-                    {p.description && <div className="meta">{p.description}</div>}
+                    <b title={p.description || undefined}>{p.name}</b>
                   </td>
-                  <td className="mono">{p.source}</td>
+                  <td>{p.source}</td>
                   <td className="s13" style={{ whiteSpace: "normal" }}>
                     {settingsSummary(p.settings)}
                   </td>
@@ -81,21 +78,14 @@ export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
                     {Object.keys(p.units).length}
                   </td>
                   {editable && (
-                    <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() => setEditing(p)}
-                      >
-                        Edit
-                      </button>{" "}
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() => setRemoving(p)}
-                      >
-                        Remove
-                      </button>
+                    <td className="r">
+                      <RowMenu
+                        of={p.name}
+                        actions={[
+                          { label: "Edit", onSelect: () => setEditing(p) },
+                          { label: "Remove", danger: true, onSelect: () => setRemoving(p) },
+                        ]}
+                      />
                     </td>
                   )}
                 </tr>

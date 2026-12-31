@@ -49,7 +49,7 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
       node,
       ids: node ? new Set(inside.map((n) => n.id)) : null,
       equipment,
-      label: `${where} · ${equipment.length} equipment`,
+      label: `${where}, ${equipment.length} equipment`,
     };
   }, [choice, tree.data]);
 

@@ -18,18 +18,10 @@ import {
 } from "../../api/admin";
 import { fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
-import {
-  Badge,
-  Dialog,
-  HowTo,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  Problems,
-} from "../../components/ui";
+import { Dialog, HowTo, Loading, PageHeader, Panel, Pill, Problems } from "../../components/ui";
 import { MIN_PASSWORD, passwordProblems, roleLabel } from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
+import { RowMenu } from "../../components/RowMenu";
 
 type Tab = "users" | "keys" | "roles";
 const stamp = (iso: string | null) => (iso ? formatDateTime(new Date(iso)) : "Never");
@@ -435,7 +427,7 @@ function KeysTable() {
               <th>Issued</th>
               <th>Last used</th>
               <th>Status</th>
-              <th style={{ textAlign: "right" }}>Change</th>
+              <th aria-label="Actions" />
             </tr>
           </thead>
           <tbody>
@@ -444,10 +436,8 @@ function KeysTable() {
                 <td>
                   <b>{k.name}</b>
                 </td>
-                <td className="mono sec">{k.prefix}…</td>
-                <td>
-                  <Badge>{k.scope}</Badge>
-                </td>
+                <td className="sec">{k.prefix}…</td>
+                <td>{k.scope === "ingest" ? "Send data" : "Read results"}</td>
                 <td>{stamp(k.created_at)}</td>
                 <td>{stamp(k.last_used_at)}</td>
                 <td>
@@ -457,24 +447,15 @@ function KeysTable() {
                     <Pill tone="info">Active</Pill>
                   )}
                 </td>
-                <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                <td className="r">
                   {!k.revoked_at && (
-                    <>
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() => rotate.mutate(k)}
-                      >
-                        Rotate
-                      </button>{" "}
-                      <button
-                        className="btn btn-g btn-sm"
-                        type="button"
-                        onClick={() => setRevoking(k)}
-                      >
-                        Revoke
-                      </button>
-                    </>
+                    <RowMenu
+                      of={k.name}
+                      actions={[
+                        { label: "Rotate", onSelect: () => rotate.mutate(k) },
+                        { label: "Revoke", danger: true, onSelect: () => setRevoking(k) },
+                      ]}
+                    />
                   )}
                 </td>
               </tr>
@@ -556,12 +537,12 @@ export function UsersPage({ tab }: { tab: Tab }) {
     <>
       <PageHeader
         title="Users and roles"
-        sub="Seven roles; access can be limited to part of the plant. Five failed sign-ins lock an account for 15 minutes."
         actions={
           <>
             <HowTo title="Users and roles">
               Each person has one role, optionally limited to a site, area or unit. Gateways and
-              plant systems use API keys instead of user accounts.
+              plant systems use API keys instead of user accounts. Five failed sign-ins lock an
+              account for 15 minutes.
             </HowTo>
             {tab === "keys" ? (
               <button className="btn btn-p" type="button" onClick={() => setIssuing(true)}>
@@ -577,7 +558,7 @@ export function UsersPage({ tab }: { tab: Tab }) {
           </>
         }
       />
-      <Panel className="fill">
+      <Panel>
         {tab === "users" &&
           (users.isPending ? (
             <Loading what="users" />
@@ -589,11 +570,12 @@ export function UsersPage({ tab }: { tab: Tab }) {
                 <thead>
                   <tr>
                     <th>User</th>
+                    <th>E-mail</th>
                     <th>Role</th>
                     <th>Scope</th>
                     <th>Status</th>
                     <th>Last sign-in</th>
-                    <th style={{ textAlign: "right" }}>Change</th>
+                    <th aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
@@ -603,14 +585,9 @@ export function UsersPage({ tab }: { tab: Tab }) {
                       <tr key={u.id}>
                         <td>
                           <b>{u.display_name}</b>
-                          <br />
-                          <span className="meta">{u.email ?? u.username}</span>
                         </td>
-                        <td>
-                          {u.roles.map((r, i) => (
-                            <Badge key={i}>{roleLabel(r.role)}</Badge>
-                          ))}
-                        </td>
+                        <td>{u.email ?? u.username}</td>
+                        <td>{u.roles.map((r) => roleLabel(r.role)).join(", ")}</td>
                         <td>{scopeText(u.roles[0], names)}</td>
                         <td>
                           {!u.active ? (
@@ -622,28 +599,19 @@ export function UsersPage({ tab }: { tab: Tab }) {
                           )}
                         </td>
                         <td>{stamp(u.last_login_at)}</td>
-                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          <button
-                            className="btn btn-s btn-sm"
-                            type="button"
-                            onClick={() => setRoleOf(u)}
-                          >
-                            Role
-                          </button>{" "}
-                          <button
-                            className="btn btn-s btn-sm"
-                            type="button"
-                            onClick={() => setPasswordOf(u)}
-                          >
-                            Reset password
-                          </button>{" "}
-                          <button
-                            className="btn btn-g btn-sm"
-                            type="button"
-                            onClick={() => toggle.mutate(u)}
-                          >
-                            {u.active ? "Deactivate" : "Activate"}
-                          </button>
+                        <td className="r">
+                          <RowMenu
+                            of={u.display_name}
+                            actions={[
+                              { label: "Change role", onSelect: () => setRoleOf(u) },
+                              { label: "Reset password", onSelect: () => setPasswordOf(u) },
+                              {
+                                label: u.active ? "Deactivate" : "Activate",
+                                danger: u.active,
+                                onSelect: () => toggle.mutate(u),
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );
@@ -655,16 +623,26 @@ export function UsersPage({ tab }: { tab: Tab }) {
           ))}
         {tab === "keys" && <KeysTable />}
         {tab === "roles" && (
-          <dl className="kvs">
-            {ROLE_RIGHTS.map(([role, rights]) => (
-              <div key={role} style={{ display: "contents" }}>
-                <dt>
-                  <b>{role}</b>
-                </dt>
-                <dd style={{ fontWeight: 400 }}>{rights}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>What it may do</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ROLE_RIGHTS.map(([role, rights]) => (
+                  <tr key={role}>
+                    <td>
+                      <b>{role}</b>
+                    </td>
+                    <td className="wn">{rights}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </Panel>
       {adding && <AddUserDialog onClose={() => setAdding(false)} />}

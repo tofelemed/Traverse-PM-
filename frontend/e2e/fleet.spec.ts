@@ -8,7 +8,7 @@ test.describe("SCR-01 overview, 500 assets", () => {
     const started = Date.now();
     await page.goto("/fleet");
     const summary = page.getByRole("region", { name: "Fleet summary" });
-    await expect(summary.getByRole("link", { name: /^Equipment monitored 500/ })).toBeVisible();
+    await expect(summary.getByRole("link", { name: /^Monitored 500/ })).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Equipment needing attention" }).getByRole("table"),
     ).toBeVisible();
@@ -42,7 +42,7 @@ test.describe("SCR-01 overview, 500 assets", () => {
     await page.goto("/fleet");
     await page
       .getByRole("region", { name: "Equipment needing attention" })
-      .getByRole("link", { name: "S0U0E4 →" })
+      .getByRole("link", { name: "S0U0E4" })
       .click();
     await expect(page.getByRole("heading", { level: 1, name: "Pump S0U0E4" })).toBeVisible();
 

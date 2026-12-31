@@ -5,6 +5,7 @@ import { errorMessages } from "../../api/client";
 import { type Indicators, fetchIndicators } from "../../api/reports";
 import { useScope } from "../../app/scope";
 import { downloadCsv } from "../../app/csv";
+import { FilterSelect } from "../../components/filters";
 import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
 import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
 import { hours, percent } from "./reportsModel";
@@ -64,7 +65,6 @@ export function ReportsPage() {
     <>
       <PageHeader
         title="Performance"
-        sub={`Performance indicators from the case history, ${scope.label}`}
         actions={
           <>
             <HowTo title="How to read this view">
@@ -74,19 +74,13 @@ export function ReportsPage() {
               DCS alarm and failure times recorded when a case closes as a true finding. The months
               always cover the last twelve, the current one so far.
             </HowTo>
-            <select
-              className="sl"
-              aria-label="Window"
-              style={{ width: 160 }}
-              value={days}
-              onChange={(e) => setDays(Number(e.target.value))}
-            >
-              {WINDOWS.map((d) => (
-                <option key={d} value={d}>
-                  Last {d} days
-                </option>
-              ))}
-            </select>
+            <FilterSelect
+              label="Window"
+              all={null}
+              value={String(days)}
+              options={WINDOWS.map((d) => ({ value: String(d), label: `Last ${d} days` }))}
+              onChange={(v) => setDays(Number(v))}
+            />
             <button
               className="btn btn-s"
               type="button"
@@ -117,7 +111,7 @@ export function ReportsPage() {
         <Problems messages={errorMessages(found.error)} />
       ) : (
         <>
-          <Panel title="Case-history indicators">
+          <Panel title="Indicators">
             <div className="tw">
               <table className="tb">
                 <caption className="sr">Case-history indicators</caption>
@@ -127,7 +121,7 @@ export function ReportsPage() {
                     <th scope="col" className="r">
                       Value
                     </th>
-                    <th scope="col">What it counts</th>
+                    <th scope="col">Basis</th>
                     <th scope="col">Aim</th>
                   </tr>
                 </thead>

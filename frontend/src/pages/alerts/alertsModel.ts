@@ -169,7 +169,7 @@ export function ruleText(alert: Alert): string {
     alert.kind === "di"
       ? "DI"
       : (alert.tag ?? "sensor").replace(/^[^.]+\./, "").replace(/\.PV$/, "");
-  return alert.version ? `v${alert.version} · ${rule}` : rule;
+  return alert.version ? `${rule}, model v${alert.version}` : rule;
 }
 
 /** "K-101 v3 · DI", "P-104A v1 · TI1044". */

@@ -10,7 +10,8 @@ import {
   fetchRepeatedFindings,
 } from "../../api/reports";
 import { formatDate } from "../../app/format";
-import { Empty, IdChip, Panel, Problems } from "../../components/ui";
+import { FilterSelect } from "../../components/filters";
+import { Empty, RecordLink, Panel, Problems } from "../../components/ui";
 import { MonthBars } from "./MonthBars";
 import { hours, lastYear, monthText, rate } from "./reportsModel";
 
@@ -31,7 +32,7 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
       ) : !found.data ? (
         <p className="sec s13">Loading…</p>
       ) : (
-        <div className="three">
+        <div className="col" style={{ gap: 20 }}>
           <MonthBars
             title="False alerts"
             unit="per model-week"
@@ -74,9 +75,9 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
 }
 
 const GROUPINGS: { value: Grouping; label: string }[] = [
-  { value: "unit", label: "By unit" },
-  { value: "type", label: "By equipment type" },
-  { value: "month", label: "By month" },
+  { value: "unit", label: "Unit" },
+  { value: "type", label: "Equipment type" },
+  { value: "month", label: "Month" },
 ];
 
 /** Where does it work, and where not? */
@@ -90,19 +91,13 @@ export function BreakdownPanel({ scope, days }: { scope: string | null; days: nu
     <Panel
       title={`Where it works, last ${days} days`}
       actions={
-        <select
-          className="sl"
-          style={{ width: 200 }}
-          aria-label="Break down"
+        <FilterSelect
+          label="By"
+          all={null}
           value={by}
-          onChange={(e) => setBy(e.target.value as Grouping)}
-        >
-          {GROUPINGS.map((g) => (
-            <option key={g.value} value={g.value}>
-              {g.label}
-            </option>
-          ))}
-        </select>
+          options={GROUPINGS}
+          onChange={(v) => setBy(v as Grouping)}
+        />
       }
     >
       {found.isError ? (
@@ -167,10 +162,6 @@ export function RepeatsPanel({ scope, days }: { scope: string | null; days: numb
   });
   return (
     <Panel title={`Repeated findings, last ${days} days`}>
-      <p className="sec s13">
-        The same failure mode confirmed more than once on one equipment. The repair may not have
-        removed the cause: consider a root cause analysis.
-      </p>
       {found.isError ? (
         <Problems messages={errorMessages(found.error)} />
       ) : !found.data ? (
@@ -195,7 +186,7 @@ export function RepeatsPanel({ scope, days }: { scope: string | null; days: numb
               {found.data.map((r) => (
                 <tr key={`${r.asset_id}-${r.mode_id}`}>
                   <td>
-                    <IdChip to={`/assets/${r.asset_id}`}>{r.asset_code}</IdChip>{" "}
+                    <RecordLink to={`/assets/${r.asset_id}`}>{r.asset_code}</RecordLink>{" "}
                     <span className="meta">{r.asset_name}</span>
                   </td>
                   <td className="wn">{r.mode}</td>

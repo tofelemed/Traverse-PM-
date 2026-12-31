@@ -17,18 +17,10 @@ import {
   updateSubscription,
 } from "../../api/notifications";
 import { useMe } from "../../app/session";
-import {
-  Badge,
-  Dialog,
-  HowTo,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  Problems,
-} from "../../components/ui";
+import { Dialog, HowTo, Loading, PageHeader, Panel, Pill, Problems } from "../../components/ui";
 import { isAdministrator } from "../admin/adminModel";
 import { eventsFor } from "../admin/notificationModel";
+import { RowMenu } from "../../components/RowMenu";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
 const hour = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -277,40 +269,34 @@ function MyNotifications({
                   <th>Events</th>
                   <th>Delivery</th>
                   <th>State</th>
-                  <th style={{ textAlign: "right" }}>Change</th>
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
                 {(subs.data ?? []).map((s) => (
                   <tr key={s.id}>
                     <td>{s.scope_code ?? "Everything I can see"}</td>
-                    <td>
-                      <Badge>{s.min_priority}</Badge>
-                    </td>
-                    <td className="sec">{s.events.map((e) => labels.get(e) ?? e).join(", ")}</td>
+                    <td>{s.min_priority}</td>
+                    <td className="wn">{s.events.map((e) => labels.get(e) ?? e).join(", ")}</td>
                     <td>
                       {s.delivery === "daily"
                         ? `Daily digest at ${hour(p?.digest_hour ?? 7)}`
-                        : `Immediately, at most 1 per alert every ${p?.per_alert_minutes ?? 30} min`}
+                        : "Immediately"}
                     </td>
                     <td>
                       {s.enabled ? <Pill tone="info">On</Pill> : <Pill tone="unknown">Paused</Pill>}
                     </td>
-                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() => setEditing(s)}
-                      >
-                        Edit
-                      </button>{" "}
-                      <button
-                        className="btn btn-g btn-sm"
-                        type="button"
-                        onClick={() => pause.mutate(s)}
-                      >
-                        {s.enabled ? "Pause" : "Resume"}
-                      </button>
+                    <td className="r">
+                      <RowMenu
+                        of={`the subscription to ${s.scope_code ?? "everything"}`}
+                        actions={[
+                          { label: "Edit", onSelect: () => setEditing(s) },
+                          {
+                            label: s.enabled ? "Pause" : "Resume",
+                            onSelect: () => pause.mutate(s),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -320,35 +306,27 @@ function MyNotifications({
         )}
         <Problems messages={pause.isError ? errorMessages(pause.error) : []} />
       </Panel>
-      <Panel title="Throttling and test" className="fill">
-        <div className="filters" style={{ justifyContent: "space-between" }}>
-          <div className="filters">
-            <div className="fld" style={{ width: 200 }}>
-              <label htmlFor="nt-t">At most one e-mail per alert every</label>
-              <select id="nt-t" className="sl" disabled value="x">
-                <option value="x">{p?.per_alert_minutes ?? 30} minutes</option>
-              </select>
-            </div>
-            <div className="fld" style={{ width: 200 }}>
-              <label htmlFor="nt-q">Quiet hours ({p?.time_zone ?? "plant time"})</label>
-              <select
-                id="nt-q"
-                className="sl"
-                value={quietValue}
-                disabled={quiet.isPending}
-                onChange={(e) => quiet.mutate(e.target.value)}
-              >
-                {QUIET.map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </div>
+      <Panel title="Delivery">
+        <div className="fline" style={{ marginBottom: 0 }}>
+          <div className="fld">
+            <label htmlFor="nt-q">Quiet hours ({p?.time_zone ?? "plant time"})</label>
+            <select
+              id="nt-q"
+              className="sl"
+              value={quietValue}
+              disabled={quiet.isPending}
+              onChange={(e) => quiet.mutate(e.target.value)}
+            >
+              {QUIET.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
           </div>
           {admin && (
-            <div className="filters">
-              <div className="fld" style={{ width: 220 }}>
+            <>
+              <div className="fld">
                 <label htmlFor="nt-e">Send a test to</label>
                 <input
                   id="nt-e"
@@ -367,12 +345,12 @@ function MyNotifications({
               >
                 Send a test e-mail
               </button>
-            </div>
+            </>
           )}
         </div>
-        <p className="meta" style={{ marginTop: 8 }}>
-          The throttle is set by the administrator for everyone. Messages held during quiet hours go
-          out in the next summary.
+        <p className="meta" style={{ margin: "8px 0 0" }}>
+          At most one e-mail per alert every {p?.per_alert_minutes ?? 30} minutes. Messages held
+          during quiet hours go out in the next summary.
         </p>
         {test.isSuccess && <p className="notice">Test e-mail sent.</p>}
         <Problems
@@ -403,7 +381,6 @@ export function NotificationsPage() {
     <>
       <PageHeader
         title="My notifications"
-        sub="E-mail when an alert or case you follow changes"
         actions={
           <>
             <HowTo title="Notifications">

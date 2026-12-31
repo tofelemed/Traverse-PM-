@@ -36,10 +36,10 @@ describe("standard content", () => {
     renderApp("/setup/types?tab=standard");
     const user = userEvent.setup();
 
-    expect(await screen.findByText("To decide (3)")).toBeInTheDocument();
+    expect(await screen.findByText("To decide, release 0.3.0 (3)")).toBeInTheDocument();
     expect(screen.getByText("description: Old → New")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Take over all new and updated \(2\)/ }));
-    expect(await screen.findByText("To decide (1)")).toBeInTheDocument();
+    expect(await screen.findByText("To decide, release 0.3.0 (1)")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^Take over Misalignment/ }));
     const dialog = await screen.findByRole("dialog");

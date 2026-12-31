@@ -10,7 +10,7 @@ import {
   suggestLimits,
 } from "../../api/models";
 import type { AlertRulesIn } from "../../api/types";
-import { Panel, Problems } from "../../components/ui";
+import { HowTo, Panel, Problems } from "../../components/ui";
 
 /** PHI's sensor alert level: a warning raised past it means the rule will rarely fire. */
 const SENSOR_ALERT = 5;
@@ -68,11 +68,15 @@ export function FalseAlertPanel({
   const current = estimate.data;
 
   return (
-    <Panel title="False alerts on the hold-out">
-      <p className="sec s13">
-        The hold-out is normal operation, so every alert these rules would raise on it is a false
-        alert. At most one a week per model is accepted; deployment checks the same figure.
-      </p>
+    <Panel
+      title="False alerts on the hold-out"
+      actions={
+        <HowTo title="False alerts on the hold-out" label="About false alerts">
+          The hold-out is normal operation, so every alert these rules would raise on it is a false
+          alert. At most one a week per model is accepted; deployment checks the same figure.
+        </HowTo>
+      }
+    >
       {estimate.isPending ? (
         <p className="sec s13">Counting…</p>
       ) : estimate.isError ? (
@@ -120,7 +124,7 @@ function Estimate({ estimate }: { estimate: FalseAlerts }) {
       </p>
       {estimate.uncertain && (
         <p className="form-warning" role="status">
-          ⚠ The hold-out covers less than a week, so this estimate is uncertain.
+          The hold-out covers less than a week, so this estimate is uncertain.
         </p>
       )}
       {!estimate.per_rule && (
@@ -144,7 +148,7 @@ function Estimate({ estimate }: { estimate: FalseAlerts }) {
           <tbody>
             {noisy.map((r) => (
               <tr key={r.tag_id ?? "di"}>
-                <td className={r.kind === "di" ? "" : "mono"}>{ruleName(r)}</td>
+                <td>{ruleName(r)}</td>
                 <td>{limitText(r, r.warning)}</td>
                 <td className="num">{perWeek(r.per_week)}</td>
               </tr>
@@ -175,8 +179,8 @@ function Suggestion({
   return (
     <div className="notice" style={{ marginTop: 12 }}>
       <b>
-        Suggested: {perWeek(suggested.before.per_week)} → {perWeek(suggested.after.per_week)} false
-        alerts a week
+        Suggested: {perWeek(suggested.after.per_week)} false alerts a week instead of{" "}
+        {perWeek(suggested.before.per_week)}
       </b>
       <p className="sec s13" style={{ margin: "4px 0" }}>
         Each limit starts where it is and is raised only as far as it takes; the{" "}
@@ -189,19 +193,19 @@ function Suggestion({
             <th scope="col">Rule</th>
             <th scope="col">Warning</th>
             <th scope="col" className="num">
-              A week, before → after
+              A week
             </th>
           </tr>
         </thead>
         <tbody>
           {changes.map(({ before, after }) => (
             <tr key={after.tag_id ?? "di"}>
-              <td className={after.kind === "di" ? "" : "mono"}>{ruleName(after)}</td>
+              <td>{ruleName(after)}</td>
               <td>
-                {limitText(before, before.warning)} → {limitText(after, after.warning)}
+                {limitText(before, before.warning)} to {limitText(after, after.warning)}
               </td>
               <td className="num">
-                {perWeek(before.per_week)} → {perWeek(after.per_week)}
+                {perWeek(before.per_week)} to {perWeek(after.per_week)}
               </td>
             </tr>
           ))}
@@ -209,8 +213,8 @@ function Suggestion({
       </table>
       {poorFit.length > 0 && (
         <p className="form-warning" role="status">
-          ⚠ {poorFit.map(({ after }) => `${ruleName(after)} needs |z| ${after.warning}`).join("; ")}
-          : above the alert level {SENSOR_ALERT}, so{" "}
+          {poorFit.map(({ after }) => `${ruleName(after)} needs |z| ${after.warning}`).join("; ")}:
+          above the alert level {SENSOR_ALERT}, so{" "}
           {poorFit.length === 1 ? "its rule" : "these rules"} will rarely fire. The model fits{" "}
           {poorFit.length === 1 ? "this sensor" : "these sensors"} poorly on normal operation;
           consider improving the model for {poorFit.length === 1 ? "it" : "them"}.
@@ -218,7 +222,7 @@ function Suggestion({
       )}
       {!suggested.met && (
         <p className="form-warning" role="status">
-          ⚠ Even raised to 20 times their start, {stuck.map((r) => ruleName(r)).join(", ")} still
+          Even raised to 20 times their start, {stuck.map((r) => ruleName(r)).join(", ")} still
           raise false alerts: the hold-out may not be normal operation, or the model does not
           describe {stuck.length === 1 ? "this signal" : "these signals"}. Review the training and
           hold-out periods.

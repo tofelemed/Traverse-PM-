@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { endExclusion } from "../../api/admin";
 import { fetchAllTags } from "../../api/registry";
@@ -9,7 +10,8 @@ import { useCan } from "../../app/permissions";
 import { flatten, useScope } from "../../app/scope";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
 import { ScoringStale } from "../../components/ScoringStale";
-import { Empty, HowTo, ICONS, Icon, IdChip, PageHeader, Panel } from "../../components/ui";
+import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
+import { Empty, HowTo, Kpis, PageHeader, Panel, RecordLink } from "../../components/ui";
 import { ExcludeDialog } from "./ExcludeDialog";
 
 const ORDER = ["Failure", "Out of specification", "Function check", "Maintenance required", "Good"];
@@ -44,8 +46,17 @@ export function SensorHealthPage() {
     queryKey: ["tags", "all"],
     queryFn: ({ signal }) => fetchAllTags(signal),
   });
-  const [showGood, setShowGood] = useState(false);
-  const [equipment, setEquipment] = useState("");
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status") ?? "";
+  const equipment = params.get("equipment") ?? "";
+  const showGood = params.get("good") === "yes" || status === "Good";
+  const set = (changes: Record<string, string>) => {
+    for (const [k, v] of Object.entries(changes)) {
+      if (v) params.set(k, v);
+      else params.delete(k);
+    }
+    setParams(params, { replace: true });
+  };
   const [excluding, setExcluding] = useState<{ id: number; name: string } | null>(null);
   const end = useMutation({
     mutationFn: (id: number) => endExclusion(id),
@@ -60,12 +71,12 @@ export function SensorHealthPage() {
   const codes = new Set(scope.equipment.map((n) => n.code));
   const inScope = (health.data ?? []).filter((s) => scope.ids === null || codes.has(s.asset_code));
   const desc = (id: number) => tags.data?.find((t) => t.id === id)?.description ?? "";
-  const inModels = inScope.filter((s) => s.models.length);
   const count = (st: string) => inScope.filter((s) => s.status === st).length;
   const rows = inScope
     .filter(
       (s) =>
         (showGood || s.status !== "Good" || s.exclusion) &&
+        (!status || s.status === status) &&
         (!equipment || s.asset_code === equipment),
     )
     .sort(
@@ -75,73 +86,70 @@ export function SensorHealthPage() {
   const affected = new Set(bad.flatMap((s) => s.models)).size;
   const equipmentCodes = [...new Set(inScope.map((s) => s.asset_code))].sort();
 
-  const kpi = (label: string, n: number, code: string | null, tone: string) => (
-    <div key={label} className={`kpi k-${tone}`}>
-      <span className="kh">
-        <span className="kl">{label}</span>
-        <span className="ki">
-          {code ? (
-            <span className={`diag ${NE107_CODE[label]?.cls ?? ""}`}>{code}</span>
-          ) : (
-            <Icon d={ICONS.gauge} />
-          )}
-        </span>
-      </span>
-      <span className="kv">{n}</span>
-    </div>
-  );
+  const kpi = (st: string, tone: "danger" | "warning" | "info") => ({
+    label: st,
+    value: count(st),
+    tone,
+    pressed: status === st,
+    onClick: () => set({ status: status === st ? "" : st }),
+  });
 
   return (
     <>
       <PageHeader
         title="Sensor health"
-        sub="Data quality is checked before any analytics run"
         actions={
-          <>
-            <HowTo title="How to read this view">
-              Categories follow NAMUR NE 107. Failure, Out of specification, Function check and
-              frozen values are left out of scoring. A spike removes only that sample. Exclusions
-              need a reason and an end time; so does keeping a genuinely constant (flatlined) sensor
-              in scoring, the only status that can be overridden.
-            </HowTo>
-            <label className="chk">
-              <input
-                type="checkbox"
-                checked={showGood}
-                onChange={(e) => setShowGood(e.target.checked)}
-              />
-              Show Good sensors
-            </label>
-          </>
+          <HowTo title="How to read this view">
+            Categories follow NAMUR NE 107. Failure, Out of specification, Function check and frozen
+            values are left out of scoring. A spike removes only that sample. Exclusions need a
+            reason and an end time; so does keeping a genuinely constant (flatlined) sensor in
+            scoring, the only status that can be overridden.
+          </HowTo>
         }
       />
       <ScoringStale />
-      <section className="kpis" aria-label="Sensor status totals">
-        {kpi("Sensors in models", inModels.length, null, "neutral")}
-        {kpi("Failure", count("Failure"), "F", "danger")}
-        {kpi("Out of specification", count("Out of specification"), "S", "warning")}
-        {kpi("Maintenance required", count("Maintenance required"), "M", "info")}
-        {kpi("Function check", count("Function check"), "C", "warning")}
-      </section>
-      <Panel
-        className="fill"
-        title={`Sensors not Good (${bad.length}), ${affected} model${affected === 1 ? "" : "s"} affected`}
-        id="sl-h"
-        actions={
-          <select
-            className="sl"
-            aria-label="Equipment"
-            style={{ width: 200 }}
+      <Kpis
+        cols={4}
+        label="Sensor status totals"
+        items={[
+          kpi("Failure", "danger"),
+          kpi("Out of specification", "warning"),
+          kpi("Function check", "warning"),
+          kpi("Maintenance required", "info"),
+        ]}
+      />
+      <Panel>
+        <FilterBar
+          onClear={
+            (status || equipment || showGood) &&
+            (() => set({ status: "", equipment: "", good: "" }))
+          }
+          end={
+            <Count
+              shown={rows.length}
+              of={inScope.length}
+              what={`sensors, ${affected} model${affected === 1 ? "" : "s"} affected`}
+            />
+          }
+        >
+          <FilterSelect
+            label="Equipment"
             value={equipment}
-            onChange={(e) => setEquipment(e.target.value)}
-          >
-            <option value="">All equipment</option>
-            {equipmentCodes.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        }
-      >
+            options={equipmentCodes}
+            onChange={(v) => set({ equipment: v })}
+          />
+          <FilterSelect
+            label="Status"
+            value={status}
+            options={ORDER}
+            onChange={(v) => set({ status: v })}
+          />
+          <FilterCheck
+            label="Show good sensors"
+            checked={showGood}
+            onChange={(v) => set({ good: v ? "yes" : "", status: status === "Good" ? "" : status })}
+          />
+        </FilterBar>
         <div className="tw">
           <table className="tb">
             <thead>
@@ -150,11 +158,12 @@ export function SensorHealthPage() {
                 <th>Tag</th>
                 <th>Description</th>
                 <th>Equipment</th>
-                <th>Rule or reason</th>
+                <th>Reason</th>
                 <th>Since</th>
-                <th>Models</th>
                 <th>Scoring</th>
-                <th className="r">Action</th>
+                <th>
+                  <span className="sr">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -172,23 +181,22 @@ export function SensorHealthPage() {
                         {s.status}
                       </span>
                     </td>
-                    <td className="mono">{shortTag(s.source_name)}</td>
+                    <td>{shortTag(s.source_name)}</td>
                     <td className="wn">{plainDescription(s.source_name, desc(s.tag_id))}</td>
                     <td>
                       {id ? (
-                        <IdChip to={`/assets/${id}?tab=sensors`}>{s.asset_code}</IdChip>
+                        <RecordLink to={`/assets/${id}?tab=sensors`}>{s.asset_code}</RecordLink>
                       ) : (
                         s.asset_code
                       )}
                     </td>
                     <td className="wn">{why}</td>
                     <td className="num sec">{formatDateTime(new Date(s.since))}</td>
-                    <td className="mono sec wn">{s.models.join(", ") || "—"}</td>
                     <td className="sec">{EFFECT[s.effect] ?? s.effect}</td>
                     <td className="r">
                       {!mayExclude ? null : s.exclusion ? (
                         <button
-                          className="btn btn-s btn-sm"
+                          className="btn btn-s"
                           type="button"
                           disabled={end.isPending}
                           onClick={() => end.mutate(s.exclusion!.id)}
@@ -197,7 +205,7 @@ export function SensorHealthPage() {
                         </button>
                       ) : (
                         <button
-                          className="btn btn-s btn-sm"
+                          className="btn btn-s"
                           type="button"
                           onClick={() => setExcluding({ id: s.tag_id, name: s.source_name })}
                         >

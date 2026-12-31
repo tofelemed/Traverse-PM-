@@ -43,7 +43,6 @@ export function HistoryConnections() {
     <>
       <PageHeader
         title="History connections"
-        sub="Read history from the historian, or from another system that keeps it"
         actions={
           <HowTo title="History connections">
             The system administrator sets the connections up in a file on the server, because each
@@ -104,7 +103,7 @@ function Row({ connection, onImport }: { connection: HistoryConnection; onImport
       <td className="mono">{connection.source}</td>
       <td className="wn">
         <button
-          className="btn btn-s btn-sm"
+          className="btn btn-s"
           type="button"
           aria-label={`Test ${connection.name}`}
           disabled={test.isPending}
@@ -127,7 +126,7 @@ function Row({ connection, onImport }: { connection: HistoryConnection; onImport
       </td>
       <td className="r">
         <button
-          className="btn btn-p btn-sm"
+          className="btn btn-p"
           type="button"
           aria-label={`Import from ${connection.name}`}
           onClick={onImport}

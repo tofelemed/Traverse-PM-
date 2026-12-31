@@ -119,14 +119,15 @@ describe("screens follow the role (ARC §9.2)", () => {
       fakeApi(routes);
       const { unmount } = renderApp("/alerts");
       const table = await screen.findByRole("region", { name: "Alert queue" });
-      await within(table).findByRole("button", { name: "Details" });
+      await within(table).findByRole("button", { name: "Details of alert A-72" });
+      // the actions appear for the rows that are selected, so a viewer has nothing to select
+      const box = screen.queryByRole("checkbox", { name: /Select alert/ });
+      expect(box !== null).toBe(offered.length > 0);
+      if (box) await userEvent.click(box);
       for (const name of ["Acknowledge", "Shelve", "Unshelve", "Create case"])
         expect(screen.queryAllByRole("button", { name })).toHaveLength(
           (offered as readonly string[]).includes(name) ? 1 : 0,
         );
-      expect(screen.queryAllByRole("checkbox", { name: /Select alert/ })).toHaveLength(
-        offered.length ? 1 : 0,
-      );
       unmount();
     }
   });
@@ -140,9 +141,9 @@ describe("case filters", () => {
     const { router } = renderApp("/cases?status=Investigating&overdue=1");
     const user = userEvent.setup();
     expect(await screen.findByLabelText("Status")).toHaveValue("Investigating");
-    expect(screen.getByLabelText("Overdue only")).toBeChecked();
+    expect(screen.getByLabelText("Overdue")).toBeChecked();
     await user.selectOptions(screen.getByLabelText("Priority"), "P1");
-    await user.click(screen.getByLabelText("Overdue only"));
+    await user.click(screen.getByLabelText("Overdue"));
     expect(router.state.location.search).toBe("?status=Investigating&priority=P1");
   });
 });

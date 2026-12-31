@@ -8,7 +8,7 @@ import { useBreadcrumbs } from "../../app/breadcrumbs";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PageHeader, Steps } from "../../components/ui";
-import { Skeleton } from "../fleet/FleetPage";
+import { Skeleton } from "../../components/Skeleton";
 import {
   type BuilderDraft,
   STEPS,
@@ -134,7 +134,6 @@ function Builder({
       <PageHeader
         crumbs={crumbs}
         title={title}
-        sub={`Your changes are kept as you go; the model is saved when training starts. Step ${step} of ${STEPS.length}.`}
         actions={
           <button type="button" className="btn btn-s" onClick={() => setDiscarding(true)}>
             Discard draft

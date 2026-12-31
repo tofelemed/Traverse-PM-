@@ -40,13 +40,16 @@ open the new pages.
 - On a tablet held upright the menu opens from the button at the top left.
 - **Plant scope** (top bar) limits every screen to one site, area or unit.
 - **Search** (top bar) finds equipment by code or name and opens its analysis.
-- Each screen has a **How to read this view** note that explains its figures.
+- Where the figures need explaining, the **?** at the top right of the page or panel does so.
+- The **back arrow** beside a page's title returns to the page you came from, with its filters.
+- **⋯** at the end of a table row opens the actions for that row. In a list with check boxes,
+  the actions appear once you select a row.
 - Links keep the screen's filters and time window, so a link you send shows the same thing.
 
 ## 3. Finding problems
 
 - **Overview** opens first: the fleet figures, **Equipment needing attention** (worst first,
-  with the likely cause), the deviation trend of the selected row and **Recent events**.
+  with the likely cause), the deviation trend of the selected row and **Latest alerts**.
 - **Units** lists every unit, the one that needs attention first. A unit opens to show its
   health, open alerts and cases, the Deviation Index of each piece of equipment and the open
   alerts over time.
@@ -61,7 +64,7 @@ open the new pages.
   with the open alert and case. The trends and tabs below hold the evidence. When the model
   cannot score, it says so and why, instead of naming a cause. If several models score the
   equipment, the worst is shown; choose another at the top right of the panel.
-- **Window** (top of the page) sets the period: 1 hour to 90 days, or your own dates. The
+- The **period** (top of the page) can be set from 1 hour to 90 days, or to your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under
   **Administration → Plant settings**. Every time on screen is shown in it, and every time you type
   is read in it, whatever the time zone of your own computer.
@@ -78,9 +81,9 @@ open the new pages.
   - **Magenta ticks** on the time axis: bad data (a data-quality failure).
 - **Model version shown** picks which version's scores you see: all versions as they
   scored at the time, or one version only.
-- **Top contributors** are the sensors that drive the deviation; the sensor table gives
+- **Largest contributors now** are the sensors that drive the deviation; the sensor table gives
   each sensor's value, prediction, deviation and data quality.
-- **Diagnose** ranks likely failure modes by how well the symptoms match, and by how much of
+- **Diagnosis** ranks likely failure modes by how well the symptoms match, and by how much of
   the equipment's whole deviation those symptoms explain, and lists their
   recommended tasks. The score is a ranking, not a probability.
 - Every open alert is **forecast by itself** when it is raised and every 6 hours after: a

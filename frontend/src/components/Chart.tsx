@@ -41,6 +41,7 @@ import {
   valueText,
   zoomWin,
 } from "./chartModel";
+import { useWidth } from "./useWidth";
 
 export type Pt = [number, number | null];
 
@@ -78,7 +79,6 @@ export interface ChartProps {
   /** The unit of the value axis, used when a series names none. */
   unit?: string;
   height?: number;
-  width?: number;
   label: string;
   onPick?: (t: number) => void;
   events?: ChartEvent[];
@@ -87,6 +87,8 @@ export interface ChartProps {
   faults?: { from: number; to: number; reason: string }[];
   /** Shaded periods of time, such as the training and validation periods of a model. */
   periods?: { from: number; to: number; label: string; cls: "train" | "hold" }[];
+  /** Stands before the title: the zoom buttons of the group. */
+  tools?: ReactNode;
   /** Zoom buttons on the chart itself; off by default inside a ChartGroup, which has its own. */
   toolbar?: boolean;
   children?: ReactNode;
@@ -154,8 +156,9 @@ function EventMark({ kind, x, y }: { kind: ChartEvent["kind"]; x: number; y: num
 export function Chart(props: ChartProps) {
   const id = useId();
   const navigate = useNavigate();
+  const svgRef = useRef<SVGSVGElement>(null);
+  const W = useWidth(svgRef, 1100);
   const group = useChartGroup();
-  const W = props.width ?? 640;
   const H = props.height ?? 240;
   const events = useMemo(() => props.events ?? [], [props.events]);
   const T = events.length ? 8 + LANE : 8;
@@ -179,7 +182,6 @@ export function Chart(props: ChartProps) {
   const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
   const [table, setTable] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
-  const svgRef = useRef<SVGSVGElement>(null);
 
   const span = Math.max(1, win.to - win.from);
   const x = (t: number) => L + ((t - win.from) / span) * (W - L - R);
@@ -231,7 +233,7 @@ export function Chart(props: ChartProps) {
   };
   const ticks: number[] = [];
   for (let v = lo; v <= hi + step / 1000; v += step) ticks.push(v);
-  const xTicks = timeTicks(win, W > 500 ? 6 : 4);
+  const xTicks = timeTicks(win, W > 1000 ? 8 : W > 500 ? 6 : 4);
   const unitOf = (s: Series) => s.unit ?? props.unit;
   const nameOf = (s: Series, i: number) =>
     s.name ?? (s.cls === "est" ? "Predicted" : i === 0 ? props.yTitle || "Value" : "Value");
@@ -407,6 +409,7 @@ export function Chart(props: ChartProps) {
         zero resets. {hint}.
       </span>
       <div className="ichart-head">
+        {props.tools}
         <span className="ichart-title">{props.yTitle}</span>
         <div className="ichart-tools">
           {toolbar && (
@@ -473,6 +476,7 @@ export function Chart(props: ChartProps) {
           ref={svgRef}
           className="chart"
           viewBox={`0 0 ${W} ${H}`}
+          height={H}
           role="img"
           aria-label={props.label}
           onPointerDown={onPointerDown}

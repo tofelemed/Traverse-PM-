@@ -1,11 +1,18 @@
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
 
 import { useCases } from "../../app/data";
 import { locations } from "../../app/places";
 import { flatten, nodesOfLevel, useScope } from "../../app/scope";
 import { ScoringStale } from "../../components/ScoringStale";
-import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
+import {
+  BandPill,
+  Empty,
+  HealthBar,
+  HowTo,
+  PageHeader,
+  Panel,
+  RecordLink,
+} from "../../components/ui";
 import { worstFirst } from "./unitModel";
 
 /** Every unit in scope, the one that needs attention first (ISA-101 level 2). */
@@ -18,7 +25,6 @@ export function UnitsPage() {
     <>
       <PageHeader
         title="Units"
-        sub={`${units.length} unit${units.length === 1 ? "" : "s"}, the one that needs attention first`}
         actions={
           <HowTo title="How to read this view">
             A unit takes the worst band and the lowest health of its equipment, so an alert on one
@@ -27,7 +33,7 @@ export function UnitsPage() {
         }
       />
       <ScoringStale />
-      <Panel className="fill">
+      <Panel>
         {!scope.tree.length ? (
           <p className="sec s13">Loading…</p>
         ) : units.length === 0 ? (
@@ -54,11 +60,8 @@ export function UnitsPage() {
                   return (
                     <tr key={u.id}>
                       <td>
-                        <Link to={`/units/${u.id}`}>
-                          <b>{u.name}</b>
-                        </Link>
-                        <br />
-                        <span className="meta">{where.get(u.id)}</span>
+                        <RecordLink to={`/units/${u.id}`}>{u.name}</RecordLink>{" "}
+                        <span className="sec">{where.get(u.id)}</span>
                       </td>
                       <td>
                         <BandPill band={u.band} />

@@ -15,6 +15,7 @@ import {
   Problems,
   type StepItem,
   Steps,
+  HowTo,
 } from "../../components/ui";
 import { defaultRange, roleKind, useTypes, useUnmapped } from "./setupModel";
 
@@ -71,7 +72,6 @@ export function AddEquipmentPage() {
   const unmapped = useUnmapped();
   const client = useQueryClient();
   const [step, setStep] = useState(1);
-  const [help, setHelp] = useState(false);
   const [form, setForm] = useState<Form>({
     unit: "",
     code: "",
@@ -199,26 +199,13 @@ export function AddEquipmentPage() {
           { label: "Add equipment" },
         ]}
         title="Add equipment"
-        sub={`Step ${step} of 4`}
         actions={
           <>
-            <span style={{ position: "relative" }}>
-              <button
-                className="qi"
-                type="button"
-                aria-expanded={help}
-                aria-label="Help for this step"
-                onClick={() => setHelp(!help)}
-              >
-                ?
-              </button>
-              {help && (
-                <div className="tt" role="dialog" aria-label="Help for this step">
-                  <b>{HELP[step]?.[0]}</b>
-                  <span>{HELP[step]?.[1]}</span>
-                </div>
-              )}
-            </span>
+            {HELP[step] && (
+              <HowTo title={HELP[step][0]} label="Help for this step">
+                <p>{HELP[step][1]}</p>
+              </HowTo>
+            )}
             <Link className="btn btn-g" to="/setup/plant?view=list">
               Cancel
             </Link>
@@ -226,7 +213,7 @@ export function AddEquipmentPage() {
         }
       />
       <Steps steps={steps} label="Steps" />
-      <section className="pnl fill" aria-labelledby="ae-h" style={{ minHeight: 480 }}>
+      <section className="pnl" aria-labelledby="ae-h">
         {step === 1 && (
           <>
             <div className="pnlh">

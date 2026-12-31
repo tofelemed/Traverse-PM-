@@ -3,31 +3,21 @@
  * markup and classes defined in styles/tpm.css, so screens stay consistent with the design.
  */
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { type ReactNode, createContext, useContext, useState } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { useId, type ReactNode, createContext, useContext } from "react";
 import { Link } from "react-router-dom";
+
+import { lastVisit } from "../app/lastVisit";
+import { BackLink } from "./BackLink";
+import { Icon } from "./icon";
+import { ICONS } from "./icons";
 
 import type { Band } from "./status";
 import { bandTone } from "./tones";
 
+export { Icon, ICONS };
+
 export type ToneName = "danger" | "warning" | "info" | "success" | "unknown" | "neutral";
-
-/** Outline icon, 24 x 24 path data. */
-export function Icon({ d, size }: { d: string; size?: 16 | 20 }) {
-  return (
-    <svg
-      className={`ico${size ? ` ico${size}` : ""}`}
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={d} />
-    </svg>
-  );
-}
-
-import { ICONS } from "./icons";
-
-export { ICONS };
 
 /** Status pill with a dot: bands, states, causes. */
 export function Pill({
@@ -77,11 +67,11 @@ export function HealthBar({ health, band }: { health: number | null; band?: Band
   );
 }
 
-/** Identifier chip that opens the record: "K-101 →". */
-export function IdChip({ to, children }: { to: string; children: ReactNode }) {
+/** Identifier that opens its record. */
+export function RecordLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link className="idc" to={to}>
-      {children} →
+      {children}
     </Link>
   );
 }
@@ -126,21 +116,26 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   const tabs = useContext(PageTabsContext);
+  const trail = tabs ? [] : (crumbs ?? []);
+  const parent = [...trail].reverse().find((c) => c.to);
   return (
     <>
-      {!tabs && crumbs && crumbs.length > 0 && (
+      {trail.length > 0 && (
         <nav className="crumb" aria-label="Breadcrumb">
-          {crumbs.map((c, i) => (
+          {trail.map((c, i) => (
             <span key={i} style={{ display: "inline-flex", gap: 6 }}>
               {i > 0 && <span aria-hidden="true">/</span>}
-              {c.to ? <Link to={c.to}>{c.label}</Link> : <span>{c.label}</span>}
+              {c.to ? <Link to={lastVisit(c.to)}>{c.label}</Link> : <span>{c.label}</span>}
             </span>
           ))}
         </nav>
       )}
       <div className="phd">
         <div className="t">
-          <h1>{tabs?.title ?? title}</h1>
+          <div className="h">
+            {parent?.to && <BackLink parent={{ label: parent.label, to: parent.to }} />}
+            <h1>{tabs?.title ?? title}</h1>
+          </div>
           {sub && <div className="sec s13">{sub}</div>}
         </div>
         {actions && <div className="acts">{actions}</div>}
@@ -150,7 +145,7 @@ export function PageHeader({
   );
 }
 
-/** "How to read" button with its explanation. */
+/** Explanation of a page behind one small button, for what the page cannot show by itself. */
 export function HowTo({
   title,
   children,
@@ -160,20 +155,18 @@ export function HowTo({
   children: ReactNode;
   label?: string;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <span style={{ position: "relative" }}>
-      <button className="qbtn" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon d={ICONS.help} size={16} />
-        {label}
-      </button>
-      {open && (
-        <div className="tt" role="dialog" aria-label={title} style={{ right: "auto", left: 0 }}>
+    <Popover.Root>
+      <Popover.Trigger className="iconbtn" aria-label={label} title={label}>
+        <Icon d={ICONS.help} size={20} />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="tt" aria-label={title} align="end" sideOffset={4}>
           <b>{title}</b>
           <span>{children}</span>
-        </div>
-      )}
-    </span>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -190,13 +183,22 @@ export function Panel({
   className?: string;
   id?: string;
 }) {
+  const own = useId();
+  const heading = id ?? own;
   return (
-    <section className={`pnl${className ? ` ${className}` : ""}`} aria-labelledby={id}>
+    <section
+      className={`pnl${className ? ` ${className}` : ""}`}
+      aria-labelledby={title ? heading : undefined}
+    >
       {(title || actions) && (
         <div className="pnlh">
-          <span className="pt" id={id}>
-            {title}
-          </span>
+          {title ? (
+            <h2 className="pt" id={heading}>
+              {title}
+            </h2>
+          ) : (
+            <span />
+          )}
           {actions && <div className="acts">{actions}</div>}
         </div>
       )}
@@ -209,11 +211,9 @@ export interface KpiItem {
   label: string;
   value: ReactNode;
   tone?: ToneName;
-  icon: string;
   to?: string;
   onClick?: () => void;
   pressed?: boolean;
-  sub?: ReactNode;
 }
 
 export function Kpis({ items, cols, label }: { items: KpiItem[]; cols?: 3 | 4; label: string }) {
@@ -222,14 +222,8 @@ export function Kpis({ items, cols, label }: { items: KpiItem[]; cols?: 3 | 4; l
       {items.map((k) => {
         const body = (
           <>
-            <span className="kh">
-              <span className="kl">{k.label}</span>
-              <span className="ki">
-                <Icon d={k.icon} />
-              </span>
-            </span>
-            <span className="kv">{k.value}</span>
-            {k.sub && <span className="ks">{k.sub}</span>}
+            <span className="kl">{k.label}</span>
+            <span className="kv num">{k.value}</span>
           </>
         );
         const cls = `kpi${k.tone ? ` k-${k.tone}` : ""}`;
@@ -328,9 +322,9 @@ export function Empty({ children }: { children: ReactNode }) {
   );
 }
 
-export function KeyValues({ rows }: { rows: [ReactNode, ReactNode][] }) {
+export function KeyValues({ rows, cols }: { rows: [ReactNode, ReactNode][]; cols?: 2 }) {
   return (
-    <dl className="kvs">
+    <dl className={`kvs${cols ? " k2" : ""}`}>
       {rows.map(([k, v], i) => (
         <div key={i} style={{ display: "contents" }}>
           <dt>{k}</dt>

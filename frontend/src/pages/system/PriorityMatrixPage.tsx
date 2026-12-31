@@ -53,7 +53,6 @@ function Form({ cells }: { cells: PriorityCell[] }) {
     <>
       <PageHeader
         title="Priority matrix"
-        sub="The priority an alert gets from the criticality of the equipment and its severity"
         actions={
           <>
             <HowTo title="Priority matrix">
@@ -73,7 +72,7 @@ function Form({ cells }: { cells: PriorityCell[] }) {
         }
       />
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
-      <Panel title="Priority by criticality and severity">
+      <Panel>
         <div className="tw">
           <table className="tb" style={{ maxWidth: 640 }}>
             <thead>

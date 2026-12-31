@@ -93,7 +93,7 @@ describe("chart events", () => {
     expect(events.map((e) => e.kind)).toEqual(["alert", "ack", "cleared"]);
     expect(events[0]!.until).toBe(Date.parse("2026-11-21T10:00:00Z"));
     expect(events[0]!.href).toBe("/alerts?alert=7");
-    expect(events[0]!.detail).toBe("P1 · in case C-0002");
+    expect(events[0]!.detail).toBe("P1, in case C-0002");
     expect(events[2]!.detail).toBe("after 24 h");
   });
 

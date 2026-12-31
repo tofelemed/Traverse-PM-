@@ -25,8 +25,8 @@ body {
   text-decoration: none;
 }
 .search-pop {
-  top: 46px;
-  width: 380px;
+  top: 38px;
+  width: 320px;
   gap: 2px;
   padding: 8px;
 }
@@ -61,17 +61,17 @@ body {
   position: sticky;
   top: 0;
   align-self: flex-start;
-  height: calc(100vh - 64px);
+  height: calc(100vh - var(--ui-header));
   overflow-y: auto;
 }
 .menu {
   min-width: 200px;
-  padding: 6px;
+  padding: 4px;
   background: var(--traverse-surface-panel);
   border: 1px solid var(--traverse-border-subtle);
   border-radius: 8px;
   font-family: var(--app-font);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--traverse-text-primary);
   z-index: 60;
 }
@@ -88,8 +88,8 @@ body {
 .menu-item {
   display: flex;
   align-items: center;
-  height: 36px;
-  padding: 0 10px;
+  height: 30px;
+  padding: 0 8px;
   border-radius: 6px;
   cursor: pointer;
   outline: none;
@@ -132,11 +132,11 @@ body {
 .alw {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: var(--ui-gap);
   align-items: stretch;
 }
 .alw.det {
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr) 320px;
 }
 @media (max-width: 1100px) {
   .alw.det {
@@ -155,7 +155,7 @@ body {
 .twor {
   display: grid;
   grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.4fr);
-  gap: 16px;
+  gap: var(--ui-gap);
   align-items: stretch;
 }
 @media (max-width: 1100px) {
@@ -164,7 +164,7 @@ body {
   }
 }
 .bigh {
-  font-size: 40px;
+  font-size: 28px;
   line-height: 1;
   font-weight: 700;
 }
@@ -188,26 +188,44 @@ body {
   color: var(--traverse-text-primary);
 }
 /* UnitView.dc.html */
-.uc {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  text-decoration: none;
-  color: inherit;
+/* Equipment of a unit: one row and one trend each. */
+.uls {
+  padding-block: 4px;
 }
-.uc:hover .pt {
-  text-decoration: underline;
-}
-.uc .row {
-  display: flex;
+.app a.ulr {
+  display: grid;
+  grid-template-columns: 260px 104px 96px minmax(0, 1fr) 64px;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--traverse-border-subtle);
+  color: inherit;
+  text-decoration: none;
+  font-size: 13px;
+}
+.app a.ulr:last-child {
+  border-bottom: 0;
+}
+.app a.ulr:hover {
+  background: var(--traverse-surface-hover);
+}
+.ulr b {
+  color: var(--traverse-action-primary);
+}
+.ulr > .pill {
+  justify-self: start;
+}
+.ulr > :last-child {
+  text-align: right;
 }
 .spk {
   width: 100%;
   height: 56px;
   display: block;
+}
+.spk path,
+.spk line {
+  vector-effect: non-scaling-stroke;
 }
 .spk path {
   fill: none;
@@ -231,9 +249,9 @@ body {
   border-radius: 2px;
 }
 .app h2.pt {
-  font-size: 14.7px;
-  line-height: 22px;
-  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
 }
 .fld-inline {
   flex-direction: row;
@@ -241,8 +259,8 @@ body {
   gap: 8px;
 }
 textarea.in {
-  height: 88px;
-  padding: 8px 10px;
+  height: 72px;
+  padding: 6px 8px;
   resize: vertical;
 }
 .legacy .builder-foot,
@@ -278,27 +296,24 @@ textarea.in {
   gap: 8px;
 }
 .legacy legend {
-  font-size: 12.25px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-size: 12px;
   color: var(--traverse-text-secondary);
   padding: 0;
+  font-weight: 600;
 }
 .tb th[scope="row"],
 .legacy th[scope="row"] {
   height: auto;
-  padding: 8px 12px 8px 0;
-  font-size: 14px;
+  padding: 4px 10px 4px 0;
+  font-size: 13px;
   font-weight: 400;
-  text-transform: none;
-  letter-spacing: 0;
   color: var(--traverse-text-secondary);
   border-bottom: 1px solid var(--traverse-border-subtle);
   white-space: nowrap;
 }
 /* under a header row, whose cells have 12px */
 .tb thead ~ tbody th[scope="row"] {
-  padding-left: 12px;
+  padding-left: 10px;
 }
 .tb tr:last-child th[scope="row"] {
   border-bottom: 0;
@@ -342,14 +357,14 @@ textarea.in {
   width: min(600px, 100%);
 }
 .dlgb {
-  padding: 20px 24px;
-  gap: 16px;
+  padding: 12px 16px;
+  gap: 12px;
 }
 .dlgb .fg {
-  gap: 16px;
+  gap: 8px 12px;
 }
 .dlgf {
-  padding: 0 24px 24px;
+  padding: 0 16px 16px;
 }
 
 /* Interactive charts: hover card, zoom tools, zones and event markers. */
@@ -613,14 +628,10 @@ textarea.in {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
 }
 .chart-zoom {
   display: flex;
   gap: 4px;
-}
-.chart-hint {
-  margin-left: auto;
 }
 .chart-overview {
   margin: 4px 0 6px;
@@ -703,12 +714,14 @@ textarea.in {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  height: var(--ui-control);
+  padding: 0 8px;
+  font-size: 13px;
   border: 1px solid var(--traverse-border-subtle);
   border-radius: 6px;
   background: var(--traverse-surface-panel);
   color: var(--traverse-text-primary);
-  font: inherit;
+  font-family: inherit;
   cursor: pointer;
 }
 .trp-trigger:hover {
@@ -716,17 +729,17 @@ textarea.in {
 }
 .trp {
   width: 380px;
-  padding: 16px;
+  padding: 12px;
   background: var(--traverse-surface-panel);
   border: 1px solid var(--traverse-border-subtle);
   border-radius: 8px;
   box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
   z-index: 40;
   font-family: var(--app-font);
-  font-size: 14px;
+  font-size: 13px;
 }
 .trp .seg button {
   height: 32px;
@@ -784,14 +797,14 @@ textarea.in {
   overflow-wrap: anywhere;
 }
 
-/* Laptop widths: tighter tables, so the last column stays in view. */
+/* Laptop widths: long column titles take two lines, so the last column stays in view. */
 @media (max-width: 1500px) {
   .tb th {
-    padding: 4px 7px;
     white-space: normal;
   }
+  .tb th,
   .tb td {
-    padding: 4px 7px;
+    padding-inline: 8px;
   }
 }
 
@@ -945,14 +958,137 @@ textarea.in {
   margin: 16px 0 12px;
 }
 
-/* The alert list has many short columns: it must fit a laptop without scrolling sideways. */
-.app .tb.dense th,
-.app .tb.dense td {
-  padding-inline: 5px;
+/* One filter bar for every list. The label stands inside the control, so the bar takes one
+   line; every control has the same height and the lists the same width. */
+.fbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
-.app .tb.dense .wn {
-  min-width: 96px;
+.fctl {
+  display: inline-flex;
+  align-items: center;
+  height: var(--ui-control);
+  flex: 0 1 148px;
+  min-width: 118px;
+  border: 1px solid var(--traverse-border-subtle);
+  border-radius: 6px;
+  background: var(--traverse-surface-panel);
+  font-size: 13px;
 }
-.app .tb .lifecycle {
-  min-width: 132px; /* two buttons side by side */
+.fctl.fwide {
+  flex-basis: 280px;
+}
+.fctl:hover {
+  border-color: var(--traverse-border-strong);
+}
+.fctl:focus-within {
+  outline: 2px solid var(--traverse-focus);
+  outline-offset: 1px;
+}
+.fctl.set {
+  border-color: var(--traverse-action-primary);
+  background: var(--traverse-surface-selected);
+}
+.fctl > span {
+  padding-left: 8px;
+  color: var(--traverse-text-secondary);
+  white-space: nowrap;
+}
+.fctl > .ico {
+  margin-left: 8px;
+  color: var(--traverse-text-secondary);
+}
+.fctl > select,
+.fctl > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--traverse-text-primary);
+  font: inherit;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.app .fctl > select:focus-visible,
+.app .fctl > input:focus-visible {
+  outline: 0;
+}
+.fctl option {
+  background: var(--traverse-surface-panel);
+}
+.fctl > input {
+  font-weight: 400;
+}
+.fctl.fdate {
+  width: 176px;
+}
+.fbar-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fbar .count {
+  font-size: 12px;
+  color: var(--traverse-text-secondary);
+  white-space: nowrap;
+}
+
+/* Title of a page below another one: the way back stands before it. */
+.phd .h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.phd .back {
+  margin-left: -8px;
+}
+
+a.kpi .kv {
+  color: var(--traverse-text-primary);
+}
+
+/* Takes the place of the filter bar while rows are selected. */
+.batch {
+  min-height: var(--ui-control);
+  padding-left: 8px;
+  background: var(--traverse-surface-selected);
+  border-radius: 6px;
+}
+
+/* Settings of a chart or a job on one line, above what they change. */
+.fline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.fline .fld {
+  width: 176px;
+}
+.modelpick {
+  width: auto;
+  align-self: flex-start;
+  margin-bottom: 8px;
+}
+.pnlh .sl {
+  width: auto;
+}
+
+@media (min-width: 1200px) {
+  .kvs.k2 {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .concl {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr);
+  }
 }

@@ -7,8 +7,9 @@ import {
   fetchComparisons,
 } from "../../api/models";
 import { formatDate, formatDateTime } from "../../app/format";
-import { Empty, Panel, Pill } from "../../components/ui";
-import { Skeleton } from "../fleet/FleetPage";
+import { FilterSelect } from "../../components/filters";
+import { Empty, HowTo, Panel, Pill } from "../../components/ui";
+import { Skeleton } from "../../components/Skeleton";
 import { algorithmName } from "./algorithmName";
 
 /** "6.3 days", "14 h" or "Missed". */
@@ -52,46 +53,41 @@ export function ComparisonPanel({ modelId, algorithm }: { modelId: number; algor
         title="Algorithm comparison"
         id="comparison-title"
         actions={
-          data.length > 1 && (
-            <label className="fld fld-inline">
-              Run of
-              <select
-                className="in"
-                value={c.id}
-                onChange={(e) => setChosen(Number(e.target.value))}
-              >
-                {data.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {formatDateTime(new Date(x.created_at))}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )
+          <>
+            <HowTo title="Algorithm comparison">
+              As deployed: at the proposed limits, with the alert rule on every sensor. At equal
+              false alerts: with every algorithm’s limits scaled to at most{" "}
+              {c.target_false_per_model_week} false alerts per model a week. That scale is chosen on
+              the same period, so it ranks the algorithms and does not predict their performance.
+            </HowTo>
+            {data.length > 1 && (
+              <FilterSelect
+                label="Run of"
+                all={null}
+                value={String(c.id)}
+                options={data.map((x) => ({
+                  value: String(x.id),
+                  label: formatDateTime(new Date(x.created_at)),
+                }))}
+                onChange={(v) => setChosen(Number(v))}
+              />
+            )}
+          </>
         }
       >
-        <p className="sec">
+        <p className="sec s13">
           {c.models === 1 ? "This model" : `${c.models} models, this one included`}, scored from{" "}
           {formatDate(new Date(c.start))} to {formatDate(new Date(c.end))} with {c.fault_count}{" "}
           known {c.fault_count === 1 ? "fault" : "faults"}. Compared on{" "}
           {formatDateTime(new Date(c.created_at))}.
         </p>
         <Totals comparison={c} algorithm={algorithm} />
-        <p className="sec" style={{ marginTop: 12 }}>
-          As deployed: at the limits training and Suggest limits propose, with the alert rule on
-          every sensor. At equal false alerts: with every algorithm’s limits scaled to at most{" "}
-          {c.target_false_per_model_week} false alerts per model a week. That scale is chosen on the
-          same period, so it ranks the algorithms and does not predict their performance.
-        </p>
       </Panel>
-      <Panel
-        title="Warning before the faults on this equipment, as deployed"
-        id="comparison-faults"
-      >
+      <Panel title="Warning before each fault on this equipment" id="comparison-faults">
         {c.faults.length === 0 ? (
           <p className="sec">The period holds no known fault on this equipment.</p>
         ) : (
-          <div style={{ overflowX: "auto" }}>
+          <div className="tw">
             <table className="tb">
               <caption className="sr">Warning before each fault, as deployed</caption>
               <thead>
@@ -138,7 +134,7 @@ function Totals({
   algorithm: string;
 }) {
   return (
-    <div style={{ overflowX: "auto" }}>
+    <div className="tw">
       <table className="tb" aria-labelledby="comparison-title">
         <thead>
           <tr>

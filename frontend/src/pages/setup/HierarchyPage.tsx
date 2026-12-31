@@ -180,7 +180,7 @@ function NodeEditor({
         editable && (
           <>
             <button
-              className="btn btn-s btn-sm"
+              className="btn btn-s"
               type="button"
               aria-pressed={moving}
               onClick={() => setMoving(!moving)}
@@ -188,7 +188,7 @@ function NodeEditor({
               Move
             </button>
             <button
-              className="btn btn-s btn-sm"
+              className="btn btn-s"
               type="button"
               disabled={save.isPending}
               onClick={() => save.mutate()}
@@ -383,7 +383,7 @@ export function HierarchyPage() {
               >
                 {a.level === "equipment" ? `${a.code} ${a.name}` : a.name}
               </button>
-              <span className="meta">{LEVEL_LABEL[a.level]}</span>
+              {a.level !== "equipment" && <span className="meta">{LEVEL_LABEL[a.level]}</span>}
             </div>
             {open && renderTree(a.id, depth + 1)}
           </div>
@@ -395,7 +395,6 @@ export function HierarchyPage() {
     <>
       <PageHeader
         title="Plant hierarchy"
-        sub="Enterprise, site, area, unit and equipment positions (ISA-95)"
         actions={
           <>
             <HowTo title="Plant hierarchy">
@@ -462,7 +461,7 @@ export function HierarchyPage() {
               actions={
                 editable && (
                   <button
-                    className="btn btn-s btn-sm"
+                    className="btn btn-s"
                     type="button"
                     onClick={() => setAdding({ parent: selected })}
                   >
@@ -486,28 +485,24 @@ export function HierarchyPage() {
                         <th>Name</th>
                         <th>Level</th>
                         <th>Code</th>
-                        <th style={{ textAlign: "right" }}>Equipment</th>
+                        <th className="num">Equipment</th>
                         <th>Criticality</th>
                       </tr>
                     </thead>
                     <tbody>
                       {below.map((a) => (
-                        <tr key={a.id} onClick={() => pick(a.id)} style={{ cursor: "pointer" }}>
+                        <tr key={a.id}>
                           <td>
-                            <b>{a.level === "equipment" ? `${a.code} ${a.name}` : a.name}</b>
+                            <button type="button" className="idc" onClick={() => pick(a.id)}>
+                              {a.level === "equipment" ? `${a.code} ${a.name}` : a.name}
+                            </button>
                           </td>
                           <td>{LEVEL_LABEL[a.level]}</td>
-                          <td className="mono sec">{a.code}</td>
+                          <td>{a.code}</td>
                           <td className="num" style={{ textAlign: "right" }}>
                             {equipmentUnder(a)}
                           </td>
-                          <td>
-                            {a.criticality ? (
-                              <Badge>{a.criticality}</Badge>
-                            ) : (
-                              <span className="sec">n/a</span>
-                            )}
-                          </td>
+                          <td>{a.criticality ?? "—"}</td>
                         </tr>
                       ))}
                     </tbody>

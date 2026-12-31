@@ -23,11 +23,13 @@ describe("watch list (ISA-18.2)", () => {
 
     expect(await screen.findByRole("checkbox", { name: "Select alert A-72" })).toBeVisible();
     expect(screen.queryByRole("checkbox", { name: "Select alert A-71" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Select alert A-72" }));
     expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Watch list" }));
     expect(await screen.findByRole("checkbox", { name: "Select alert A-71" })).toBeVisible();
     await waitFor(() => expect(router.state.location.search).toContain("severity=Warning"));
+    await user.click(screen.getByRole("checkbox", { name: "Select alert A-71" }));
     expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
     expect(screen.queryByText("Active · unack")).not.toBeInTheDocument();
   });

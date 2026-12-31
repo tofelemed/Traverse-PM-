@@ -32,7 +32,7 @@ export function intervalText(lower: number, upper: number | null): string {
   return `${Math.floor(lower / 24)}–${Math.ceil(upper / 24)} d`;
 }
 
-/** The alert list's "Forecast urgency" ("High · 4–9 d"); "—" without a forecast. */
+/** The alert list's "Forecast urgency" ("High, 4–9 d"); "—" without a forecast. */
 export function urgencyText(
   urgency: Urgency | null | undefined,
   lower: number | null | undefined,
@@ -42,11 +42,11 @@ export function urgencyText(
   if (!urgency) return "—";
   if (urgency === "None") return "None";
   if (lower == null || lower > HORIZON_H)
-    return `${urgency} · not reached within ${medianText(HORIZON_H)}`;
+    return `${urgency}, not reached within ${medianText(HORIZON_H)}`;
   // the median crossing is beyond the horizon, or never comes
   if (median == null || median > HORIZON_H)
-    return `${urgency} · ${medianText(lower)} at the earliest`;
-  return `${urgency} · ${intervalText(lower, upper ?? null)}`;
+    return `${urgency}, ${medianText(lower)} at the earliest`;
+  return `${urgency}, ${intervalText(lower, upper ?? null)}`;
 }
 
 /** The fitted curve at `t` days from the forecast time. */

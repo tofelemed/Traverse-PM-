@@ -28,9 +28,10 @@ import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/w
 import { diZones } from "../../components/chartModel";
 import { Chart } from "../../components/Chart";
 import {
+  Badge,
   Dialog,
   Empty,
-  IdChip,
+  RecordLink,
   PageHeader,
   Panel,
   Pill,
@@ -40,11 +41,11 @@ import {
 import { timeZoneLabel } from "../../app/timeRange";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
-/** "Investigating → Action required (automatic). Reason: duplicate". */
+/** "Investigating to Action required (automatic). Reason: duplicate". */
 function statusChangeText(data: Record<string, unknown>, body: string): string {
   const from = typeof data.from === "string" ? data.from : null;
   const to = typeof data.to === "string" ? data.to : null;
-  const move = from && to ? `${from} → ${to}` : (to ?? "");
+  const move = from && to ? `${from} to ${to}` : (to ?? "");
   const how = data.automatic ? " (automatic)" : "";
   const reason = body.trim() ? `. Reason: ${body.trim()}` : "";
   return `${move}${how}${reason}` || body;
@@ -114,7 +115,7 @@ export function CasePage() {
         sub={
           <span className="chips" style={{ alignItems: "center" }}>
             <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
-            <IdChip to={`/assets/${c.asset_id}`}>{c.asset_code}</IdChip>
+            <RecordLink to={`/assets/${c.asset_id}`}>{c.asset_code}</RecordLink>
             <span>
               Opened {formatDateTime(new Date(c.created_at))}
               {created?.author ? ` by ${created.author}` : ""}
@@ -171,15 +172,6 @@ export function CasePage() {
           ) : undefined
         }
       />
-      <Fields
-        key={`${c.id}-${c.updated_at}`}
-        c={c}
-        people={people.data ?? []}
-        editable={manages}
-        onSave={(patch) => act.mutate(() => updateCase(id, patch))}
-        saving={act.isPending}
-      />
-      <Problems messages={act.isError ? errorMessages(act.error) : []} />
       <div
         className="steps"
         style={{ ["--n" as string]: "5" }}
@@ -198,6 +190,15 @@ export function CasePage() {
           </div>
         ))}
       </div>
+      <Fields
+        key={`${c.id}-${c.updated_at}`}
+        c={c}
+        people={people.data ?? []}
+        editable={manages}
+        onSave={(patch) => act.mutate(() => updateCase(id, patch))}
+        saving={act.isPending}
+      />
+      <Problems messages={act.isError ? errorMessages(act.error) : []} />
       {c.status === "Cancelled" && <div className="notice warn">Cancelled: {c.cancel_reason}</div>}
       {c.status === "Closed" && (
         <div className="notice ok">
@@ -207,32 +208,25 @@ export function CasePage() {
           {c.lessons && <> Lessons: {c.lessons}</>}
         </div>
       )}
-      {/* What was seen and what has to be done; the record of it below. */}
       <div className="half">
-        <div className="col">
-          <Snapshot c={c} />
-        </div>
-        <div className="col">
-          <ActionsPanel c={c} open={works} caseOpen={open} onRun={(run) => act.mutate(run)} />
-          <Panel title={`Linked alert${c.snapshot.alerts.length === 1 ? "" : "s"}`}>
-            {c.snapshot.alerts.map((a) => (
-              <div key={a.id} className="li">
-                <Pill>{a.priority ?? "—"}</Pill>
-                <Link className="mono" to={`/alerts?alert=${a.id}`}>
-                  A-{a.id}
-                </Link>
-                <span className="grow s13">
-                  {a.kind === "di" ? "Deviation Index" : `${shortTag(a.tag ?? "")} residual`},{" "}
-                  {a.severity.toLowerCase()}
-                </span>
-                <Pill tone={alertState(c.alert_states?.[a.id] ?? a.state).tone}>
-                  {alertState(c.alert_states?.[a.id] ?? a.state).label}
-                </Pill>
-              </div>
-            ))}
-          </Panel>
-        </div>
+        <ActionsPanel c={c} open={works} caseOpen={open} onRun={(run) => act.mutate(run)} />
+        <Panel title={`Linked alert${c.snapshot.alerts.length === 1 ? "" : "s"}`}>
+          {c.snapshot.alerts.map((a) => (
+            <div key={a.id} className="li">
+              <Badge>{a.priority ?? "—"}</Badge>
+              <Link to={`/alerts?alert=${a.id}`}>A-{a.id}</Link>
+              <span className="grow s13">
+                {a.kind === "di" ? "Deviation Index" : `${shortTag(a.tag ?? "")} residual`},{" "}
+                {a.severity.toLowerCase()}
+              </span>
+              <Pill tone={alertState(c.alert_states?.[a.id] ?? a.state).tone}>
+                {alertState(c.alert_states?.[a.id] ?? a.state).label}
+              </Pill>
+            </div>
+          ))}
+        </Panel>
       </div>
+      <Snapshot c={c} />
       <ActivityPanel
         c={c}
         open={observes}
@@ -287,14 +281,13 @@ function Fields({
     due !== (c.due ?? "") ||
     wo !== (c.work_order ?? "");
   return (
-    <section className="pnl" aria-label="Case fields" style={{ padding: "12px 16px" }}>
-      <div className="filters" style={{ alignItems: "flex-end" }}>
+    <section className="pnl" aria-label="Case fields">
+      <div className="fline" style={{ marginBottom: 0 }}>
         <div className="fld">
           <label htmlFor="cs-p">Priority</label>
           <select
             id="cs-p"
             className="sl"
-            style={{ width: 120 }}
             value={priority}
             disabled={!editable}
             onChange={(e) => setPriority(e.target.value)}
@@ -309,7 +302,6 @@ function Fields({
           <select
             id="cs-a"
             className="sl"
-            style={{ width: 220 }}
             value={assignee ?? ""}
             disabled={!editable}
             onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}
@@ -328,7 +320,6 @@ function Fields({
             id="cs-d"
             className="in"
             type="date"
-            style={{ width: 170 }}
             value={due}
             disabled={!editable}
             onChange={(e) => setDue(e.target.value)}
@@ -339,7 +330,6 @@ function Fields({
           <input
             id="cs-w"
             className="in mono"
-            style={{ width: 160 }}
             value={wo}
             maxLength={40}
             disabled={!editable}
@@ -349,7 +339,7 @@ function Fields({
         </div>
         <span className="grow" />
         {c.overdue && (
-          <span className="pill p-danger" style={{ marginBottom: 10 }}>
+          <span className="pill p-danger" style={{ marginBottom: 5 }}>
             <span className="d" />
             Overdue
           </span>
@@ -373,7 +363,7 @@ function Fields({
               onSave(patch);
             }}
           >
-            Save fields
+            Save
           </button>
         )}
       </div>
@@ -413,7 +403,7 @@ function ActivityPanel({
   };
   const log = [...c.activities].reverse();
   return (
-    <Panel title="Activity" id="lg-h" actions={<span className="meta">Newest first</span>}>
+    <Panel title="Activity" id="lg-h">
       {open && (
         <>
           {works && (
@@ -475,7 +465,6 @@ function ActivityPanel({
                   className="in"
                   type="date"
                   aria-label="Due"
-                  style={{ width: 160 }}
                   value={due}
                   onChange={(e) => setDue(e.target.value)}
                 />
@@ -487,27 +476,36 @@ function ActivityPanel({
           </div>
         </>
       )}
-      <div className="fill">
-        {log.map((e) => (
-          <div key={e.id} className="li" style={{ alignItems: "flex-start" }}>
-            <span className="meta num" style={{ width: 96, flex: "none", paddingTop: 2 }}>
-              {formatDateTime(new Date(e.ts))}
-            </span>
-            <span className="grow">
-              <b>{e.author ?? "System"}</b> <span className="bdg">{KIND[e.type] ?? e.type}</span>
-              <br />
-              <span className="s13">
-                {e.type === "attachment" && e.attachment_id ? (
-                  <a href={attachmentUrl(c.id, e.attachment_id)}>{e.body || "Attachment"}</a>
-                ) : e.type === "state_change" ? (
-                  statusChangeText(e.data, e.body)
-                ) : (
-                  e.body
-                )}
-              </span>
-            </span>
-          </div>
-        ))}
+      <div className="tw">
+        <table className="tb">
+          <caption className="sr">Activity, newest first</caption>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Person</th>
+              <th>Kind</th>
+              <th>Entry</th>
+            </tr>
+          </thead>
+          <tbody>
+            {log.map((e) => (
+              <tr key={e.id}>
+                <td className="sec">{formatDateTime(new Date(e.ts))}</td>
+                <td>{e.author ?? "System"}</td>
+                <td>{KIND[e.type] ?? e.type}</td>
+                <td className="w">
+                  {e.type === "attachment" && e.attachment_id ? (
+                    <a href={attachmentUrl(c.id, e.attachment_id)}>{e.body || "Attachment"}</a>
+                  ) : e.type === "state_change" ? (
+                    statusChangeText(e.data, e.body)
+                  ) : (
+                    e.body
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </Panel>
   );
@@ -547,8 +545,7 @@ function ActionsPanel({
       {c.actions.map((a) => (
         <div key={a.id} className="li">
           <span className="grow s13">
-            {a.description}
-            <br />
+            {a.description}{" "}
             <span className="meta">
               {a.owner ?? "No owner"}, due {day(a.due)}
             </span>
@@ -609,24 +606,20 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
   return (
     <Panel
       title="Evidence when the case was opened"
-      className="fill"
       actions={
         <span className="meta">{formatDateTime(new Date(c.snapshot.taken_at))}, frozen</span>
       }
     >
-      {m.at && <p className="meta">Evidence from the cycle at {formatDateTime(new Date(m.at))}</p>}
       {(m.outside_envelope ?? 0) >= OUTSIDE_ENVELOPE_NOTICE && (
         <p className="form-warning" role="status">
-          ⚠ {Math.round((m.outside_envelope ?? 0) * 100)} % of this alert&apos;s cycles were outside
-          the operating range the model was trained on. The alert may come from an operating state
-          the model never learnt rather than a fault: check the operating conditions before acting.
+          {Math.round((m.outside_envelope ?? 0) * 100)} % of this alert&apos;s cycles were outside
+          the range the model was trained on. Check the operating conditions before acting.
         </p>
       )}
       {pts.length ? (
         <Chart
           from={pts[0]![0]}
           to={pts.at(-1)![0]}
-          width={560}
           height={200}
           yMin={0}
           label="Deviation trend at case creation"
@@ -647,7 +640,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
       ) : (
         <Empty>No trend was stored.</Empty>
       )}
-      <dl className="kvs" style={{ marginTop: 8 }}>
+      <dl className="kvs k2" style={{ marginTop: 8 }}>
         <dt>Health</dt>
         <dd>
           {health === undefined || health === null ? "n/a" : Math.round(health)}

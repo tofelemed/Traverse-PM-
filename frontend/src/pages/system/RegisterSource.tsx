@@ -3,8 +3,9 @@ import { useState } from "react";
 
 import { errorMessages } from "../../api/client";
 import { type GatewaySource, changeSource, deleteSource, registerSource } from "../../api/registry";
+import { RowMenu } from "../../components/RowMenu";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Badge, Dialog, Panel, Problems } from "../../components/ui";
+import { Dialog, Problems } from "../../components/ui";
 
 /**
  * Register a gateway source (data governance G3). Tags can only name registered sources,
@@ -97,84 +98,38 @@ export function RegisterSourceDialog({
   );
 }
 
-/** Every registered gateway source, with its tag count; a source no tag names can be
- * deleted. */
-export function RegisteredSources({
-  sources,
-  editable,
-}: {
-  sources: GatewaySource[];
-  editable: boolean;
-}) {
+/** Edit a registered gateway source; one that no tag names can be deleted. */
+export function SourceActions({ source }: { source: GatewaySource }) {
   const client = useQueryClient();
-  const [editing, setEditing] = useState<GatewaySource | null>(null);
-  const [removing, setRemoving] = useState<GatewaySource | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   return (
-    <Panel title="Registered sources" actions={<Badge>{sources.length}</Badge>}>
-      <div className="tw">
-        <table className="tb">
-          <thead>
-            <tr>
-              <th>Code</th>
-              <th>Name</th>
-              <th>Description</th>
-              <th style={{ textAlign: "right" }}>Tags</th>
-              {editable && <th aria-label="Actions" />}
-            </tr>
-          </thead>
-          <tbody>
-            {sources.map((x) => (
-              <tr key={x.code}>
-                <td className="mono">{x.code}</td>
-                <td>{x.name}</td>
-                <td className="sec" style={{ whiteSpace: "normal" }}>
-                  {x.description}
-                </td>
-                <td className="num" style={{ textAlign: "right" }}>
-                  {x.tags}
-                </td>
-                {editable && (
-                  <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                    <button
-                      className="btn btn-s btn-sm"
-                      type="button"
-                      onClick={() => setEditing(x)}
-                    >
-                      Edit
-                    </button>{" "}
-                    {x.tags === 0 && (
-                      <button
-                        className="btn btn-s btn-sm"
-                        type="button"
-                        onClick={() => setRemoving(x)}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {sources.length === 0 && <p className="sec s13">No gateway source is registered yet.</p>}
-      {editing && <RegisterSourceDialog existing={editing} onClose={() => setEditing(null)} />}
-      {removing && (
-        <ConfirmDialog
-          open
-          onOpenChange={(o) => !o && setRemoving(null)}
-          title={`Delete ${removing.code}?`}
-          consequence="No tag names this source. It is removed from the register, and new tags can no longer name it."
-          confirmLabel="Delete source"
-          danger
-          onConfirm={async () => {
-            await deleteSource(removing.code);
-            await client.invalidateQueries({ queryKey: ["gateway-sources"] });
-            setRemoving(null);
-          }}
-        />
-      )}
-    </Panel>
+    <>
+      <RowMenu
+        of={source.code}
+        actions={[
+          { label: "Edit", onSelect: () => setEditing(true) },
+          source.tags === 0 && {
+            label: "Delete",
+            danger: true,
+            onSelect: () => setRemoving(true),
+          },
+        ]}
+      />
+      {editing && <RegisterSourceDialog existing={source} onClose={() => setEditing(false)} />}
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={`Delete ${source.code}?`}
+        consequence="No tag names this source. It is removed from the register, and new tags can no longer name it."
+        confirmLabel="Delete source"
+        danger
+        onConfirm={async () => {
+          await deleteSource(source.code);
+          await client.invalidateQueries({ queryKey: ["gateway-sources"] });
+          setRemoving(false);
+        }}
+      />
+    </>
   );
 }
