@@ -30,6 +30,33 @@ describe("reports (PHI-001 §13.2)", () => {
       ...sessionRoutes(true),
       "GET /assets": () => ({ status: 200, body: TREE }),
       "GET /reports/indicators": () => ({ status: 200, body: INDICATORS }),
+      "GET /reports/breakdown": (c) => ({
+        status: 200,
+        body: [
+          {
+            key: c.query.get("by") === "month" ? "2026-10" : "U-1",
+            label: "Ammonia unit",
+            indicators: { ...INDICATORS, false_per_model_week: 1.5 },
+          },
+        ],
+      }),
+      "GET /reports/repeated-findings": () => ({
+        status: 200,
+        body: [
+          {
+            asset_id: 5,
+            asset_code: "P-1",
+            asset_name: "Feed pump",
+            mode_id: 1,
+            mode: "Seal leak",
+            count: 2,
+            failures: 1,
+            first_closed: "2026-08-02T00:00:00Z",
+            last_closed: "2026-10-02T00:00:00Z",
+            case_ids: [3, 9],
+          },
+        ],
+      }),
     });
     renderApp("/reports");
     const table = await screen.findByRole("table", { name: "Case-history indicators" });
@@ -41,5 +68,17 @@ describe("reports (PHI-001 §13.2)", () => {
     expect(row("Case cycle time")).toHaveTextContent("30 h");
     expect(row("Avoided events")).toHaveTextContent("of 2");
     expect(calls.find((c) => c.path === "/reports/indicators")!.query.get("start")).toBeTruthy();
+    const units = await screen.findByRole("table", { name: "Indicators by unit" });
+    expect(within(units).getByRole("row", { name: /Ammonia unit/ })).toHaveTextContent(
+      "1.5 above aim",
+    );
+    expect(
+      await screen.findByRole("img", { name: /False alerts by month\. Oct 2026: 1.5/ }),
+    ).toBeVisible();
+    const repeats = await screen.findByRole("table", { name: "Repeated findings" });
+    expect(within(repeats).getByRole("link", { name: "C-0009" })).toHaveAttribute(
+      "href",
+      "/cases/9",
+    );
   });
 });

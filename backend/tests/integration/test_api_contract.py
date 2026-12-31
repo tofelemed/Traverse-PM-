@@ -81,6 +81,8 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/assets"): Permission.REGISTRY,
     ("POST", "/api/v1/equipment"): Permission.REGISTRY,
     ("GET", "/api/v1/reports/indicators"): V,
+    ("GET", "/api/v1/reports/breakdown"): V,
+    ("GET", "/api/v1/reports/repeated-findings"): V,
     ("GET", "/api/v1/assets/{asset_id}"): V,
     ("PATCH", "/api/v1/assets/{asset_id}"): Permission.REGISTRY,
     ("GET", "/api/v1/tags"): V,
@@ -841,6 +843,10 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert (indicators["cases_closed"], indicators["false_alerts"]) == (1, 1)
     call("GET", f"{v1}/reports/indicators", 200, params={"scope": "SITE-A"})
     call("GET", f"{v1}/reports/indicators", 404, params={"scope": "NOPE"})
+    for by in ("month", "unit", "type"):
+        parts = call("GET", f"{v1}/reports/breakdown", 200, params={"by": by}).json()
+        assert sum(p["indicators"]["false_alerts"] for p in parts) == 1
+    assert call("GET", f"{v1}/reports/repeated-findings", 200).json() == []
     call("GET", f"{v1}/reports/indicators", 400, params={"start": "2026-01-01T00:00:00"})
 
     # notifications (8.5)

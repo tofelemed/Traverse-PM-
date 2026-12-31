@@ -1,0 +1,35 @@
+import { fromZoneInput, toZoneInput } from "../../app/format";
+import { medianText } from "../diagnostics/forecastModel";
+
+export const percent = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)} %`);
+
+/** Hours as "40 min", "12 h", "3.5 d"; a cycle under an hour is still a time, not "now". */
+export const hours = (v: number | null) =>
+  v === null ? "n/a" : v < 1 ? `${Math.max(1, Math.round(v * 60))} min` : medianText(v);
+
+export const rate = (v: number | null) =>
+  v === null ? "n/a" : v.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-10" as "Oct 2026", or "Oct". */
+export function monthText(key: string, short = false): string {
+  const [year, month] = key.split("-");
+  const name = MONTHS[Number(month) - 1] ?? key;
+  return short ? name : `${name} ${year}`;
+}
+
+/** The last twelve calendar months of the plant, the current one up to now. */
+export function lastYear(now: Date, zone?: string): { start: string; end: string } {
+  const [year, month] = toZoneInput(now, zone).split("-").map(Number) as [number, number];
+  const first = year * 12 + (month - 1) - 11;
+  const at = `${Math.floor(first / 12)}-${String((first % 12) + 1).padStart(2, "0")}-01T00:00`;
+  return { start: fromZoneInput(at, zone).toISOString(), end: now.toISOString() };
+}
+
+/** A round axis top at or above the largest value, with a round half. */
+export function axisTop(values: readonly (number | null)[], atLeast: number): number {
+  const most = Math.max(atLeast, ...values.map((v) => v ?? 0));
+  const unit = 10 ** Math.floor(Math.log10(most));
+  return ([1, 2, 4, 6, 8, 10].find((m) => m * unit >= most) ?? 10) * unit;
+}

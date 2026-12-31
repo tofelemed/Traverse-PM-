@@ -1452,6 +1452,11 @@ a.kpi:hover {
 .chart .bar {
   fill: var(--traverse-chart-series-5);
 }
+.chart .aim {
+  stroke: var(--traverse-text-secondary);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
 .chart .train {
   fill: var(--traverse-surface-selected);
 }
