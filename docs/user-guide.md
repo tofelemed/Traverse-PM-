@@ -100,6 +100,13 @@ open the new pages.
   that they read "not reached within 30 d". Run with an alert open, the forecast is stored
   with that alert, whichever of its model's targets it is on, and sets its urgency
   (Immediate, High, Medium, Low) from the earliest end of the range.
+- **Control loop** shows what the plant's other applications say about this equipment: the
+  verdict on its control loop for the last 12 hours, whether the valve sticks, and the
+  condition of its instruments (NE 107) with when each began and ended. It stands beside the
+  model's conclusion and does not change it: an instrument with a failure may explain a
+  deviation that is none of the machine. "Not assessed" means that the loop could not be judged,
+  for example in manual, not that it is healthy. A model engineer chooses the loops and
+  instruments with **Link loops**.
 - **Request review** asks the model engineers to review the alert limits or retrain the
   model, with your reason (section 8).
 

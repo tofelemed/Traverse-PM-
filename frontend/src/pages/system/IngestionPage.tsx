@@ -10,6 +10,7 @@ import {
   HowTo,
   ICONS,
   IdChip,
+  KeyValues,
   Kpis,
   Loading,
   PageHeader,
@@ -190,6 +191,31 @@ export function IngestionPage() {
           },
         ]}
       />
+      {h.results?.configured && (
+        <Panel title="Results of other applications">
+          <KeyValues
+            rows={[
+              [
+                "Kafka",
+                <Pill key="s" tone={h.results.connected ? "success" : "warning"}>
+                  {h.results.connected ? "Connected" : "Disconnected"}
+                </Pill>,
+              ],
+              ["Servers", `${h.results.url}${h.results.tls ? "" : ", not encrypted"}`],
+              ["Topics", h.results.topic],
+              [
+                "Last message",
+                h.results.last_message_at
+                  ? formatDateTime(new Date(h.results.last_message_at))
+                  : "None yet",
+              ],
+              ...(h.results.last_error
+                ? [["Last error", h.results.last_error] as [string, string]]
+                : []),
+            ]}
+          />
+        </Panel>
+      )}
       <Panel
         title="Sources"
         actions={

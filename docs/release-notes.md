@@ -2,6 +2,12 @@
 
 ## Unreleased: maintenance
 
+- **Control loop** on the equipment page (migration 0041): what the plant's control loop
+  performance application concludes about the loop, and the NE 107 condition of its instruments
+  with their history, beside PMP's own model. PMP reads both from Kafka
+  ([gateway-icd.md](gateway-icd.md) §6, `PMP_KAFKA_SERVERS`), or from files (`pmp loops load`). A model
+  engineer links loops and instruments to equipment. They are kept for 24 months (retention,
+  Loop results and instrument conditions). `pmp testdata valves` makes them for the simulated valves.
 - **Standard content** (migration 0040): 25 failure modes and 3 model templates (centrifugal pump,
   centrifugal compressor, control valve) ship with the release. A new installation starts with
   them. An upgrade never changes what a plant has: a model engineer takes over or declines what is
@@ -290,7 +296,7 @@ publishing results over MQTT. Release 4 items are out of scope.
 
 ### Before going live
 
-- Agree the gateway interface ([gateway-icd.md](gateway-icd.md), section 6).
+- Agree the gateway interface ([gateway-icd.md](gateway-icd.md), section 7).
 - Install on the client's host by [deploy/README.md](../deploy/README.md) (AC-08).
 - Import the registry, build the pilot models (AC-02) and run 7 days of live data (AC-01).
 - Run the evaluation on the client's event history and agree the alert targets (AC-04).

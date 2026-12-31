@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import io
+import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -40,7 +41,9 @@ from pmp.core import (
     Worker,
     create_user,
 )
+from pmp.demo import VALVES, valve_messages
 from pmp.ingestion import BACKFILL_JOB, make_backfill_handler
+from pmp.loops import handle_message as handle_loop_message
 from pmp.modelling import save_comparison
 from pmp.registry import RoleSpec, create_role, upsert_asset_type, upsert_role
 from tests.integration.test_alerts import _raise_one
@@ -132,6 +135,9 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("PATCH", "/api/v1/cases/{case_id}"): Permission.MANAGE_CASES,
     ("GET", "/api/v1/cases/{case_id}/people"): V,
     ("GET", "/api/v1/assets/{asset_id}/people"): V,
+    ("GET", "/api/v1/assets/{asset_id}/loops"): V,
+    ("GET", "/api/v1/assets/{asset_id}/loops/choices"): Permission.REGISTRY,
+    ("PUT", "/api/v1/assets/{asset_id}/loops"): Permission.REGISTRY,
     ("POST", "/api/v1/cases/{case_id}/transition"): Permission.MANAGE_CASES,
     ("POST", "/api/v1/cases/{case_id}/alerts"): Permission.MANAGE_CASES,
     ("POST", "/api/v1/cases/{case_id}/activities"): Permission.OBSERVE,
@@ -831,6 +837,23 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/cases", 200, params={"open_only": "true"})
     (me,) = call("GET", f"{case_url}/people", 200).json()
     call("GET", f"{v1}/assets/{case['asset_id']}/people", 200)
+
+    fleet = VALVES[:1]
+    with db.session() as s:
+        for m in valve_messages(fleet, datetime.now(UTC), 1, 1):
+            handle_loop_message(s, m["topic"], json.dumps(m["value"]), datetime.now(UTC), site="T")
+    loops = f"{v1}/assets/{case['asset_id']}/loops"
+    choices = call("GET", f"{loops}/choices", 200).json()
+    links = {
+        name: [{k: x[k] for k in ("site", key)} for x in choices[name]]
+        for name, key in (("loops", "loop_id"), ("instruments", "device_id"))
+    }
+    call("PUT", loops, 200, json=links)
+    shown = call("GET", loops, 200).json()
+    assert len(shown["loops"][0]["results"]) in (12, 13)
+    assert [i["status"] for i in shown["instruments"]] == ["Good", "Good"]
+    call("PUT", loops, 400, json={"loops": [{"site": "T", "loop_id": "NONE"}]})
+    call("GET", f"{v1}/assets/999999/loops", 404)
     call("PATCH", case_url, 200, json={"assignee_id": me["id"], "due": "2026-12-01"})
     call("POST", f"{case_url}/alerts", 200, json={"alert_ids": [alert_id]})
     call("POST", f"{case_url}/activities", 201, json={"type": "comment", "body": "Oil sample"})

@@ -69,9 +69,11 @@ import {
 import { RequestReviewButton } from "../models/Reviews";
 import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
+import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
+import { findings, useAssetLoops } from "./loopModel";
 
-type Tab = "trends" | "diagnosis" | "forecast" | "sensors";
+type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
 
 function needsAck(a: Alert): boolean {
   return a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged";
@@ -127,6 +129,7 @@ export function AnalysisPage() {
     enabled: !!modelId,
   });
   const cases = useCases(true);
+  const loops = useAssetLoops(id, from);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
   if (asset.isError) return <Problems messages={errorMessages(asset.error)} />;
@@ -151,6 +154,7 @@ export function AnalysisPage() {
     params.set("tab", t);
     setParams(params, { replace: true });
   };
+  const loopFindings = findings(loops.data?.loops ?? [], loops.data?.instruments ?? []);
   const parents = a.ancestors.slice(-3);
   const events = chartEvents({
     alerts: history.data,
@@ -283,9 +287,15 @@ export function AnalysisPage() {
             { value: "diagnosis", label: "Diagnosis" },
             { value: "forecast", label: "Time to limit" },
             { value: "sensors", label: `Sensors (${sensors.length})` },
+            {
+              value: "loop",
+              label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
+            },
           ]}
         />
-        {!m ? (
+        {tab === "loop" ? (
+          <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
+        ) : !m ? (
           <Panel>
             <Empty>
               No model scores this equipment yet. <Link to="/models">Build a model</Link>.

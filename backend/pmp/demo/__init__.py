@@ -21,6 +21,7 @@ from pmp.demo.testdata import (
     draft_machine_models,
     draft_valve_models,
     fetch_rig,
+    load_loop_results,
     load_loops,
     load_machines,
     load_rig,
@@ -29,6 +30,7 @@ from pmp.demo.testdata import (
     publish_machines,
     register_machines,
     register_valves,
+    valve_messages,
 )
 from pmp.demo.testdata import register as register_test_equipment
 from pmp.demo.valves import VALVES, blind_valves
@@ -51,6 +53,7 @@ __all__ = [
     "export_history",
     "fetch_rig",
     "load_history",
+    "load_loop_results",
     "load_loops",
     "load_machines",
     "load_rig",
@@ -62,6 +65,7 @@ __all__ = [
     "register_test_equipment",
     "register_valves",
     "replay",
+    "valve_messages",
     "write_events",
     "write_history_files",
 ]

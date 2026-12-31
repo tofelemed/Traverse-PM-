@@ -21,7 +21,7 @@ describes a rebuild as eight services with Kafka.
 | - | -------- | ------ |
 | 1 | Time series (samples, scores, sensor outputs) are stored in Apache IoTDB. | Product owner |
 | 2 | PostgreSQL holds configuration, models, alerts, cases, users and audit records. | Product owner |
-| 3 | Live data arrives through MQTT. The REST batch interface is retained for other gateways. | Product owner; retention of REST is proposed |
+| 3 | Live data arrives through MQTT; the results of CPA and Instrumental through their existing Kafka topics (31 December 2026). The REST batch interface is retained for other gateways. | Product owner; retention of REST is proposed |
 | 4 | The present Python modular monolith is extended. It is not rebuilt as eight services. | Proposed |
 | 5 | The platform reads the loop data written by CPA and never writes to it. Its own results go to a separate IoTDB database, proposed as `root.<site>.pdm`, with its own retention period. | Proposed |
 | 6 | Raw values are the model inputs. Instrumental and CPA results are context only. | Proposed |

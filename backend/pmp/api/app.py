@@ -31,6 +31,7 @@ from pmp.api import (
     forecasts,
     history,
     ingest,
+    loops,
     models,
     notifications,
     ops,
@@ -283,6 +284,7 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
     app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(assets.router)
+    app.include_router(loops.router)
     app.include_router(models.router)
     app.include_router(models.versions)
     app.include_router(diagnostics.router)

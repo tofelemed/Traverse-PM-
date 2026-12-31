@@ -11,6 +11,7 @@ from pmp.alerting import ALERT_RECORDS
 from pmp.cases import CASE_RECORDS
 from pmp.core import KeptPeriod, RetainedFiles, RetainedRecords, RetentionPlan
 from pmp.ingestion import SAMPLES, series_name
+from pmp.loops import INSTRUMENT_CONDITION_RECORDS, LOOP_RESULT_RECORDS
 from pmp.modelling import training_data_in_service
 from pmp.notifications import NOTIFICATION_RECORDS
 from pmp.prognostics import FORECAST_RECORDS
@@ -36,6 +37,8 @@ def retention_plan(artefact_dir: Path) -> RetentionPlan:
             ALERT_RECORDS,
             CASE_RECORDS,
             NOTIFICATION_RECORDS,
+            LOOP_RESULT_RECORDS,
+            INSTRUMENT_CONDITION_RECORDS,
             AUDIT_RECORDS,
         ),
         files=(RetainedFiles("uploads", Path(artefact_dir) / "uploads"),),

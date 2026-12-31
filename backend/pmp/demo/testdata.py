@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,7 @@ from sqlalchemy.orm import Session
 from pmp.core import Actor, Database
 from pmp.dataquality import RuleScope, save_rule_set
 from pmp.demo.events import Event
+from pmp.demo.loopresults import SITE, loop_messages, valve_links
 from pmp.demo.loops import DESCRIPTION, ITEMS, LOOPS, Loop, LoopSimulator
 from pmp.demo.machines import (
     FLEET,
@@ -67,12 +69,14 @@ from pmp.ingestion import (
     make_client,
     run_backfill,
 )
+from pmp.loops import handle_message, set_links
 from pmp.modelling import ModelDefinition, Period, SensorChoice, save_draft
 from pmp.registry import (
     AssetLevel,
     AssetSpec,
     Criticality,
     TagSpec,
+    get_asset,
     list_sources,
     list_tags,
     register_source,
@@ -570,6 +574,28 @@ def draft_machine_models(
 
 
 # --- valves --------------------------------------------------------------------------------
+
+
+def valve_messages(
+    fleet: Sequence[Valve], end: datetime, days: float, seed: int
+) -> list[dict[str, Any]]:
+    return list(loop_messages(fleet, end - timedelta(days=days), end, seed))
+
+
+def load_loop_results(
+    database: Database, fleet: Sequence[Valve], messages: Sequence[dict[str, Any]], end: datetime
+) -> int:
+    """Read the messages as those of the plant's applications, and link each valve's loop
+    and instruments."""
+    for some in batched(messages, 500):
+        with database.session() as session:
+            for m in some:
+                handle_message(session, m["topic"], json.dumps(m["value"]), end, site=SITE)
+    with database.session() as session:
+        for valve in fleet:
+            asset = get_asset(session, valve.asset)
+            set_links(session, Actor.system(), asset.id, valve_links(valve))
+    return len(messages)
 
 
 def load_valves(
