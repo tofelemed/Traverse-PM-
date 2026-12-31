@@ -40,6 +40,7 @@ import {
   isWatchList,
   loadSaved,
   modelText,
+  ruleText,
   persistenceText,
   readFilter,
   storeSaved,
@@ -234,7 +235,7 @@ export function AlertsPage() {
           <IdChip to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</IdChip>
         </td>
         <td className="mono">
-          {modelText(a)}
+          {ruleText(a)}
           {a.kind === "sensor" && chattering(a, inScope) && (
             <>
               {" "}

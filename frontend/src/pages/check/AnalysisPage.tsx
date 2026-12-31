@@ -47,6 +47,7 @@ import {
   useSettledWindow,
 } from "../../components/chartModel";
 import {
+  Loading,
   Badge,
   Empty,
   HowTo,
@@ -286,7 +287,10 @@ export function AnalysisPage() {
             { value: "trends", label: "Trends and contributors" },
             { value: "diagnosis", label: "Diagnosis" },
             { value: "forecast", label: "Time to limit" },
-            { value: "sensors", label: `Sensors (${sensors.length})` },
+            {
+              value: "sensors",
+              label: latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
+            },
             {
               value: "loop",
               label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
@@ -301,6 +305,8 @@ export function AnalysisPage() {
               No model scores this equipment yet. <Link to="/models">Build a model</Link>.
             </Empty>
           </Panel>
+        ) : latest.isLoading ? (
+          <Loading what="the latest cycle" />
         ) : tab === "trends" ? (
           <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
         ) : tab === "diagnosis" ? (

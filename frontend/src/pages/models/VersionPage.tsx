@@ -373,7 +373,10 @@ function MetricsAndReport({ version }: { version: VersionDetail }) {
     <>
       <Metrics version={version} />
       {report ? (
-        <ValidationReportTable report={report} />
+        <ValidationReportTable
+          report={report}
+          limitsSet={!["Draft", "Training", "Validated", "Failed"].includes(version.status)}
+        />
       ) : version.metrics ? (
         <p className="sec s13">This version was trained before validation reports were kept.</p>
       ) : null}

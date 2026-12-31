@@ -397,7 +397,7 @@ def apply_template(
     if not preview and not confirmed_healthy:
         raise ModelError(
             "Confirm that the equipment was healthy in the training periods: anything in "
-            "training is learnt as normal (PHI-001 §7.2)"
+            "training is learnt as normal"
         )
     template = get_template(session, template_id)
     of_type = {a.code: a for a in list_subtree(session) if a.asset_type_code == template.asset_type}

@@ -168,7 +168,7 @@ def check_definition(
             elif period.end > definition.validation_period.start:
                 problems.append(
                     f"Training period {i} ends after the validation period starts: the "
-                    "hold-out comes after training (PHI-001 §7.2)"
+                    "hold-out comes after training"
                 )
 
     for i, period in enumerate(definition.exclusion_periods, start=1):

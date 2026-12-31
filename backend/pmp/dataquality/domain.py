@@ -165,11 +165,11 @@ def parse_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
             if name in ALWAYS_ON and not parsed[name]:
                 raise DataQualityError(
                     f"The {name.replace('_', '-')} rule cannot be switched off: it sets a "
-                    "faulty value aside, so it is never read as an equipment problem "
-                    "(PHI-001 §15). Its threshold can be changed."
+                    "faulty value aside, so it is never read as an equipment problem. "
+                    "Its threshold can be changed."
                     if name != "stale"
                     else "The stale rule cannot be switched off: a sensor that stops "
-                    "reporting is never scored on an old value (PHI-001 §15). Its factor can "
+                    "reporting is never scored on an old value. Its factor can "
                     "be changed."
                 )
         elif name in _INT_PARAMS:

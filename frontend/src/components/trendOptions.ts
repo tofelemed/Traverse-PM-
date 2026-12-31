@@ -236,7 +236,9 @@ export function trendOptions(
     formatter: (value: number) => {
       const date = new Date(value);
       const time = formatTime(date);
-      return time === "00:00" ? formatDateTime(date).slice(0, 6) : time;
+      if (time === "00:00") return formatDateTime(date).slice(0, 6);
+      // The chart puts its day marks at the browser's midnight, which need not be the plant's.
+      return date.getHours() === 0 && date.getMinutes() === 0 ? formatDateTime(date) : time;
     },
   };
   const unitText = (v: number | null | undefined) =>
