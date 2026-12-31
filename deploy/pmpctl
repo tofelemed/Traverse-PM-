@@ -201,7 +201,7 @@ main() {
     [[ $command != upgrade || -z ${1:-} ]] || set -- "$(readlink -m "$1")"
     cd "$(dirname "$(readlink -f "$0")")"
     # Only .env counts, not what the shell happens to have set.
-    unset PMP_IMAGE COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_PROFILES
+    unset "${!PMP_@}" "${!COMPOSE_@}" POSTGRES_PASSWORD
     [[ -f VERSION ]] || fail "no VERSION here: from the source, use \`make up\` (deploy/README.md)"
     exec 9<.
     flock -n 9 || fail "another pmpctl is running here"
