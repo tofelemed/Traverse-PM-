@@ -158,5 +158,5 @@ def clean_dq(clean_ingestion: Database) -> Database:
 def clean_models(clean_registry: Database) -> Database:
     """Models and alert rules (also emptied with the registry, through CASCADE)."""
     with clean_registry.session() as session:
-        session.execute(text("TRUNCATE model RESTART IDENTITY CASCADE"))
+        session.execute(text("TRUNCATE model, model_comparison RESTART IDENTITY CASCADE"))
     return clean_registry

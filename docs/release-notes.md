@@ -25,6 +25,9 @@
 - **Performance over time**: the indicators by month, unit and equipment type, and the failure
   modes that came back on the same equipment (`GET /reports/breakdown`,
   `GET /reports/repeated-findings`).
+- **Algorithm comparison** on the model version page: faults found, warning time and false alerts
+  by algorithm. `pmp compare` now stores its result (migration 0039,
+  `GET /models/{id}/comparisons`); `--no-save` only prints it.
 - **Tablets**: Monitor and Work fit a tablet upright and across. Upright, the menu opens from a
   button at the top left; buttons and fields are larger on touch screens.
 - **Open alerts are forecast by themselves**, when raised and every 6 hours, by the worker.

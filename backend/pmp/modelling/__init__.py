@@ -29,6 +29,7 @@ from pmp.modelling.algorithms.registry import (
     get_detector,
 )
 from pmp.modelling.artefacts import ArtefactError
+from pmp.modelling.comparisons import SavedComparison, list_comparisons, save_comparison
 from pmp.modelling.definitions import (
     MIN_SENSORS,
     ModelDefinition,
@@ -150,6 +151,7 @@ __all__ = [
     "ReviewView",
     "RuleCount",
     "RuleShape",
+    "SavedComparison",
     "ScaleError",
     "SensorChoice",
     "SensorScale",
@@ -182,6 +184,7 @@ __all__ = [
     "get_model_by_id",
     "get_template",
     "list_active_versions",
+    "list_comparisons",
     "list_models",
     "list_reviews",
     "list_shadow_versions",
@@ -202,6 +205,7 @@ __all__ = [
     "resolve_review",
     "run_training",
     "run_trials",
+    "save_comparison",
     "save_draft",
     "save_template",
     "scale_with_floors",

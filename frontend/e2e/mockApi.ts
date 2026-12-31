@@ -246,6 +246,29 @@ export async function mockApi(
         ),
       );
     if (path === "/models") return json(route, models);
+    if (/^\/models\/\d+\/comparisons$/.test(path)) {
+      const reading = { found: 6, median_lead_h: 150, false_per_model_week: 0.7, lead_h: [150] };
+      return json(route, [
+        {
+          id: 1,
+          created_at: new Date(Date.now() - 86_400_000).toISOString(),
+          start: new Date(Date.now() - 30 * 86_400_000).toISOString(),
+          end: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+          models: 10,
+          fault_count: 7,
+          target_false_per_model_week: 0.5,
+          faults: ["Bearing wear"],
+          candidates: ["aakr", "pca", "boosted"].map((algorithm) => ({
+            algorithm,
+            label: algorithm,
+            nrmse: 0.02,
+            di_only: reading,
+            with_sensor_rules: reading,
+            equal_false: algorithm === "boosted" ? null : reading,
+          })),
+        },
+      ]);
+    }
     if (path === "/model-reviews") {
       const first = models[0]!;
       const open = {

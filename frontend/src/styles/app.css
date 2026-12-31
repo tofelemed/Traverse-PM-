@@ -293,6 +293,13 @@ textarea.in {
   border-bottom: 1px solid var(--traverse-border-subtle);
   white-space: nowrap;
 }
+/* under a header row, whose cells have 12px */
+.tb thead ~ tbody th[scope="row"] {
+  padding-left: 12px;
+}
+.tb tr:last-child th[scope="row"] {
+  border-bottom: 0;
+}
 .app .legacy .builder-cleanse {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.7fr);

@@ -18,10 +18,12 @@ instrument. Two readings are given, because either alone can mislead:
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 import numpy as np
 
@@ -150,6 +152,50 @@ def _verdict(
             elif leads[fault] is None:
                 leads[fault] = fault.end - at
     return Verdict(leads, false_alerts, weeks)
+
+
+def scored_period(result: Comparison) -> tuple[datetime, datetime] | None:
+    """From the first to the last cycle scored, over all models; None: nothing was scored."""
+    times = [t.times for r in result.results for t in r.trials if len(t.times)]
+    if not times:
+        return None
+    return min(t[0] for t in times).to_pydatetime(), max(t[-1] for t in times).to_pydatetime()
+
+
+def as_record(result: Comparison) -> dict[str, Any]:
+    """The comparison as JSON, to store. Warning times are in hours, in the order of the
+    faults; null: missed."""
+
+    def hours(value: timedelta | None) -> float | None:
+        return None if value is None else round(value / timedelta(hours=1), 2)
+
+    def reading(verdict: Verdict) -> dict[str, Any]:
+        return {
+            "found": verdict.found,
+            "median_lead_h": hours(verdict.median_lead),
+            "false_per_model_week": round(verdict.false_per_model_week, 4),
+            "lead_h": [hours(verdict.lead_times[f]) for f in result.faults],
+        }
+
+    def error(trials: Sequence[Trial]) -> float | None:
+        mean = statistics.fmean(t.nrmse for t in trials) if trials else math.nan
+        return round(mean, 5) if math.isfinite(mean) else None
+
+    return {
+        "target_false_per_model_week": TARGET_FALSE_PER_MODEL_WEEK,
+        "faults": [{"asset": f.asset, "description": f.description} for f in result.faults],
+        "candidates": [
+            {
+                "algorithm": r.candidate.algorithm,
+                "label": r.candidate.label,
+                "nrmse": error(r.trials),
+                "di_only": reading(r.as_deployed),
+                "with_sensor_rules": reading(r.with_sensor_rules),
+                "equal_false": None if r.equal_false is None else reading(r.equal_false),
+            }
+            for r in result.results
+        ],
+    }
 
 
 def _days(value: timedelta | None) -> str:

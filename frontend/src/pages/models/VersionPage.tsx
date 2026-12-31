@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
-import { ApiError } from "../../api/client";
 import { fetchAudit, fetchModel, fetchScores, fetchStatusPeriods } from "../../api/models";
 import type { AuditEntry, ModelDetail, VersionDetail } from "../../api/types";
 import { useBreadcrumbs } from "../../app/breadcrumbs";
 import { formatDateTime, formatIso, formatLimit } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
-import { useTimeRange } from "../../app/timeRange";
+import { RANGE_PARAMS, useTimeRange } from "../../app/timeRange";
+import { useTab } from "../../app/useTab";
 import { TimeRangePicker } from "../../components/TimeRangePicker";
 import { ReviewsPanel } from "./Reviews";
 import { SaveAsTemplateButton } from "./SaveAsTemplate";
@@ -15,7 +16,8 @@ import { TrendChart } from "../../components/TrendChart";
 import { excludedPeriods, linePoints, sensorLabel } from "../asset/assetModel";
 import { Skeleton } from "../fleet/FleetPage";
 import { isModelEngineer } from "../admin/adminModel";
-import { PageHeader, Pill } from "../../components/ui";
+import { PageHeader, Pill, Tabs } from "../../components/ui";
+import { ComparisonPanel } from "./Comparison";
 import { ApprovalPanel } from "./Approval";
 import { LifecycleActions } from "./LifecycleActions";
 import { canRescore } from "./modelsModel";
@@ -33,7 +35,9 @@ export function VersionPage() {
   const modelId = Number(useParams().modelId);
   const number = Number(useParams().version);
   const { range } = useTimeRange();
+  const [tab, setTab] = useTab("tab", ["version", "comparison"], RANGE_PARAMS);
   const me = useMe();
+  const can = useCan();
   const model = useQuery({
     queryKey: ["models", "detail", modelId],
     queryFn: ({ signal }) => fetchModel(modelId, signal),
@@ -72,7 +76,7 @@ export function VersionPage() {
       ]);
       return [...ofVersion.items, ...ofModel.items].sort((a, b) => b.ts.localeCompare(a.ts));
     },
-    enabled: !!version,
+    enabled: !!version && can("audit_log"),
     retry: false,
   });
 
@@ -132,160 +136,173 @@ export function VersionPage() {
           </>
         }
       />
-      {version.error && (
-        <p className="notice" role="alert">
-          {version.error}
-        </p>
+      <Tabs
+        label="Model version"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: "version", label: "Version" },
+          { value: "comparison", label: "Algorithm comparison" },
+        ]}
+      />
+      {tab === "comparison" ? (
+        <ComparisonPanel key={m.id} modelId={m.id} algorithm={version.algorithm} />
+      ) : (
+        <>
+          {version.error && (
+            <p className="notice" role="alert">
+              {version.error}
+            </p>
+          )}
+          <div className="version legacy">
+            <ShadowPanel key={`shadow-${version.id}`} model={m} version={version} />
+            <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
+            {isModelEngineer(me.data) && canRescore(version) && (
+              <RescorePanel key={version.id} model={m} version={version} />
+            )}
+
+            <div className="version-grid">
+              <section className="pnl" aria-labelledby="config-title">
+                <h2 id="config-title" className="pt">
+                  Configuration and training definition
+                </h2>
+                <table className="tb">
+                  <tbody>
+                    <tr>
+                      <th scope="row">Algorithm</th>
+                      <td>{version.algorithm}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Parameters</th>
+                      <td>
+                        {Object.entries(version.params)
+                          .map(([k, v]) => `${k} ${String(v)}`)
+                          .join(" · ") || "—"}
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Training periods</th>
+                      <td>{(version.training_periods ?? []).map(period).join("; ") || "—"}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Validation period</th>
+                      <td>{version.validation_period ? period(version.validation_period) : "—"}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Operating mode</th>
+                      <td>{(version.mode_filters ?? []).join(" and ") || "always"}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Artefact</th>
+                      <td className="mono">
+                        {version.artefact_sha256
+                          ? `SHA-256 ${version.artefact_sha256.slice(0, 16)}…`
+                          : "not trained"}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                <h3 className="pt">Sensors ({version.sensors.length})</h3>
+                <ul className="plain-list">
+                  {version.sensors.map((s) => (
+                    <li key={s.tag_id}>
+                      {sensorLabel(s)}
+                      {s.required ? <b> · required</b> : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <section className="pnl" aria-labelledby="metrics-title">
+                <h2 id="metrics-title" className="pt">
+                  Training and validation
+                </h2>
+                <MetricsAndReport version={version} />
+                <h3 className="pt">Alert limits (active)</h3>
+                <table className="tb">
+                  <thead>
+                    <tr>
+                      <th scope="col">Rule</th>
+                      <th scope="col" className="num">
+                        Warning
+                      </th>
+                      <th scope="col" className="num">
+                        Alert
+                      </th>
+                      <th scope="col">Persistence</th>
+                      <th scope="col">State</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {m.alert_rules.map((r) => (
+                      <tr key={r.id}>
+                        <td>
+                          {r.kind === "di"
+                            ? "Deviation Index (%)"
+                            : `|z| of ${tagNames.get(r.tag_id ?? -1) ?? r.tag_id}`}
+                        </td>
+                        <td className="num">{formatLimit(r.warning)}</td>
+                        <td className="num">{formatLimit(r.alert)}</td>
+                        <td>
+                          {r.persistence_n !== undefined
+                            ? `${r.persistence_n} of ${r.persistence_m}`
+                            : "—"}
+                        </td>
+                        <td>{STATE_TEXT[r.state] ?? r.state}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="sec s13">
+                  The limits the validation proposed are in its report above; these are the ones in
+                  force.
+                </p>
+              </section>
+            </div>
+
+            <section className="pnl" aria-label="Playback">
+              {playable ? (
+                <TrendChart
+                  title={`Playback: Deviation Index scored by v${version.version} (%)`}
+                  data={{
+                    actual: scores.data ? linePoints(scores.data, "di") : [],
+                    limits: di ? { warning: [di.warning], alert: [di.alert] } : undefined,
+                    excluded: excludedPeriods(periods.data ?? [], null, range.to.getTime()),
+                  }}
+                  settings={{
+                    from: range.from.getTime(),
+                    to: range.to.getTime(),
+                    unit: "%",
+                    actualName: "DI",
+                  }}
+                  height={200}
+                  loading={scores.isPending}
+                />
+              ) : (
+                <p className="sec">
+                  v{version.version} has not been in service, so there is nothing to play back yet.
+                </p>
+              )}
+            </section>
+
+            <section className="pnl" aria-labelledby="audit-title">
+              <h2 id="audit-title" className="pt">
+                Audit history
+              </h2>
+              {!can("audit_log") ? (
+                <p className="sec">The audit history is shown to administrators.</p>
+              ) : audit.isPending ? (
+                <Skeleton rows={4} />
+              ) : audit.isError ? (
+                <p className="sec">{audit.error.message}</p>
+              ) : (
+                <AuditList entries={audit.data} />
+              )}
+            </section>
+          </div>
+          <ReviewsPanel modelId={m.id} />
+        </>
       )}
-      <div className="version legacy">
-        <ShadowPanel key={`shadow-${version.id}`} model={m} version={version} />
-        <ApprovalPanel key={`approval-${version.id}`} model={m} version={version} />
-        {isModelEngineer(me.data) && canRescore(version) && (
-          <RescorePanel key={version.id} model={m} version={version} />
-        )}
-
-        <div className="version-grid">
-          <section className="pnl" aria-labelledby="config-title">
-            <h2 id="config-title" className="pt">
-              Configuration and training definition
-            </h2>
-            <table className="tb">
-              <tbody>
-                <tr>
-                  <th scope="row">Algorithm</th>
-                  <td>{version.algorithm}</td>
-                </tr>
-                <tr>
-                  <th scope="row">Parameters</th>
-                  <td>
-                    {Object.entries(version.params)
-                      .map(([k, v]) => `${k} ${String(v)}`)
-                      .join(" · ") || "—"}
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">Training periods</th>
-                  <td>{(version.training_periods ?? []).map(period).join("; ") || "—"}</td>
-                </tr>
-                <tr>
-                  <th scope="row">Validation period</th>
-                  <td>{version.validation_period ? period(version.validation_period) : "—"}</td>
-                </tr>
-                <tr>
-                  <th scope="row">Operating mode</th>
-                  <td>{(version.mode_filters ?? []).join(" and ") || "always"}</td>
-                </tr>
-                <tr>
-                  <th scope="row">Artefact</th>
-                  <td className="mono">
-                    {version.artefact_sha256
-                      ? `SHA-256 ${version.artefact_sha256.slice(0, 16)}…`
-                      : "not trained"}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <h3 className="pt">Sensors ({version.sensors.length})</h3>
-            <ul className="plain-list">
-              {version.sensors.map((s) => (
-                <li key={s.tag_id}>
-                  {sensorLabel(s)}
-                  {s.required ? <b> · required</b> : null}
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="pnl" aria-labelledby="metrics-title">
-            <h2 id="metrics-title" className="pt">
-              Training and validation
-            </h2>
-            <MetricsAndReport version={version} />
-            <h3 className="pt">Alert limits (active)</h3>
-            <table className="tb">
-              <thead>
-                <tr>
-                  <th scope="col">Rule</th>
-                  <th scope="col" className="num">
-                    Warning
-                  </th>
-                  <th scope="col" className="num">
-                    Alert
-                  </th>
-                  <th scope="col">Persistence</th>
-                  <th scope="col">State</th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.alert_rules.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      {r.kind === "di"
-                        ? "Deviation Index (%)"
-                        : `|z| of ${tagNames.get(r.tag_id ?? -1) ?? r.tag_id}`}
-                    </td>
-                    <td className="num">{formatLimit(r.warning)}</td>
-                    <td className="num">{formatLimit(r.alert)}</td>
-                    <td>
-                      {r.persistence_n !== undefined
-                        ? `${r.persistence_n} of ${r.persistence_m}`
-                        : "—"}
-                    </td>
-                    <td>{STATE_TEXT[r.state] ?? r.state}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="sec s13">
-              The limits the validation proposed are in its report above; these are the ones in
-              force.
-            </p>
-          </section>
-        </div>
-
-        <section className="pnl" aria-label="Playback">
-          {playable ? (
-            <TrendChart
-              title={`Playback: Deviation Index scored by v${version.version} (%)`}
-              data={{
-                actual: scores.data ? linePoints(scores.data, "di") : [],
-                limits: di ? { warning: [di.warning], alert: [di.alert] } : undefined,
-                excluded: excludedPeriods(periods.data ?? [], null, range.to.getTime()),
-              }}
-              settings={{
-                from: range.from.getTime(),
-                to: range.to.getTime(),
-                unit: "%",
-                actualName: "DI",
-              }}
-              height={200}
-              loading={scores.isPending}
-            />
-          ) : (
-            <p className="sec">
-              v{version.version} has not been in service, so there is nothing to play back yet.
-            </p>
-          )}
-        </section>
-
-        <section className="pnl" aria-labelledby="audit-title">
-          <h2 id="audit-title" className="pt">
-            Audit history
-          </h2>
-          {audit.isPending ? (
-            <Skeleton rows={4} />
-          ) : audit.isError ? (
-            <p className="sec">
-              {audit.error instanceof ApiError && audit.error.status === 403
-                ? "The audit history is shown to administrators."
-                : audit.error.message}
-            </p>
-          ) : (
-            <AuditList entries={audit.data} />
-          )}
-        </section>
-      </div>
-      <ReviewsPanel modelId={m.id} />
     </>
   );
 }
