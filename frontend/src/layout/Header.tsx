@@ -4,10 +4,12 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { find, nodesOfLevel, useScope } from "../app/scope";
 import { useMe, useSignOut } from "../app/session";
+import { useNarrow } from "../app/useNarrow";
 import { type Theme, applyTheme, storedTheme } from "../app/theme";
 import { Icon } from "../components/ui";
 import { ChangePasswordDialog } from "../pages/account/ChangePassword";
 import { AssetSearch } from "./AssetSearch";
+import { MenuButton } from "./Sidebar";
 
 function ScopePicker() {
   const scope = useScope();
@@ -32,7 +34,7 @@ function ScopePicker() {
   const num = (v: string) => (v === "all" ? null : Number(v));
 
   return (
-    <div style={{ position: "relative" }} ref={box}>
+    <div className="scopeline" style={{ position: "relative" }} ref={box}>
       <button
         className="scopebtn"
         type="button"
@@ -192,8 +194,10 @@ function UserMenu() {
 export function Header() {
   const [theme, setTheme] = useState<Theme>(storedTheme);
   const day = theme === "day";
+  const narrow = useNarrow();
   return (
     <header className="hd">
+      {narrow && <MenuButton />}
       <Link className="brand" to="/" aria-label="Traverse PM, start page">
         <b>Traverse</b> <span>PM</span>
       </Link>

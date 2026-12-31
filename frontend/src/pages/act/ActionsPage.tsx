@@ -152,7 +152,7 @@ export function ActionsPage() {
           </Empty>
         ) : (
           <div className="tw">
-            <table className="tb">
+            <table className="tb keep-last">
               <thead>
                 <tr>
                   <th>Due</th>
@@ -195,10 +195,7 @@ export function ActionsPage() {
                           Done {a.done_at ? formatDay(new Date(a.done_at)) : ""}
                         </span>
                       ) : (
-                        <span
-                          className="chips"
-                          style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}
-                        >
+                        <span className="chips" style={{ justifyContent: "flex-end" }}>
                           {works(a) && (
                             <button
                               className="btn btn-s btn-sm"

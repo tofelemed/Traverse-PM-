@@ -75,7 +75,7 @@ export function AssetSearch() {
   const expanded = open && text.trim() !== "";
   const optionId = (i: number) => `${listId}-option-${i}`;
   return (
-    <div style={{ position: "relative" }}>
+    <div className="searchline" style={{ position: "relative" }}>
       <label className="search" htmlFor={`${listId}-input`}>
         <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6.5" />

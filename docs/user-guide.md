@@ -37,6 +37,7 @@ open the new pages.
 
 - The menu and the buttons show what your role allows (section 9). A page outside your role
   says so and names who can open it.
+- On a tablet held upright the menu opens from the button at the top left.
 - **Plant scope** (top bar) limits every screen to one site, area or unit.
 - **Search** (top bar) finds equipment by code or name and opens its analysis.
 - Each screen has a **How to read this view** note that explains its figures.

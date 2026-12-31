@@ -75,7 +75,9 @@ export function Conclusion({
         <Answer
           label="State"
           value={
-            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span
+              style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0 12px" }}
+            >
               <span className="bigh">{health === null ? "n/a" : Math.round(health)}</span>
               <Pill tone={bandTone(band)}>{band ?? "Not monitored"}</Pill>
             </span>

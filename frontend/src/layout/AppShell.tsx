@@ -4,12 +4,14 @@ import { Outlet } from "react-router-dom";
 import { Announcer } from "../app/Announcer";
 import { LiveEvents } from "../app/LiveEvents";
 import { ScopeProvider } from "../app/ScopeProvider";
+import { useNarrow } from "../app/useNarrow";
 import { useScreen } from "../app/useScreen";
 import { Header } from "./Header";
 import { Sidebar } from "./Sidebar";
 
 export function AppShell() {
   const screen = useScreen();
+  const narrow = useNarrow();
   useEffect(() => {
     document.title = screen ? `${screen.title} · Traverse PM` : "Traverse PM";
   }, [screen]);
@@ -23,7 +25,7 @@ export function AppShell() {
             </a>
             <Header />
             <div className="shell">
-              <Sidebar />
+              {!narrow && <Sidebar />}
               <main id="main" tabIndex={-1} className="pg">
                 <Outlet />
               </main>

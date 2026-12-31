@@ -88,111 +88,117 @@ export function ModelsPage() {
             No models{status ? ` with status ${status}` : ""}. Use New model to build one.
           </p>
         ) : (
-          <table ref={rowKeys} className="tb tb">
-            <thead>
-              <tr>
-                <th scope="col">Asset / model</th>
-                <th scope="col">In service</th>
-                <th scope="col">Runtime</th>
-                <th scope="col">Band</th>
-                <th scope="col" className="num">
-                  DI
-                </th>
-                <th scope="col">Trained / deployed</th>
-                <th scope="col" className="num">
-                  Alerts (30 d)
-                </th>
-                <th scope="col">Latest version</th>
-                <th scope="col">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((m) => {
-                const current = m.in_service;
-                const when = current?.status_changed_at ?? current?.created_at;
-                const newer = m.latest.id !== current?.id;
-                return (
-                  <tr key={m.id}>
-                    <td>
-                      <Link
-                        className="mono"
-                        to={`/models/${m.id}/versions/${current?.version ?? m.latest.version}`}
-                      >
-                        {m.asset_code} / {m.name}
-                      </Link>
-                      {(m.open_reviews ?? 0) > 0 && (
-                        <div style={{ marginTop: 4 }}>
-                          <span className="pill p-warning">
-                            <span className="d" />
-                            Review requested
-                          </span>
-                        </div>
-                      )}
-                      {m.too_few_sensors && (
-                        <div
-                          style={{ marginTop: 4 }}
-                          title="Made before the minimum of three sensors. It keeps running; a new version needs at least three."
+          <div className="tw">
+            <table ref={rowKeys} className="tb">
+              <thead>
+                <tr>
+                  <th scope="col">Asset / model</th>
+                  <th scope="col">In service</th>
+                  <th scope="col">Runtime</th>
+                  <th scope="col">Band</th>
+                  <th scope="col" className="num">
+                    DI
+                  </th>
+                  <th scope="col">Trained / deployed</th>
+                  <th scope="col" className="num">
+                    Alerts (30 d)
+                  </th>
+                  <th scope="col">Latest version</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((m) => {
+                  const current = m.in_service;
+                  const when = current?.status_changed_at ?? current?.created_at;
+                  const newer = m.latest.id !== current?.id;
+                  return (
+                    <tr key={m.id}>
+                      <td>
+                        <Link
+                          className="mono"
+                          to={`/models/${m.id}/versions/${current?.version ?? m.latest.version}`}
                         >
-                          <span className="pill p-warning">
-                            <span className="d" />
-                            Fewer than 3 sensors
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      {current ? (
-                        `v${current.version} · ${current.algorithm} · ${current.status}`
-                      ) : (
-                        <span className="sec">none</span>
-                      )}
-                    </td>
-                    <td>
-                      <Pill tone={m.runtime?.status === "Running" ? "info" : "unknown"}>
-                        {m.runtime?.status ?? "Not scored yet"}
-                      </Pill>
-                    </td>
-                    <td>
-                      {m.runtime ? <StatusChip kind="band" value={m.runtime.band} size="s" /> : "—"}
-                    </td>
-                    <td className="num">{formatDi(m.runtime?.di)}</td>
-                    <td>
-                      {when ? (
-                        <time dateTime={when} title={formatIso(new Date(when))}>
-                          {formatDateTime(new Date(when))}
-                        </time>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="num" title={`${m.alerts_30d} raised in the last 30 days`}>
-                      {alertRate(m.alerts_30d)}
-                    </td>
-                    <td>
-                      {newer ? (
-                        <Link to={`/models/${m.id}/versions/${m.latest.version}`}>
-                          v{m.latest.version} · {m.latest.status}
+                          {m.asset_code} / {m.name}
                         </Link>
-                      ) : (
-                        <span className="sec">—</span>
-                      )}
-                      {m.approval === "requested" && (
-                        <div style={{ marginTop: 4 }}>
-                          <span className="pill p-warning">
-                            <span className="d" />
-                            Awaiting approval
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      <LifecycleActions model={m} compact />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        {(m.open_reviews ?? 0) > 0 && (
+                          <div style={{ marginTop: 4 }}>
+                            <span className="pill p-warning">
+                              <span className="d" />
+                              Review requested
+                            </span>
+                          </div>
+                        )}
+                        {m.too_few_sensors && (
+                          <div
+                            style={{ marginTop: 4 }}
+                            title="Made before the minimum of three sensors. It keeps running; a new version needs at least three."
+                          >
+                            <span className="pill p-warning">
+                              <span className="d" />
+                              Fewer than 3 sensors
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {current ? (
+                          `v${current.version} · ${current.algorithm} · ${current.status}`
+                        ) : (
+                          <span className="sec">none</span>
+                        )}
+                      </td>
+                      <td>
+                        <Pill tone={m.runtime?.status === "Running" ? "info" : "unknown"}>
+                          {m.runtime?.status ?? "Not scored yet"}
+                        </Pill>
+                      </td>
+                      <td>
+                        {m.runtime ? (
+                          <StatusChip kind="band" value={m.runtime.band} size="s" />
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="num">{formatDi(m.runtime?.di)}</td>
+                      <td>
+                        {when ? (
+                          <time dateTime={when} title={formatIso(new Date(when))}>
+                            {formatDateTime(new Date(when))}
+                          </time>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="num" title={`${m.alerts_30d} raised in the last 30 days`}>
+                        {alertRate(m.alerts_30d)}
+                      </td>
+                      <td>
+                        {newer ? (
+                          <Link to={`/models/${m.id}/versions/${m.latest.version}`}>
+                            v{m.latest.version} · {m.latest.status}
+                          </Link>
+                        ) : (
+                          <span className="sec">—</span>
+                        )}
+                        {m.approval === "requested" && (
+                          <div style={{ marginTop: 4 }}>
+                            <span className="pill p-warning">
+                              <span className="d" />
+                              Awaiting approval
+                            </span>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <LifecycleActions model={m} compact />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </>
