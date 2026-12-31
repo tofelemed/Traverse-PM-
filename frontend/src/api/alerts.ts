@@ -68,6 +68,11 @@ export function fetchPriorityMatrix(signal?: AbortSignal): Promise<PriorityCell[
   return api<PriorityCell[]>("/priority-matrix", { signal });
 }
 
+/** Change one cell; the answer is the open alerts whose priority changed. */
+export function savePriority(cell: PriorityCell): Promise<Alert[]> {
+  return api<Alert[]>("/priority-matrix", { method: "PUT", body: cell });
+}
+
 /** Shelve alerts for `minutes` (UCS §6.6: reason mandatory, limited time). */
 /** Shelve alerts; `requestReview` also asks the model engineers to retrain (UC-09 3a). */
 export function shelveAlerts(

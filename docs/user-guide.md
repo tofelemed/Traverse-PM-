@@ -25,7 +25,7 @@ The side bar has six modules, and shows the ones your role works with:
 | Performance | Is the programme working? | Performance |
 | Models | Can the models be trusted? | Models, Reviews and approvals, Failure modes |
 | Plant data | Is the plant described and are data arriving? | Setup checklist, Plant and equipment, Equipment library, Tags and mapping, Historical data, Live data |
-| Administration | Who may do what, and what is kept? | Administration: users, API keys, roles, notification log, retention, plant settings, audit log |
+| Administration | Who may do what, and what is kept? | Administration: users, API keys, roles, notification log, priority matrix, retention, plant settings, audit log |
 
 Operators see Monitor and Work; viewers, managers and maintenance planners also Performance;
 reliability analysts also Models; model engineers also Plant data; administrators everything.
@@ -109,7 +109,8 @@ sensor puts it in Function check, out of every model, until the end you set.
 ## 5. Alerts
 
 - An alert is raised when the DI or a sensor stays past its limit long enough. Its
-  **priority** (P1 highest to P4) comes from the equipment's criticality and the severity.
+  **priority** (P1 highest to P4) comes from the equipment's criticality and the severity;
+  an administrator sets it under Administration, **Priority matrix**.
 - **Alerts** lists what needs a response. The **Watch list** beside it holds warnings: the
   deviation is past the warning limit but not the alert limit. A warning sends no e-mail,
   needs no acknowledgement and closes by itself. If it passes the alert limit it moves to
@@ -235,6 +236,13 @@ converted to the tag's registry unit (°F to °C, psi to bar and so on, or a cus
 offset). Pick the profile in the first step of **Upload history**. When a check finds tag
 names that are not registered, **Add these names** opens the profile with them listed, to
 map each one to its registry tag; the file is then checked again.
+
+**History connections** (second tab of **Historical data**) read history straight from the
+plant's historian, or from another system that keeps it: AVEVA PI, Apache IoTDB or an SQL
+database. The system administrator sets each one up on the server (interface document, section
+4.1). **Test** signs in; **Find a tag** searches the system; **Import** reads a period, of all
+registered tags or those you choose. **Check first** reads it without storing anything. A site
+without such a system uploads files instead.
 
 **Equipment packs** carry an equipment type to another site: its roles, model templates,
 failure modes and role-level data-quality rules. **Export pack** on **Equipment

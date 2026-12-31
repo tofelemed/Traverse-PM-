@@ -17,6 +17,11 @@
   `PATCH /cases/{id}/actions/{action_id}`). Maintenance planners start there.
 - **Reviews and approvals**: the versions that wait for a decision and the open review requests
   of models and sensors on one page. Model engineers start there.
+- **History connections** on Historical data: test a connection, search the system's tags, and
+  check and import a period. **Priority matrix** in Administration: the priority an alert gets
+  from criticality and severity. Both were available only through the API and the command line.
+- **Fixed:** a model version that never had enough data to be scored stopped its shadow operation,
+  and in a new installation the hourly summaries, with an IoTDB error.
 - **Open alerts are forecast by themselves**, when raised and every 6 hours, by the worker.
 - **Roles Operator and Manager** (migration 0038). An operator adds observations to alerts and
   comments to cases, but does not acknowledge or shelve. A manager reads, and starts on

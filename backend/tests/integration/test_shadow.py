@@ -28,6 +28,7 @@ from pmp.scoring import (
     score_trend,
     shadow_report,
 )
+from pmp.scoring.series import score_store
 from pmp.scoring.shadow import MAX_SHADOW
 from tests.integration.stored import stored_scores
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -168,3 +169,23 @@ def test_the_scheduler_queues_a_shadow_job_once_an_hour(waiting: tuple[Database,
     report = _report(db, version, RULES)
     assert report is not None
     assert report.cycles == 80
+
+
+def test_hours_in_which_nothing_could_be_scored_do_not_stop_the_roll_ups(
+    waiting: tuple[Database, int],
+) -> None:
+    """Without any live sample a version has cycles but never a deviation index, a series
+    IoTDB then does not know."""
+    db, version = waiting
+    start = LIVE + timedelta(days=2)
+    with db.session() as s:
+        s.execute(
+            text("UPDATE model_version SET status_changed_at = :t WHERE id = :v"),
+            {"t": start, "v": version},
+        )
+    assert score_shadow(db, version, start + timedelta(hours=1)) == 50
+    with db.session() as s:
+        model = get_model(s, "EQ-1", "main").id
+        rolled = score_store(s, shadow=True)
+        rows = rolled.series.query(f"select n from {rolled.scores}_1h.m{model}.v{version}")
+        assert sum(next(iter(rows.columns.values()))) == 50

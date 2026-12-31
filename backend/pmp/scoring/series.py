@@ -220,7 +220,10 @@ class SeriesScores:
     ) -> None:
         """Recalculate the roll-ups for the hours [start, end] touches, where there are
         cycles, of all versions or one. Roll-ups of older hours stay: they are kept longer
-        than the cycles."""
+        than the cycles.
+
+        A series without a single value does not exist in IoTDB (a version that never had
+        enough data has no deviation index), and `select into` refuses one that is missing."""
         low = self._floor(start, _HOUR_S)
         high = self._floor(end, _HOUR_S) + _HOUR_S * self.series.ticks
         level = self.series.database.count(".") + 2  # the node after `score`
@@ -231,11 +234,16 @@ class SeriesScores:
             ("score", scores, SCORE_SERIES, "coverage"),
             ("sensor_output", outputs, OUTPUT_SERIES, "used"),
         ):
-            values = ", ".join(f"min_value({c}), max_value({c})" for c in columns)
-            targets = ", ".join(f"{c}_min, {c}_max" for c in columns)
+            known = [c for c in columns if self.series.has(f"{source}.{c}")]
+            if not self.series.has(f"{source}.{counted}"):
+                continue
+            values = ", ".join(
+                [f"count({counted})", *(f"min_value({c}), max_value({c})" for c in known)]
+            )
+            targets = ", ".join(["n", *(f"{c}_min, {c}_max" for c in known)])
             self.series.query(
-                f"select count({counted}), {values} "
-                f"into {self.series.database}.{self.prefix}{name}_1h.${{{level}}}.::(n, {targets}) "
+                f"select {values} "
+                f"into {self.series.database}.{self.prefix}{name}_1h.${{{level}}}.::({targets}) "
                 f"from {source} group by ([{low}, {high}), 1h) "
                 f"having count({counted}) > 0 align by device"
             )
