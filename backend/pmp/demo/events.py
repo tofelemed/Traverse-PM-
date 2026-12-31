@@ -18,7 +18,7 @@ class Event:
     end: datetime
     description: str
     detectable: bool = True  # by a model of the equipment
-    failure_mode: str = ""  # its code in data/demo/library.json
+    failure_mode: str = ""  # its code in pmp/content/failure_modes.json
 
 
 def write_events(events: Iterable[Event], path: Path) -> None:

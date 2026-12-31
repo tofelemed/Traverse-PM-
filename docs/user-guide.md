@@ -178,7 +178,10 @@ come together in one summary. Shelved alerts are not e-mailed.
    register. Each piece of equipment takes a type from the **equipment library**: the
    types and their sensor roles PMP ships with, classified to ISO 14224 and the same at
    every site. **Equipment library** shows them, with the **Role catalogue** on its second tab; nobody
-   adds, renames or deletes them, and a new one comes with a PMP release. A site can
+   adds, renames or deletes them, and a new one comes with a PMP release. Its third tab,
+   **Standard content**, is for model engineers: the failure modes and model templates of the
+   installed release beside your own. Take over what is new, or keep your version; an upgrade
+   changes neither by itself. A site can
    retire a type (no new equipment takes it) or a role (no new tag maps to it); what
    already uses it is kept. The roles export as CSV for preparing tag files. **Failure
    modes** exports and imports the whole library as one file; an import is checked first

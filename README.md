@@ -395,7 +395,7 @@ get there and stays blocked: the deploy check refusing a model that would raise 
 is part of the demo.
 
 ```
-uv run pmp library import ../data/demo/library.json   # failure modes per asset type (8.2)
+uv run pmp content                                    # the standard failure modes and templates
 uv run pmp demo models                        # create, train, tune limits and deploy data/demo/models/*.json
 uv run pmp demo score                         # score the last 24 h of data, oldest cycle first
 uv run pmp health tree                        # K-101, K-201, P-104A Alert; P-202 Unknown

@@ -1,0 +1,192 @@
+{
+  "templates": [
+    {
+      "asset_type": "centrifugal_pump",
+      "name": "PMP standard",
+      "model_name": "main",
+      "description": "Centrifugal pump: motor, process and bearing condition. Before use, set the training period to a time the equipment was healthy, and add a filter for when it runs, such as {motor_current} > 90.",
+      "algorithm": "aakr",
+      "params": {
+        "cycle_s": 600,
+        "settle_s": 14400,
+        "duty_sensors": [
+          "flow"
+        ]
+      },
+      "sensors": [
+        {
+          "role": "motor_current",
+          "required": true
+        },
+        {
+          "role": "suction_pressure"
+        },
+        {
+          "role": "discharge_pressure"
+        },
+        {
+          "role": "flow"
+        },
+        {
+          "role": "de_bearing_temp",
+          "required": true
+        },
+        {
+          "role": "nde_bearing_temp"
+        },
+        {
+          "role": "de_vibration"
+        },
+        {
+          "role": "nde_vibration"
+        }
+      ],
+      "training_periods": [
+        {
+          "start": "-180d",
+          "end": "-30d"
+        }
+      ],
+      "validation_period": {
+        "start": "-30d",
+        "end": "-1d"
+      }
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "name": "PMP standard",
+      "model_name": "main",
+      "description": "Centrifugal compressor: motor, process and bearing condition. Before use, set the training period to a time the equipment was healthy, and add a filter for when it runs, such as {motor_current} > 90.",
+      "algorithm": "aakr",
+      "params": {
+        "cycle_s": 600,
+        "settle_s": 14400,
+        "duty_sensors": [
+          "suction_flow"
+        ]
+      },
+      "sensors": [
+        {
+          "role": "motor_current",
+          "required": true
+        },
+        {
+          "role": "discharge_pressure"
+        },
+        {
+          "role": "suction_pressure"
+        },
+        {
+          "role": "suction_temp"
+        },
+        {
+          "role": "discharge_temp"
+        },
+        {
+          "role": "suction_flow"
+        },
+        {
+          "role": "speed"
+        },
+        {
+          "role": "de_bearing_temp",
+          "required": true
+        },
+        {
+          "role": "nde_bearing_temp"
+        },
+        {
+          "role": "thrust_pad_temp"
+        },
+        {
+          "role": "axial_displacement"
+        },
+        {
+          "role": "de_vibration_x"
+        },
+        {
+          "role": "de_vibration_y"
+        },
+        {
+          "role": "nde_vibration_x"
+        },
+        {
+          "role": "nde_vibration_y"
+        },
+        {
+          "role": "lube_oil_supply_temp"
+        },
+        {
+          "role": "lube_oil_pressure"
+        },
+        {
+          "role": "seal_gas_dp"
+        }
+      ],
+      "training_periods": [
+        {
+          "start": "-180d",
+          "end": "-30d"
+        }
+      ],
+      "validation_period": {
+        "start": "-30d",
+        "end": "-1d"
+      }
+    },
+    {
+      "asset_type": "control_valve",
+      "name": "PMP standard",
+      "model_name": "main",
+      "description": "Control valve in automatic: position, supply and the hourly loop results. Before use, set the training period to a time the equipment was healthy, and check that a controller mode below 1.5 means automatic.",
+      "algorithm": "pca",
+      "params": {
+        "cycle_s": 600,
+        "settle_s": 7200,
+        "duty_sensors": [
+          "supply_pressure"
+        ]
+      },
+      "sensors": [
+        {
+          "role": "controller_output",
+          "required": true
+        },
+        {
+          "role": "valve_travel"
+        },
+        {
+          "role": "supply_pressure"
+        },
+        {
+          "role": "control_error"
+        },
+        {
+          "role": "demand_travel"
+        },
+        {
+          "role": "demand_reversals"
+        },
+        {
+          "role": "oscillation_regularity"
+        },
+        {
+          "role": "stiction_index"
+        }
+      ],
+      "training_periods": [
+        {
+          "start": "-180d",
+          "end": "-30d"
+        }
+      ],
+      "validation_period": {
+        "start": "-30d",
+        "end": "-1d"
+      },
+      "mode_filters": [
+        "{controller_mode} < 1.5"
+      ]
+    }
+  ]
+}

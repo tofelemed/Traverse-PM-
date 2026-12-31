@@ -145,7 +145,7 @@ def _check(definition: Mapping[str, Any], roles: Iterable[str]) -> dict[str, Any
         for role in named:
             if role not in used:
                 raise ModelError(f"params.{key}: {role!r} is not one of the template's roles")
-    sample = _resolved(definition, {r: r for r in used}, "TEMPLATE", "check")
+    sample = _resolved(definition, {r: r for r in known}, "TEMPLATE", "check")
     definition_from_dict(sample, datetime.now().astimezone())  # periods and parameters
     return {k: v for k, v in definition.items() if k not in ("asset", "name")}
 
@@ -416,7 +416,8 @@ def apply_template(
             if tag.role_code and tag.role_code not in by_role:
                 by_role[tag.role_code] = tag.source_name
                 tag_ids[tag.source_name] = tag.id
-        wanted = [s["role"] for s in template.definition["sensors"]]
+        # A mode filter's role need not be a sensor of the model.
+        wanted = dict.fromkeys([*template.required_roles, *template.optional_roles])
         tags = {r: by_role[r] for r in wanted if r in by_role}
         missing_required = tuple(r for r in template.required_roles if r not in by_role)
         missing_optional = tuple(r for r in template.optional_roles if r not in by_role)

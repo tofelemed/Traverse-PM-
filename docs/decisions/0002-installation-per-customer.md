@@ -27,14 +27,17 @@ outside (NIST SP 800-82r3, IEC 62443-3-3).
 5. Going back restores the application database of that backup. Time series are left as they
    are, because an upgrade does not change them. A release that has to change them must say so
    in its release notes and give its own way back.
+6. Equipment types and sensor roles come with the release and are the same everywhere. Failure
+   modes and model templates also come with it, but each customer keeps its own copy. A release
+   offers changes and never applies them, because they alter diagnostics and new models: a model
+   engineer decides (management of change).
 
 ## Consequences
 
 - A defect or a mistake in one installation cannot show one customer's data to another.
 - Customers can run different releases. Support needs the version of each: it is in the account
   menu, `pmp --version`, `./pmpctl status` and the metric `pmp_build_info`.
-- The cost of operation grows with the number of customers. Central monitoring and a common
-  content package (types, failure modes, templates) are the next steps.
+- The cost of operation grows with the number of customers. Central monitoring is the next step.
 - The checksum shows that a release arrived undamaged, not who made it. Releases are not signed.
 - The images of PostgreSQL, IoTDB and Caddy are not in the release. A host without access to
   the internet needs them from the customer's own registry, or loaded beforehand.

@@ -2,6 +2,14 @@
 
 ## Unreleased: maintenance
 
+- **Standard content** (migration 0040): 25 failure modes and 3 model templates (centrifugal pump,
+  centrifugal compressor, control valve) ship with the release. A new installation starts with
+  them. An upgrade never changes what a plant has: a model engineer takes over or declines what is
+  new on Equipment library, Standard content (`GET` and `POST /standard-content`,
+  `pmp content`). They were tested on simulated equipment only: have a reliability engineer review
+  them.
+- **Fixed:** a model template whose operating filter used a role that is not one of its sensors was
+  refused with an internal error.
 - **Numbered releases and an installation for each customer**
   ([ADR-0002](decisions/0002-installation-per-customer.md)). `make bundle` packs a release;
   `pmpctl` in it makes the settings, installs, upgrades with checks and a backup first, and goes
@@ -70,7 +78,7 @@
 - **Diagnosis ranks by what a failure mode explains** as well as by its score, so a mode that
   only shares a symptom no longer comes first late in a fault. The demo library has four more
   modes (impeller wear and misalignment on pumps; gas path fouling and rotor imbalance on
-  compressors) and corrected symptoms; import `data/demo/library.json` to use them.
+  compressors) and corrected symptoms; they are in the standard content.
   New command: `pmp library backtest`. On 15 simulated faults the right mode came first in
   about 80 % of the cycles (33 % before) and among the first two in 95 % (53 %).
 - **New models of control valves use `pca`**, unless the definition names another algorithm;

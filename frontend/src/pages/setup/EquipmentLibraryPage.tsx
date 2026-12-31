@@ -1,11 +1,16 @@
+import { useCan } from "../../app/permissions";
 import { useTab } from "../../app/useTab";
 import { PageTabs } from "../../components/ui";
 import { RolesPage } from "./RolesPage";
+import { StandardContentPage } from "./StandardContentPage";
 import { TypesPage } from "./TypesPage";
 
-/** The equipment types and the catalogue of sensor roles they are made of. */
+/** The equipment types, the catalogue of sensor roles they are made of, and what a release
+ * brings for them. */
 export function EquipmentLibraryPage() {
-  const [tab, setTab] = useTab("tab", ["types", "roles"]);
+  const decides = useCan()("failure_modes");
+  const [chosen, setTab] = useTab("tab", ["types", "roles", "standard"]);
+  const tab = chosen === "standard" && !decides ? "types" : chosen;
   return (
     <PageTabs
       title="Equipment library"
@@ -14,9 +19,16 @@ export function EquipmentLibraryPage() {
       tabs={[
         { value: "types", label: "Types" },
         { value: "roles", label: "Role catalogue" },
+        ...(decides ? [{ value: "standard", label: "Standard content" }] : []),
       ]}
     >
-      {tab === "roles" ? <RolesPage /> : <TypesPage />}
+      {tab === "roles" ? (
+        <RolesPage />
+      ) : tab === "standard" ? (
+        <StandardContentPage />
+      ) : (
+        <TypesPage />
+      )}
     </PageTabs>
   );
 }

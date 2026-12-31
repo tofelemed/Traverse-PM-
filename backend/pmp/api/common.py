@@ -83,3 +83,39 @@ def can_see(user: SignedIn, asset_path: str | None) -> bool:
 
 def not_found(what: str) -> ProblemError:
     return ProblemError(404, "not_found", f"{what} not found")
+
+
+MAX_CHANGES = 12
+
+
+def _short(value: Any) -> str:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    text = value if isinstance(value, str) else repr(value)
+    return text if len(text) <= 40 else text[:39] + "…"
+
+
+def differences(before: Any, after: Any, at: str = "") -> list[str]:
+    """What differs between two JSON values, one line per field: 'field: before → after'."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        lines: list[str] = []
+        for key in sorted(set(before) | set(after), key=str):
+            where = f"{at}.{key}" if at else str(key)
+            if key not in before:
+                lines.append(f"{where}: added {_short(after[key])}")
+            elif key not in after:
+                lines.append(f"{where}: removed")
+            else:
+                lines.extend(differences(before[key], after[key], where))
+        return lines
+    if before == after:
+        return []
+    if isinstance(before, list) and isinstance(after, list):
+        return [f"{at}: {len(before)} → {len(after)} entries, changed"]
+    return [f"{at}: {_short(before)} → {_short(after)}"]
+
+
+def trimmed(lines: list[str]) -> list[str]:
+    if len(lines) <= MAX_CHANGES:
+        return lines
+    return [*lines[: MAX_CHANGES - 1], f"and {len(lines) - MAX_CHANGES + 1} more"]

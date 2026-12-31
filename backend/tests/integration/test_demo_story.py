@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 from pmp import cli
 from pmp.alerting import AlertState, list_alerts
+from pmp.content import MODES_FILE
 from pmp.core import Actor, Database, get_settings
 from pmp.demo import PlantSimulator, demo_tags, load_history, scenarios
 from pmp.demo_story import back_score
@@ -130,7 +131,7 @@ def test_models_then_back_scoring(
 
     # Plan 8.2: the library loads from its file, and diagnostics run from the command line.
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(["library", "import", str(DATA / "library.json")])
+        cli.main(["library", "import", str(MODES_FILE)])
     assert exit_info.value.code == 0
     imported = capsys.readouterr().out
     assert imported.count(" created") == 25

@@ -46,6 +46,7 @@ def test_migrate_runs_migrations_then_loads_the_equipment_library(
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(cli, "run_migrations", lambda url: calls.append(("migrate", url)))
     monkeypatch.setattr(cli, "_sync_library", lambda url: calls.append(("library", url)))
+    monkeypatch.setattr(cli, "_prepare_content", lambda url: None)
     monkeypatch.setattr(cli, "time_series_store", lambda settings: Mock())
 
     cli.main(["migrate"])
@@ -59,6 +60,7 @@ def test_web_migrates_then_serves(monkeypatch: pytest.MonkeyPatch) -> None:
     served: dict[str, Any] = {}
     monkeypatch.setattr(cli, "run_migrations", lambda url: order.append("migrate"))
     monkeypatch.setattr(cli, "_sync_library", lambda url: order.append("library"))
+    monkeypatch.setattr(cli, "_prepare_content", lambda url: None)
     monkeypatch.setattr(cli, "time_series_store", lambda settings: Mock())
 
     def fake_run(app: object, **kwargs: Any) -> None:

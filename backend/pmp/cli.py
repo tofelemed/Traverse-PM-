@@ -54,6 +54,7 @@ from pmp.alerting import (
 )
 from pmp.api import create_app
 from pmp.comparison import as_record, compare, format_comparison, scored_period
+from pmp.content import TO_DECIDE, list_standard, prepare_content
 from pmp.core import (
     RETENTION_JOB,
     Actor,
@@ -541,6 +542,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     health_tree_cmd.add_argument("asset", nargs="?", help="only this asset and below")
 
+    commands.add_parser(
+        "content", help="the release's failure modes and templates against the plant's"
+    )
     library = commands.add_parser("library", help="the failure-mode library (UC-16)")
     library_commands = library.add_subparsers(dest="library_command", required=True)
     library_import = library_commands.add_parser(
@@ -825,6 +829,7 @@ def _migrate(settings: Settings) -> None:
     url = settings.database_url.get_secret_value()
     run_migrations(url)
     _sync_library(url)
+    _prepare_content(url)
     store = time_series_store(settings)
     store.prepare()
     logger.info("Time series: %s", store.check())
@@ -876,6 +881,35 @@ def _sync_library(url: str) -> None:
         report.roles_added,
         report.type_roles_added,
     )
+
+
+def _prepare_content(url: str) -> None:
+    database = Database(url)
+    try:
+        with database.session() as session:
+            waiting = prepare_content(session)
+    finally:
+        database.dispose()
+    if waiting:
+        logger.info(
+            "Standard content: %d items for a model engineer to decide on "
+            "(Equipment library, Standard content)",
+            len(waiting),
+        )
+
+
+def _run_content(settings: Settings) -> int:
+    database = open_database(settings)
+    try:
+        with database.session() as session:
+            items = list_standard(session)
+    finally:
+        database.dispose()
+    for i in items:
+        print(f"  {i.key.kind:<13} {i.key.asset_type:<24} {i.key.code:<28} {i.state}")
+    waiting = sum(i.state in TO_DECIDE for i in items)
+    print(f"Release {pmp.__version__}: {len(items)} standard items, {waiting} to decide on")
+    return 0
 
 
 def _run_web(settings: Settings, args: argparse.Namespace) -> None:
@@ -2302,6 +2336,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         sys.exit(_run_restore_series(settings, args))
     elif args.command == "web":
         _run_web(settings, args)
+    elif args.command == "content":
+        sys.exit(_run_content(settings))
     elif args.command == "worker":
         _run_worker(settings)
     elif args.command == "registry" and args.registry_command == "import":
