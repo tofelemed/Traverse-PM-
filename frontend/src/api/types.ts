@@ -14,12 +14,32 @@ export interface ModelHealth {
   settling_until?: string | null; // while the machine settles after a start
 }
 
+export type Consequence = "High" | "Medium" | "Low";
+
+/** What a failure of the equipment would do; null: not answered. */
+export interface ConsequenceAnswers {
+  safety: Consequence | null;
+  environment: Consequence | null;
+  production: Consequence | null;
+  repair_cost: Consequence | null;
+  spare_installed: boolean | null;
+}
+
+/** Why the equipment has its class. */
+export interface CriticalityBasis extends ConsequenceAnswers {
+  /** The class the answers lead to; null without a consequence. */
+  proposed: string | null;
+  /** Why the equipment has another class than proposed. */
+  reason: string | null;
+}
+
 export interface AssetNode {
   id: number;
   code: string;
   name: string;
   level: string;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   asset_type_name: string | null;
   open_alerts: number;
@@ -44,6 +64,7 @@ export interface AssetDetail {
   level: string;
   parent_id: number | null;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   description: string;
   ancestors: Crumb[];
@@ -126,6 +147,8 @@ export interface Alert {
   ack_at: string | null;
   shelved_until: string | null;
   shelve_reason: string | null;
+  /** The equipment is in a planned outage until then: not evaluated, mailed or forecast. */
+  held_until?: string | null;
   closed_at: string | null;
   cleared_at: string | null; // when the condition returned to normal
   asset_path: string; // "Site A / Ammonia unit / K-101"
@@ -199,6 +222,7 @@ export interface VersionDetail extends VersionSummary {
   mode_filters?: string[];
   exclusion_periods?: Period[];
   maintenance_periods?: Period[]; // left out when it was trained
+  outage_periods?: Period[]; // planned outages, left out as well
   metrics?: Record<string, unknown> | null;
   artefact_sha256?: string | null;
   approval?: VersionApproval | null;
@@ -353,6 +377,7 @@ export interface TrainingData {
   mode_removed: number;
   quality_removed: number;
   maintenance?: Period[]; // left out before any rule
+  outages?: (Period & { reason: string })[]; // planned outages, left out as well
   excluded_removed: number; // inside the periods excluded on the trend
   outlier_removed: number; // a sensor at |robust z| > 4
   multivariate_removed: number; // far from every operating cluster

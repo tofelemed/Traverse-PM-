@@ -33,13 +33,16 @@ import type {
 } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { useMaintenance } from "../../app/maintenance";
+import { taskText } from "../../app/work";
 import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
+import { outageLine, useOutagesOver } from "../../app/outages";
 import { useCan } from "../../app/permissions";
 import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
+import { Criticality } from "../../components/Criticality";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
   ChartControls,
@@ -84,7 +87,7 @@ import {
   openingForecast,
   statedForecast,
 } from "../diagnostics/forecastModel";
-import { RequestReviewMenu } from "../models/Reviews";
+import { AssetMenu } from "../asset/AssetMenu";
 import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
@@ -93,6 +96,7 @@ import { MaintenanceTab } from "./MaintenanceTab";
 import { StartupTab } from "./StartupTab";
 import { ReadError } from "../../components/Reads";
 import { failedReads } from "../../components/readState";
+import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { findings, useAssetLoops } from "./loopModel";
 import { hasStartupRange } from "./startupModel";
@@ -160,6 +164,7 @@ export function AnalysisPage() {
   });
   const loops = useAssetLoops(id, from);
   const maintenance = useMaintenance(id);
+  const outages = useOutagesOver(id);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
   const a = asset.data;
@@ -169,6 +174,7 @@ export function AnalysisPage() {
   const told = [alerts, cases, forecasts]; // what the conclusion is drawn from
 
   const m = model.data;
+  const outage = outageLine(outages.data ?? []);
   const loadingModel = !!modelId && model.isPending;
   const unack = open.filter(needsAck);
   // What is wrong now comes before what is over but not acknowledged: the button counts those.
@@ -212,13 +218,15 @@ export function AnalysisPage() {
             : { label: "Equipment", to: "/equipment" }
         }
         title={`${a.name}${a.name.includes(a.code) ? "" : ` ${a.code}`}`}
-        sub={[
-          placeText(tree, id),
-          a.health.asset_type_name ?? a.asset_type,
-          `Criticality ${a.criticality ?? "not classified"}`,
-        ]
-          .filter(Boolean)
-          .join(". ")}
+        sub={
+          <>
+            {[placeText(tree, id), a.health.asset_type_name ?? a.asset_type, "Criticality"]
+              .filter(Boolean)
+              .join(". ")}{" "}
+            {a.criticality ? <Criticality of={a} /> : "not classified"}
+            {outage && `. ${outage.text}`}
+          </>
+        }
         actions={
           <>
             <HowTo title="How to read this page">
@@ -243,10 +251,11 @@ export function AnalysisPage() {
                 </button>
               )
             )}
-            {m && <RequestReviewMenu modelId={m.id} asset={a.code} />}
+            <AssetMenu place={a} modelId={m?.id} />
           </>
         }
       />
+      <ReadError reads={[outages]} />
       <ChartGroup from={from} to={now}>
         {failedReads(told).length ? (
           <ReadError reads={told} />
@@ -261,7 +270,8 @@ export function AnalysisPage() {
             others={open.length - (shownAlert ? 1 : 0)}
             alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
             closedAlert={closedAlert}
-            stoppedAt={m?.runtime?.since}
+            // still running when it was last scored: the outage has only just begun
+            stoppedAt={m?.runtime?.status === "Running" ? null : m?.runtime?.since}
             openCase={openCase}
             forecast={forecast}
             forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
@@ -303,9 +313,11 @@ export function AnalysisPage() {
                     : m.runtime.status !== "Running" &&
                       !m.runtime.settling_until && // the state above says it
                       `. ${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`}
-                  {m.runtime?.reason && !m.runtime.settling_until && (
-                    <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
-                  )}
+                  {m.runtime?.reason &&
+                    !m.runtime.settling_until &&
+                    !(outage?.current && byOutage(m.runtime.reason)) && (
+                      <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
+                    )}
                   {(m.open_reviews ?? 0) > 0 && ". Review requested"}
                 </>
               ) : modelId ? (
@@ -320,6 +332,7 @@ export function AnalysisPage() {
             }
           />
         )}
+        {open.some((x) => x.condition_active) && <SimilarCases of={{ asset_id: id }} />}
         <Tabs
           label="Analysis"
           value={tab}
@@ -398,6 +411,9 @@ export function AnalysisPage() {
     </>
   );
 }
+
+/** The page's header says it already. */
+const byOutage = (reason: string) => reason.startsWith("Planned outage");
 
 /** A reason that lists many tags, cut after the third; the whole is in its title. */
 function shortList(reason: string): string {
@@ -964,18 +980,20 @@ function DiagnosisTab({
         {cur?.mode.tasks.length ? (
           <div style={{ display: "flex", flexDirection: "column" }}>
             {cur.mode.tasks.map((t) => (
-              <label key={t} className="chk">
+              <label key={t.description} className="chk">
                 <input
                   type="checkbox"
-                  checked={done.has(t)}
+                  checked={done.has(t.description)}
                   onChange={() => {
                     const n = new Set(done);
-                    if (n.has(t)) n.delete(t);
-                    else n.add(t);
+                    if (n.has(t.description)) n.delete(t.description);
+                    else n.add(t.description);
                     setDone(n);
                   }}
                 />
-                {t}
+                <span>
+                  {t.description} <span className="meta whole">{taskText(t)}</span>
+                </span>
               </label>
             ))}
           </div>

@@ -125,6 +125,9 @@ class AlertRuleState(Base):
     condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_cycle: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     out_of_service: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When the value was last at or above a limit: an alert that was not above one since the last
+    # planned outage ended with that outage (migration 0051).
+    last_above: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AlertLimitState(Base):
@@ -144,6 +147,7 @@ class AlertLimitState(Base):
     clear_count: Mapped[int] = mapped_column(Integer)
     condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_cycle: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_above: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PriorityEntry(Base):

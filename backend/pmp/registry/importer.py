@@ -9,7 +9,9 @@ keeps the stored value; "-" clears it. The report lists every field the import c
 
 Sheets (Excel) or files (CSV, named after the sheet):
     sources      code, name, description
-    assets       code, name, level, parent, criticality, asset_type, description
+    assets       code, name, level, parent, criticality, asset_type, description, safety,
+                 environment, production, repair_cost (High, Medium, Low), spare (yes, no),
+                 criticality_reason
     tags         source, source_name, asset, description, unit, range_lo, range_hi,
                  interval_s, alarm_lo, alarm_hi, trip_lo, trip_hi, zone_ab, zone_bc,
                  zone_cd, role
@@ -38,12 +40,16 @@ from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Permission, authorize
 from pmp.registry.domain import (
+    CONSEQUENCES,
     AssetLevel,
+    Consequence,
     Criticality,
+    CriticalityBasis,
     RegistryError,
     TagSpec,
     check_code,
     check_criticality,
+    check_criticality_reason,
     check_name,
     check_parent_level,
 )
@@ -69,7 +75,11 @@ from pmp.registry.units import find_unit, measures, takes_zones
 SHEETS: dict[str, tuple[set[str], set[str]]] = {
     # sheet: (required columns, optional columns)
     "sources": ({"code", "name"}, {"description"}),
-    "assets": ({"code", "name", "level"}, {"parent", "criticality", "asset_type", "description"}),
+    "assets": (
+        {"code", "name", "level"},
+        {"parent", "criticality", "asset_type", "description", *CONSEQUENCES, "spare"}
+        | {"criticality_reason"},
+    ),
     "tags": (
         {"source", "source_name", "asset", "unit", "range_lo", "range_hi", "interval_s"},
         {
@@ -407,6 +417,54 @@ def _try(row: Row, column: str, problems: list[Problem], check: Any, *args: Any)
         return None
 
 
+_SPARE = {None: "", True: "yes", False: "no"}
+_YES_NO = {"yes": True, "no": False, "true": True, "false": False}  # a cell may be a boolean
+
+
+def _yes_or_no(text: str) -> bool:
+    if text.lower() not in _YES_NO:
+        raise RegistryError(f"{text!r} is not yes or no")
+    return _YES_NO[text.lower()]
+
+
+def _basis(row: Row, kept: Mapping[str, object], problems: list[Problem]) -> CriticalityBasis:
+    def cell(column: str, parse: Any) -> Any:
+        text = _optional(row, column, str(kept.get(column, "")))
+        return _try(row, column, problems, parse, text) if text else None
+
+    return CriticalityBasis(
+        **{c: cell(c, Consequence.parse) for c in CONSEQUENCES},
+        spare_installed=cell("spare", _yes_or_no),
+    )
+
+
+def _stored_assets(session: Session) -> dict[str, dict[str, object]]:
+    """Every asset by its code, each field as a file would give it."""
+    parent = Asset.__table__.alias("parent")
+    rows = session.execute(
+        select(
+            Asset.code,
+            Asset.name,
+            parent.c.code.label("parent"),
+            Asset.criticality,
+            AssetType.code.label("asset_type"),
+            Asset.description,
+            *(getattr(Asset, c) for c in CONSEQUENCES),
+            Asset.spare_installed.label("spare"),
+            Asset.criticality_reason,
+        )
+        .outerjoin(parent, parent.c.id == Asset.parent_id)
+        .outerjoin(AssetType, AssetType.id == Asset.asset_type_id)
+    ).mappings()
+    return {
+        r["code"]: {
+            **{k: v or "" for k, v in r.items() if k not in ("code", "spare")},
+            "spare": _SPARE[r["spare"]],
+        }
+        for r in rows
+    }
+
+
 def _check_columns(sheets: Mapping[str, list[Row]], problems: list[Problem]) -> None:
     for sheet, rows in sheets.items():
         required, optional = SHEETS[sheet]
@@ -510,28 +568,7 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
     db_levels = {
         code: AssetLevel(level) for code, level in session.execute(select(Asset.code, Asset.level))
     }
-    parent_table = Asset.__table__.alias("parent")
-    stored_assets: dict[str, dict[str, object]] = {
-        code: {
-            "name": name,
-            "parent": parent or "",
-            "criticality": criticality or "",
-            "asset_type": type_code or "",
-            "description": description,
-        }
-        for code, name, parent, criticality, type_code, description in session.execute(
-            select(
-                Asset.code,
-                Asset.name,
-                parent_table.c.code,
-                Asset.criticality,
-                AssetType.code,
-                Asset.description,
-            )
-            .outerjoin(parent_table, parent_table.c.id == Asset.parent_id)
-            .outerjoin(AssetType, AssetType.id == Asset.asset_type_id)
-        )
-    }
+    stored_assets = _stored_assets(session)
     file_assets: dict[str, tuple[Row, AssetLevel, str | None]] = {}
     specs: dict[str, tuple[Row, AssetSpec]] = {}
     for row in asset_rows:
@@ -551,6 +588,15 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
         asset_type = _optional(row, "asset_type", str(kept.get("asset_type", ""))) or None
         parent = _optional(row, "parent", str(kept.get("parent", ""))) or None
         description = _optional(row, "description", str(kept.get("description", "")))
+        basis = _basis(row, kept, problems)
+        # A reason belongs to the class it was given for: another class needs its own.
+        same_class = (criticality or "") == kept.get("criticality", "")
+        given = _optional(
+            row, "criticality_reason", str(kept.get("criticality_reason", "")) if same_class else ""
+        )
+        reason = _try(
+            row, "criticality_reason", problems, check_criticality_reason, criticality, basis, given
+        )
         if asset_type and asset_type not in known_types:
             problems.append(
                 Problem(
@@ -573,7 +619,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
             file_assets[code] = (row, level, parent)
             specs[code] = (
                 row,
-                AssetSpec(code, name, level, parent, criticality, asset_type, description),
+                AssetSpec(
+                    code, name, level, parent, criticality, asset_type, description, basis, reason
+                ),
             )
             _compare(
                 changes,
@@ -586,6 +634,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     "criticality": criticality.value if criticality else "",
                     "asset_type": asset_type or "",
                     "description": description,
+                    **{c: v.value if v else "" for c, v in basis.consequences.items()},
+                    "spare": _SPARE[basis.spare_installed],
+                    "criticality_reason": reason or "",
                 },
             )
 
@@ -794,14 +845,14 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     f"{role!r} measures {quantity_of[role].replace('_', ' ')}",
                 )
             )
-        elif (given := [c for c in ZONES if row.get(c) not in ("", CLEAR)]) and not (
+        elif (zones := [c for c in ZONES if row.get(c) not in ("", CLEAR)]) and not (
             role and takes_zones(tag_unit)
         ):
             problems.append(
                 Problem(
                     row.sheet,
                     row.line,
-                    given[0],
+                    zones[0],
                     "zone limits are for a tag with a role that measures vibration or shaft "
                     "displacement",
                 )

@@ -14,6 +14,7 @@ export function fleet(sites = 5, units = 10, perUnit = 10) {
     name,
     level,
     criticality: null,
+    criticality_basis: null,
     asset_type: null,
     asset_type_name: null,
     open_alerts: 0,
@@ -88,6 +89,7 @@ const USER = {
       "view",
       "alert_actions",
       "record_maintenance",
+      "plan_outage",
       "run_forecasts",
       "manage_cases",
       "work_on_cases",
@@ -122,6 +124,7 @@ export async function mockApi(
     level: "equipment",
     parent_id: null,
     criticality: null,
+    criticality_basis: null,
     asset_type: null,
     description: "",
   }));
@@ -211,6 +214,9 @@ export async function mockApi(
       });
     }
     if (path === "/reports/repeated-findings") return json(route, []);
+    if (path === "/outages") return json(route, []);
+    if (path === "/reports/alert-quality")
+      return json(route, { alerts: 0, frequent: [], returning: [], standing: [] });
     if (path === "/reports/open-risk")
       return json(route, [
         {
@@ -337,6 +343,7 @@ export async function mockApi(
         "/library",
         "/models/scores",
         "/actions",
+        "/cases/similar",
         "/notifications/subscriptions",
         "/notifications/events",
         "/units",
@@ -464,6 +471,7 @@ export async function mockApi(
         level: node!.level,
         parent_id: null,
         criticality: null,
+        criticality_basis: null,
         asset_type: leaf ? "pump" : null,
         description: "",
         ancestors: [],
@@ -593,7 +601,15 @@ export async function mockApi(
             iso_code: "ELP",
             description: "",
             symptoms: [{ role: "temp", direction: "up", weight: 1 }],
-            tasks: ["Inspect the mechanical seal"],
+            tasks: [
+              {
+                description: "Inspect the mechanical seal",
+                by: "Maintenance",
+                needs: "Stopped",
+                parts: null,
+                hours: null,
+              },
+            ],
             comment: "",
             updated_at: new Date(now).toISOString(),
             updated_by: null,

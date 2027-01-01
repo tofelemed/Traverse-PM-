@@ -57,6 +57,7 @@ class Permission(StrEnum):
     OBSERVE = "observe"  # add an observation to an alert or a case
     ALERT_ACTIONS = "alert_actions"  # acknowledge / shelve alerts
     RECORD_MAINTENANCE = "record_maintenance"  # work done on an equipment
+    PLAN_OUTAGE = "plan_outage"  # planned outage of an area, a unit or an equipment
     RUN_FORECASTS = "run_forecasts"
     MANAGE_CASES = "manage_cases"  # create cases; change case state
     WORK_ON_CASES = "work_on_cases"  # add case activity; close case
@@ -93,6 +94,7 @@ MATRIX: Mapping[Permission, Mapping[Role, Grant]] = {
     Permission.OBSERVE: {_OP: Y, _AN: Y, _MA: A, _ME: Y, _AD: Y},
     Permission.ALERT_ACTIONS: {_OP: Y, _AN: Y, _ME: Y, _AD: Y},
     Permission.RECORD_MAINTENANCE: {_OP: Y, _AN: Y, _MA: Y, _ME: Y, _AD: Y},
+    Permission.PLAN_OUTAGE: {_OP: Y, _AN: Y, _ME: Y, _AD: Y},
     Permission.RUN_FORECASTS: {_AN: Y, _ME: Y, _AD: Y},
     Permission.MANAGE_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},
     Permission.WORK_ON_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},
@@ -221,6 +223,7 @@ _ACTIVITY = {
     Permission.OBSERVE: "adding observations",
     Permission.ALERT_ACTIONS: "acknowledging or shelving alerts",
     Permission.RECORD_MAINTENANCE: "recording maintenance",
+    Permission.PLAN_OUTAGE: "planning outages",
     Permission.RUN_FORECASTS: "running forecasts",
     Permission.MANAGE_CASES: "creating cases or changing their state",
     Permission.WORK_ON_CASES: "working on cases",

@@ -19,15 +19,20 @@ from sqlalchemy.orm import Session, aliased
 
 from pmp.core import Actor, Permission, audit_change, authorize
 from pmp.registry.domain import (
+    CONSEQUENCES,
+    NO_BASIS,
     NO_ZONES,
     AssetLevel,
+    Consequence,
     Criticality,
+    CriticalityBasis,
     InUseError,
     RegistryError,
     TagSpec,
     VibrationZones,
     check_code,
     check_criticality,
+    check_criticality_reason,
     check_name,
     check_parent_level,
     check_role_code,
@@ -112,6 +117,8 @@ class AssetSpec:
     criticality: Criticality | None = None
     asset_type_code: str | None = None
     description: str = ""
+    basis: CriticalityBasis = NO_BASIS
+    criticality_reason: str | None = None  # needed for another class than the basis proposes
 
 
 @dataclass(frozen=True)
@@ -157,6 +164,8 @@ class AssetView:
     criticality: Criticality | None
     asset_type_code: str | None
     description: str
+    basis: CriticalityBasis = NO_BASIS
+    criticality_reason: str | None = None
 
     @property
     def depth(self) -> int:
@@ -212,6 +221,9 @@ def _asset_snapshot(asset: Asset, type_code: str | None) -> dict[str, Any]:
         "parent_id": asset.parent_id,
         "path": asset.path,
         "criticality": asset.criticality,
+        **{c: getattr(asset, c) for c in CONSEQUENCES},
+        "spare_installed": asset.spare_installed,
+        "criticality_reason": asset.criticality_reason,
         "asset_type": type_code,
         "description": asset.description,
     }
@@ -287,7 +299,11 @@ def _role_code_of_tag(session: Session, tag_id: int) -> str | None:
     )
 
 
-def _asset_view(session: Session, asset: Asset) -> AssetView:
+def _consequence(value: str | None) -> Consequence | None:
+    return Consequence(value) if value else None
+
+
+def _asset_view(asset: Asset, type_code: str | None) -> AssetView:
     return AssetView(
         id=asset.id,
         code=asset.code,
@@ -296,9 +312,21 @@ def _asset_view(session: Session, asset: Asset) -> AssetView:
         path=asset.path,
         parent_id=asset.parent_id,
         criticality=Criticality(asset.criticality) if asset.criticality else None,
-        asset_type_code=_type_code(session, asset.asset_type_id),
+        asset_type_code=type_code,
         description=asset.description,
+        basis=CriticalityBasis(
+            _consequence(asset.safety),
+            _consequence(asset.environment),
+            _consequence(asset.production),
+            _consequence(asset.repair_cost),
+            asset.spare_installed,
+        ),
+        criticality_reason=asset.criticality_reason,
     )
+
+
+def _one_view(session: Session, asset: Asset) -> AssetView:
+    return _asset_view(asset, _type_code(session, asset.asset_type_id))
 
 
 def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
@@ -625,6 +653,7 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
     code = check_code(spec.code, "Asset code")
     name = check_name(spec.name, "Asset name")
     check_criticality(spec.level, spec.criticality)
+    reason = check_criticality_reason(spec.criticality, spec.basis, spec.criticality_reason)
     parent = _require_asset(session, spec.parent_code) if spec.parent_code else None
     existing_asset = _find_asset(session, code)
     authorize(actor, Permission.REGISTRY, parent.path if parent else None, what=f"asset {code}")
@@ -636,7 +665,15 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
     current_type = existing_asset.asset_type_id if existing_asset is not None else None
     if new_type is not None and new_type.retired_at is not None and new_type.id != current_type:
         raise RegistryError(f"Equipment type {new_type.code!r} is retired; choose a current type")
-    criticality = spec.criticality.value if spec.criticality else None
+    values: dict[str, Any] = {
+        "name": name,
+        "asset_type_id": type_id,
+        "criticality": spec.criticality.value if spec.criticality else None,
+        **{c: v.value if v else None for c, v in spec.basis.consequences.items()},
+        "spare_installed": spec.basis.spare_installed,
+        "criticality_reason": reason,
+        "description": spec.description.strip(),
+    }
 
     existing = _find_asset(session, code)
     if existing is not None:
@@ -648,12 +685,9 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
             id=new_id,
             parent_id=parent.id if parent else None,
             code=code,
-            name=name,
             level=int(spec.level),
             path=f"{parent.path}.{new_id}" if parent else str(new_id),
-            asset_type_id=type_id,
-            criticality=criticality,
-            description=spec.description.strip(),
+            **values,
         )
         session.add(asset)
         session.flush()
@@ -687,10 +721,8 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
                 f"{old_type!r}; remove those mappings before changing its type"
             )
     before = _asset_snapshot(existing, _type_code(session, existing.asset_type_id))
-    existing.name = name
-    existing.asset_type_id = type_id
-    existing.criticality = criticality
-    existing.description = spec.description.strip()
+    for column, value in values.items():
+        setattr(existing, column, value)
     after = _asset_snapshot(existing, spec.asset_type_code)
     if before != after:
         session.flush()
@@ -759,14 +791,14 @@ def move_asset(session: Session, actor: Actor, code: str, new_parent_code: str |
 
 
 def get_asset(session: Session, code: str) -> AssetView:
-    return _asset_view(session, _require_asset(session, code))
+    return _one_view(session, _require_asset(session, code))
 
 
 def get_asset_by_id(session: Session, asset_id: int) -> AssetView:
     asset = session.get(Asset, asset_id)
     if asset is None:
         raise RegistryError(f"Asset {asset_id} does not exist")
-    return _asset_view(session, asset)
+    return _one_view(session, asset)
 
 
 def asset_codes(session: Session, asset_ids: Iterable[int]) -> dict[int, str]:
@@ -833,7 +865,7 @@ def assets_named(text: str) -> Select[int]:
 
 def find_asset(session: Session, code: str) -> AssetView | None:
     asset = _find_asset(session, code)
-    return _asset_view(session, asset) if asset else None
+    return _one_view(session, asset) if asset else None
 
 
 def list_subtree(session: Session, code: str | None = None) -> list[AssetView]:
@@ -851,17 +883,7 @@ def list_subtree(session: Session, code: str | None = None) -> list[AssetView]:
         ).all()
         codes = {row.id: row.code for row in rows}
     return [
-        AssetView(
-            id=a.id,
-            code=a.code,
-            name=a.name,
-            level=AssetLevel(a.level),
-            path=a.path,
-            parent_id=a.parent_id,
-            criticality=Criticality(a.criticality) if a.criticality else None,
-            asset_type_code=codes.get(a.asset_type_id) if a.asset_type_id is not None else None,
-            description=a.description,
-        )
+        _asset_view(a, codes.get(a.asset_type_id) if a.asset_type_id is not None else None)
         for a in assets
     ]
 
@@ -875,7 +897,7 @@ def list_ancestors(session: Session, code: str) -> list[AssetView]:
         .where(Asset.id != asset.id)
         .order_by(func.nlevel(Asset.path))
     ).all()
-    return [_asset_view(session, a) for a in assets]
+    return [_one_view(session, a) for a in assets]
 
 
 def count_assets(session: Session) -> int:

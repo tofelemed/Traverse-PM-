@@ -49,8 +49,8 @@ from pmp.alerting.models import (
     PriorityEntry,
 )
 from pmp.core import Actor, Event, Permission, audit_change, authorize, notify
-from pmp.modelling import asset_path, model_asset_code
-from pmp.registry import find_asset
+from pmp.modelling import asset_path, model_asset_code, model_assets
+from pmp.registry import find_asset, outage_plan
 
 MAX_SHELVE = timedelta(days=7)  # UCS §6.6: up to 7 days (configurable maximum)
 _OPEN = [s.value for s in AlertState if s is not AlertState.NORMAL]
@@ -298,6 +298,7 @@ def evaluate_cycle(
     z: Mapping[int, float],
     trace: Mapping[str, Any],
     checks: Iterable[LimitCheck] = (),
+    outage_ended: datetime | None = None,
 ) -> list[AlertChanged]:
     """Evaluate the model's enabled rules for one cycle, and the limits beside the model.
 
@@ -308,7 +309,13 @@ def evaluate_cycle(
 
     A sensor has one alert, whatever raises it: it takes the highest severity of its reasons
     and lasts until none of them holds (see Source).
+
+    `outage_ended`: when the last planned outage of the equipment ended. What was counted
+    before it says nothing of the equipment after the work, so it counts afresh. An alert that
+    was active before the outage and is gone after it ended with the outage: the system judges
+    it so, and nobody is asked. The outcome of a case still replaces that.
     """
+    system = Actor.system()
     rules = session.scalars(
         select(AlertRule).where(AlertRule.model_id == model_id, AlertRule.enabled.is_(True))
     ).all()
@@ -322,8 +329,8 @@ def evaluate_cycle(
             .execution_options(populate_existing=True)
         ).all()
     }
-    steps = [] if di is None else _rule_steps(session, rules, open_alerts, ts, di, z)
-    steps += _limit_steps(session, model_id, rules, open_alerts, ts, checks)
+    steps = [] if di is None else _rule_steps(session, rules, open_alerts, ts, di, z, outage_ended)
+    steps += _limit_steps(session, model_id, rules, open_alerts, ts, checks, outage_ended)
     changes: list[AlertChanged] = []
     # What rises goes before what ends: an alert that passes from one reason to another stays.
     for s in sorted(steps, key=lambda s: s.result.cleared):
@@ -335,8 +342,27 @@ def evaluate_cycle(
         elif s.result.cleared and alert is not None and not _release(alert, s.source):
             alert.condition_active = False
             if alert.state in (AlertState.ACTIVE_UNACK, AlertState.ACTIVE_ACK):
-                changes.append(_apply(session, alert, clearing(alert.severity), ts, Actor.system()))
+                changes.append(_apply(session, alert, clearing(alert.severity), ts, system))
+            if outage_ended and alert.severity == Severity.ALERT.value and not alert.judgement:
+                last = _last_above(session, model_id, s.key, rules)
+                if last is not None and last < outage_ended:
+                    note = "Ended with the planned outage"
+                    changes.append(_judge(session, alert, system, Judgement.OUTAGE, ts, note))
     return changes
+
+
+def _last_above(
+    session: Session, model_id: int, key: _Key, rules: Sequence[AlertRule]
+) -> datetime | None:
+    """When any reason for the alert was last at or above its limit."""
+    kind, tag_id = key
+    rule_ids = [r.id for r in rules if r.kind == kind.value and r.tag_id == tag_id]
+    of_rule = select(AlertRuleState.last_above).where(AlertRuleState.rule_id.in_(rule_ids))
+    of_limits = select(AlertLimitState.last_above).where(
+        AlertLimitState.model_id == model_id, AlertLimitState.tag_id == tag_id
+    )
+    found = [*session.scalars(of_rule), *session.scalars(of_limits)]
+    return max((at for at in found if at is not None), default=None)
 
 
 def _rule_steps(
@@ -346,6 +372,7 @@ def _rule_steps(
     ts: datetime,
     di: float,
     z: Mapping[int, float],
+    outage_ended: datetime | None,
 ) -> list[_Step]:
     memories = {
         m.rule_id: m
@@ -367,13 +394,12 @@ def _rule_steps(
             continue
         if stored is not None and stored.out_of_service:
             continue  # the model's return to service is handled by sync_out_of_service
-        memory = (
-            RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
-            if stored
-            else RuleMemory()
-        )
+        memory = RuleMemory()
+        if stored is not None and not (outage_ended and stored.last_cycle < outage_ended):
+            memory = RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
         result = step(spec, memory, value, ts, _held(alert).get(Source.MODEL))
-        _save_memory(session, rule.id, stored, result.memory, ts)
+        last_above = ts if result.level else stored.last_above if stored is not None else None
+        _save_memory(session, rule.id, stored, result.memory, ts, last_above)
         steps.append(_Step(spec.key, rule, Source.MODEL, result, value))
     return steps
 
@@ -385,6 +411,7 @@ def _limit_steps(
     open_alerts: Mapping[_Key, Alert],
     ts: datetime,
     checks: Iterable[LimitCheck],
+    outage_ended: datetime | None,
 ) -> list[_Step]:
     """The limits beside the model, with the persistence and clearing of the sensor's rule, or
     the usual ones for a sensor without a rule."""
@@ -427,7 +454,8 @@ def _limit_steps(
         )
         spec = replace(spec, on_delay_s=max(spec.on_delay_s, check.on_delay_s))
         stored = memories.get((tag_id, source))
-        known = stored is not None and (check.since is None or stored.last_cycle >= check.since)
+        anew = [t for t in (check.since, outage_ended) if t is not None]
+        known = stored is not None and all(stored.last_cycle >= t for t in anew)
         memory = (
             RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
             if stored is not None and known
@@ -436,7 +464,8 @@ def _limit_steps(
         active = _held(alert_row).get(source)
         result = step_level(spec, memory, check.level, check.clear, ts, active)
         after = result.memory
-        if not any(after.levels) and (active is None or result.cleared):
+        last_above = ts if result.level else stored.last_above if stored is not None else None
+        if alert_row is None and not any(after.levels):
             if stored is not None:  # nothing to remember
                 session.delete(stored)
         elif stored is None:
@@ -449,11 +478,13 @@ def _limit_steps(
                     clear_count=after.clear_count,
                     condition_since=after.condition_since,
                     last_cycle=ts,
+                    last_above=last_above,
                 )
             )
         else:
             stored.levels, stored.clear_count = list(after.levels), after.clear_count
             stored.condition_since, stored.last_cycle = after.condition_since, ts
+            stored.last_above = last_above
         text = check.alert_text if result.raise_to is Severity.ALERT else check.text
         steps.append(_Step(key, rule, source, result, check.value or 0.0, text))
     return steps
@@ -465,6 +496,7 @@ def _save_memory(
     stored: AlertRuleState | None,
     memory: RuleMemory,
     ts: datetime,
+    last_above: datetime | None,
 ) -> None:
     if stored is None:
         session.add(
@@ -474,6 +506,7 @@ def _save_memory(
                 clear_count=memory.clear_count,
                 condition_since=memory.condition_since,
                 last_cycle=ts,
+                last_above=last_above,
             )
         )
         return
@@ -481,6 +514,7 @@ def _save_memory(
     stored.clear_count = memory.clear_count
     stored.condition_since = memory.condition_since
     stored.last_cycle = ts
+    stored.last_above = last_above
 
 
 def _raise(
@@ -1187,6 +1221,21 @@ def get_alerts(session: Session, alert_ids: Iterable[int]) -> list[AlertView]:
 
 def get_alert(session: Session, alert_id: int) -> AlertView:
     return _view(_load(session, [alert_id], lock=False)[0])
+
+
+def held_alerts(
+    session: Session, alerts: Iterable[AlertView], now: datetime
+) -> dict[int, datetime]:
+    """The active alerts among these that a planned outage of their equipment holds (ISA-18.2,
+    suppressed by design), and when it ends. They stay listed, but ask nothing of anybody: the
+    forecasts behind them are of a machine that was running."""
+    active = [a for a in alerts if a.condition_active]
+    plan = outage_plan(session, now) if active else None
+    if plan is None or not plan.by_asset:
+        return {}
+    assets = model_assets(session)
+    until = {a.id: plan.until(assets[a.model_id][0], now) for a in active}
+    return {alert_id: end for alert_id, end in until.items() if end is not None}
 
 
 def alert_severities(session: Session, alert_ids: Iterable[int]) -> dict[int, Severity]:

@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
+import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
 import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { NO_DETAILS } from "../../app/work";
 import { Conclusion } from "./Conclusion";
 
 const ALERT = ALERTS[0] as unknown as Alert;
@@ -30,7 +32,15 @@ function show(
       status: 200,
       body: {
         model_id: 1,
-        modes: [{ mode: { id: 4, name: "Bearing wear", tasks: ["Inspect the bearing"] } }],
+        modes: [
+          {
+            mode: {
+              id: 4,
+              name: "Bearing wear",
+              tasks: [{ ...NO_DETAILS, description: "Inspect the bearing" }],
+            },
+          },
+        ],
         ...diagnosis,
       },
     }),
@@ -201,6 +211,30 @@ describe("limits beside the model", () => {
       },
     );
     expect(await screen.findByText("Vibration zone B, VI-2")).toBeVisible();
+  });
+});
+
+describe("an alert held during a planned outage", () => {
+  it("is explained by its own moment, and nothing presses", async () => {
+    const forecast = {
+      valid: true,
+      at: new Date().toISOString(),
+      lower_h: 2,
+      median_h: 5,
+      upper_h: 9,
+    } as unknown as Forecast;
+    const held = { ...ALERT, held_until: "2026-10-25T06:00:00Z" };
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      { band: "Not running", health: null, alert: held, forecast },
+    );
+    expect(await screen.findByText("Likely cause when raised")).toBeVisible();
+    expect(calls()[0]!.query.get("at")).toBe(ALERT.raised_at);
+    expect(screen.getByText(/held during the outage/)).toBeVisible();
+    expect(screen.getByText("Not assessed while stopped")).toBeVisible();
+    expect(screen.queryByText(/^Act /)).not.toBeInTheDocument();
+    expect(await screen.findByText("Check it during the outage")).toBeVisible();
+    expect(screen.getByText("Inspect the bearing")).toBeVisible();
   });
 });
 

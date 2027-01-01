@@ -334,6 +334,10 @@ body {
   font-size: 12px;
   color: var(--traverse-text-secondary);
 }
+/* Moves to the next line as a whole where it does not fit beside the text it belongs to. */
+.meta.whole {
+  display: inline-block;
+}
 .cap {
   font-size: 12px;
   color: var(--traverse-text-secondary);
@@ -1066,6 +1070,21 @@ a.kpi:hover {
 .span2 {
   grid-column: span 2;
 }
+.conseq {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px 12px;
+  min-width: 0;
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+}
+.conseq > legend {
+  padding: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
 .pair {
   display: flex;
   gap: 6px;
@@ -1151,6 +1170,12 @@ a.kpi:hover {
   background: var(--traverse-surface-raised);
   color: var(--traverse-text-secondary);
   border: 1px solid var(--traverse-border-subtle);
+}
+.bdg.why {
+  font-family: inherit;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 .b-danger {
   background: var(--traverse-status-danger-bg);
@@ -1320,6 +1345,30 @@ button.idc {
 .tb .wn {
   white-space: normal;
   min-width: 96px;
+}
+.tb.task-rows :is(th, td) {
+  padding-inline: 4px;
+}
+.task-rows :is(th, td):nth-child(1) {
+  width: 46%;
+}
+/* Wide enough for "Maintenance", "Engineering" and "Running" beside the arrow. */
+.task-rows td:nth-child(2) select {
+  min-width: 122px;
+}
+.task-rows td:nth-child(3) select {
+  min-width: 100px;
+}
+.task-rows td:nth-child(4) .in {
+  min-width: 48px;
+}
+.tb.task-rows :is(th, td):nth-child(5) {
+  padding-left: 4px;
+  width: 20%;
+}
+.task-rows .in {
+  min-width: 0;
+  width: 100%;
 }
 .tb input[type="checkbox"] {
   vertical-align: middle;

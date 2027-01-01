@@ -10,9 +10,9 @@ import { UNCLASSIFIED } from "../../app/words";
 import { settlingOf } from "../asset/assetModel";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
+import { Criticality } from "../../components/Criticality";
 import {
   BandPill,
-  Criticality,
   Empty,
   HealthBar,
   HowTo,

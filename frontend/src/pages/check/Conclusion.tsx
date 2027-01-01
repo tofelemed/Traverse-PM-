@@ -106,15 +106,18 @@ export function Conclusion({
   // Without a score nothing may be said about cause or time (NE 107: no false "good").
   const blind = !model?.in_service || band === "Unknown" || band === null;
   const deviates = !!alert || band === "Alert" || band === "Watch";
-  const stopped = band === "Not running" && !alert;
+  // An alert waits while its equipment is out as planned: no time runs towards a limit then.
+  const held = !!alert?.held_until;
+  const stopped = band === "Not running" && (!alert || held);
   const settlingUntil = model?.runtime?.settling_until;
   // A limit beside the model speaks while the model does not: its cause is not known.
   const unscored = health === null && (band === "Alert" || band === "Watch");
-  const why = settlingUntil ? "settling" : stopped ? "stopped" : blind || unscored ? "blind" : null;
-  // Of an alert that returned to normal, the cause is in the readings of its own moment.
+  const why = stopped ? "stopped" : settlingUntil ? "settling" : blind || unscored ? "blind" : null;
+  // Of an alert that returned to normal or waits, the cause is in the readings of its own moment.
   const returned = !!alert && !alert.condition_active;
-  const at = returned ? alert.raised_at : null;
-  const diagnosed = !!model && deviates && (returned || (!settlingUntil && !unscored));
+  const past = returned || held;
+  const at = past ? alert.raised_at : null;
+  const diagnosed = !!model && deviates && (past || (!settlingUntil && !unscored));
   const diagnosis = useQuery({
     queryKey: ["models", model?.id, "diagnosis", at ?? "latest"],
     queryFn: ({ signal }) => fetchDiagnosis(model!.id, at, signal),
@@ -132,12 +135,14 @@ export function Conclusion({
     if (!model) return may("models") ? "Build a model" : "Ask a model engineer for a model";
     if (returned && needsAck(alert))
       return may("alert_actions") ? "Acknowledge the returned alert" : "Awaits acknowledgement";
+    if (held) return "Check it during the outage";
     if (cause && !returned)
       return may("manage_cases") ? "Check, then open a case" : "Check it on site, add what you see";
     if (blind && !settlingUntil) return "Restore the readings the model needs";
     return deviates && !returned ? "Check the readings" : "Nothing needed";
   };
-  const deadline: Deadline = openCase ?? deadlineOf(forecast, repair?.lead_days);
+  const ahead = held ? undefined : forecast;
+  const deadline: Deadline = openCase ?? deadlineOf(ahead, repair?.lead_days);
   const inHand = openCase && `${openCase.number}, ${openCase.status.toLowerCase()}`;
   const waiting = loading || (diagnosed && diagnosis.isPending);
   const limit = alert?.condition_active
@@ -179,6 +184,7 @@ export function Conclusion({
                 </>
               )}
               {formatDateTime(new Date(alert.raised_at))}
+              {held && ", held during the outage"}
               {others > 0 && (
                 <>
                   . <Link to={alertsUrl}>{others} more open</Link>
@@ -205,7 +211,7 @@ export function Conclusion({
           )}
         </Answer>
         <Answer
-          label={returned ? "Likely cause when raised" : "Likely cause"}
+          label={past ? "Likely cause when raised" : "Likely cause"}
           value={
             waiting
               ? "Loading…"
@@ -236,8 +242,8 @@ export function Conclusion({
         <Answer
           label="Time to limit"
           value={
-            forecast
-              ? together(forecastLine(forecast, forecastUnit))
+            ahead
+              ? together(forecastLine(ahead, forecastUnit))
               : loading
                 ? "Loading…"
                 : why
@@ -264,7 +270,7 @@ export function Conclusion({
           {cause && !returned && tasks.length > 0 && (
             <ul className="todo s13">
               {tasks.slice(0, 2).map((t) => (
-                <li key={t}>{t}</li>
+                <li key={t.description}>{t.description}</li>
               ))}
             </ul>
           )}

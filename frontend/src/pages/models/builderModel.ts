@@ -1,5 +1,6 @@
 import type { FailureMode } from "../../api/diagnostics";
 import type { Maintenance } from "../../api/maintenance";
+import type { Outage } from "../../api/outages";
 import type {
   AlertRulesIn,
   ModelDefinitionIn,
@@ -514,10 +515,41 @@ export function trainingTrend(data: TrainingData, sensor: string) {
   return { points, excluded, from, to };
 }
 
-/** What maintenance leaves out between the start of training and the end of validation. */
-export function leftOutOf(draft: BuilderDraft, work: readonly Maintenance[]) {
+/** What maintenance leaves out between the start of training and the end of validation, and
+ * the planned outages in between. */
+export function leftOutOf(
+  draft: BuilderDraft,
+  work: readonly Maintenance[],
+  outages: readonly Outage[] = [],
+) {
   const starts = draft.training.map((p) => fromLocalInput(p.start).getTime());
   const first = Math.min(...starts.filter(Number.isFinite));
   const last = fromLocalInput(draft.validation.end).getTime();
-  return Number.isFinite(first) && Number.isFinite(last) ? leftOut(work, first, last) : [];
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return { maintenance: [], outages: [] };
+  return {
+    maintenance: leftOut(work, first, last),
+    outages: outages
+      .map((o) => ({
+        from: Math.max(Date.parse(o.start_at), first),
+        to: Math.min(Date.parse(o.end_at), last),
+        reason: o.reason,
+      }))
+      .filter((o) => o.from < o.to),
+  };
+}
+
+/** How much of a period is left, in milliseconds; spans that overlap count once. */
+export function timeLeft(
+  start: number,
+  end: number,
+  removed: readonly { from: number; to: number }[],
+): number {
+  let [left, upTo] = [end - start, start];
+  for (const r of [...removed].sort((a, b) => a.from - b.from)) {
+    const [from, to] = [Math.max(r.from, upTo), Math.min(r.to, end)];
+    if (to <= from) continue;
+    left -= to - from;
+    upTo = to;
+  }
+  return left;
 }

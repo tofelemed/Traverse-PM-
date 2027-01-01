@@ -14,7 +14,7 @@ Once the value is past the alarm limit, the limit ahead is the trip limit, if th
 The target is chosen afresh at every repeat, so an alert that grew from a warning moves on
 from the DI limit it passed to the plant's own alarm. An alert without such a limit gets no
 forecast. An engineer can still run one against a limit of their own; the repeats then keep
-those settings.
+those settings. During a planned outage of the equipment nothing is forecast.
 """
 
 from __future__ import annotations
@@ -26,7 +26,15 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from pmp.alerting import AlertState, AlertView, RuleKind, Severity, Source, list_alerts
+from pmp.alerting import (
+    AlertState,
+    AlertView,
+    RuleKind,
+    Severity,
+    Source,
+    held_alerts,
+    list_alerts,
+)
 from pmp.core import Actor, Database
 from pmp.prognostics.domain import ForecastError, UrgencyBands
 from pmp.prognostics.service import (
@@ -133,6 +141,8 @@ def forecast_alerts(
             if a.state is not AlertState.OUT_OF_SERVICE
             and (a.id not in tried or now - tried[a.id] >= REPEAT_EVERY)
         ]
+        held = held_alerts(session, alerts, now)
+        alerts = [a for a in alerts if a.id not in held]
         latest = latest_for_alerts(session, [a.id for a in alerts])
     out: dict[int, bool] = {}
     for alert in alerts:

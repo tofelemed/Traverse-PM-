@@ -66,6 +66,7 @@ from pmp.modelling.training import (
 )
 from pmp.registry import (
     AssetView,
+    OutageView,
     TagView,
     asset_codes,
     find_asset,
@@ -77,7 +78,7 @@ from pmp.registry import (
 logger = logging.getLogger(__name__)
 
 TRAINING, VALIDATION, EXCLUSION = "training", "validation", "exclusion"
-MAINTENANCE = "maintenance"
+MAINTENANCE, OUTAGE = "maintenance", "outage"
 TRAIN_JOB = "model.train"
 DEFAULT_SEED = 42
 DEFAULT_CYCLE_S = 60
@@ -107,6 +108,7 @@ class VersionView:
     created_at: datetime
     exclusion_periods: tuple[Period, ...] = ()
     maintenance_periods: tuple[Period, ...] = ()  # left out when it was trained
+    outage_periods: tuple[Period, ...] = ()  # planned outages, left out as well
     error: str | None = None
     artefact_path: str | None = None
     artefact_sha256: str | None = None
@@ -117,12 +119,16 @@ class VersionView:
 
     @property
     def trained_on(self) -> list[Period]:
-        return without(self.training_periods, self.maintenance_periods)
+        return without(self.training_periods, self._left_out)
 
     @property
     def validated_on(self) -> list[Period]:
         chosen = [self.validation_period] if self.validation_period else []
-        return without(chosen, self.maintenance_periods)
+        return without(chosen, self._left_out)
+
+    @property
+    def _left_out(self) -> tuple[Period, ...]:
+        return (*self.maintenance_periods, *self.outage_periods)
 
     @property
     def head(self) -> VersionHead:
@@ -344,6 +350,9 @@ def _version_views(session: Session, versions: Sequence[ModelVersion]) -> list[V
                 ),
                 maintenance_periods=tuple(
                     Period(p.starts_at, p.ends_at) for p in own_periods if p.kind == MAINTENANCE
+                ),
+                outage_periods=tuple(
+                    Period(p.starts_at, p.ends_at) for p in own_periods if p.kind == OUTAGE
                 ),
                 created_at=version.created_at,
                 error=version.error,
@@ -634,23 +643,24 @@ def _training_definition(view: VersionView, params: Mapping[str, Any]) -> dict[s
         "maintenance_periods": [
             [p.start.isoformat(), p.end.isoformat()] for p in view.maintenance_periods
         ],
+        "outage_periods": [[p.start.isoformat(), p.end.isoformat()] for p in view.outage_periods],
     }
 
 
-def _leave_out_maintenance(session: Session, asset_code: str, view: VersionView) -> VersionView:
-    """Keep with the version the maintenance its training leaves out."""
+def _leave_out(session: Session, asset_code: str, view: VersionView) -> VersionView:
+    """Keep with the version the maintenance and the planned outages its training leaves out."""
     asset = find_asset(session, asset_code)
     if asset is None or view.validation_period is None:
         return view
     usable = usable_periods(session, asset.id, view.training_periods, view.validation_period)
     require_usable(usable)
-    for period in usable.maintenance:
-        session.add(
-            TrainingPeriod(
-                version_id=view.id, kind=MAINTENANCE, starts_at=period.start, ends_at=period.end
-            )
+    outages = tuple(Period(o.start_at, o.end_at) for o in usable.outages)
+    for kind, periods in ((MAINTENANCE, usable.maintenance), (OUTAGE, outages)):
+        session.add_all(
+            TrainingPeriod(version_id=view.id, kind=kind, starts_at=p.start, ends_at=p.end)
+            for p in periods
         )
-    return replace(view, maintenance_periods=tuple(usable.maintenance))
+    return replace(view, maintenance_periods=tuple(usable.maintenance), outage_periods=outages)
 
 
 def start_training(
@@ -686,7 +696,7 @@ def start_training(
         )
     params = {"seed": DEFAULT_SEED, "cycle_s": DEFAULT_CYCLE_S, **dict(version.params or {})}
     version.params = params
-    latest = _leave_out_maintenance(session, asset_code, model.latest)
+    latest = _leave_out(session, asset_code, model.latest)
     version.training_def = _training_definition(latest, params)
     version.healthy_confirmed_by = actor.user_id
     version.healthy_confirmed_at = datetime.now(UTC)
@@ -861,6 +871,7 @@ class TrainingDataPreview:
     clusters: tuple[Cluster, ...]  # retained cycles per operating cluster, largest first
     blocked: str | None  # the minimum-data rule's reason, if training would be blocked
     maintenance: tuple[Period, ...]  # left out before any rule
+    outages: tuple[OutageView, ...]  # planned outages, left out as well
     sensors: tuple[SensorUse, ...]
     bucket_s: int
     buckets: tuple[datetime, ...]
@@ -890,9 +901,9 @@ def preview_training_data(
     tag_ids = {n: resolved[n].id for n in sorted(names)}
     cycle_s = int(definition.params.get("cycle_s", DEFAULT_CYCLE_S))
     settle_s = int(definition.params.get("settle_s", 0))
-    # When maintenance leaves nothing, the chosen periods are shown with all of it removed.
+    # When nothing is left, the chosen periods are shown with all of it removed.
     periods: Sequence[Period] = definition.training_periods if left.problem else left.training
-    removed = (*definition.exclusion_periods, *(left.maintenance if left.problem else ()))
+    removed = (*definition.exclusion_periods, *(left.left_out if left.problem else ()))
     data, _ = _gather(session, periods, cycle_s, sensors, tag_ids, filters, settle_s)
 
     cleansing = cleanse(
@@ -964,6 +975,7 @@ def preview_training_data(
         clusters=cleansing.clusters,
         blocked=blocked,
         maintenance=tuple(left.maintenance),
+        outages=tuple(left.outages),
         sensors=tuple(uses),
         bucket_s=width_s,
         buckets=buckets,

@@ -1,6 +1,6 @@
 """registry.
 
-Asset hierarchy, tags, asset types, roles, tag-role maps and imports.
+Asset hierarchy, tags, asset types, roles, tag-role maps, imports and planned outages.
 
 Public interface of the module (ARC-001 §4.1). Other modules may import only
 what this file exports, never the module's internal files.
@@ -8,11 +8,14 @@ what this file exports, never the module's internal files.
 
 from pmp.registry.domain import (
     AssetLevel,
+    Consequence,
     Criticality,
+    CriticalityBasis,
     InUseError,
     RegistryError,
     TagSpec,
     VibrationZones,
+    proposed_criticality,
 )
 from pmp.registry.importer import (
     MAX_IMPORT_BYTES,
@@ -32,6 +35,20 @@ from pmp.registry.library import (
     outside_library,
     parse_library,
     sync_library,
+)
+from pmp.registry.outages import (
+    MAX_OUTAGE,
+    OutagePlan,
+    OutageSpec,
+    OutageView,
+    cancel_outage,
+    end_outage,
+    extend_outage,
+    get_outage,
+    list_outages,
+    outage_plan,
+    plan_outage,
+    sources_in_outage,
 )
 from pmp.registry.reference import (
     IsoCode,
@@ -105,6 +122,7 @@ from pmp.registry.units import (
 __all__ = [
     "LIBRARY_FILE",
     "MAX_IMPORT_BYTES",
+    "MAX_OUTAGE",
     "QUANTITIES",
     "UNITS",
     "AssetLevel",
@@ -113,7 +131,9 @@ __all__ = [
     "AssetTypeView",
     "AssetView",
     "Change",
+    "Consequence",
     "Criticality",
+    "CriticalityBasis",
     "ImportFailedError",
     "ImportReport",
     "InUseError",
@@ -121,6 +141,9 @@ __all__ = [
     "Library",
     "LibraryRole",
     "LibraryType",
+    "OutagePlan",
+    "OutageSpec",
+    "OutageView",
     "Problem",
     "Quantity",
     "RegistryError",
@@ -139,18 +162,22 @@ __all__ = [
     "asset_places",
     "assets_named",
     "assets_within",
+    "cancel_outage",
     "conversion",
     "count_assets",
     "create_role",
     "delete_source",
+    "end_outage",
     "equipment_library",
     "export_role_catalogue",
+    "extend_outage",
     "find_asset",
     "find_tag",
     "find_unit",
     "get_asset",
     "get_asset_by_id",
     "get_asset_type",
+    "get_outage",
     "get_role",
     "get_tags",
     "import_files",
@@ -158,13 +185,17 @@ __all__ = [
     "iso_failure_modes",
     "list_ancestors",
     "list_asset_types",
+    "list_outages",
     "list_roles",
     "list_sources",
     "list_subtree",
     "list_tags",
     "move_asset",
+    "outage_plan",
     "outside_library",
     "parse_library",
+    "plan_outage",
+    "proposed_criticality",
     "register_source",
     "remove_tag",
     "require_iso_class",
@@ -175,6 +206,7 @@ __all__ = [
     "set_role_retired",
     "set_tag_guard",
     "set_type_retired",
+    "sources_in_outage",
     "sync_library",
     "tag_limits",
     "tags_within",

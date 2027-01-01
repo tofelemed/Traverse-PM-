@@ -3,7 +3,7 @@ judged as well as its change); what holds a sensor's alert when it is not the mo
 when an equipment settles after a start.
 
 Revision ID: 0052
-Revises: 0049
+Revises: 0051
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0052"
-down_revision: str | None = "0049"
+down_revision: str | None = "0051"
 branch_labels: str | None = None
 depends_on: str | None = None
 
@@ -50,6 +50,7 @@ def upgrade() -> None:
         sa.Column("clear_count", sa.Integer(), nullable=False),
         sa.Column("condition_since", sa.DateTime(timezone=True)),
         sa.Column("last_cycle", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("last_above", sa.DateTime(timezone=True)),
         sa.CheckConstraint("source IN ('zone', 'alarm', 'startup')", name="source_valid"),
     )
     op.add_column(

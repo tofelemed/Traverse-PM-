@@ -5,21 +5,16 @@ import { Link, useSearchParams } from "react-router-dom";
 import { nameBeside } from "../../app/format";
 import { type Asset, fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
-import { CRITICALITIES, type Level, changeAsset, createAsset } from "../../api/registry";
+import { type Level, changeAsset, createAsset } from "../../api/registry";
 import { useMe } from "../../app/session";
-import {
-  Badge,
-  Criticality,
-  Dialog,
-  HowTo,
-  PageHeader,
-  Panel,
-  Problems,
-} from "../../components/ui";
+import { Criticality } from "../../components/Criticality";
+import { Badge, Dialog, HowTo, PageHeader, Panel, Problems } from "../../components/ui";
 import { ImportTab } from "../registry/ImportTab";
 import { canEditRegistry, levelsBelow, parentChoices } from "../registry/registryModel";
 import { unread } from "../../components/unread";
+import { ClassificationFields } from "./Classification";
 import { useTypes } from "./setupModel";
+import { useClassification } from "./useClassification";
 
 const LEVEL_LABEL: Record<string, string> = {
   enterprise: "Enterprise",
@@ -42,7 +37,7 @@ function AddDialog({ parent, onClose }: { parent: Asset | null; onClose: () => v
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const [type, setType] = useState("");
-  const [crit, setCrit] = useState("B");
+  const classification = useClassification(null, "B");
   const equipment = level === "equipment";
   const save = useMutation({
     mutationFn: () =>
@@ -51,7 +46,7 @@ function AddDialog({ parent, onClose }: { parent: Asset | null; onClose: () => v
         name: name.trim(),
         level,
         parent: parent?.code ?? null,
-        criticality: equipment ? crit : null,
+        ...(equipment ? classification.fields : { criticality: null }),
         asset_type: equipment ? type || null : null,
         description: "",
       }),
@@ -73,7 +68,9 @@ function AddDialog({ parent, onClose }: { parent: Asset | null; onClose: () => v
           <button
             className="btn btn-p"
             type="button"
-            disabled={!code.trim() || !name.trim() || save.isPending}
+            disabled={
+              !code.trim() || !name.trim() || (equipment && !classification.ready) || save.isPending
+            }
             onClick={() => save.mutate()}
           >
             Add {LEVEL_LABEL[level]?.toLowerCase()}
@@ -131,19 +128,7 @@ function AddDialog({ parent, onClose }: { parent: Asset | null; onClose: () => v
                   ))}
               </select>
             </div>
-            <div className="fld">
-              <label htmlFor="ha-k">Criticality</label>
-              <select
-                id="ha-k"
-                className="sl"
-                value={crit}
-                onChange={(e) => setCrit(e.target.value)}
-              >
-                {CRITICALITIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </div>
+            <ClassificationFields id="ha" of={classification} />
           </>
         )}
       </div>
@@ -167,7 +152,7 @@ function NodeEditor({
   const [name, setName] = useState(node.name);
   const [parent, setParent] = useState(assets.find((a) => a.id === node.parent_id)?.code ?? "");
   const [type, setType] = useState(node.asset_type ?? "");
-  const [crit, setCrit] = useState(node.criticality ?? "");
+  const classification = useClassification(node);
   const [moving, setMoving] = useState(false);
   const equipment = node.level === "equipment";
   const save = useMutation({
@@ -175,7 +160,7 @@ function NodeEditor({
       changeAsset(node.id, {
         name: name.trim(),
         parent: parent || null,
-        ...(equipment ? { asset_type: type || null, criticality: crit || null } : {}),
+        ...(equipment ? { asset_type: type || null, ...classification.fields } : {}),
       }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["assets"] });
@@ -200,7 +185,7 @@ function NodeEditor({
             <button
               className="btn btn-s"
               type="button"
-              disabled={save.isPending}
+              disabled={(equipment && !classification.ready) || save.isPending}
               onClick={() => save.mutate()}
             >
               Save changes
@@ -269,21 +254,7 @@ function NodeEditor({
                   ))}
               </select>
             </div>
-            <div className="fld">
-              <label htmlFor="hn-k">Criticality</label>
-              <select
-                id="hn-k"
-                className="sl"
-                value={crit}
-                disabled={!editable}
-                onChange={(e) => setCrit(e.target.value)}
-              >
-                <option value="">Not set</option>
-                {CRITICALITIES.map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </div>
+            <ClassificationFields id="hn" of={classification} disabled={!editable} optional />
           </>
         )}
       </div>

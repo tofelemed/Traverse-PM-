@@ -29,6 +29,7 @@ from pmp.modelling.expressions import Expression
 from pmp.modelling.maintenance_periods import left_out
 from pmp.modelling.models import MaintenanceEvent
 from pmp.modelling.settling import mode_states
+from pmp.registry import outage_plan
 
 MIN_STARTS = 5
 MAX_STARTS = 30  # the latest: how a machine starts changes with its work and its age
@@ -284,12 +285,17 @@ def learn_starts(
 ) -> tuple[int, StartupBand | None]:
     """How many complete starts there are in the year before `until`, and the band of the
     latest, or None when they are too few. Starts that touch a period the model's training
-    leaves out, or maintenance of a fault, are not used."""
+    leaves out, maintenance of a fault or a planned outage are not used."""
     if settle_s <= 0 or not filters:
         return 0, None
     first, run = until - LOOK_BACK, timedelta(seconds=settle_s)
     events = session.scalars(select(MaintenanceEvent).where(MaintenanceEvent.asset_id == asset_id))
-    unusable = [*leave_out, *left_out(events, first, until)]
+    outages = outage_plan(session, first, [asset_id]).by_asset.get(asset_id, ())
+    unusable = [
+        *leave_out,
+        *left_out(events, first, until),
+        *(Period(o.start_at, o.end_at) for o in outages),
+    ]
     starts = [
         s
         for s in find_starts(session, filters, tag_ids, cycle_s, settle_s, first, until)

@@ -87,6 +87,7 @@ function stateText(a: Alert): string {
 }
 
 function urgencyCell(a: Alert): string {
+  if (a.held_until) return "—"; // no limit comes nearer while the equipment is out
   if (!a.forecast_urgency) return "Not run";
   if (a.forecast_urgency === "None") return "No crossing";
   return urgencyText(
@@ -256,6 +257,12 @@ export function AlertsPage() {
         </td>
         <td>
           <Pill tone={st.tone}>{stateText(a)}</Pill>
+          {a.held_until && (
+            <>
+              {" "}
+              <Badge>Held</Badge>
+            </>
+          )}
         </td>
         <td>
           <RecordLink to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</RecordLink>
@@ -787,6 +794,12 @@ export function AlertInspector({
               <>
                 <dt>Judged</dt>
                 <dd>{JUDGEMENT_LABEL[a.judgement]}</dd>
+              </>
+            )}
+            {a.held_until && (
+              <>
+                <dt>Held until</dt>
+                <dd>{formatDateTime(new Date(a.held_until))}, planned outage</dd>
               </>
             )}
             {a.shelve_reason && (

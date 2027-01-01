@@ -39,7 +39,7 @@ from pmp.modelling import (
     start_training,
 )
 from pmp.modelling.service import run_training
-from pmp.registry import find_asset
+from pmp.registry import OutageSpec, find_asset, plan_outage
 from pmp.scoring import Band, RuntimeStatus, Scheduler, get_runtime_statuses, health_tree
 from tests.integration.conftest import clear_samples
 from tests.integration.stored import stored_scores
@@ -158,6 +158,25 @@ def test_a_sensor_has_one_alert_whatever_holds_it(db: Database) -> None:
     with db.session() as s:
         assert s.scalar(text("SELECT count(*) FROM alert_limit_state")) == 0
         assert get_alert(s, alert.id).conditions == ()  # the model's rule held it longest
+
+
+@pytest.mark.parametrize("repaired", [True, False])
+def test_a_planned_outage_holds_the_alert_of_a_zone(db: Database, repaired: bool) -> None:
+    """Gone after the outage it ended with it; still there, it is for a person to judge."""
+    _limits(db, "EQ1.T2", zone_cd=115)
+    after = 50.0 if repaired else 118.0
+    _write(db, LIVE + timedelta(minutes=60), 20, **{"EQ1.T2": _level(118)})
+    _write(db, LIVE + timedelta(minutes=80), 20, **{"EQ1.T2": _level(after)})
+    with db.session() as s:
+        asset = find_asset(s, "EQ-1")
+        assert asset is not None
+        start, end = LIVE + timedelta(minutes=68.3), LIVE + timedelta(minutes=82.7)
+        plan_outage(s, ACTOR, asset.id, OutageSpec(start, end, "New bearing"), now=start)
+    scheduler = _scheduler(db, minutes=59)
+    assert _said(_run(scheduler, 24)) == [("raise", Severity.ALERT)]
+    assert stored_scores(db)[-1].band == "Not running"
+    ended = [("clear", Severity.ALERT), ("judge", Severity.ALERT)]
+    assert _said(_run(scheduler, 12)) == (ended if repaired else [])
 
 
 # ------------------------------------------------------------------ starts

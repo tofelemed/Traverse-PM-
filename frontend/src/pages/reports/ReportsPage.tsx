@@ -8,6 +8,7 @@ import { downloadCsv } from "../../app/csv";
 import { FilterSelect } from "../../components/filters";
 import { HowTo, type KpiItem, Kpis, PageHeader, Panel } from "../../components/ui";
 import { unread } from "../../components/unread";
+import { AlertQualityPanel } from "./AlertQuality";
 import { OpenRiskPanel } from "./OpenRisk";
 import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
 import { count, hours, lead, money, percent } from "./reportsModel";
@@ -209,6 +210,7 @@ export function ReportsPage() {
               </table>
             </div>
           </Panel>
+          <AlertQualityPanel key={`quality-${code}`} scope={code} days={days} />
           <MonthsPanel scope={code} />
           <BreakdownPanel scope={code} days={days} />
           <RepeatsPanel scope={code} days={days} />
