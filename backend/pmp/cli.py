@@ -631,8 +631,8 @@ def build_parser() -> argparse.ArgumentParser:
     forecast_cmd.add_argument(
         "--threshold",
         default="alert",
-        help="alert or warning (the model's DI limits), alarm or trip (the tag's), or a value "
-        "in the target's units",
+        help="alert or warning (the model's DI limits), alarm, zone or trip (the tag's), or a "
+        "value in the target's units",
     )
     forecast_cmd.add_argument("--direction", choices=["up", "down"], help="custom thresholds")
     forecast_cmd.add_argument(
@@ -2071,14 +2071,14 @@ def _run_forecast(settings: Settings, args: argparse.Namespace) -> int:
                 if tag_id is None:
                     print(f"Error: {args.tag} is not a sensor of the model", file=sys.stderr)
                     return 1
-            if args.threshold in ("alert", "warning", "alarm", "trip"):
+            if args.threshold in ("alert", "warning", "alarm", "zone", "trip"):
                 kind, value = ThresholdKind(args.threshold), None
             else:
                 try:
                     kind, value = ThresholdKind.CUSTOM, float(args.threshold)
                 except ValueError:
                     print(
-                        "Error: --threshold is alert, warning, alarm, trip or a number",
+                        "Error: --threshold is alert, warning, alarm, zone, trip or a number",
                         file=sys.stderr,
                     )
                     return 1

@@ -4,6 +4,8 @@ GET /api/v1/reports/indicators?scope=&start=&end=
 GET /api/v1/reports/breakdown?by=month|unit|type          the same per month, unit or type
 GET /api/v1/reports/repeated-findings                     failure modes that came back
 GET /api/v1/reports/open-risk?scope=                      equipment with an active alert, now
+GET /api/v1/reports/alert-quality                         sources of too many alerts, and of
+                                                          alerts that return or stand
 """
 
 from __future__ import annotations
@@ -11,12 +13,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from pmp.alerting import AlertSource
 from pmp.api.common import can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
@@ -28,6 +31,8 @@ from pmp.reporting import (
     TARGET_FALSE_PER_MODEL_WEEK,
     Breakdown,
     Indicators,
+    Sourced,
+    alert_quality,
     breakdown,
     case_indicators,
     open_risks,
@@ -117,6 +122,50 @@ class OpenRiskOut(BaseModel):
     case_number: str | None
     lead_days: int | None = Field(description="the case's days for parts and crew")
     act_by: date | None = Field(description="the latest day to start the work of its case")
+    held_until: datetime | None = Field(
+        description="the end of the planned outage that holds the alert, if there is one"
+    )
+
+
+class AlertSourceOut(BaseModel):
+    asset_id: int
+    asset_code: str
+    asset_name: str
+    model_id: int
+    model: str
+    version: int | None = Field(
+        description="the version in service, whose limits can be changed; null: retired"
+    )
+    sensor: str | None = Field(description="null: the Deviation Index")
+    alert_id: int = Field(description="its latest alert of those counted")
+
+
+class FrequentSourceOut(AlertSourceOut):
+    count: int = Field(description="alerts raised in the window")
+    share: float = Field(description="of all alerts raised in the window")
+    last_at: datetime
+
+
+class ReturningSourceOut(AlertSourceOut):
+    returns: int = Field(description="the most returns within 24 hours")
+    last_at: datetime = Field(description="the last time it had returned so often")
+
+
+class StandingAlertOut(AlertSourceOut):
+    since: datetime
+    state: str
+
+
+class AlertQualityOut(BaseModel):
+    alerts: int = Field(description="raised in the window, warnings left out")
+    frequent: list[FrequentSourceOut] = Field(description="by source, the most alerts first")
+    returning: list[ReturningSourceOut] = Field(
+        description="sources whose alert returned 3 times or more within 24 hours"
+    )
+    standing: list[StandingAlertOut] = Field(
+        description="alerts active for more than 7 days now, whatever the window; those a "
+        "planned outage holds are left out"
+    )
 
 
 @dataclass(frozen=True)
@@ -272,6 +321,51 @@ def get_open_risk(
                 case_number=r.case.number if r.case else None,
                 lead_days=r.case.lead_days if r.case else None,
                 act_by=r.act_by,
+                held_until=r.held_until,
             )
             for r in open_risks(session, _visible(session, user, scope))
         ]
+
+
+def _source[S: AlertSource](found: Sourced[S]) -> dict[str, Any]:
+    return {
+        "asset_id": found.asset_id,
+        "asset_code": found.asset_code,
+        "asset_name": found.asset_name,
+        "model_id": found.source.model_id,
+        "model": found.model,
+        "version": found.version,
+        "sensor": found.sensor,
+        "alert_id": found.source.alert_id,
+    }
+
+
+@router.get(
+    "/alert-quality",
+    response_model=AlertQualityOut,
+    summary="The sources of the most alerts, of those that return and of those that stand",
+)
+def get_alert_quality(request: Request, user: User, window: Window) -> AlertQualityOut:
+    with database_of(request).session() as session:
+        visible = _visible(session, user, window.scope)
+        found = alert_quality(session, window.start, window.end, visible)
+    return AlertQualityOut(
+        alerts=found.alerts,
+        frequent=[
+            FrequentSourceOut(
+                **_source(f),
+                count=f.source.count,
+                share=f.source.count / found.alerts,
+                last_at=f.source.last_at,
+            )
+            for f in found.frequent
+        ],
+        returning=[
+            ReturningSourceOut(**_source(r), returns=r.source.returns, last_at=r.source.last_at)
+            for r in found.returning
+        ],
+        standing=[
+            StandingAlertOut(**_source(s), since=s.source.since, state=s.source.state.value)
+            for s in found.standing
+        ],
+    )

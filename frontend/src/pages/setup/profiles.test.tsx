@@ -33,6 +33,10 @@ const tag = (id: number, name: string, unit: string): Tag => ({
   alarm_hi: null,
   trip_lo: null,
   trip_hi: null,
+  takes_zones: false,
+  zone_ab: null,
+  zone_bc: null,
+  zone_cd: null,
   role: null,
 });
 const TAGS = [tag(1, "P-410.TI1.PV", "°C"), tag(2, "P-410.PI2.PV", "bar")];

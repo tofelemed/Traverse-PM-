@@ -49,6 +49,10 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     alarm_hi: 95,
     trip_lo: null,
     trip_hi: null,
+    takes_zones: false,
+    zone_ab: null,
+    zone_bc: null,
+    zone_cd: null,
     role: ROLE.code,
     has_history: true,
   };
@@ -106,7 +110,15 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     iso_code: "ELP",
     description: "",
     symptoms: [{ role: ROLE.code, direction: "up", weight: 1, need: "usual" }],
-    tasks: ["Inspect the mechanical seal"],
+    tasks: [
+      {
+        description: "Inspect the mechanical seal",
+        by: "Maintenance",
+        needs: "Stopped",
+        parts: null,
+        hours: null,
+      },
+    ],
     comment: "",
     updated_at: AT,
     updated_by: null,

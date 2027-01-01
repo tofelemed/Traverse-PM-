@@ -63,6 +63,19 @@ describe("alerts of one equipment", () => {
   });
 });
 
+describe("alerts of equipment in a planned outage", () => {
+  it("stay listed, marked as held, without a time to a limit", async () => {
+    const held = { ...ALERTS[0]!, severity: "Alert", held_until: "2026-10-25T06:00:00Z" };
+    const routes = sessionRoutes(true);
+    routes["GET /alerts"] = () => ({ status: 200, body: { items: [held], next_cursor: null } });
+    fakeApi(routes);
+    renderApp("/alerts");
+    const row = (await screen.findByRole("link", { name: "K-101" })).closest("tr")!;
+    expect(row).toHaveTextContent("Unacknowledged Held");
+    expect(row).not.toHaveTextContent("High");
+  });
+});
+
 describe("closed alerts", () => {
   it("follow the open ones a page at a time", async () => {
     const alert = (id: number, closed: boolean) => ({

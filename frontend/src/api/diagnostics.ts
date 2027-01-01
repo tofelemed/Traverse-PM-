@@ -12,6 +12,20 @@ export interface SymptomDef {
   need: Need;
 }
 
+/** Who does a task or an action, and what it takes; null where it is not known. */
+export interface WorkDetails {
+  by: string | null;
+  /** What the equipment must be: Running, Stopped or Either. */
+  needs: string | null;
+  parts: string | null;
+  hours: number | null;
+}
+
+/** A recommended task of a failure mode. */
+export interface Task extends WorkDetails {
+  description: string;
+}
+
 /** One version of a failure mode (UC-16, SCR-12). */
 export interface FailureMode {
   id: number;
@@ -22,7 +36,7 @@ export interface FailureMode {
   iso_code: string | null;
   description: string;
   symptoms: SymptomDef[];
-  tasks: string[];
+  tasks: Task[];
   comment: string;
   updated_at: string;
   updated_by: number | null;
@@ -45,7 +59,7 @@ export interface FailureModeIn {
   iso_code: string | null;
   description: string;
   symptoms: SymptomDef[];
-  tasks: string[];
+  tasks: Task[];
   comment: string;
 }
 

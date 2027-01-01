@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { ModelSummary } from "../../api/types";
 import { useModels } from "../../app/data";
 import { formatDate, formatDi, formatIso } from "../../app/format";
+import { settlingText } from "../../app/words";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
 import { StatusChip } from "../../components/StatusChip";
 import { useRowKeys } from "../../components/tableKeys";
@@ -143,7 +144,9 @@ function Row({ m }: { m: ModelSummary }) {
       </td>
       <td>{algorithmName((current ?? m.latest).algorithm)}</td>
       <td>
-        <Pill tone={m.runtime?.status === "Running" ? "info" : "unknown"}>{runtimeOf(m)}</Pill>
+        <Pill tone={m.runtime?.status === "Running" ? "info" : "unknown"}>
+          {m.runtime?.settling_until ? settlingText(m.runtime.settling_until) : runtimeOf(m)}
+        </Pill>
       </td>
       <td>{m.runtime ? <StatusChip kind="band" value={m.runtime.band} size="s" /> : "—"}</td>
       <td className="num">{formatDi(m.runtime?.di)}</td>

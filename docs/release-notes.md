@@ -12,6 +12,41 @@
   upgrade offers all of this under **Standard content** and changes nothing by itself. The 1x phase
   (new unit `deg`) is for trends only. `pmp testdata machines --monitored` simulates a machine for
   each fault; the README has what the back-test found, on simulated data.
+- **New: vibration zones and start-up monitoring** (migration 0052). A tag that measures vibration
+  or shaft displacement takes the limits between the zones A to D (Tags and mapping, the columns
+  `zone_ab`, `zone_bc` and `zone_cd` of the workbook, or the API); no values are supplied. Zone C
+  raises a warning and zone D an alert, whatever the model says, also while a model cannot score
+  and for a tag that is not in it. Without an alarm limit, a forecast goes to zone D
+  (`threshold_kind: zone`). After a start the state says until when the machine settles. In that
+  time a sensor past its DCS alarm limit raises an alert. A version that learnt from at least 5
+  starts also warns when a sensor leaves its usual start-up range, and shows each start beside it
+  on the **Start-up** tab (`GET /models/{id}/starts`, `/starts/curve`). Versions trained before
+  this release get that range when they are trained again.
+- **New: planned outages** (migration 0051). Operators, analysts and model engineers plan the outage
+  of an area, a unit or an equipment ahead (**⋯**, **Plan an outage**; at most 90 days), and extend,
+  end or cancel it under **Units**. While it lasts everything below the place reads "Not running",
+  raises no alert, sends no alert e-mail and gives no date to act by; an alert that was active is
+  held and evaluated again afterwards, once the settling time has passed, and one that ends with the
+  outage is judged "Stop, start or maintenance" by the system. Training leaves the time out
+  (`outage_periods`). API: `GET /outages`, `POST /assets/{id}/outages`, `PATCH` and `DELETE
+  /outages/{id}`, `POST /outages/{id}/end`; alerts carry `held_until`. New permission: `plan_outage`.
+- **New: alert quality.** Performance lists the sources that raise the most alerts, those that come
+  and go (back 3 times or more within 24 hours) and those active for more than 7 days, each with the
+  way to its alert limits (`GET /reports/alert-quality`; ISA-18.2 monitoring).
+- **New: criticality with a reason, task details and similar past cases** (migration 0050).
+  Equipment can record the consequence of a failure for safety, environment, production and repair
+  cost, and whether a spare is installed. PMP proposes the class from the answers; another class
+  needs a reason. The class shows its reason on hover and focus. The registry workbook takes the
+  optional columns `safety`, `environment`, `production`, `repair_cost`, `spare` and
+  `criticality_reason`. Classes given before stay as they are.
+  A recommended task and a case's action say who does it, whether the equipment must be running or
+  stopped, the parts and the hours; the action plan filters on the first two and adds up the hours.
+  The tasks PMP ships with carry these details, offered under **Standard content** as an update.
+  A failure mode's `tasks` are now objects in the API and in the library and pack files (file
+  format 2); tasks written as plain texts are still read, but an earlier release does not read the
+  new files.
+  A case, and equipment with an active alert, list closed cases of the same failure mode with what
+  was learnt (`GET /cases/similar`).
 - **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
   events, the failures announced and the open risks. **Open risk** lists the equipment with an
   active alert by criticality and by how soon a limit may be reached, with the latest date to act

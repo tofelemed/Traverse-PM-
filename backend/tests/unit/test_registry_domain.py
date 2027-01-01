@@ -3,13 +3,24 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import pytest
 
-from pmp.registry import AssetLevel, Criticality, RegistryError, TagSpec
+from pmp.registry import (
+    AssetLevel,
+    Consequence,
+    Criticality,
+    CriticalityBasis,
+    RegistryError,
+    TagSpec,
+    proposed_criticality,
+)
 from pmp.registry.domain import (
+    CONSEQUENCES,
     check_code,
     check_criticality,
+    check_criticality_reason,
     check_parent_level,
     check_role_code,
     is_descendant_path,
@@ -73,6 +84,52 @@ def test_equipment_needs_criticality_but_units_do_not() -> None:
         check_criticality(AssetLevel.EQUIPMENT, None)
     check_criticality(AssetLevel.UNIT, None)
     check_criticality(AssetLevel.EQUIPMENT, Criticality.A)
+
+
+@pytest.mark.parametrize(
+    ("answers", "proposed"),
+    [
+        # safety, environment, production, repair cost: High, Medium, Low or "-"; spare: y, n, -
+        ("---- -", None),
+        ("---- y", None),  # a spare alone says nothing about the consequences
+        ("H--- y", "A"),
+        ("-H-- y", "A"),
+        ("LLH- n", "A"),
+        ("LLH- -", "A"),  # a spare nobody confirmed counts as none
+        ("LLHL y", "B"),
+        ("LLML n", "B"),
+        ("LLML y", "C"),
+        ("LLLH y", "B"),
+        ("MLLL y", "B"),
+        ("LMLL y", "B"),
+        ("LLLM n", "C"),
+        ("LLLL n", "C"),
+        ("L--- -", "C"),
+    ],
+)
+def test_the_consequences_of_a_failure_lead_to_a_class(answers: str, proposed: str | None) -> None:
+    consequence: dict[str, Any] = {
+        "H": Consequence.HIGH,
+        "M": Consequence.MEDIUM,
+        "L": Consequence.LOW,
+        "-": None,
+    }
+    spare = {"y": True, "n": False, "-": None}[answers[-1]]
+    given = {c: consequence[a] for c, a in zip(CONSEQUENCES, answers, strict=False)}
+    basis = CriticalityBasis(**given, spare_installed=spare)
+    assert proposed_criticality(basis) == proposed
+
+
+def test_another_class_than_the_proposed_one_needs_a_reason() -> None:
+    severe = CriticalityBasis(safety=Consequence.HIGH)
+    with pytest.raises(RegistryError, match="criticality A; give the reason for C"):
+        check_criticality_reason(Criticality.C, severe, " ")
+    assert check_criticality_reason(Criticality.C, severe, " In a\nfenced area ") == (
+        "In a fenced area"
+    )
+    # None is kept where there is nothing to explain.
+    assert check_criticality_reason(Criticality.A, severe, "In a fenced area") is None
+    assert check_criticality_reason(Criticality.C, CriticalityBasis(), None) is None
 
 
 @pytest.mark.parametrize("code", ["K-101", "SITE-A", "P_104.A", "E110"])

@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 
 import type { FailureMode, FailureModeIn } from "../../api/diagnostics";
 import type { AssetType } from "../../api/registry";
+import { NO_DETAILS } from "../../app/work";
 import { fakeApi } from "../../test/fakeApi";
 import { ModeForm } from "./ModeForm";
 
@@ -41,7 +42,7 @@ const MODE: FailureMode = {
     { role: "vibration", direction: "up", weight: 1, need: "usual" },
     { role: "vibration_1x", direction: "up", weight: 3, need: "key" },
   ],
-  tasks: ["Balance the rotor"],
+  tasks: [{ ...NO_DETAILS, description: "Balance the rotor" }],
   comment: "",
   updated_at: "2026-10-21T08:00:00Z",
   updated_by: null,

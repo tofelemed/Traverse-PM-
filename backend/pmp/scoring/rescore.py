@@ -37,9 +37,18 @@ from pmp.core import (
 )
 from pmp.dataquality import SensorReading, read_sensors_over
 from pmp.modelling import LoadedModel, ModelCache, ModelError, asset_path, model_of_version
+from pmp.registry import outage_plan
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.outputs import RuntimeStatus
-from pmp.scoring.runtime import CycleResult, evaluate, limits_for, references_for, score_record
+from pmp.scoring.runtime import (
+    OUTAGE_REMEMBERED,
+    CycleResult,
+    evaluate,
+    limits_for,
+    outage_at,
+    references_for,
+    score_record,
+)
 from pmp.scoring.series import refresh_scores, score_store
 
 logger = logging.getLogger(__name__)
@@ -190,6 +199,7 @@ def rescore_period(
             raise RescoreError(f"This version cannot be scored: {error}") from None
         limits = limits_for(session, model)
         end = _live_end(session, model, request.end)
+        outages = outage_plan(session, request.start - OUTAGE_REMEMBERED, [model.asset_id])
     references = references_for([model])
     tag_ids = {*model.tag_ids.values(), *model.filter_tag_ids.values()}
     cycles = _cycles(request.start, end, model.cycle_s)
@@ -210,8 +220,14 @@ def rescore_period(
             for cycle, readings in read_sensors_over(
                 session, wanted, tag_ids, references=references
             ):
+                outage = outage_at(session, outages, model, cycle)
                 status, reason, output = evaluate(
-                    model, readings, limits, settling=cycle in settling, sensor_alerts={}
+                    model,
+                    readings,
+                    limits,
+                    settling=outage.settling or cycle in settling,
+                    sensor_alerts={},
+                    outage=outage.reason,
                 )
                 if not only_missing and _without_samples(status, readings, cycle):
                     no_samples.append(cycle)

@@ -9,13 +9,17 @@ import pytest
 from pmp.diagnostics import (
     Detection,
     Direction,
+    Doer,
     LibraryError,
+    MachineState,
     ModeCoverage,
     ModeSpec,
     Need,
     Reading,
     Symptom,
     SymptomResult,
+    Task,
+    WorkDetails,
     agreement,
     check_mode,
     coverage,
@@ -23,6 +27,8 @@ from pmp.diagnostics import (
     likely_cause,
     match_mode,
     rank,
+    task_from,
+    task_to_dict,
 )
 
 UP, DOWN, ANY = Direction.UP, Direction.DOWN, Direction.ANY
@@ -198,7 +204,7 @@ def test_a_mode_needs_known_roles_and_positive_weights() -> None:
         "Bad Code",
         " ",
         (Symptom("nope", UP, 0), Symptom("nope", UP, 1)),
-        tasks=("",),
+        tasks=(Task(""),),
     )
     with pytest.raises(LibraryError) as found:
         check_mode(bad, ["de_bearing_temp"])
@@ -283,6 +289,35 @@ def test_coverage_says_what_a_key_and_an_extra_sensor_would_add() -> None:
     more = covered("vibration", "vibration_1x", "vibration_2x")
     assert more["imbalance"].detection is Detection.CONFIRMED
     assert more["misalignment"].extras == ("axial_vibration",)
+
+
+def test_a_task_is_read_as_a_text_or_with_details_and_written_with_them() -> None:
+    assert task_to_dict(task_from(" Sample the oil ")) == {"description": "Sample the oil"}
+    full = {
+        "description": "Replace the bearing", "by": "Maintenance", "needs": "Stopped",
+        "parts": "Bearing", "hours": 6,
+    }  # fmt: skip
+    task = task_from(full)
+    details = WorkDetails(Doer.MAINTENANCE, MachineState.STOPPED, "Bearing", 6)
+    assert task == Task("Replace the bearing", details)
+    assert task_to_dict(task) == full
+
+
+@pytest.mark.parametrize(
+    ("raw", "problem"),
+    [
+        ({"description": "x", "by": "Contractor"}, "Operator, Maintenance, Engineering or empty"),
+        ({"description": "x", "needs": "Off"}, "Running, Stopped, Either or empty"),
+        ({"description": "x", "hours": 0}, "above 0"),
+        ({"description": "x", "hours": "4"}, "a number or empty"),
+        ({"description": "x", "parts": "p" * 201}, "at most 200"),
+        ({"by": "Operator"}, "with a description"),
+        (7, "with a description"),
+    ],
+)
+def test_a_task_with_a_wrong_detail_is_refused(raw: object, problem: str) -> None:
+    with pytest.raises(LibraryError, match=problem):
+        task_from(raw)
 
 
 def test_coverage_says_what_a_choice_of_sensors_can_and_cannot_detect() -> None:

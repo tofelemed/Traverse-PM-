@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { AssetDetail, AssetNode, Tag } from "./types";
+import type { AssetDetail, AssetNode, CriticalityBasis, Tag } from "./types";
 
 export interface Asset {
   id: number;
@@ -8,6 +8,7 @@ export interface Asset {
   level: string;
   parent_id: number | null;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   description: string;
 }

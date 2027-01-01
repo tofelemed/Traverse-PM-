@@ -1,7 +1,8 @@
 """Model artefact folders (ARC-001 §8.2): <artefact-dir>/models/<model_id>/<version>/.
 
 Contents: the algorithm's own files (written by Detector.save into `algorithm/`),
-scaling.json, manifest.json and validation.json. The SHA-256 of the folder is stored with
+scaling.json, manifest.json, validation.json and, where the earlier starts were enough to learn
+one from, the start-up band in startup.json. The SHA-256 of the folder is stored with
 the version and checked on every load, before any file is read: the algorithm formats
 can execute code when loaded, so only artefacts PMP wrote and that still match their
 checksum are ever loaded (ARC §8.2).
@@ -17,8 +18,10 @@ from typing import Any
 
 from pmp.modelling.algorithms.contract import Detector
 from pmp.modelling.definitions import ModelError
+from pmp.modelling.startup import StartupBand
 
 ALGORITHM_DIR = "algorithm"
+STARTUP = "startup.json"
 
 
 def artefact_dir(base: Path, model_id: int, version: int) -> Path:
@@ -46,6 +49,7 @@ def write_artefact(
     scaling: dict[str, Any],
     manifest: dict[str, Any],
     validation: dict[str, Any],
+    startup: dict[str, Any] | None = None,
 ) -> str:
     """Write the folder atomically (a retried job replaces it) and return its SHA-256."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -57,6 +61,8 @@ def write_artefact(
     _write_json(staging / "scaling.json", scaling)
     _write_json(staging / "manifest.json", manifest)
     _write_json(staging / "validation.json", validation)
+    if startup is not None:
+        _write_json(staging / STARTUP, startup)
     if target.exists():
         shutil.rmtree(target)
     staging.rename(target)
@@ -88,6 +94,18 @@ def read_artefact(
     except (OSError, ValueError) as error:
         raise ArtefactError(f"Artefact {folder} is unreadable: {error}") from None
     return folder / ALGORITHM_DIR, scaling, manifest
+
+
+def read_startup(folder: Path) -> StartupBand | None:
+    """The start-up band in a folder that `read_artefact` has verified; None without one, as in
+    every artefact from before it was learnt."""
+    path = folder / STARTUP
+    if not path.exists():
+        return None
+    try:
+        return StartupBand.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ArtefactError(f"Artefact {folder} is unreadable: {error}") from None
 
 
 def read_validation(folder: Path, expected_sha256: str) -> dict[str, Any]:

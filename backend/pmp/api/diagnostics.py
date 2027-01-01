@@ -10,7 +10,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from pmp.api.common import asset_for, can_see, not_found, utc
+from pmp.api.common import WorkDetailsBody, asset_for, can_see, details_body, not_found, utc
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import ModeEvidence, mode_evidence
@@ -32,6 +32,7 @@ from pmp.diagnostics import (
     retire_mode,
     save_mode,
     set_lead_days,
+    task_from,
 )
 from pmp.modelling import ModelError, asset_path, get_model_by_id
 
@@ -55,6 +56,10 @@ def _symptom_body(s: Symptom) -> SymptomBody:
     return SymptomBody(role=s.role, direction=s.direction.value, weight=s.weight, need=s.need.value)
 
 
+class TaskBody(WorkDetailsBody):
+    description: str
+
+
 class ModeIn(BaseModel):
     asset_type: str
     code: str = Field(description="lower-case letters, digits and underscores")
@@ -62,7 +67,9 @@ class ModeIn(BaseModel):
     iso_code: str | None = Field(default=None, description="ISO 14224 failure mode code")
     description: str = ""
     symptoms: list[SymptomBody]
-    tasks: list[str] = Field(default_factory=list, description="recommended tasks (FR-ADV-01)")
+    tasks: list[str | TaskBody] = Field(
+        default_factory=list, description="recommended tasks (FR-ADV-01), with or without details"
+    )
     comment: str = Field(default="", description="kept with the version")
 
 
@@ -75,7 +82,7 @@ class ModeOut(BaseModel):
     iso_code: str | None
     description: str
     symptoms: list[SymptomBody]
-    tasks: list[str]
+    tasks: list[TaskBody]
     comment: str
     updated_at: datetime
     updated_by: int | None
@@ -115,7 +122,9 @@ def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
         iso_code=v.spec.iso_code,
         description=v.spec.description,
         symptoms=[_symptom_body(s) for s in v.spec.symptoms],
-        tasks=list(v.spec.tasks),
+        tasks=[
+            TaskBody(description=t.description, **details_body(t.details)) for t in v.spec.tasks
+        ],
         comment=v.comment,
         updated_at=v.updated_at,
         updated_by=v.updated_by,
@@ -231,17 +240,18 @@ def get_mode_versions(request: Request, user: User, mode_id: int) -> list[ModeOu
     summary="Create a failure mode or save a new version of it (UC-16; unchanged: no version)",
 )
 def put_mode(request: Request, user: User, body: ModeIn) -> ModeOut:
-    spec = ModeSpec(
-        code=body.code,
-        name=body.name,
-        symptoms=tuple(
-            Symptom(s.role, Direction(s.direction), s.weight, Need(s.need)) for s in body.symptoms
-        ),
-        tasks=tuple(body.tasks),
-        iso_code=body.iso_code,
-        description=body.description,
-    )
     try:
+        spec = ModeSpec(
+            code=body.code,
+            name=body.name,
+            symptoms=tuple(
+                Symptom(s.role, Direction(s.direction), s.weight, Need(s.need))
+                for s in body.symptoms
+            ),
+            tasks=tuple(task_from(t if isinstance(t, str) else t.model_dump()) for t in body.tasks),
+            iso_code=body.iso_code,
+            description=body.description,
+        )
         with database_of(request).session() as session:
             saved = save_mode(session, user.actor, body.asset_type, spec, body.comment)
     except LibraryError as error:

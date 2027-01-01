@@ -40,12 +40,14 @@ from pmp.api import (
     models,
     notifications,
     ops,
+    outages,
     packs,
     profiles,
     registry,
     reports,
     results,
     reviews,
+    starts,
     templates,
     users,
 )
@@ -348,8 +350,10 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
     app.include_router(assets.router)
     app.include_router(loops.router)
     app.include_router(maintenance.router)
+    app.include_router(outages.router)
     app.include_router(models.router)
     app.include_router(models.versions)
+    app.include_router(starts.router)
     app.include_router(diagnostics.router)
     app.include_router(content.router)
     app.include_router(forecasts.router)

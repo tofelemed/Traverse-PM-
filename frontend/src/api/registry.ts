@@ -1,6 +1,6 @@
 import { type Asset, type Page, fetchAllPages } from "./assets";
 import { api, apiUrl } from "./client";
-import type { Job, Tag } from "./types";
+import type { ConsequenceAnswers, Job, Tag } from "./types";
 
 /** Registry changes and imports (SCR-13; UC-02, UC-03, FR-REG-01 to -04, FR-ING-06). */
 
@@ -14,11 +14,23 @@ export interface AssetIn {
   level: Level;
   parent: string | null;
   criticality: string | null;
+  /** The reason for the class; the API keeps none where it is left out. */
+  criticality_basis?: ConsequenceAnswers | null;
+  /** Needed for another class than the consequences lead to. */
+  criticality_reason?: string | null;
   asset_type: string | null;
   description: string;
 }
 
 export type AssetPatch = Partial<Omit<AssetIn, "code" | "level">>;
+
+/** The class that these consequences lead to; null until one is given. */
+export function proposeCriticality(
+  answers: ConsequenceAnswers,
+  signal?: AbortSignal,
+): Promise<{ criticality: string | null }> {
+  return api("/criticality/proposal", { query: { ...answers }, signal });
+}
 
 /** Add a piece of equipment with its tags and their roles, all or nothing. */
 export function addEquipment(
@@ -64,6 +76,9 @@ export interface TagIn {
   alarm_hi?: number | null;
   trip_lo?: number | null; // where the plant stops the equipment
   trip_hi?: number | null;
+  zone_ab?: number | null; // vibration zone boundaries, in `unit`
+  zone_bc?: number | null;
+  zone_cd?: number | null;
   role: string | null;
 }
 
@@ -178,7 +193,8 @@ export function deleteSource(code: string): Promise<void> {
 export interface Quantity {
   code: string;
   name: string;
-  units: { symbol: string; name: string }[];
+  /** `takes_zones`: a tag in this unit can carry vibration zone limits. */
+  units: { symbol: string; name: string; takes_zones: boolean }[];
 }
 
 /** The quantity of a role whose tags may use any unit, such as a loop's process value. */

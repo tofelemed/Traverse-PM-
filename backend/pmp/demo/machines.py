@@ -366,6 +366,16 @@ class Failing:
 
 
 @dataclass(frozen=True)
+class TightBearing:
+    """A drive-end bearing that is too tight while it is cold, from `start` on: after every
+    start it warms up too fast and runs hot, until it has settled. A warm machine shows
+    nothing. At `size` 1 it peaks some 35 °C over its usual temperature."""
+
+    start: float
+    size: float = 1.0
+
+
+@dataclass(frozen=True)
 class Machine:
     code: str
     number: int  # its tags are number + 1, 2, ...
@@ -374,6 +384,7 @@ class Machine:
     failing: Failing | None = None
     rotates: bool = False  # stands by one week in four
     monitored: bool = False  # has MORE_SIGNALS
+    tight: TightBearing | None = None  # shows only in the hours after a start
 
     @property
     def signals(self) -> tuple[Signal, ...]:
@@ -538,6 +549,19 @@ class MachineSimulator:
         return np.clip(varied, 0.0, 1.1)
 
     @cached_property
+    def _tight(self) -> FloatArray:
+        """Extra heat of a tight drive-end bearing, as the temperature it would settle at."""
+        fault, on = self.machine.tight, self.load > 0
+        if fault is None:
+            return np.zeros_like(self.t)
+        index = np.arange(len(self.t))
+        stopped = np.maximum.accumulate(np.where(on, -1, index))  # the last minute it stood
+        heat = 80 * fault.size * np.exp(-(index - stopped) / 60)
+        began = (stopped >= 0) & (self.t >= self.at(fault.start).timestamp())
+        out: FloatArray = np.where(on & began, heat, 0.0)
+        return out
+
+    @cached_property
     def ambient(self) -> FloatArray:
         return climate(self.t) + drifting(self._rng("weather"), len(self.t), 3.0, 40)
 
@@ -594,7 +618,7 @@ class MachineSimulator:
         friction = bearing**1.5  # heat follows the vibration, later
         de_heat = warm * (24 + 9 * q) + 32 * friction + 6 * shafts + 3 * rotor
         nde_heat = warm * (21 + 6 * q) + 5 * friction + 4 * shafts + 2 * rotor
-        de_temp = room + np.where(on, de_heat, 0.0)
+        de_temp = room + np.where(on, de_heat, 0.0) + self._tight
         nde_temp = room + np.where(on, nde_heat, 0.0)
         roles = {
             "motor_current": current,
@@ -708,7 +732,7 @@ class MachineSimulator:
             "discharge_temp": _lag(np.where(on, suction_temp + rise, room), 15),
             "suction_flow": np.where(on, flow, 0.0),
             "speed": np.where(on, COMPRESSOR_RPM - 25 * q, 0.0),
-            "de_bearing_temp": journal(27, 9 * rotor + 8 * shafts + 26 * worn),
+            "de_bearing_temp": journal(27, 9 * rotor + 8 * shafts + 26 * worn + self._tight),
             "nde_bearing_temp": journal(24, 4 * rotor + 4 * shafts),
             "thrust_pad_temp": journal(22, 16 * push + 30 * thrust),
             "axial_displacement": np.where(on, axial, 200.0),
@@ -899,6 +923,14 @@ def machine_events(fleet: Sequence[Machine], start: datetime, end: datetime) -> 
                 start + d.trip * period,
                 CAUSE[d.kind],
                 failure_mode=FAILURE_MODE[d.kind],
+            )
+        if machine.tight is not None:
+            yield Event(
+                machine.asset,
+                start + machine.tight.start * period,
+                end,
+                "Drive-end bearing too tight when cold: it warms up too fast after a start",
+                failure_mode="de_bearing_wear",
             )
         if (f := machine.failing) is not None:
             signal = next(s for s in machine.signals if s.role == f.role)

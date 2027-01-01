@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from pmp.api.common import can_see, not_found
+from pmp.api.common import visible_asset
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, authorize
@@ -37,7 +37,6 @@ from pmp.loops import (
     suggested_instruments,
     suggested_loops,
 )
-from pmp.registry import AssetView, RegistryError, get_asset_by_id
 
 router = APIRouter(prefix="/api/v1/assets/{asset_id}/loops", tags=["assets"])
 User = Annotated[SignedIn, Depends(signed_in)]
@@ -138,16 +137,6 @@ class LinksIn(BaseModel):
     )
 
 
-def _asset(session: Session, user: SignedIn, asset_id: int) -> AssetView:
-    try:
-        asset = get_asset_by_id(session, asset_id)
-    except RegistryError:
-        raise not_found("Asset") from None
-    if not can_see(user, asset.path):
-        raise not_found("Asset")
-    return asset
-
-
 def _result(r: LoopResultView) -> LoopResultOut:
     return LoopResultOut.model_validate(r, from_attributes=True)
 
@@ -196,14 +185,14 @@ def get_asset_loops(
     request: Request, user: User, asset_id: int, days: Annotated[int, Query(ge=1, le=90)] = 7
 ) -> AssetLoopsOut:
     with database_of(request).session() as session:
-        _asset(session, user, asset_id)
+        visible_asset(session, user, asset_id)
         return _shown(session, asset_id, days)
 
 
 @router.get("/choices", response_model=LoopChoices, summary="Loops and instruments to link")
 def get_loop_choices(request: Request, user: User, asset_id: int) -> LoopChoices:
     with database_of(request).session() as session:
-        asset = _asset(session, user, asset_id)
+        asset = visible_asset(session, user, asset_id)
         authorize(user.actor, Permission.REGISTRY, asset.path, what="link control loops")
         links, likely = links_of(session, asset_id), suggested_loops(session, asset_id)
         near = suggested_instruments(session, links.loops | likely)
@@ -241,7 +230,7 @@ def put_asset_loops(request: Request, user: User, asset_id: int, body: LinksIn) 
     )
     try:
         with database_of(request).session() as session:
-            _asset(session, user, asset_id)
+            visible_asset(session, user, asset_id)
             set_links(session, user.actor, asset_id, links)
             return _shown(session, asset_id, 7)
     except LoopError as error:

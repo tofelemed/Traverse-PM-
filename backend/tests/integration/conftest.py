@@ -116,6 +116,8 @@ TEST_SOURCES = ("gw", "gw-1", "gw-2", "gw-site-a-01", "gw-site-b-01", "gw-site-b
 def clean_registry(database: Database) -> Database:
     with database.session() as session:
         session.execute(text(f"TRUNCATE {REGISTRY_TABLES} RESTART IDENTITY CASCADE"))
+        # Names its models by ID without a foreign key, so the cascade leaves it behind.
+        session.execute(text("TRUNCATE model_comparison"))
         clear_samples(session)  # tag ids restart, so old history must go
         session.execute(text("DELETE FROM plant_setting"))  # the installation's default zone
         session.execute(text("TRUNCATE api_key RESTART IDENTITY"))  # names are unique
