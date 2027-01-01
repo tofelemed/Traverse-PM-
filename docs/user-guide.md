@@ -100,7 +100,8 @@ open the new pages.
   recommended tasks. The score is a ranking, not a probability.
 - Every open alert is **forecast by itself** when it is raised and every 6 hours after: a
   warning against the alert limit, an alert on its most important sensor that nears an alarm
-  limit. When a warning grows into an alert, the forecast moves on to the alarm limit. If you
+  limit. When a warning grows into an alert, the forecast moves on to the alarm limit,
+  and past the alarm limit to the trip limit, if the tag has one. If you
   run a forecast for the alert with other settings, the repeats keep yours. A forecast on
   another target is a trial: it is shown on this tab only.
 - **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
@@ -112,8 +113,9 @@ open the new pages.
   change began, which it states, and weighs straight, accelerating and levelling-off growth
   by how well each explains the data. The range is where the crossing falls with 80 %
   probability if the change goes on in the same way; early in a fault it is wide. "At the
-  earliest" means that the limit is more likely not reached within 30 days. The limit is the tag's DCS alarm (high for a rising
-  value, low for a falling one) or a value you enter. Forecasts look 30 days ahead; beyond
+  earliest" means that the limit is more likely not reached within 30 days. The limit is the tag's DCS alarm or trip limit
+  (high for a rising value, low for a falling one), or a value you enter. A forecast to the trip
+  limit is a trial while the alarm limit is still ahead. Forecasts look 30 days ahead; beyond
   that they read "not reached within 30 d". Run with an alert open, the forecast is stored
   with that alert, whichever of its model's targets it is on, and sets its urgency
   (Immediate, High, Medium, Low) from the earliest end of the range.
@@ -234,7 +236,7 @@ e-mails about open alerts wait and are sent when it is back.
    modes** exports and imports the whole library as one file; an import is checked first
    and saved only when no mode is refused.
 3. **Tags**: the plant tags, imported or registered one at a time (**Register a tag** on
-   Tags and mapping), with their DCS alarm limits. **⋯** on a tag removes one registered by mistake,
+   Tags and mapping), with their DCS alarm and trip limits. **⋯** on a tag removes one registered by mistake,
    as long as it has no stored history and no model uses it. A tag that models in service use cannot
    move to other equipment; changing its unit needs confirming, and those models are asked
    to retrain. Once a tag has history its unit is fixed: a signal in another unit is

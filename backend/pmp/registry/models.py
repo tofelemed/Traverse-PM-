@@ -133,6 +133,12 @@ class Tag(Base):
         CheckConstraint(
             "alarm_lo IS NULL OR alarm_hi IS NULL OR alarm_lo < alarm_hi", name="alarm_order"
         ),
+        CheckConstraint(
+            "(trip_lo IS NULL OR trip_hi IS NULL OR trip_lo < trip_hi)"
+            " AND (trip_hi IS NULL OR alarm_hi IS NULL OR alarm_hi < trip_hi)"
+            " AND (trip_lo IS NULL OR alarm_lo IS NULL OR trip_lo < alarm_lo)",
+            name="trip_order",
+        ),
         Index("ix_tag_asset_id", "asset_id"),
     )
 
@@ -147,6 +153,8 @@ class Tag(Base):
     interval_s: Mapped[int] = mapped_column(Integer)
     alarm_lo: Mapped[float | None] = mapped_column(Float, nullable=True)  # PHI-001 §5.3
     alarm_hi: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trip_lo: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trip_hi: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -142,17 +142,17 @@ def test_a_blank_cell_keeps_the_stored_value_and_a_dash_clears_it(
     tags = tmp_path / "tags.csv"
     assets.write_text("code,name,level,description\nSITE-A,Site A,site,North works\n")
     tags.write_text(
-        "source,source_name,asset,unit,range_lo,range_hi,interval_s,description,alarm_hi\n"
-        "gw,T1,SITE-A,°C,0,150,60,Bearing,120\n"
-        "gw,T2,SITE-A,°C,0,150,60,Casing,110\n"
+        "source,source_name,asset,unit,range_lo,range_hi,interval_s,description,alarm_hi,trip_hi\n"
+        "gw,T1,SITE-A,°C,0,150,60,Bearing,120,130\n"
+        "gw,T2,SITE-A,°C,0,150,60,Casing,110,\n"
     )
     assert _import(clean_registry, [assets, tags]).ok
 
     assets.write_text("code,name,level\nSITE-A,Site A,site\n")  # column left out: kept
     tags.write_text(
-        "source,source_name,asset,unit,range_lo,range_hi,interval_s,description,alarm_hi\n"
-        "gw,T1,SITE-A,°C,0,150,60,,\n"  # blank cells: kept
-        "gw,T2,SITE-A,°C,0,150,60,-,-\n"  # dashes: cleared
+        "source,source_name,asset,unit,range_lo,range_hi,interval_s,description,alarm_hi,trip_hi\n"
+        "gw,T1,SITE-A,°C,0,150,60,,,\n"  # blank cells: kept
+        "gw,T2,SITE-A,°C,0,150,60,-,-,-\n"  # dashes: cleared
     )
     preview = _import(clean_registry, [assets, tags], dry_run=True)
     assert preview.ok
@@ -168,6 +168,7 @@ def test_a_blank_cell_keeps_the_stored_value_and_a_dash_clears_it(
         assert get_asset(s, "SITE-A").description == "North works"
         found = {t.source_name: t for t in list_tags(s)}
     assert (found["T1"].description, found["T1"].alarm_hi) == ("Bearing", 120.0)
+    assert (found["T1"].trip_hi, found["T2"].trip_hi) == (130.0, None)
     assert (found["T2"].description, found["T2"].alarm_hi) == ("", None)
 
 

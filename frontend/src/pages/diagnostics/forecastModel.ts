@@ -211,6 +211,7 @@ export function statedForecast(
 export function limitName(f: Forecast, unit?: string | null): string {
   const kind = {
     alarm: "alarm",
+    trip: "trip",
     alert: "alert limit",
     warning: "warning limit",
     custom: "limit",

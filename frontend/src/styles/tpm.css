@@ -1060,6 +1060,11 @@ a.kpi:hover {
 .span2 {
   grid-column: span 2;
 }
+.pair {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
 
 /* ---------- pills, badges, chips ---------- */
 .pill {

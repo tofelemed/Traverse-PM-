@@ -20,6 +20,8 @@ const TAG: Tag = {
   interval_s: 60,
   alarm_lo: null,
   alarm_hi: 95,
+  trip_lo: null,
+  trip_hi: null,
   role: "de_bearing_temp",
 };
 
@@ -52,15 +54,18 @@ function open(tag: Tag = TAG) {
 }
 
 describe("edit a tag", () => {
-  it("sets the DCS alarm limits, blank meaning none", async () => {
+  it("sets the DCS alarm and trip limits, blank meaning none", async () => {
     const { calls, user, closed } = open();
-    await user.type(screen.getByLabelText("Alarm low (°C)"), "5");
-    await user.clear(screen.getByLabelText("Alarm high (°C)"));
+    await user.type(screen.getByLabelText("Alarm low"), "5");
+    await user.type(screen.getByLabelText("Trip high"), "110,5");
+    await user.clear(screen.getByLabelText("Alarm high"));
     await user.click(screen.getByRole("button", { name: "Save tag" }));
     await waitFor(() => expect(closed()).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
       alarm_lo: 5,
       alarm_hi: null,
+      trip_lo: null,
+      trip_hi: 110.5,
       confirm_unit_change: false,
     });
   });

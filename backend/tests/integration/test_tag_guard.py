@@ -107,6 +107,14 @@ def test_alarm_limits_are_checked(deployed: Database) -> None:  # noqa: F811
         upsert_tag(s, ACTOR, _spec(TAGS[1], alarm_lo=10.0, alarm_hi=390.0))
         tag = next(t for t in list_tags(s, "EQ-1") if t.source_name == TAGS[1])
     assert (tag.alarm_lo, tag.alarm_hi) == (10.0, 390.0)
+    with deployed.session() as s:
+        with pytest.raises(RegistryError, match=r"alarm high \(390\) must be below trip high"):
+            upsert_tag(s, ACTOR, _spec(TAGS[1], alarm_hi=390.0, trip_hi=380.0))
+        with pytest.raises(RegistryError, match=r"trip low \(20\) must be below alarm low"):
+            upsert_tag(s, ACTOR, _spec(TAGS[1], trip_lo=20.0, alarm_lo=10.0))
+        upsert_tag(s, ACTOR, _spec(TAGS[1], trip_lo=5.0, alarm_hi=380.0, trip_hi=390.0))
+        tag = next(t for t in list_tags(s, "EQ-1") if t.source_name == TAGS[1])
+    assert (tag.trip_lo, tag.alarm_lo, tag.trip_hi) == (5.0, None, 390.0)
 
 
 def test_equipment_with_mapped_tags_keeps_its_type(deployed: Database) -> None:  # noqa: F811

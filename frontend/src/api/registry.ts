@@ -62,6 +62,8 @@ export interface TagIn {
   description: string;
   alarm_lo?: number | null; // DCS alarm limits, in `unit`
   alarm_hi?: number | null;
+  trip_lo?: number | null; // where the plant stops the equipment
+  trip_hi?: number | null;
   role: string | null;
 }
 

@@ -187,7 +187,26 @@ class TagIn(BaseModel):
     description: str = ""
     alarm_lo: float | None = Field(default=None, description="DCS alarm low, in `unit`")
     alarm_hi: float | None = Field(default=None, description="DCS alarm high, in `unit`")
+    trip_lo: float | None = Field(default=None, description="trip low, below the alarm")
+    trip_hi: float | None = Field(default=None, description="trip high, above the alarm")
     role: str | None = Field(default=None, description="role code of the asset's type")
+
+
+def _spec(body: TagIn) -> TagSpec:
+    return TagSpec(
+        source=body.source,
+        source_name=body.source_name,
+        asset_code=body.asset,
+        unit=body.unit,
+        range_lo=body.range_lo,
+        range_hi=body.range_hi,
+        interval_s=body.interval_s,
+        description=body.description,
+        alarm_lo=body.alarm_lo,
+        alarm_hi=body.alarm_hi,
+        trip_lo=body.trip_lo,
+        trip_hi=body.trip_hi,
+    )
 
 
 def _tag_by_id(session: Session, tag_id: int) -> TagOut:
@@ -203,18 +222,7 @@ def post_tag(request: Request, user: User, body: TagIn) -> TagOut:
             authorize(user.actor, Permission.REGISTRY, target.path if target else None)
             if find_tag(session, body.source, body.source_name) is not None:
                 raise ProblemError(409, "exists", "Tag exists", f"{body.source_name} exists.")
-            spec = TagSpec(
-                body.source,
-                body.source_name,
-                body.asset,
-                body.unit,
-                body.range_lo,
-                body.range_hi,
-                body.interval_s,
-                body.description,
-                body.alarm_lo,
-                body.alarm_hi,
-            )
+            spec = _spec(body)
             upsert_tag(session, user.actor, spec, role_code=body.role)
             tag = find_tag(session, body.source, body.source_name)
             assert tag is not None
@@ -232,6 +240,8 @@ class TagPatch(BaseModel):
     description: str | None = None
     alarm_lo: float | None = Field(default=None, description="null clears it")
     alarm_hi: float | None = Field(default=None, description="null clears it")
+    trip_lo: float | None = Field(default=None, description="null clears it")
+    trip_hi: float | None = Field(default=None, description="null clears it")
     role: str | None = None
     confirm_unit_change: bool = Field(
         default=False,
@@ -261,6 +271,8 @@ def patch_tag(request: Request, user: User, tag_id: int, body: TagPatch) -> TagO
                 body.description if body.description is not None else t.description,
                 body.alarm_lo if "alarm_lo" in body.model_fields_set else t.alarm_lo,
                 body.alarm_hi if "alarm_hi" in body.model_fields_set else t.alarm_hi,
+                body.trip_lo if "trip_lo" in body.model_fields_set else t.trip_lo,
+                body.trip_hi if "trip_hi" in body.model_fields_set else t.trip_hi,
             )
             role = body.role if "role" in body.model_fields_set else t.role_code
             upsert_tag(
@@ -388,18 +400,7 @@ def post_equipment(request: Request, user: User, body: EquipmentIn) -> Equipment
                         "Tag on other equipment",
                         f"{t.source_name} names {t.asset}, not {body.asset.code}.",
                     )
-                spec = TagSpec(
-                    t.source,
-                    t.source_name,
-                    t.asset,
-                    t.unit,
-                    t.range_lo,
-                    t.range_hi,
-                    t.interval_s,
-                    t.description,
-                    t.alarm_lo,
-                    t.alarm_hi,
-                )
+                spec = _spec(t)
                 promote_unmapped_tag(session, user.actor, spec, role_code=t.role)
                 tag = find_tag(session, t.source, t.source_name)
                 assert tag is not None
@@ -656,18 +657,7 @@ def get_tag_trend(
 def post_promote(request: Request, user: User, body: TagIn) -> TagOut:
     try:
         with database_of(request).session() as session:
-            spec = TagSpec(
-                body.source,
-                body.source_name,
-                body.asset,
-                body.unit,
-                body.range_lo,
-                body.range_hi,
-                body.interval_s,
-                body.description,
-                body.alarm_lo,
-                body.alarm_hi,
-            )
+            spec = _spec(body)
             promote_unmapped_tag(session, user.actor, spec, role_code=body.role)
             tag = find_tag(session, body.source, body.source_name)
             assert tag is not None

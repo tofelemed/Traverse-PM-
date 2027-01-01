@@ -732,6 +732,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("PATCH", f"{v1}/tags/{tag['id']}", 200, json={"unit": "bar"})
     patched = call("PATCH", f"{v1}/tags/{tag['id']}", 200, json={"alarm_hi": 8}).json()
     assert (patched["alarm_lo"], patched["alarm_hi"]) == (None, 8)
+    limits = call("PATCH", f"{v1}/tags/{tag['id']}", 200, json={"trip_hi": 9}).json()
+    assert (limits["alarm_hi"], limits["trip_hi"]) == (8, 9)
+    call("PATCH", f"{v1}/tags/{tag['id']}", 400, json={"trip_hi": 7})
     call("PATCH", f"{v1}/tags/{tag['id']}", 400, json={"alarm_lo": 9})  # not below alarm high
     listed = call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"}).json()["items"]
     used = next(t for t in listed if t["source_name"] != "EQ1.T9")

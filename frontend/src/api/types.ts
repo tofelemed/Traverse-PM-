@@ -246,6 +246,8 @@ export interface SensorNow {
   alert: number;
   alarm_lo?: number | null; // the tag's DCS alarm limits
   alarm_hi?: number | null;
+  trip_lo?: number | null; // where the plant stops the equipment
+  trip_hi?: number | null;
 }
 
 export interface LatestCycle {
@@ -339,6 +341,8 @@ export interface Tag {
   interval_s: number;
   alarm_lo: number | null; // DCS alarm limits, in the tag's unit
   alarm_hi: number | null;
+  trip_lo: number | null; // where the plant stops the equipment
+  trip_hi: number | null;
   role: string | null;
   has_history?: boolean; // samples are stored, so the unit is fixed
 }

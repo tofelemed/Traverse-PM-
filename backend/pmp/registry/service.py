@@ -171,6 +171,8 @@ class TagView:
     asset_type_code: str | None = None
     alarm_lo: float | None = None
     alarm_hi: float | None = None
+    trip_lo: float | None = None
+    trip_hi: float | None = None
 
 
 @dataclass(frozen=True)
@@ -212,6 +214,8 @@ def _tag_snapshot(tag: Tag, asset_code: str, role_code: str | None) -> dict[str,
         "interval_s": tag.interval_s,
         "alarm_lo": tag.alarm_lo,
         "alarm_hi": tag.alarm_hi,
+        "trip_lo": tag.trip_lo,
+        "trip_hi": tag.trip_hi,
         "role": role_code,
     }
 
@@ -325,6 +329,8 @@ def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
                 asset_type_code=type_codes.get(type_id) if type_id is not None else None,
                 alarm_lo=tag.alarm_lo,
                 alarm_hi=tag.alarm_hi,
+                trip_lo=tag.trip_lo,
+                trip_hi=tag.trip_hi,
             )
         )
     return views
@@ -347,6 +353,8 @@ def _tag_view(session: Session, tag: Tag) -> TagView:
         asset_type_code=_type_code(session, asset.asset_type_id),
         alarm_lo=tag.alarm_lo,
         alarm_hi=tag.alarm_hi,
+        trip_lo=tag.trip_lo,
+        trip_hi=tag.trip_hi,
     )
 
 
@@ -871,7 +879,8 @@ def upsert_tag(
     a sensor that is no longer on its asset. A tag with stored history keeps its unit: the
     history was recorded in it, so a new unit is a new tag. Without history its unit can
     change, with `confirm_unit_change` when models in service use it; those models are then
-    asked to retrain, and alarm limits not given anew are cleared, since they were written
+    asked to retrain, and alarm and trip limits not given anew are
+    cleared, since they were written
     in the old unit."""
     spec = spec.validated()
     asset = _require_asset(session, spec.asset_code)
@@ -897,6 +906,8 @@ def upsert_tag(
             interval_s=spec.interval_s,
             alarm_lo=spec.alarm_lo,
             alarm_hi=spec.alarm_hi,
+            trip_lo=spec.trip_lo,
+            trip_hi=spec.trip_hi,
         )
         session.add(tag)
         session.flush()
@@ -943,9 +954,11 @@ def upsert_tag(
     tag.range_lo = spec.range_lo
     tag.range_hi = spec.range_hi
     tag.interval_s = spec.interval_s
-    # Alarm limits carried over unchanged across a unit change are in the old unit.
+    # Limits carried over unchanged across a unit change are in the old unit.
     tag.alarm_lo = None if unit_changes and spec.alarm_lo == tag.alarm_lo else spec.alarm_lo
     tag.alarm_hi = None if unit_changes and spec.alarm_hi == tag.alarm_hi else spec.alarm_hi
+    tag.trip_lo = None if unit_changes and spec.trip_lo == tag.trip_lo else spec.trip_lo
+    tag.trip_hi = None if unit_changes and spec.trip_hi == tag.trip_hi else spec.trip_hi
     session.flush()
     if unit_changes and _tag_guard is not None:
         _tag_guard.unit_changed(session, actor, tag.id, old_unit, spec.unit)

@@ -97,7 +97,7 @@ describe("time-to-threshold forecast settings", () => {
 
   it("takes the tag's alarm limit and the chosen reference load", async () => {
     const { calls, user } = renderTab(DI_ALERT, [{ ...SENSOR, alarm_hi: 95, contribution: 1 }]);
-    expect(screen.getByLabelText(/Alarm high of the tag: 95/)).toBeChecked();
+    expect(screen.getByLabelText("Limit")).toHaveDisplayValue("Alarm 95 °C");
     await user.selectOptions(screen.getByLabelText("Reference load"), "p90");
     await user.click(screen.getByRole("button", { name: /run/i }));
     expect(sent(calls)).toMatchObject({
@@ -107,6 +107,25 @@ describe("time-to-threshold forecast settings", () => {
       threshold: null,
       direction: "up",
       reference: "p90",
+    });
+  });
+
+  it("offers the tag's trip limit, or another value", async () => {
+    const { calls, user } = renderTab(DI_ALERT, [
+      { ...SENSOR, alarm_hi: 95, trip_hi: 110, contribution: 1 },
+    ]);
+    const limit = screen.getByLabelText("Limit");
+    await user.selectOptions(limit, "Trip 110 °C");
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(sent(calls)).toMatchObject({ threshold_kind: "trip", threshold: null });
+
+    await user.selectOptions(limit, "Other value");
+    expect(screen.getByRole("button", { name: /run/i })).toBeDisabled();
+    await user.type(screen.getByLabelText("Value (°C)"), "120");
+    await user.click(screen.getByRole("button", { name: /run/i }));
+    expect(calls.filter((c) => c.method === "POST").at(-1)?.body).toMatchObject({
+      threshold_kind: "custom",
+      threshold: 120,
     });
   });
 
