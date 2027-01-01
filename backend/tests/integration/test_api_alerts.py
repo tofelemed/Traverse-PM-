@@ -3,6 +3,7 @@ FR-VIS-01)."""
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterator
 from datetime import timedelta
@@ -196,19 +197,24 @@ def test_fleet_kpis(api: dict[str, Any]) -> None:
 
 
 def test_jobs_are_readable_by_users(api: dict[str, Any]) -> None:
+    add = text(
+        "INSERT INTO job (type, payload, status, attempts, max_attempts) "
+        "SELECT 'model.train', CAST(:payload AS jsonb), 'queued', 0, 5 RETURNING id"
+    )
     with api["db"].session() as s:
-        job_id = s.execute(
-            text(
-                "INSERT INTO job (type, payload, status, attempts, max_attempts) "
-                "VALUES ('model.train', '{}', 'queued', 0, 5) RETURNING id"
-            )
-        ).scalar_one()
-    assert call(api, "GET", f"/api/v1/jobs/{job_id}", "vera").json()["status"] == "queued"
-    assert api["client"].get(f"/api/v1/jobs/{job_id}").status_code == 401
+        version = s.execute(text("SELECT max(id) FROM model_version")).scalar_one()
+        training = s.execute(add, {"payload": json.dumps({"version_id": version})}).scalar_one()
+        plant_wide = s.execute(add, {"payload": "{}"}).scalar_one()
+    assert call(api, "GET", f"/api/v1/jobs/{training}", "vera").json()["status"] == "queued"
+    assert api["client"].get(f"/api/v1/jobs/{training}").status_code == 401
+    assert call(api, "GET", f"/api/v1/jobs/{training}", "zed").status_code == 404  # elsewhere
+    # A job that is not of one model is for the people who look after the data.
+    assert call(api, "GET", f"/api/v1/jobs/{plant_wide}", "vera").status_code == 404
+    assert call(api, "GET", f"/api/v1/jobs/{plant_wide}", "eng").status_code == 200
 
 
 def test_the_docs_offer_a_bearer_token(api: dict[str, Any]) -> None:
-    schema = api["client"].get("/api/v1/openapi.json").json()
+    schema = call(api, "GET", "/api/v1/openapi.json", "vera").json()
     assert "HTTPBearer" in schema["components"]["securitySchemes"]
 
 
