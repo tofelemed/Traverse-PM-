@@ -41,7 +41,6 @@ def models_folder(
 ) -> Iterator[Path]:
     """K-101 and P-205 with twelve days of history and shortened training periods."""
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     monkeypatch.setenv("PMP_ARTEFACT_DIR", str(tmp_path / "artefacts"))
     get_settings.cache_clear()

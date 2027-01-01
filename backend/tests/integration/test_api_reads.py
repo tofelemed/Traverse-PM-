@@ -58,9 +58,7 @@ def api(
         scheduler.clock.now += timedelta(minutes=1)  # type: ignore[attr-defined]
     scheduler.clock.now = LIVE + timedelta(days=2, seconds=30)  # type: ignore[attr-defined]
     scheduler.tick()  # data stopped: Insufficient data, no DI
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
         headers = {}
         for name in ("viewer", "bob"):

@@ -318,7 +318,7 @@ def test_a_start_is_shown_beside_the_earlier_ones(
         )
         sensors = {x.source_name: x.tag_id for x in get_model(s, "EQ-1", "main").latest.sensors}
         model_id = get_model(s, "EQ-1", "main").id
-    settings = Settings(database_url=database_url, secret_key="t", _env_file=None)
+    settings = Settings(database_url=database_url, _env_file=None)
     with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
         login = {"username": "olga", "password": PASSWORD}
         token = client.post("/api/v1/auth/token", json=login).json()["access_token"]

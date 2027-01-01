@@ -33,7 +33,7 @@ def test_an_unsafe_supplied_request_id_is_replaced() -> None:
 
 
 def test_openapi_document_is_published_under_api_v1() -> None:
-    settings = Settings(database_url="x", secret_key="k", api_docs=True, _env_file=None)
+    settings = Settings(database_url="x", api_docs=True, _env_file=None)
     response = TestClient(create_app(settings=settings)).get("/api/v1/openapi.json")
     assert response.status_code == 200
     assert response.json()["openapi"].startswith("3.1")

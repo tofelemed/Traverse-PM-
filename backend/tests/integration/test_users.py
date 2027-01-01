@@ -314,9 +314,7 @@ def test_services_check_roles_and_scopes(db: Database) -> None:
 @pytest.fixture
 def client(db: Database, database_url: str, tmp_path: Path) -> Iterator[TestClient]:
     _create(db, "frank", RoleAssignment(Role.ANALYST))
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     with TestClient(create_app(settings=settings, database=db), base_url="https://testserver") as c:
         yield c
 
@@ -382,7 +380,6 @@ def test_user_commands(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
     monkeypatch.setattr("getpass.getpass", lambda prompt="": PASSWORD)
@@ -488,7 +485,6 @@ def test_audit_command(
 ) -> None:
     _create(db, "judy")
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
     target = tmp_path / "audit.csv"

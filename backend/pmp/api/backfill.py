@@ -7,7 +7,8 @@ GET  /api/v1/jobs/{id}                   job status, progress and result
 
 Authentication: an `ingest` API key (a gateway or script), or a signed-in user allowed to
 change the registry and its imports (ARC §9.2: Model Engineer or Administrator, plan 6.6).
-A key reads only the jobs it started; signed-in users read every job.
+A key limited to some gateway sources imports for those only. A key reads only the jobs it
+started; signed-in users read every job.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session
 from pmp.api.deps import (
     SignedIn,
     authenticate_api_key,
+    check_key_source,
     client_ip,
     database_of,
     resolve_user,
@@ -173,9 +175,11 @@ def _uploader(request: Request) -> _Uploader:
     return _Uploader(user.actor)
 
 
-def _may_overwrite(who: _Uploader, mode: OverlapMode) -> None:
-    """History that models were trained on is replaced only by a person who answers for it:
-    a key names no source, so it could replace the past of any equipment."""
+def _check_rights(request: Request, who: _Uploader, source: str, mode: OverlapMode) -> None:
+    """A key imports for its own sources. History that models were trained on is replaced only
+    by a person who answers for it, whatever the key's sources."""
+    if who.key is not None:
+        check_key_source(request, who.key, source)
     if who.key is not None and mode is OverlapMode.OVERWRITE:
         raise ProblemError(
             403,
@@ -242,7 +246,7 @@ def upload_history(
     profile_id: Annotated[int | None, Form()] = None,
 ) -> QueuedJob:
     who = _uploader(request)
-    _may_overwrite(who, mode)
+    _check_rights(request, who, source, mode)
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUFFIXES:
         raise ProblemError(
@@ -297,7 +301,7 @@ def upload_history(
 )
 def load_history(request: Request, upload_id: str, body: LoadRequest) -> QueuedJob:
     who = _uploader(request)
-    _may_overwrite(who, body.mode)
+    _check_rights(request, who, body.source, body.mode)
     path = _find_upload(request, upload_id)
     fields = body.model_dump(exclude={"profile_id"})
     options = _with_profile(request, BackfillOptions(**fields), body.profile_id)
@@ -382,6 +386,8 @@ def job_status(request: Request, job_id: int) -> JobView:
         )
     if job is None or not visible:
         raise ProblemError(404, "not_found", "Job not found")
+    if key is not None:
+        check_key_source(request, key, job.payload["options"]["source"])
     return JobView(
         id=job.id,
         type=job.type,

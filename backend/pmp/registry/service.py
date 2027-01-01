@@ -1431,6 +1431,16 @@ def list_sources(session: Session) -> list[SourceView]:
     ]
 
 
+def registered_sources(session: Session, codes: Sequence[str]) -> list[str]:
+    """The registered spelling of each code. Raises RegistryError for one that is not registered,
+    and for PMP's own, which takes no samples from outside."""
+    known = {s.code.lower(): s.code for s in list_sources(session)}
+    missing = [c for c in codes if c.strip().lower() not in known]
+    if missing:
+        raise RegistryError(f"Gateway source {', '.join(missing)} is not registered")
+    return [known[c.strip().lower()] for c in codes]
+
+
 def register_source(
     session: Session, actor: Actor, *, code: str, name: str, description: str = ""
 ) -> SourceView:

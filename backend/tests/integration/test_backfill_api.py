@@ -23,6 +23,7 @@ from pmp.core import (
     Worker,
     create_user,
     issue_api_key,
+    set_key_sources,
 )
 from pmp.ingestion import BACKFILL_JOB, count_samples, make_backfill_handler, server_now
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
@@ -45,9 +46,7 @@ def env(clean_ingestion: Database, database_url: str, tmp_path: Path) -> Iterato
         upsert_tag(s, ACTOR, TagSpec(SOURCE, TAG, "K-101", "°C", 0, 150, 60))
         key = issue_api_key(s, ACTOR, name="gw", scope=ApiKeyScope.INGEST).key
         start = server_now(s) - timedelta(days=3)
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     registry = JobRegistry()
     registry.register(BACKFILL_JOB, make_backfill_handler(db, tmp_path / "uploads"))
     csv = "ts,tag,value\n" + "".join(
@@ -237,3 +236,26 @@ def test_a_file_without_quality_loads_as_good_samples(env: dict[str, Any]) -> No
         env["worker"].run_once()
         result = _job(env, response.json()["job_id"])["result"]
         assert (result["rows_read"], result["rejected"]) == (4, rejected)
+
+
+def test_a_key_imports_history_only_for_its_sources(env: dict[str, Any]) -> None:
+    """SEC-07: also the file of a preview, which names its source when it is loaded."""
+    client, audited = env["client"], _imports_audited(env)
+    job = _upload(env, preview=True).json()
+    with env["db"].session() as s:
+        key_id = s.execute(text("SELECT max(id) FROM api_key")).scalar_one()
+        set_key_sources(s, ACTOR, key_id, ["gw-site-b"])
+    stored = sorted(p.name for p in env["uploads"].iterdir())
+    for response in (
+        _upload(env, preview=True),
+        _upload(env, preview=False),
+        client.post(
+            f"/api/v1/ingest/backfill/{job['upload_id']}/load",
+            headers=env["headers"],
+            json={"source": SOURCE},
+        ),
+        client.get(f"/api/v1/jobs/{job['job_id']}", headers=env["headers"]),
+    ):
+        assert (response.status_code, response.json()["code"]) == (403, "source_not_allowed")
+    assert sorted(p.name for p in env["uploads"].iterdir()) == stored
+    assert _imports_audited(env) == audited

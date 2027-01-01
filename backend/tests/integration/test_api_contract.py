@@ -82,6 +82,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/auth/password"): None,
     ("GET", "/api/v1/api-keys"): Permission.ADMINISTRATION,
     ("POST", "/api/v1/api-keys"): Permission.ADMINISTRATION,
+    ("PATCH", "/api/v1/api-keys/{key_id}"): Permission.ADMINISTRATION,
     ("POST", "/api/v1/api-keys/{key_id}/revoke"): Permission.ADMINISTRATION,
     ("POST", "/api/v1/api-keys/{key_id}/rotate"): Permission.ADMINISTRATION,
     ("GET", "/api/v1/audit"): Permission.AUDIT_LOG,
@@ -397,8 +398,13 @@ find_query = "SELECT 'EQ1.T1', 'bar' WHERE 'EQ1.T1' LIKE :pattern"
 
 @pytest.fixture
 def api(
-    request: pytest.FixtureRequest, database_url: str, tmp_path: Path
+    request: pytest.FixtureRequest,
+    database_url: str,
+    application_url: str,
+    application: Database,
+    tmp_path: Path,
 ) -> Iterator[tuple[Recorder, Database, Path]]:
+    """Every route is served with the application's own database account (SEC-10)."""
     db: Database = request.getfixturevalue("deployed")
     with db.session() as s:
         s.execute(text("TRUNCATE app_user, api_key RESTART IDENTITY CASCADE"))
@@ -412,8 +418,7 @@ def api(
             assignments=[RoleAssignment(Role.ADMINISTRATOR), RoleAssignment(Role.MODEL_ENGINEER)],
         )
     settings = Settings(
-        database_url=database_url,
-        secret_key="t",
+        database_url=application_url,
         artefact_dir=tmp_path,
         history_file=_history_file(tmp_path),
         api_docs=True,
@@ -421,7 +426,8 @@ def api(
         _env_file=None,
     )
     request.getfixturevalue("monkeypatch").setenv("HISTORY_URL", database_url)
-    with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
+    app = create_app(settings=settings, database=application)
+    with TestClient(app, base_url="https://t") as client:
         schema = client.get("/api/v1/openapi.json").json()
         yield Recorder(client, schema, db), db, tmp_path
 
@@ -504,6 +510,10 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     rotated = call("POST", f"{v1}/api-keys/{issued['id']}/rotate", 201).json()
     call("POST", f"{v1}/api-keys/{issued['id']}/revoke", 204)
     call("GET", f"{v1}/api-keys", 200)
+    mine = f"{v1}/api-keys/{rotated['id']}"
+    assert call("PATCH", mine, 200, json={"sources": ["GW-1"]}).json()["sources"] == ["gw-1"]
+    call("PATCH", mine, 400, json={"sources": ["unknown"]})
+    call("PATCH", mine, 200, json={"sources": None})
     key = {"Authorization": f"ApiKey {rotated['key']}"}
     now = datetime.now(UTC).replace(microsecond=0)
     batch = {

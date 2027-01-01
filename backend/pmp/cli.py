@@ -27,6 +27,7 @@ from pathlib import Path
 from types import FrameType
 
 import uvicorn
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 import pmp
@@ -60,9 +61,11 @@ from pmp.comparison import as_record, compare, format_comparison, scored_period
 from pmp.content import TO_DECIDE, list_standard, prepare_content
 from pmp.core import (
     RETENTION_JOB,
+    AccountError,
     Actor,
     ApiKeyError,
     ApiKeyScope,
+    ApiKeyView,
     AuditFilter,
     BackupError,
     Database,
@@ -75,6 +78,7 @@ from pmp.core import (
     TimeSeriesError,
     UserError,
     Worker,
+    application_password,
     apply_retention,
     audit_change,
     audit_csv,
@@ -88,6 +92,7 @@ from pmp.core import (
     list_users,
     open_database,
     pending_migrations,
+    prepare_application_account,
     query_audit,
     reset_password,
     restore,
@@ -98,6 +103,7 @@ from pmp.core import (
     run_migrations,
     seconds_until,
     set_active,
+    set_key_sources,
     set_retention,
     set_roles,
     time_series_store,
@@ -230,6 +236,7 @@ from pmp.registry import (
     import_files,
     list_tags,
     outside_library,
+    registered_sources,
     sync_library,
 )
 from pmp.retained import retention_plan
@@ -281,6 +288,7 @@ def _when(value: str) -> datetime:
 
 _TIME_OPTIONS = ("--from", "--to", "--at")
 _RELATIVE = re.compile(r"-\d+[mhd]")
+REPLAY_KEY = "PMP_REPLAY_KEY"  # the environment variable with the key of `pmp demo replay`
 
 
 _DURATION = re.compile(r"^(\d+)([mhd])$")
@@ -714,7 +722,7 @@ def build_parser() -> argparse.ArgumentParser:
     demo_commands = demo.add_subparsers(dest="demo_command", required=True)
     for name, text in (
         ("history", "generate and import 1-minute history for every registered tag"),
-        ("replay", "play the OT gateway: send live samples to the ingestion API"),
+        ("replay", f"play the OT gateway with the ingest key in {REPLAY_KEY}: send live samples"),
         ("export", "write one asset's history as a historian CSV export, to upload"),
     ):
         command = demo_commands.add_parser(name, help=text)
@@ -729,7 +737,6 @@ def build_parser() -> argparse.ArgumentParser:
     demo_export.add_argument("--days", type=int, default=430, help="history length (430)")
     demo_export.add_argument("--out", type=Path, help="CSV file (default: <asset>-history.csv)")
     demo_replay = demo_commands.choices["replay"]
-    demo_replay.add_argument("--key", required=True, help="API key with scope 'ingest'")
     demo_replay.add_argument("--url", default="http://127.0.0.1:8000")
     demo_replay.add_argument(
         "--from", dest="start", type=_when, help="start time: e.g. -6h, -30m, -2d or ISO 8601"
@@ -844,6 +851,15 @@ def build_parser() -> argparse.ArgumentParser:
     create.add_argument(
         "--scope", required=True, choices=[s.value for s in ApiKeyScope], help="what it may do"
     )
+    create.add_argument(
+        "--source",
+        action="append",
+        dest="sources",
+        help="a gateway source it may send for; repeat for more (default: all sources)",
+    )
+    sources = apikey_commands.add_parser("sources", help="change what an ingest key may send for")
+    sources.add_argument("id", type=int)
+    sources.add_argument("sources", nargs="*", help="gateway sources; none: all sources")
     apikey_commands.add_parser("list", help="list keys (never shows the secret)")
     revoke = apikey_commands.add_parser("revoke", help="revoke a key immediately")
     revoke.add_argument("id", type=int)
@@ -856,14 +872,37 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _migrate(settings: Settings) -> None:
     """The schema to the latest migration, then the equipment library into the database
-    (data governance G14): the only way types and roles come to exist."""
-    url = settings.database_url.get_secret_value()
+    (data governance G14): the only way types and roles come to exist. Last the rights of the
+    application's own account, if it has one."""
+    if not settings.is_owner:
+        # An upgrade by the pmpctl of an older release asks the web role. The stack's migrate
+        # service, which alone knows the owner's account, runs next (deploy/compose.yaml).
+        print("This account may not migrate: the stack's migrate service does it at the start.")
+        return
+    url = settings.owner_url
     run_migrations(url)
     _sync_library(url)
     _prepare_content(url)
     store = time_series_store(settings)
     store.prepare()
     logger.info("Time series: %s", store.check())
+    _prepare_account(settings)
+
+
+def _prepare_account(settings: Settings) -> None:
+    if settings.owner_database_url is None:
+        return
+    application = make_url(settings.database_url.get_secret_value())
+    try:
+        if settings.database_password_file is not None:
+            password = application_password(settings.database_password_file)
+            application = application.set(password=password)
+        prepare_application_account(
+            settings.owner_url, application.render_as_string(hide_password=False)
+        )
+    except AccountError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
 
 
 def _run_upgrade_check(settings: Settings) -> int:
@@ -944,7 +983,15 @@ def _run_content(settings: Settings) -> int:
 
 
 def _run_web(settings: Settings, args: argparse.Namespace) -> None:
-    if not args.no_migrate:
+    if not settings.is_owner:
+        pending = pending_migrations(settings.owner_url)
+        if pending:
+            print(
+                f"Error: {len(pending)} migrations have not run. Start the stack's migrate service",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    elif not args.no_migrate:
         _migrate(settings)
     host, port = args.host or settings.web_host, args.port or settings.web_port
     if settings.web_workers == 1:
@@ -962,7 +1009,7 @@ def _run_web(settings: Settings, args: argparse.Namespace) -> None:
 
 
 def _backup_once(settings: Settings, target: Path) -> int:
-    url = settings.database_url.get_secret_value()
+    url = settings.owner_url
     database = Database(url)
     try:
         result = run_backup(
@@ -1011,7 +1058,7 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
         artefacts = beside if beside.exists() else None
     try:
         result = restore(
-            settings.database_url.get_secret_value(),
+            settings.owner_url,
             dump,
             artefacts,
             settings.artefact_dir,
@@ -1023,7 +1070,7 @@ def _run_restore(settings: Settings, args: argparse.Namespace) -> int:
     print(
         f"Restored {result['tables']} tables, {result['artefact_files']} artefact files and "
         f"{result['series_rows']} rows of time series. "
-        "Start the web role: it applies any newer migrations."
+        "Start PMP: that applies any newer migrations."
     )
     return 0
 
@@ -1304,10 +1351,18 @@ def _run_apikey(settings: Settings, args: argparse.Namespace) -> int:
         with database.session() as session:
             if args.apikey_command == "create":
                 issued = issue_api_key(
-                    session, actor, name=args.name, scope=ApiKeyScope(args.scope)
+                    session,
+                    actor,
+                    name=args.name,
+                    scope=ApiKeyScope(args.scope),
+                    sources=registered_sources(session, args.sources) if args.sources else None,
                 )
                 print(f"Key {issued.id} ({args.scope}). Copy it now; it is not shown again:")
                 print(issued.key)
+            elif args.apikey_command == "sources":
+                chosen = registered_sources(session, args.sources) if args.sources else None
+                set_key_sources(session, actor, args.id, chosen)
+                print(f"Key {args.id} may send for {', '.join(chosen or ['all sources'])}.")
             elif args.apikey_command == "rotate":
                 issued = rotate_api_key(session, actor, args.id)
                 print(f"Replacement key {issued.id}. Copy it now; it is not shown again:")
@@ -1322,14 +1377,20 @@ def _run_apikey(settings: Settings, args: argparse.Namespace) -> int:
                     used = f"{key.last_used_at:%Y-%m-%d %H:%M}" if key.last_used_at else "never"
                     print(
                         f"{key.id:>4}  pmp_{key.prefix}_…  {key.scope.value:<12} "
-                        f"{status:<20} last used {used}  {key.name}"
+                        f"{status:<20} last used {used}  {key.name}{_key_sources(key)}"
                     )
-    except ApiKeyError as error:
+    except (ApiKeyError, RegistryError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     finally:
         database.dispose()
     return 0
+
+
+def _key_sources(key: ApiKeyView) -> str:
+    if key.scope is not ApiKeyScope.INGEST:
+        return ""
+    return f" ({', '.join(key.sources) if key.sources else 'all sources'})"
 
 
 def _run_grace(settings: Settings, args: argparse.Namespace) -> int:
@@ -2333,6 +2394,10 @@ def _run_demo_story(settings: Settings, args: argparse.Namespace) -> int:
 def _run_demo(settings: Settings, args: argparse.Namespace) -> int:
     if args.demo_command in {"models", "score"}:
         return _run_demo_story(settings, args)
+    if args.demo_command == "replay" and not os.environ.get(REPLAY_KEY):
+        # Not an option: a command line can be read by every user of the host.
+        print(f"Error: put an API key with scope 'ingest' in {REPLAY_KEY}", file=sys.stderr)
+        return 2
     database = open_database(settings)
     try:
         with database.session() as session:
@@ -2386,7 +2451,7 @@ def _run_demo(settings: Settings, args: argparse.Namespace) -> int:
         stats = replay(
             simulator,
             url=args.url.rstrip("/") + "/api/v1/ingest/samples",
-            key=args.key,
+            key=os.environ[REPLAY_KEY],
             start=args.start,
             speed=args.speed,
             minutes=args.minutes,

@@ -40,11 +40,13 @@ from pmp.core import (
     retention_sizes,
     revoke_api_key,
     rotate_api_key,
+    set_key_sources,
     set_plant_currency,
     set_plant_time_zone,
     set_retention,
     set_retention_days,
 )
+from pmp.registry import RegistryError, registered_sources
 from pmp.retained import retention_plan
 
 router = APIRouter(prefix="/api/v1", tags=["administration"])
@@ -60,11 +62,25 @@ class ApiKeyOut(BaseModel):
     created_at: datetime
     revoked_at: datetime | None
     last_used_at: datetime | None
+    sources: list[str] | None = Field(
+        description="the gateway sources an ingest key may send for; null: all"
+    )
+
+
+class KeySources(BaseModel):
+    sources: list[Annotated[str, Field(max_length=100)]] | None = Field(
+        max_length=200, description="gateway sources an ingest key may send for; null: all"
+    )
 
 
 class NewApiKey(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     scope: ApiKeyScope
+    sources: list[Annotated[str, Field(max_length=100)]] | None = Field(
+        default=None,
+        max_length=200,
+        description="gateway sources an ingest key may send for; null: all",
+    )
 
 
 class IssuedKeyOut(BaseModel):
@@ -91,10 +107,39 @@ def get_api_keys(request: Request, user: User) -> list[ApiKeyOut]:
 def post_api_key(request: Request, body: NewApiKey, user: User) -> IssuedKeyOut:
     try:
         with database_of(request).session() as session:
-            issued = issue_api_key(session, user.actor, name=body.name, scope=body.scope)
+            authorize(user.actor, Permission.ADMINISTRATION, what="API keys")
+            issued = issue_api_key(
+                session,
+                user.actor,
+                name=body.name,
+                scope=body.scope,
+                sources=_registered(session, body.sources),
+            )
     except ApiKeyError as error:
         raise _key_problem(error) from None
     return IssuedKeyOut(id=issued.id, key=issued.key, prefix=issued.prefix)
+
+
+def _registered(session: Session, sources: list[str] | None) -> list[str] | None:
+    try:
+        return None if sources is None else registered_sources(session, sources)
+    except RegistryError as error:
+        raise ProblemError(400, "api_key_refused", "API key request refused", str(error)) from None
+
+
+@router.patch(
+    "/api-keys/{key_id}",
+    response_model=ApiKeyOut,
+    summary="Change the gateway sources an ingest key may send for",
+)
+def patch_api_key(request: Request, key_id: int, body: KeySources, user: User) -> ApiKeyOut:
+    authorize(user.actor, Permission.ADMINISTRATION, what="API keys")
+    try:
+        with database_of(request).session() as session:
+            sources = _registered(session, body.sources)
+            return _key_out(set_key_sources(session, user.actor, key_id, sources))
+    except ApiKeyError as error:
+        raise _key_problem(error) from None
 
 
 @router.post("/api-keys/{key_id}/revoke", status_code=204, summary="Revoke a key at once")

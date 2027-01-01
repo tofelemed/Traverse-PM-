@@ -20,7 +20,14 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.exc import OperationalError
 
-from pmp.api.deps import SignedIn, authenticate_api_key, database_of, settings_of, signed_in
+from pmp.api.deps import (
+    SignedIn,
+    authenticate_api_key,
+    check_key_source,
+    database_of,
+    settings_of,
+    signed_in,
+)
 from pmp.api.problems import ProblemError
 from pmp.api.ratelimit import RateLimiter, retry_after_header
 from pmp.core import ApiKeyScope, Database, Permission, authorize
@@ -131,7 +138,7 @@ def _parse(body: bytes) -> BatchIn:
     responses={
         400: {"description": "Schema error; nothing stored"},
         401: {"description": "Missing or invalid API key"},
-        403: {"description": "Key lacks the 'ingest' scope"},
+        403: {"description": "Key lacks the 'ingest' scope, or may not send for this source"},
         413: {"description": "Over 10,000 samples or 5 MB"},
         429: {"description": "Rate limit; see Retry-After"},
         503: {"description": "Database unavailable; retry later"},
@@ -155,6 +162,7 @@ async def ingest_samples(request: Request) -> dict[str, Any]:
     database = database_of(request)
     try:
         batch = _parse(await _read_body(request))
+        check_key_source(request, key, batch.source)
     except ProblemError as error:
         # PHI-001 §15: nothing is dropped silently, a refused batch too.
         await run_in_threadpool(_log_refused_batch, database, key.name, error)
@@ -172,6 +180,9 @@ async def ingest_samples(request: Request) -> dict[str, Any]:
         raise _unavailable() from None
 
 
+_REFUSED_BATCH = {413: "too_large", 403: "source_not_allowed"}
+
+
 def _log_refused_batch(database: Database, key_name: str, error: ProblemError) -> None:
     try:
         with database.session() as session:
@@ -179,7 +190,7 @@ def _log_refused_batch(database: Database, key_name: str, error: ProblemError) -
                 session,
                 source=f"api key {key_name}",
                 transport="rest",
-                reason="too_large" if error.status == 413 else "malformed",
+                reason=_REFUSED_BATCH.get(error.status, "malformed"),
                 now=server_now(session),
                 detail=f"{error.title}: {error.detail}" if error.detail else error.title,
             )

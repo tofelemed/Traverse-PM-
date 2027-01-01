@@ -43,9 +43,7 @@ def api(request: pytest.FixtureRequest, database_url: str, tmp_path: Path) -> It
                 password=PASSWORD,
                 assignments=[RoleAssignment(role)],
             )
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
 
         def as_(user: str) -> dict[str, str]:
