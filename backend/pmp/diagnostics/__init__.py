@@ -30,6 +30,7 @@ from pmp.diagnostics.domain import (
 from pmp.diagnostics.service import (
     LIBRARY_FORMAT,
     LIBRARY_KIND,
+    MAX_LEAD_DAYS,
     AssetCoverage,
     Diagnosis,
     LibraryItem,
@@ -46,12 +47,14 @@ from pmp.diagnostics.service import (
     mode_to_dict,
     retire_mode,
     save_mode,
+    set_lead_days,
 )
 
 __all__ = [
     "DEFAULT_Z_REF",
     "LIBRARY_FORMAT",
     "LIBRARY_KIND",
+    "MAX_LEAD_DAYS",
     "AssetCoverage",
     "Detection",
     "Diagnosis",
@@ -86,4 +89,5 @@ __all__ = [
     "rank",
     "retire_mode",
     "save_mode",
+    "set_lead_days",
 ]

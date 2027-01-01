@@ -6,11 +6,13 @@ import type { CaseSummary } from "../../api/cases";
 import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
+import { type Deadline, deadlineOf } from "../../app/actBy";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { alertState, causeName, shortTag } from "../../app/words";
 import type { Band } from "../../components/status";
 import { Pill } from "../../components/ui";
+import { ActBy } from "../../components/ActBy";
 import { bandTone } from "../../components/tones";
 import { known } from "../../components/readState";
 import { needsAck } from "../alerts/alertsModel";
@@ -97,7 +99,8 @@ export function Conclusion({
   });
   const cause = diagnosis.data?.cause;
   const largest = diagnosis.data?.largest;
-  const tasks = diagnosis.data?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode.tasks ?? [];
+  const repair = diagnosis.data?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode;
+  const tasks = repair?.tasks ?? [];
   const todo = () => {
     if (inPreparation) return `Model v${inPreparation.latest.version} is not yet in service`;
     if (!model) return may("models") ? "Build a model" : "Ask a model engineer for a model";
@@ -108,6 +111,7 @@ export function Conclusion({
     if (blind) return "Restore the readings the model needs";
     return deviates && !returned ? "Check the readings" : "Nothing needed";
   };
+  const deadline: Deadline = openCase ?? deadlineOf(forecast, repair?.lead_days);
   const inHand = openCase && `${openCase.number}, ${openCase.status.toLowerCase()}`;
   const waiting = loading || (deviates && diagnosis.isPending && !!model);
   return (
@@ -203,7 +207,13 @@ export function Conclusion({
                     ? "No forecast to a plant limit"
                     : "No limit ahead"
           }
-        />
+        >
+          {deadline.lead_days != null && (
+            <p className="s13">
+              <ActBy of={deadline} due={openCase?.due} sentence />
+            </p>
+          )}
+        </Answer>
         <Answer label="What to do" value={inHand ?? (waiting ? "Loading…" : todo())}>
           {inPreparation && (
             <p className="s13">

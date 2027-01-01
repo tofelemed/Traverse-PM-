@@ -26,6 +26,9 @@ export interface CaseSummary {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  lead_days?: number | null; // days for parts and crew
+  act_by?: string | null; // YYYY-MM-DD: the latest day to start, for a limit ahead
+  limit_at?: string | null;
 }
 
 export interface CaseActivity {
@@ -317,6 +320,9 @@ export interface PlannedAction extends CaseAction {
   forecast_lower_h: number | null;
   forecast_upper_h: number | null;
   forecast_at: string | null;
+  lead_days?: number | null;
+  act_by?: string | null; // the latest day to start, of its case
+  limit_at?: string | null;
 }
 
 export function fetchActions(

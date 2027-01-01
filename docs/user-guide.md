@@ -173,7 +173,10 @@ sensor puts it in Function check, out of every model, until the end you set.
    acknowledges its alerts.
    The case page shows this evidence beside the actions; the record of everything done is below.
 2. Assign it, set the priority and due date, and add the likely failure mode. The date offered
-   follows the priority (3, 7 or 14 days), or the forecast if a limit may be reached before.
+   follows the priority (3, 7 or 14 days), or the latest date to act if that is earlier.
+   **Days for parts and crew** says how long the work takes to prepare; **Act by** is the earliest
+   the limit may be reached, less these days. It turns red when the day has come, and amber when
+   the due date lies after it.
    If someone else changed the case while you were editing it, the page says what changed and keeps
    your entry; save again to apply it.
 3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
@@ -198,8 +201,8 @@ sensor puts it in Function check, out of every model, until the end you set.
 
 Maintenance users see and work on the cases assigned to them.
 
-**Action plan** lists the open actions of all cases, the earliest due first, with the equipment,
-the owner and the time to limit of the case's alerts. The figures at the top show those overdue,
+**Action plan** lists the open actions of all cases, the most pressing first: by due date or, if
+earlier, by the day to **Act by**. It shows the equipment and the owner of each. The figures at the top show those overdue,
 due in 7 days, without a date and without an owner; choose one to see only those. An action
 without a date of its own takes the date of its case. **Plan** sets the owner and the date;
 **Mark done** finishes the action; **Undo**, or **Reopen** on the case page, takes that back.
@@ -341,7 +344,11 @@ was done. Requests to tune a sensor's data-quality rules are on **Sensor health*
 close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
 
 **Failure modes** holds the library of failure modes per equipment type, with their
-symptoms and recommended tasks, and what closed cases have confirmed. **Data-quality
+symptoms and recommended tasks, and what closed cases have confirmed. **Parts and crew**, under **⋯**, sets the
+days a repair needs; the page compares them with the time from the first deviation to the failure
+in closed cases, and a new case of this failure mode starts with them.
+
+**Data-quality
 rules** (a tab of **Sensor health**) sets the checks run on every sample before any analytics. The stale, out-of-range
 and spike checks are always on; only their thresholds change. After a step to a new level the
 spike check leaves out three samples before it accepts it. A genuinely constant sensor

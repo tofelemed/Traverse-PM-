@@ -145,6 +145,9 @@ describe("rows and actions", () => {
     const soon = alert({ forecast_urgency: "Immediate", forecast_lower_h: 48 });
     expect(days([calm, soon], "P2")).toBe(2);
     expect(days([alert({ forecast_urgency: "None", forecast_lower_h: 1 })], "P2")).toBe(7);
+    const later = alert({ forecast_urgency: "Medium", forecast_lower_h: 240 });
+    expect((proposedDue([later], "P2", now, 6).getTime() - now) / 86_400_000).toBe(4);
+    expect(proposedDue([later], "P2", now, 30).getTime()).toBe(now); // never in the past
   });
 
   it("offers shelf lengths up to the configured maximum", () => {

@@ -37,6 +37,7 @@ from pmp.cases import (
     CaseQuery,
     CaseStatus,
     CaseSummary,
+    Deadline,
     Outcome,
     add_action,
     add_attachment,
@@ -49,6 +50,7 @@ from pmp.cases import (
     complete_action,
     count_cases,
     create_case,
+    deadlines,
     get_case,
     link_alerts,
     list_actions,
@@ -60,7 +62,7 @@ from pmp.cases import (
     work_effect,
 )
 from pmp.core import active_people, plant_day, user_names
-from pmp.prognostics import latest_for_alerts
+from pmp.diagnostics import MAX_LEAD_DAYS
 from pmp.registry import AssetLevel, assets_within, list_subtree
 
 router = APIRouter(prefix="/api/v1", tags=["cases"])
@@ -92,6 +94,13 @@ class CaseOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None
+    lead_days: int | None = Field(description="days for parts and crew; null: not known")
+    act_by: date | None = Field(
+        description="the latest day to start: the earliest end of the soonest forecast of its "
+        "active alerts, less the days for parts and crew; null: no limit within 30 days, or the "
+        "work is done"
+    )
+    limit_at: datetime | None = Field(description="that earliest end")
 
 
 class ActivityOut(BaseModel):
@@ -162,8 +171,20 @@ def _today(session: Session) -> date:
     return plant_day(session, datetime.now(UTC))
 
 
-def _summary_fields(c: CaseSummary, names: dict[int, str], today: date) -> dict[str, Any]:
+def _deadline_fields(c: CaseSummary, found: dict[int, Deadline]) -> dict[str, Any]:
+    deadline = found.get(c.id)
     return {
+        "lead_days": c.lead_days,
+        "act_by": deadline.act_by if deadline else None,
+        "limit_at": deadline.limit_at if deadline else None,
+    }
+
+
+def _summary_fields(
+    c: CaseSummary, names: dict[int, str], today: date, found: dict[int, Deadline]
+) -> dict[str, Any]:
+    return {
+        **_deadline_fields(c, found),
         "id": c.id,
         "number": c.number,
         "title": c.title,
@@ -201,7 +222,7 @@ def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
         | {a.owner_id for a in c.actions},
     )
     return CaseDetailOut(
-        **_summary_fields(c, names, _today(session)),
+        **_summary_fields(c, names, _today(session), deadlines(session, [c])),
         priority_set=c.priority_set,
         confirmed_mode_id=c.confirmed_mode_id,
         mode_other=c.mode_other,
@@ -343,8 +364,9 @@ def get_cases(
         cases, following = page_of_cases(session, query, after, limit)
         names = _display_names(session, {c.assignee_id for c in cases})
         today = _today(session)
+        found = deadlines(session, cases)
         return CasePage(
-            items=[CaseOut(**_summary_fields(c, names, today)) for c in cases],
+            items=[CaseOut(**_summary_fields(c, names, today, found)) for c in cases],
             next_cursor=encode_cursor(following) if following else None,
             total=count_cases(session, query),
         )
@@ -390,12 +412,15 @@ class PlannedActionOut(ActionOut):
     forecast_lower_h: float | None = Field(description="its 80 % interval, in hours")
     forecast_upper_h: float | None
     forecast_at: datetime | None = Field(description="the hours count from here")
+    lead_days: int | None = Field(description="the case's days for parts and crew")
+    act_by: date | None = Field(description="the latest day to start (see the case)")
+    limit_at: datetime | None
 
 
 @router.get(
     "/actions",
     response_model=list[PlannedActionOut],
-    summary="The action plan: the actions of all cases, the earliest due first",
+    summary="The action plan: the actions of all cases, the earliest due or to start first",
 )
 def get_actions(
     request: Request,
@@ -424,18 +449,14 @@ def get_actions(
                 or (p.action.owner_id is None and p.case.assignee_id == me)
             ]
         names = _display_names(session, {p.action.owner_id for p in planned})
-        forecasts = latest_for_alerts(session, {i for p in planned for i in p.case.alert_ids})
+        found = deadlines(session, {p.case.id: p.case for p in planned}.values())
         out = []
         for p in planned:
             machine = assets[p.case.asset_id]
             above = [assets[int(i)] for i in machine.path.split(".") if int(i) in assets]
             unit = next((a for a in above if a.level is AssetLevel.UNIT), None)
-            ahead = [
-                f
-                for f in (forecasts.get(i) for i in p.case.alert_ids)
-                if f is not None and f.valid and f.lower_h is not None
-            ]
-            soonest = min(ahead, key=lambda f: f.lower_h or 0.0, default=None)
+            deadline = found.get(p.case.id)
+            soonest = deadline.forecast if deadline else None
             out.append(
                 PlannedActionOut(
                     id=p.action.id,
@@ -465,8 +486,11 @@ def get_actions(
                     forecast_lower_h=soonest.lower_h if soonest else None,
                     forecast_upper_h=soonest.upper_h if soonest else None,
                     forecast_at=soonest.at if soonest else None,
+                    **_deadline_fields(p.case, found),
                 )
             )
+        # Stable: those of one day keep the order of their priority.
+        out.sort(key=lambda a: min(a.due or date.max, a.act_by or date.max))
         return out
 
 
@@ -606,6 +630,9 @@ class CaseValues(BaseModel):
     assignee_id: int | None = Field(default=None, description="null: unassign (Open only)")
     due: date | None = None
     work_order: str | None = Field(default=None, max_length=40)
+    lead_days: int | None = Field(
+        default=None, ge=0, le=MAX_LEAD_DAYS, description="days for parts and crew"
+    )
 
 
 class CaseSeen(BaseModel):
@@ -615,6 +642,7 @@ class CaseSeen(BaseModel):
     assignee_id: int | None = None
     due: date | None = None
     work_order: str | None = None
+    lead_days: int | None = None
 
 
 class CasePatch(CaseValues):
@@ -740,6 +768,7 @@ def patch_case(request: Request, user: User, case_id: int, body: CasePatch) -> C
             assignee_id=body.assignee_id if "assignee_id" in given else UNSET,
             due=body.due if "due" in given else UNSET,
             work_order=body.work_order if "work_order" in given else UNSET,
+            lead_days=body.lead_days if "lead_days" in given else UNSET,
             seen=body.seen.model_dump(exclude_unset=True) if body.seen else None,
         ),
     )

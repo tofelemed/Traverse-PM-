@@ -19,7 +19,7 @@ import {
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
-import { formatDateTime, toZoneInput } from "../../app/format";
+import { dayText, formatDateTime, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
@@ -36,11 +36,12 @@ import {
   Problems,
   Tabs,
 } from "../../components/ui";
+import { ActBy } from "../../components/ActBy";
+import { NumberInput } from "../../components/NumberInput";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { CloseDialog } from "./CloseCase";
 import { WorkEffectPanels } from "./WorkEffect";
-import { dayText } from "./actionsModel";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
 /** "Investigating to Action required (automatic). Reason: duplicate". */
@@ -67,7 +68,7 @@ function useCaseChange(id: number) {
   });
 }
 
-type CaseFields = Pick<CaseDetail, "priority" | "assignee_id" | "due" | "work_order">;
+type CaseFields = Pick<CaseDetail, "priority" | "assignee_id" | "due" | "work_order" | "lead_days">;
 
 /** What is being written in the activity panel. */
 interface Entry {
@@ -333,7 +334,7 @@ function Fields({
   return (
     <section className="pnl" aria-label="Case fields">
       <div className="fline" style={{ marginBottom: 0 }}>
-        <div className="fld">
+        <div className="fld" style={{ width: 88 }}>
           <label htmlFor="cs-p">Priority</label>
           <select
             id="cs-p"
@@ -366,7 +367,7 @@ function Fields({
             ))}
           </select>
         </div>
-        <div className="fld">
+        <div className="fld" style={{ width: 152 }}>
           <label htmlFor="cs-d">Due</label>
           <input
             id="cs-d"
@@ -377,7 +378,7 @@ function Fields({
             onChange={(e) => onChange({ due: e.target.value || null })}
           />
         </div>
-        <div className="fld">
+        <div className="fld" style={{ width: 144 }}>
           <label htmlFor="cs-w">Work order</label>
           <input
             id="cs-w"
@@ -389,7 +390,22 @@ function Fields({
             onChange={(e) => onChange({ work_order: e.target.value || null })}
           />
         </div>
+        <div className="fld" style={{ width: 152 }}>
+          <label htmlFor="cs-l">Days for parts and crew</label>
+          <NumberInput
+            id="cs-l"
+            min={0}
+            max={365}
+            step={1}
+            value={shown.lead_days ?? NaN}
+            disabled={!editable}
+            onChange={(v) => onChange({ lead_days: Number.isFinite(v) ? v : null })}
+          />
+        </div>
         <span className="grow" />
+        <span style={{ marginBottom: 5 }}>
+          <ActBy of={c} due={c.due} sentence />
+        </span>
         {c.overdue && (
           <span className="pill p-danger" style={{ marginBottom: 5 }}>
             <span className="d" />

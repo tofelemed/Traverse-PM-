@@ -15,6 +15,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    SmallInteger,
     String,
     Text,
     func,
@@ -54,6 +55,7 @@ class CaseRow(Base):
             "AND functional_failure_at IS NULL)",
             name="avoided_had_no_failure",
         ),
+        CheckConstraint("lead_days BETWEEN 0 AND 365", name="lead_days_valid"),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
@@ -64,6 +66,7 @@ class CaseRow(Base):
     asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id", ondelete="RESTRICT"))
     assignee_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id", ondelete="SET NULL"))
     due: Mapped[date | None] = mapped_column(Date)
+    lead_days: Mapped[int | None] = mapped_column(SmallInteger)  # for parts and crew
     work_order: Mapped[str | None] = mapped_column(String(40))
     outcome: Mapped[str | None] = mapped_column(String(20))
     confirmed_mode_id: Mapped[int | None] = mapped_column(

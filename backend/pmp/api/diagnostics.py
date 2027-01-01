@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from statistics import median
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -15,6 +16,7 @@ from pmp.api.problems import ProblemError
 from pmp.cases import ModeEvidence, mode_evidence
 from pmp.core import user_names
 from pmp.diagnostics import (
+    MAX_LEAD_DAYS,
     Direction,
     LibraryError,
     ModeSpec,
@@ -28,6 +30,7 @@ from pmp.diagnostics import (
     mode_history,
     retire_mode,
     save_mode,
+    set_lead_days,
 )
 from pmp.modelling import ModelError, asset_path, get_model_by_id
 
@@ -77,9 +80,21 @@ class ModeOut(BaseModel):
         default=None,
         description="median hours from the first alert to the DCS alarm or the failure",
     )
+    lead_days: int | None = Field(
+        default=None, description="days this plant needs for the parts and crew of the repair"
+    )
+    pf_cases: int = Field(
+        default=0, description="confirmed cases that show the time from deviation to failure"
+    )
+    pf_median_h: float | None = Field(
+        default=None,
+        description="P-F interval: median hours from the first deviation to the failure",
+    )
+    pf_shortest_h: float | None = None
 
 
 def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
+    pf = evidence.pf_h if evidence else ()
     return ModeOut(
         id=v.id,
         asset_type=v.asset_type,
@@ -100,6 +115,10 @@ def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
         confirmed_cases=evidence.confirmed if evidence else 0,
         acted_before_failure=evidence.before_failure if evidence else 0,
         median_lead_h=evidence.median_lead_h if evidence else None,
+        lead_days=v.lead_days,
+        pf_cases=len(pf),
+        pf_median_h=median(pf) if pf else None,
+        pf_shortest_h=pf[0] if pf else None,
     )
 
 
@@ -232,6 +251,25 @@ def post_retire(request: Request, user: User, mode_id: int) -> ModeOut:
     except LibraryError as error:
         raise _problem(error) from None
     return _out(retired)
+
+
+class LeadTimeIn(BaseModel):
+    days: int | None = Field(ge=0, le=MAX_LEAD_DAYS, description="null: not known")
+
+
+@router.put(
+    "/library/{mode_id}/lead-time",
+    response_model=ModeOut,
+    summary="Days for the parts and crew of a mode's repair, offered to its cases",
+)
+def put_lead_time(request: Request, user: User, mode_id: int, body: LeadTimeIn) -> ModeOut:
+    try:
+        with database_of(request).session() as session:
+            saved = set_lead_days(session, user.actor, mode_id, body.days)
+            evidence = mode_evidence(session, [mode_id])
+    except LibraryError as error:
+        raise _problem(error) from None
+    return _out(saved, evidence.get(mode_id))
 
 
 class NotMeasuredOut(BaseModel):

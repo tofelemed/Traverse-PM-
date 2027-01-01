@@ -128,6 +128,9 @@ export async function mockCases(page: Page, alerts: Alerts, { keepUser = false }
           forecast_lower_h: 96,
           forecast_upper_h: 144,
           forecast_at: "2026-01-01T08:00:00Z",
+          lead_days: 2,
+          act_by: "2026-01-03",
+          limit_at: "2026-01-05T08:00:00Z",
         },
       ]);
     }

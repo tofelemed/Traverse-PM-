@@ -133,6 +133,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/library.json"): V,
     ("POST", "/api/v1/library/import"): Permission.FAILURE_MODES,
     ("PUT", "/api/v1/library"): Permission.FAILURE_MODES,
+    ("PUT", "/api/v1/library/{mode_id}/lead-time"): Permission.FAILURE_MODES,
     ("POST", "/api/v1/library/{mode_id}/retire"): Permission.FAILURE_MODES,
     ("GET", "/api/v1/models/{model_id}/diagnostics"): V,
     ("POST", "/api/v1/forecasts"): Permission.RUN_FORECASTS,
@@ -686,6 +687,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("DELETE", f"{v1}/model-templates/{template['id']}", 204)
     call("DELETE", f"{v1}/model-templates/{template['id']}", 404)
     call("GET", f"{v1}/library/{mode['id']}/versions", 200)
+    lead = call("PUT", f"{v1}/library/{mode['id']}/lead-time", 200, json={"days": 6}).json()
+    assert (lead["lead_days"], lead["version"]) == (6, mode["version"])  # no new version
+    call("PUT", f"{v1}/library/{mode['id']}/lead-time", 400, json={"days": -1})
     call("POST", f"{v1}/library/{mode['id']}/retire", 200)
     site = call(
         "POST", f"{v1}/assets", 201, json={"code": "SITE-C", "name": "Site C", "level": "site"}
@@ -1036,6 +1040,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert acting["status"] == "Action required"
     tasks = call("POST", f"{case_url}/tasks", 200, json={"mode_id": mode["id"]}).json()
     assert [a["description"] for a in tasks["actions"]] == ["Reduce load", "Check the strainer"]
+    assert tasks["lead_days"] == 6  # the mode's, as the case had none
+    shorter = call("PATCH", case_url, 200, json={"lead_days": 4, "seen": {"lead_days": 6}}).json()
+    assert shorter["lead_days"] == 4
     again = call("POST", f"{case_url}/tasks", 200, json={"mode_id": mode["id"]}).json()
     assert len(again["actions"]) == 2  # copied once
     strainer = tasks["actions"][1]["id"]
