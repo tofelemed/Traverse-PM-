@@ -52,4 +52,5 @@ export const REJECT_REASONS: Record<string, string> = {
   invalid_value: "Value not a number",
   invalid_quality: "Quality not readable",
   in_future: "Timestamp in the future",
+  calculated: "PMP calculates this tag",
 };

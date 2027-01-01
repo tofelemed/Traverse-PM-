@@ -48,7 +48,7 @@ export type Pt = [number, number | null];
 
 export interface Series {
   points: Pt[];
-  cls: "pv" | "pv1" | "est" | "s3" | "s4";
+  cls: "pv" | "pv1" | "est" | "s3" | "s4" | "m1" | "m2" | "m3" | "m4";
   /** Shown in the hover details and the data table. */
   name?: string;
   unit?: string;

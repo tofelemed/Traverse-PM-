@@ -48,6 +48,7 @@ const REASON: Record<string, string> = {
   malformed: "Message not readable",
   source_mismatch: "Source differs from the topic",
   not_stored: "Could not be stored",
+  calculated: "PMP calculates this tag",
 };
 
 const WAITING_SHOWN = 8;

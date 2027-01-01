@@ -69,6 +69,13 @@ export const SCREENS: readonly Screen[] = [
   { id: "types", path: "/setup/types", title: "Equipment library", nav: "at" },
   { id: "tags", path: "/setup/tags", title: "Tags and mapping", nav: "tg" },
   {
+    id: "calculated",
+    path: "/setup/tags/calculated",
+    title: "Calculated value",
+    nav: "tg",
+    needs: "registry",
+  },
+  {
     id: "history",
     path: "/setup/history",
     title: "Historical data",

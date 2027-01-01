@@ -347,4 +347,5 @@ export interface Tag {
   trip_hi: number | null;
   role: string | null;
   has_history?: boolean; // samples are stored, so the unit is fixed
+  calculated?: boolean; // PMP calculates it from other tags
 }

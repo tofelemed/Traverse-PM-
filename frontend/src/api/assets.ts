@@ -51,6 +51,38 @@ export function fetchAsset(id: number, signal?: AbortSignal): Promise<AssetDetai
   return api<AssetDetail>(`/assets/${id}`, { signal });
 }
 
+/** Machines of one type over the same steps; every list belongs to `ts`. */
+export interface Comparison {
+  step_s: number;
+  ts: string[];
+  role: string | null;
+  unit: string;
+  measurements: { role: string; name: string; unit: string }[];
+  /** The machine asked for first. Null values: not scored, not measured or not running. */
+  machines: {
+    asset_id: number;
+    code: string;
+    name: string;
+    tag: string | null;
+    health: (number | null)[];
+    values: (number | null)[];
+  }[];
+}
+
+export function fetchComparison(
+  id: number,
+  others: readonly number[],
+  role: string | null,
+  from: Date,
+  to: Date,
+  signal?: AbortSignal,
+): Promise<Comparison> {
+  return api<Comparison>(`/assets/${id}/comparison`, {
+    query: { with: others, role, from: from.toISOString(), to: to.toISOString(), px: 400 },
+    signal,
+  });
+}
+
 /** The asset's registered tags (one page of up to 500 is plenty for one asset). */
 export async function fetchAssetTags(asset: string, signal?: AbortSignal): Promise<Tag[]> {
   const page = await api<Page<Tag>>("/tags", { query: { asset, limit: 500 }, signal });

@@ -1,5 +1,6 @@
 import { type Page, type Route, expect } from "@playwright/test";
 
+import { choicesOf, comparisonOf } from "../src/test/calculatedFake";
 import { loopChoices, loopsOf } from "./loopMock";
 import { maintenanceOf } from "./maintenanceMock";
 
@@ -41,6 +42,7 @@ export function fleet(sites = 5, units = 10, perUnit = 10) {
             const leaf = node(`S${s}U${u}E${e}`, `Pump S${s}U${u}E${e}`, "equipment", [], {
               band,
               health,
+              asset_type: "pump",
               asset_type_name: "Centrifugal pump",
               open_alerts: band === "Alert" ? 2 : band === "Watch" ? 1 : 0,
               counts: { [band]: 1 },
@@ -326,6 +328,7 @@ export async function mockApi(
     if (
       [
         "/tags/coverage",
+        "/calculated-values",
         "/asset-types",
         "/model-templates",
         "/users",
@@ -449,6 +452,20 @@ export async function mockApi(
         history: [],
       });
     }
+    const compared = /^\/assets\/(\d+)\/comparison$/.exec(path);
+    if (compared) {
+      const ids = [Number(compared[1]), ...url.searchParams.getAll("with").map(Number)];
+      return json(
+        route,
+        comparisonOf(
+          ids.flatMap((id) => flat.filter((a) => a.id === id)),
+          Date.now(),
+          url.searchParams.get("role"),
+        ),
+      );
+    }
+    if (path === "/calculated-values/choices")
+      return json(route, choicesOf(url.searchParams.get("asset")!));
     if (/^\/assets\/\d+\/maintenance$/.test(path)) return json(route, maintenanceOf(Date.now()));
     const loopsMatch = /^\/assets\/(\d+)\/loops(\/choices)?$/.exec(path);
     if (loopsMatch) return json(route, loopsMatch[2] ? loopChoices : loopsOf(Date.now()));

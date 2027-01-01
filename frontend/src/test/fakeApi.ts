@@ -388,6 +388,7 @@ export const QUIET: Record<string, Handler> = {
   "GET /asset-types": nothing,
   "GET /model-templates": nothing,
   "GET /tags": noItems,
+  "GET /calculated-values": nothing,
   "GET /tags/coverage": nothing,
   "GET /unmapped-tags": noItems,
   "GET /gateway-sources": nothing,

@@ -44,6 +44,7 @@ from pmp.calculated import (
 )
 from pmp.core import JobStatus, Permission, authorize
 from pmp.ingestion import tags_with_history
+from pmp.modelling import models_using
 from pmp.registry import RegistryError, asset_places, get_tags, tags_within, units_of
 
 router = APIRouter(prefix="/api/v1/calculated-values", tags=["tags"])
@@ -87,10 +88,14 @@ class FormulaOut(BaseModel):
     group: str
     types: list[str] = Field(description="the equipment types it is meant for")
     unit: str
+    role: str | None = Field(description="of the result, if the equipment type has it")
     help: str
     inputs: list[InputOut]
     constants: list[ConstantOut]
-    runs_on: str = Field(description="the input above whose limit the machine runs")
+    runs_on: str = Field(
+        description="the machine runs while this input is above the constant running_above, "
+        "which is in the unit of the input's tag"
+    )
 
 
 class ChoiceTag(BaseModel):
@@ -151,8 +156,9 @@ class CalculatedOut(BaseModel):
     history_from: datetime | None = Field(description="null: the inputs had no stored samples")
     computed_until: datetime
     past: PastOut | None = Field(description="null: all of the past is calculated")
-    retrain: list[str] = Field(
-        default_factory=list, description="models in service asked to retrain by this change"
+    models: list[str] = Field(
+        description="models in service that use it; a change of inputs or constants asks for "
+        "their retraining"
     )
 
 
@@ -176,6 +182,11 @@ class PreviewOut(BaseModel):
 
 def _symbols(quantities: Iterable[str]) -> list[str]:
     return [u.symbol for q in quantities for u in units_of(q)]
+
+
+def _units(accepted: Mapping[str, str]) -> list[str]:
+    """One unit of every quantity first, so that the start of the list shows them all."""
+    return list(dict.fromkeys([*accepted.values(), *_symbols(accepted)]))
 
 
 def _constant(c: Constant | Choice | Curve) -> ConstantOut:
@@ -214,13 +225,14 @@ def _formula(f: Formula) -> FormulaOut:
         group=GROUPS[f.group],
         types=list(f.types),
         unit=f.unit,
+        role=f.role,
         help=f.help,
         inputs=[
             InputOut(
                 key=i.key,
                 name=i.name,
                 required=i.required,
-                units=_symbols(i.units),
+                units=_units(i.units),
                 roles=list(i.roles),
             )
             for i in f.inputs
@@ -253,7 +265,7 @@ def _out(session: Session, user: SignedIn, view: CalculatedView) -> CalculatedOu
         )
         if view.past
         else None,
-        retrain=list(view.models),
+        models=models_using(session, [view.tag.id]).get(view.tag.id, []),
     )
 
 
