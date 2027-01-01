@@ -11,7 +11,8 @@ export interface Call {
   body: unknown;
 }
 
-type Handler = (call: Call) => { status: number; body?: unknown };
+/** What the server does: an answer, no answer yet, or a connection that fails. */
+type Handler = (call: Call) => { status: number; body?: unknown } | "waiting" | "cut";
 
 const VIEW = { view: "yes", own_subscriptions: "yes" } as const;
 const ANALYST = {
@@ -291,6 +292,16 @@ export const KPIS = {
   last_cycle: "2026-10-21T08:15:00Z",
 };
 
+/** Requests no route answered. A page that turns "not found" into "none" would pass a test
+ * that leaves them out, so setup.ts fails the test instead. */
+let missed: string[] = [];
+
+export function takeUnanswered(): string[] {
+  const found = [...new Set(missed)];
+  missed = [];
+  return found;
+}
+
 export function fakeApi(routes: Record<string, Handler>) {
   const calls: Call[] = [];
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -318,11 +329,15 @@ export function fakeApi(routes: Record<string, Handler>) {
     };
     calls.push(call);
     const handler = routes[`${method} ${path}`];
-    const { status, body } = handler
+    if (!handler) missed.push(`${method} ${path}`);
+    const answer = handler
       ? handler(call)
       : { status: 404, body: { title: "Not found", status: 404 } };
+    if (answer === "waiting") return new Promise<Response>(() => undefined);
+    if (answer === "cut") return Promise.reject(new TypeError("Failed to fetch"));
+    const { status, body } = answer;
     return Promise.resolve(
-      new Response(status === 204 ? null : JSON.stringify(body ?? {}), {
+      new Response(status === 204 ? null : JSON.stringify(body === undefined ? {} : body), {
         status,
         headers: { "Content-Type": "application/json" },
       }),
@@ -332,10 +347,100 @@ export function fakeApi(routes: Record<string, Handler>) {
   return { calls, fetchMock };
 }
 
+const nothing = () => ({ status: 200, body: [] });
+const noItems = () => ({ status: 200, body: { items: [], next_cursor: null } });
+
+/** One model as its own page reads it, and its readings: no scores, nothing diagnosed. */
+function modelRoutes(m: (typeof MODELS)[number]): Record<string, Handler> {
+  return {
+    [`GET /models/${m.id}`]: () => ({
+      status: 200,
+      body: { ...m, versions: [], alert_rules: [] },
+    }),
+    [`GET /models/${m.id}/latest`]: () => ({
+      status: 200,
+      body: { version_id: m.id, version: 1, ts: null, sensors: [] },
+    }),
+    [`GET /models/${m.id}/scores`]: () => ({
+      status: 200,
+      body: { raw: true, bucket_s: null, source: "score", ts: [], min: {}, max: {} },
+    }),
+    [`GET /models/${m.id}/diagnostics`]: () => ({
+      status: 200,
+      body: { model_id: m.id, asset_code: m.asset_code, note: "", cause: null, modes: [] },
+    }),
+  };
+}
+
+/** A plant where nothing has been set up or has happened beyond TREE, MODELS and ALERTS. */
+export const QUIET: Record<string, Handler> = {
+  "GET /plant/time-zone": () => ({ status: 200, body: { time_zone: "UTC" } }),
+  "GET /cases": nothing,
+  "GET /sensors/health": noItems,
+  "GET /model-reviews": nothing,
+  "GET /asset-types": nothing,
+  "GET /model-templates": nothing,
+  "GET /tags": noItems,
+  "GET /tags/coverage": nothing,
+  "GET /unmapped-tags": noItems,
+  "GET /gateway-sources": nothing,
+  "GET /ingest/rejects": nothing,
+  "GET /ingest/health": () => ({
+    status: 200,
+    body: {
+      checked_at: "2026-10-21T08:16:00Z",
+      sources: [],
+      tags: [],
+      broker: { configured: false },
+      topic_prefix: "pm/v1",
+      accepted_24h: 0,
+      rejected_24h: 0,
+    },
+  }),
+  "GET /ops/alerts": nothing,
+  "GET /actions": nothing,
+  "GET /library": nothing,
+  "GET /dq/rules": () => ({
+    status: 200,
+    body: { scope: "", version: 0, overrides: {}, comment: "", created_at: null, defaults: {} },
+  }),
+  "GET /ingest/backfill": nothing,
+  "GET /import-profiles": nothing,
+  "GET /standard-content": () => ({ status: 200, body: { release: "0.2.0", items: [] } }),
+  "GET /reports/breakdown": nothing,
+  "GET /reports/repeated-findings": nothing,
+  "GET /reports/indicators": () => ({
+    status: 200,
+    body: {
+      start: "2026-09-21T08:16:00Z",
+      end: "2026-10-21T08:16:00Z",
+      scope: null,
+      alerts: 0,
+      false_alerts: 0,
+      false_share: null,
+      model_weeks: 0,
+      false_per_model_week: null,
+      false_target: 1,
+      cases_closed: 0,
+      true_findings: 0,
+      median_lead_h: null,
+      lead_cases: 0,
+      accuracy: null,
+      ranked: 0,
+      median_cycle_h: null,
+      avoided: 0,
+    },
+  }),
+  "GET /users": nothing,
+  "GET /audit": noItems,
+  ...MODELS.map(modelRoutes).reduce((all, routes) => ({ ...all, ...routes }), {}),
+};
+
 /** A session that starts signed out and signs in with admin / correct-horse-battery. */
 export function sessionRoutes(signedIn = false): Record<string, Handler> {
   let session = signedIn;
   return {
+    ...QUIET,
     "GET /auth/me": () =>
       session
         ? { status: 200, body: { user: ADMIN, csrf_token: "csrf-1", version: "9.8.7" } }

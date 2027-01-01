@@ -4,17 +4,43 @@ import { displayTimeZone } from "./timeRange";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+const formatters = new Map<string, Intl.DateTimeFormat>(); // slow to make, used for every cell
+
 function parts(date: Date, timeZone: string): Record<string, string> {
-  const formatter = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    year: "numeric",
-    month: "numeric",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
+  let formatter = formatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "numeric",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    });
+    formatters.set(timeZone, formatter);
+  }
   return Object.fromEntries(formatter.formatToParts(date).map((p) => [p.type, p.value]));
+}
+
+/** What a clock in the zone shows at a moment, written as if it were UTC (ms). */
+export function wallTime(at: number, timeZone = displayTimeZone()): number {
+  const p = parts(new Date(at), timeZone);
+  const minute = Date.UTC(
+    Number(p.year),
+    Number(p.month) - 1,
+    Number(p.day),
+    Number(p.hour),
+    Number(p.minute),
+  );
+  return minute + (at - Math.floor(at / 60_000) * 60_000);
+}
+
+/** The moment at which a clock in the zone shows `wall`; the earlier one when it does so twice. */
+export function momentAt(wall: number, timeZone = displayTimeZone()): number {
+  const offset = (at: number) => wallTime(at, timeZone) - at;
+  const at = wall - offset(wall);
+  return wall - offset(at); // once more, for a moment across a daylight-saving change
 }
 
 /** "21 Oct 14:05" in the display time zone. */
@@ -60,22 +86,7 @@ export function fromZoneInput(text: string, timeZone = displayTimeZone()): Date 
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text.trim());
   if (!m) return new Date(NaN);
   const n = (i: number) => Number(m[i] ?? 0);
-  const wall = Date.UTC(n(1), n(2) - 1, n(3), n(4), n(5), n(6));
-  // The zone's offset at a moment: the wall time there minus the moment itself.
-  const offset = (at: number) => {
-    const p = parts(new Date(at), timeZone);
-    const seen = Date.UTC(
-      Number(p.year),
-      Number(p.month) - 1,
-      Number(p.day),
-      Number(p.hour),
-      Number(p.minute),
-    );
-    return seen - Math.floor(at / 60_000) * 60_000;
-  };
-  let at = wall - offset(wall);
-  at = wall - offset(at); // once more, for a moment across a daylight-saving change
-  return new Date(at);
+  return new Date(momentAt(Date.UTC(n(1), n(2) - 1, n(3), n(4), n(5), n(6)), timeZone));
 }
 
 export function formatIso(date: Date): string {

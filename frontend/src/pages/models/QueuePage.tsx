@@ -4,11 +4,12 @@ import type { ModelSummary } from "../../api/types";
 import { useModels } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
-import { Empty, HowTo, PageHeader, Panel, Pill, Problems, RecordLink } from "../../components/ui";
-import { errorMessages } from "../../api/client";
+import { Empty, HowTo, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
 import { useStandardContent, waitingContent } from "../setup/standardContentModel";
 import { ReviewsPanel } from "./Reviews";
 import { waiting } from "./queueModel";
+import { known } from "../../components/readState";
+import { unread } from "../../components/unread";
 import { algorithmName } from "./algorithmName";
 
 /** What waits for a model engineer: versions to approve or deploy, and requests to answer. */
@@ -26,11 +27,9 @@ export function QueuePage() {
           </HowTo>
         }
       />
-      <Panel title={`Versions not yet in service (${rows.length})`}>
-        {models.isError ? (
-          <Problems messages={errorMessages(models.error)} />
-        ) : !models.data ? (
-          <p className="sec s13">Loading…</p>
+      <Panel title={`Versions not yet in service (${known(models, rows.length)})`}>
+        {!models.data ? (
+          unread([models], 3)
         ) : rows.length === 0 ? (
           <Empty>No version waits for a decision.</Empty>
         ) : (

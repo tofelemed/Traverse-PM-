@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 
 import type { AssetNode } from "../api/types";
+import type { Read } from "../components/readState";
 
 /**
  * The plant scope chosen in the header (site, area, unit). It applies to every page and is
@@ -23,6 +24,8 @@ export interface ScopeState {
   /** Equipment (level "equipment") inside the scope, in hierarchy order. */
   equipment: AssetNode[];
   label: string;
+  /** The read of the plant hierarchy, for a page that shows equipment (Reads). */
+  read: Read;
 }
 
 export const KEY = "pmp.scope";

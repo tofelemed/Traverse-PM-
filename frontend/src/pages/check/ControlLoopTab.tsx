@@ -1,13 +1,13 @@
 import { useState } from "react";
 
-import { errorMessages } from "../../api/client";
 import type { Instrument, Loop, LoopResult } from "../../api/loops";
 import { formatDateTime, formatDuration } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { NE107_CODE } from "../../app/words";
 import { Chart, Legend, type Pt } from "../../components/Chart";
-import { Empty, KeyValues, Loading, Panel, Pill, Problems } from "../../components/ui";
+import { Empty, KeyValues, Panel, Pill } from "../../components/ui";
 import { LinkLoopsDialog } from "./LinkLoopsDialog";
+import { unread } from "../../components/unread";
 import {
   GRADE,
   MODE,
@@ -36,8 +36,7 @@ export function ControlLoopTab({
   const loops = useAssetLoops(assetId, from);
   const mayLink = useCan()("registry");
   const [linking, setLinking] = useState(false);
-  if (loops.isError) return <Problems messages={errorMessages(loops.error)} />;
-  if (!loops.data) return <Loading what="control loop" />;
+  if (!loops.data) return unread([loops]);
   const { loops: found, instruments } = loops.data;
   const link = mayLink && (
     <button className="btn btn-s btn-sm" type="button" onClick={() => setLinking(true)}>

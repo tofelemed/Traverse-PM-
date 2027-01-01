@@ -9,6 +9,7 @@ import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { flatten, useScope } from "../../app/scope";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
+import { Reads } from "../../components/Reads";
 import { ScoringStale } from "../../components/ScoringStale";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { Empty, HowTo, Kpis, PageHeader, Panel, RecordLink } from "../../components/ui";
@@ -106,122 +107,123 @@ export function SensorHealthPage() {
         }
       />
       <ScoringStale />
-      <Kpis
-        cols={4}
-        label="Sensor status totals"
-        items={[
-          kpi("Failure", "danger"),
-          kpi("Out of specification", "warning"),
-          kpi("Function check", "warning"),
-          kpi("Maintenance required", "info"),
-        ]}
-      />
-      <Panel>
-        <FilterBar
-          onClear={
-            (status || equipment || showGood) &&
-            (() => set({ status: "", equipment: "", good: "" }))
-          }
-          end={
-            <Count
-              shown={rows.length}
-              of={inScope.length}
-              what={`sensors, ${affected} model${affected === 1 ? "" : "s"} affected`}
+      <Reads of={[health, scope.read]}>
+        <Kpis
+          cols={4}
+          label="Sensor status totals"
+          items={[
+            kpi("Failure", "danger"),
+            kpi("Out of specification", "warning"),
+            kpi("Function check", "warning"),
+            kpi("Maintenance required", "info"),
+          ]}
+        />
+        <Panel>
+          <FilterBar
+            onClear={
+              (status || equipment || showGood) &&
+              (() => set({ status: "", equipment: "", good: "" }))
+            }
+            end={
+              <Count
+                shown={rows.length}
+                of={inScope.length}
+                what={`sensors, ${affected} model${affected === 1 ? "" : "s"} affected`}
+              />
+            }
+          >
+            <FilterSelect
+              label="Equipment"
+              value={equipment}
+              options={equipmentCodes}
+              onChange={(v) => set({ equipment: v })}
             />
-          }
-        >
-          <FilterSelect
-            label="Equipment"
-            value={equipment}
-            options={equipmentCodes}
-            onChange={(v) => set({ equipment: v })}
-          />
-          <FilterSelect
-            label="Status"
-            value={status}
-            options={ORDER}
-            onChange={(v) => set({ status: v })}
-          />
-          <FilterCheck
-            label="Show good sensors"
-            checked={showGood}
-            onChange={(v) => set({ good: v ? "yes" : "", status: status === "Good" ? "" : status })}
-          />
-        </FilterBar>
-        <div className="tw">
-          <table className="tb">
-            <thead>
-              <tr>
-                <th>Status</th>
-                <th>Tag</th>
-                <th>Description</th>
-                <th>Equipment</th>
-                <th>Reason</th>
-                <th>Since</th>
-                <th>Scoring</th>
-                <th>
-                  <span className="sr">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((s) => {
-                const ne = NE107_CODE[s.status];
-                const id = assetId(s.asset_code);
-                const why = s.exclusion
-                  ? `Manual: ${s.exclusion.reason}, until ${formatDateTime(new Date(s.exclusion.expires_at)).slice(0, 6)}`
-                  : reason(s.rule, s.effect);
-                return (
-                  <tr key={s.tag_id}>
-                    <td>
-                      <span className="ne">
-                        {ne?.code && <span className={`diag ${ne.cls}`}>{ne.code}</span>}
-                        {s.status}
-                      </span>
-                    </td>
-                    <td>{shortTag(s.source_name)}</td>
-                    <td className="wn">{plainDescription(s.source_name, desc(s.tag_id))}</td>
-                    <td>
-                      {id ? (
-                        <RecordLink to={`/assets/${id}?tab=sensors`}>{s.asset_code}</RecordLink>
-                      ) : (
-                        s.asset_code
-                      )}
-                    </td>
-                    <td className="wn">{why}</td>
-                    <td className="num sec">{formatDateTime(new Date(s.since))}</td>
-                    <td className="sec">{EFFECT[s.effect] ?? s.effect}</td>
-                    <td className="r">
-                      {!mayExclude ? null : s.exclusion ? (
-                        <button
-                          className="btn btn-s"
-                          type="button"
-                          disabled={end.isPending}
-                          onClick={() => end.mutate(s.exclusion!.id)}
-                        >
-                          End
-                        </button>
-                      ) : (
-                        <button
-                          className="btn btn-s"
-                          type="button"
-                          onClick={() => setExcluding({ id: s.tag_id, name: s.source_name })}
-                        >
-                          Exclude
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {health.isSuccess && rows.length === 0 && (
-            <Empty>Every sensor in this scope is Good.</Empty>
-          )}
-          {health.isPending && <p className="sec s13">Loading…</p>}
-        </div>
-      </Panel>
+            <FilterSelect
+              label="Status"
+              value={status}
+              options={ORDER}
+              onChange={(v) => set({ status: v })}
+            />
+            <FilterCheck
+              label="Show good sensors"
+              checked={showGood}
+              onChange={(v) =>
+                set({ good: v ? "yes" : "", status: status === "Good" ? "" : status })
+              }
+            />
+          </FilterBar>
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Status</th>
+                  <th>Tag</th>
+                  <th>Description</th>
+                  <th>Equipment</th>
+                  <th>Reason</th>
+                  <th>Since</th>
+                  <th>Scoring</th>
+                  <th>
+                    <span className="sr">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((s) => {
+                  const ne = NE107_CODE[s.status];
+                  const id = assetId(s.asset_code);
+                  const why = s.exclusion
+                    ? `Manual: ${s.exclusion.reason}, until ${formatDateTime(new Date(s.exclusion.expires_at)).slice(0, 6)}`
+                    : reason(s.rule, s.effect);
+                  return (
+                    <tr key={s.tag_id}>
+                      <td>
+                        <span className="ne">
+                          {ne?.code && <span className={`diag ${ne.cls}`}>{ne.code}</span>}
+                          {s.status}
+                        </span>
+                      </td>
+                      <td>{shortTag(s.source_name)}</td>
+                      <td className="wn">{plainDescription(s.source_name, desc(s.tag_id))}</td>
+                      <td>
+                        {id ? (
+                          <RecordLink to={`/assets/${id}?tab=sensors`}>{s.asset_code}</RecordLink>
+                        ) : (
+                          s.asset_code
+                        )}
+                      </td>
+                      <td className="wn">{why}</td>
+                      <td className="num sec">{formatDateTime(new Date(s.since))}</td>
+                      <td className="sec">{EFFECT[s.effect] ?? s.effect}</td>
+                      <td className="r">
+                        {!mayExclude ? null : s.exclusion ? (
+                          <button
+                            className="btn btn-s"
+                            type="button"
+                            disabled={end.isPending}
+                            onClick={() => end.mutate(s.exclusion!.id)}
+                          >
+                            End
+                          </button>
+                        ) : (
+                          <button
+                            className="btn btn-s"
+                            type="button"
+                            onClick={() => setExcluding({ id: s.tag_id, name: s.source_name })}
+                          >
+                            Exclude
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {rows.length === 0 && <Empty>Every sensor in this scope is Good.</Empty>}
+          </div>
+        </Panel>
+      </Reads>
       {excluding && (
         <ExcludeDialog
           tagId={excluding.id}

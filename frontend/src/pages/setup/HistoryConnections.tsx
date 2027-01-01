@@ -11,16 +11,8 @@ import {
   importFromHistory,
   testHistoryConnection,
 } from "../../api/registry";
-import {
-  Dialog,
-  Empty,
-  HowTo,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  Problems,
-} from "../../components/ui";
+import { Dialog, Empty, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
+import { unread } from "../../components/unread";
 import { ReportTable } from "./ReportTable";
 import { periodOf } from "./historyPeriod";
 import { useJob } from "./historyJob";
@@ -51,10 +43,8 @@ export function HistoryConnections() {
           </HowTo>
         }
       />
-      {connections.isError ? (
-        <Problems messages={errorMessages(connections.error)} />
-      ) : !connections.data ? (
-        <Loading what="connections" />
+      {!connections.data ? (
+        unread([connections], 3)
       ) : list.length === 0 ? (
         <Panel title="No connection is set up">
           <Empty>
@@ -263,6 +253,7 @@ function ImportDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
+      keepsTyping={!imported && !(running && start.data?.preview === false)}
       title={`Import from ${connection.name}`}
       footer={
         <>

@@ -7,7 +7,6 @@ import type { ModelDetail } from "../../api/types";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { PageHeader, Steps } from "../../components/ui";
-import { Skeleton } from "../../components/Skeleton";
 import {
   type BuilderDraft,
   STEPS,
@@ -18,6 +17,7 @@ import {
   newDraft,
   storeDraft,
 } from "./builderModel";
+import { unread } from "../../components/unread";
 import {
   StepAsset,
   StepCleanse,
@@ -48,9 +48,8 @@ export function BuilderPage() {
       q.state.data?.versions.some((v) => v.status === "Training") ? 3000 : false,
   });
 
-  if (!me.data || (modelId !== null && model.isPending)) return <Skeleton rows={8} />;
-  if (model.isError)
-    return <p role="alert">The model could not be loaded: {model.error.message}</p>;
+  const waiting = unread([model], 8);
+  if (waiting || !me.data) return waiting;
   const userId = me.data.id;
   const initial =
     loadDraft(userId, key) ??

@@ -19,7 +19,6 @@ import {
   Dialog,
   HowTo,
   Kpis,
-  Loading,
   PageHeader,
   Panel,
   Pill,
@@ -36,9 +35,16 @@ import { ProfilesPanel } from "./ProfilesPanel";
 import { ReadSettingsFields } from "./ReadSettingsFields";
 import { ReportTable } from "./ReportTable";
 import { toLoad, useJob } from "./historyJob";
-import { DEFAULT_SETTINGS, detectDelimiter, splitLine } from "./profileForm";
+import {
+  DEFAULT_SETTINGS,
+  columnProblems,
+  detectDelimiter,
+  matchColumns,
+  splitLine,
+} from "./profileForm";
 import { useEquipmentSetup } from "./setupModel";
 import { formatDateTime, formatDay } from "../../app/format";
+import { unread } from "../../components/unread";
 import { useCan } from "../../app/permissions";
 
 const DAY = 86_400_000;
@@ -81,14 +87,6 @@ function readSettings(o: HistoryOptions): ReadSettings {
     ts_format,
     timezone,
   };
-}
-
-function guess(columns: string[], patterns: RegExp[], fallback: string): string {
-  for (const p of patterns) {
-    const hit = columns.find((c) => p.test(c));
-    if (hit) return hit;
-  }
-  return columns.includes(fallback) ? fallback : (columns[0] ?? fallback);
 }
 
 /** Upload history: choose a file, match its columns, check it, import it. */
@@ -148,17 +146,7 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
     const s = await peek(f, profile?.settings.delimiter);
     setSample(s);
     if (s && !profile) {
-      const cols = s.columns;
-      const long = cols.length <= 5 && cols.some((c) => /tag|name|point/i.test(c));
-      setOptions((o) => ({
-        ...o,
-        delimiter: s.delimiter,
-        layout: long ? "long" : "wide",
-        ts_column: guess(cols, [/^ts$/i, /time/i, /date/i], "ts"),
-        tag_column: guess(cols, [/^tag$/i, /tag/i, /name|point/i], "tag"),
-        value_column: guess(cols, [/^value$/i, /val/i], "value"),
-        quality_column: guess(cols, [/^quality$/i, /qual/i, /status/i], "quality"),
-      }));
+      setOptions((o) => ({ ...o, delimiter: s.delimiter, ...matchColumns(s.columns) }));
     }
   };
   const send = useMutation({
@@ -191,6 +179,7 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
     state: i + 1 === step ? "on" : i + 1 < step ? "done" : "todo",
     onClick: i + 1 < step && step < 4 ? () => setStep(i + 1) : undefined,
   }));
+  const missing = columnProblems(options);
   const set = (k: keyof HistoryOptions) => (e: { target: { value: string } }) =>
     setOptions({ ...options, [k]: e.target.value });
 
@@ -200,6 +189,7 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
       wide
       onOpenChange={(o) => !o && onClose()}
       title="Upload history"
+      keepsTyping={step < 4}
       footer={
         <>
           <button
@@ -224,7 +214,7 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
             <button
               className="btn btn-p"
               type="button"
-              disabled={send.isPending}
+              disabled={send.isPending || missing.length > 0}
               onClick={() => send.mutate({ ...options, source })}
             >
               {send.isPending ? "Uploading…" : "Check the file"}
@@ -327,9 +317,13 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
             onChange={(next) => {
               setOptions({ ...options, ...next });
               if (file && next.delimiter !== options.delimiter)
-                void peek(file, next.delimiter).then(setSample);
+                void peek(file, next.delimiter).then((s) => {
+                  setSample(s);
+                  if (s && !profile) setOptions((o) => ({ ...o, ...matchColumns(s.columns) }));
+                });
             }}
           />
+          <Problems messages={missing} />
           {sample && (
             <div className="tw">
               <table className="tb">
@@ -461,7 +455,7 @@ function outcome(run: ImportRun): { tone: ToneName; label: string } {
 export function HistoryPage() {
   const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
-  const { rows, loading, tags, coverage, coverageKnown } = useEquipmentSetup();
+  const { rows, reads, tags, coverage, coverageKnown } = useEquipmentSetup();
   const imports = useQuery({
     queryKey: ["imports"],
     queryFn: ({ signal }) => fetchImports(signal),
@@ -482,10 +476,11 @@ export function HistoryPage() {
     setParams(params);
   };
   // Until the stored data is known the page waits, rather than showing "No data stored".
-  if (loading || coverage.isPending)
+  const waiting = unread([...reads, coverage, imports]);
+  if (waiting)
     return (
       <>
-        <Loading what="historical data" />
+        {waiting}
         {upload && <UploadDialog key="upload" onClose={closeUpload} />}
       </>
     );

@@ -7,7 +7,9 @@ import { ScopeProvider } from "../app/ScopeProvider";
 import { rememberVisit } from "../app/lastVisit";
 import { useNarrow } from "../app/useNarrow";
 import { useScreen } from "../app/useScreen";
+import { ConnectionNotice } from "./ConnectionNotice";
 import { Header } from "./Header";
+import { SessionEnded } from "./SessionEnded";
 import { Sidebar } from "./Sidebar";
 
 export function AppShell() {
@@ -30,10 +32,12 @@ export function AppShell() {
             <div className="shell">
               {!narrow && <Sidebar />}
               <main id="main" tabIndex={-1} className="pg">
+                <ConnectionNotice />
                 <Outlet />
               </main>
             </div>
           </div>
+          <SessionEnded />
         </ScopeProvider>
       </LiveEvents>
     </Announcer>

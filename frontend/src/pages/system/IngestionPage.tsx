@@ -4,18 +4,15 @@ import { Link } from "react-router-dom";
 
 import { type Reject, fetchIngestionHealth, fetchRejects, testBroker } from "../../api/ingestion";
 import { fetchSources } from "../../api/registry";
-import { errorMessages } from "../../api/client";
 import { useMe } from "../../app/session";
 import {
   HowTo,
   RecordLink,
   KeyValues,
   Kpis,
-  Loading,
   PageHeader,
   Panel,
   Pill,
-  Problems,
   Empty,
 } from "../../components/ui";
 import { OpsAlerts } from "../admin/OpsAlerts";
@@ -25,6 +22,7 @@ import { canEditRegistry } from "../registry/registryModel";
 import { useEquipmentSetup, useUnmapped } from "../setup/setupModel";
 import { RegisterSourceDialog, SourceActions } from "./RegisterSource";
 import { formatDateTime, formatTime } from "../../app/format";
+import { unread } from "../../components/unread";
 import {
   Count,
   FilterSearch,
@@ -95,11 +93,7 @@ export function IngestionPage() {
       <>
         <PageHeader title="Live data" />
         {admin && <OpsAlerts />}
-        {health.isPending ? (
-          <Loading what="ingestion health" />
-        ) : (
-          <Problems messages={errorMessages(health.error)} />
-        )}
+        {unread([health])}
       </>
     );
 
@@ -364,7 +358,9 @@ export function IngestionPage() {
           </button>
         }
       >
-        {(rejects.data ?? []).length === 0 ? (
+        {!rejects.data ? (
+          unread([rejects], 3)
+        ) : rejects.data.length === 0 ? (
           <Empty>Nothing refused.</Empty>
         ) : (
           <div className="tw">

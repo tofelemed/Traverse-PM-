@@ -579,7 +579,7 @@ def _long_chunk(
         report.unmapped[str(name)] += int(n)
     values = _convert(_parse_values(frame[value_col], options.decimal), tag_ids, conversions)
     _flag(reasons, values.isna(), Reason.INVALID_VALUE)
-    if quality_col in frame.columns:
+    if quality_col and quality_col in frame.columns:
         category, code, bad_quality = _parse_quality(frame[quality_col])
         _flag(reasons, bad_quality, Reason.INVALID_QUALITY)
     else:

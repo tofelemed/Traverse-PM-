@@ -17,7 +17,7 @@ describe("unit page", () => {
 
   it("does not claim zero alerts before they are read", async () => {
     const routes = sessionRoutes(true);
-    delete routes["GET /alerts"];
+    routes["GET /alerts"] = () => "waiting";
     fakeApi(routes);
     renderApp("/units/5");
     const figures = await screen.findByRole("region", { name: "Unit summary" });

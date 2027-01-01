@@ -8,6 +8,7 @@ import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { RowMenu } from "../../components/RowMenu";
 import { Dialog, Panel, Problems, RecordLink } from "../../components/ui";
+import { unread } from "../../components/unread";
 import { isModelEngineer } from "../admin/adminModel";
 
 const SOURCE: Record<ModelReview["source"], string> = {
@@ -150,8 +151,8 @@ export function ReviewsPanel({ modelId, every = false }: { modelId?: number; eve
         </label>
       }
     >
-      {reviews.isError ? (
-        <Problems messages={errorMessages(reviews.error)} />
+      {!reviews.data ? (
+        unread([reviews], 3)
       ) : items.length === 0 ? (
         <p className="sec s13">
           {all

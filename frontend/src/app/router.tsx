@@ -8,6 +8,7 @@ import {
 import { Navigate, type RouteObject, useLocation } from "react-router-dom";
 
 import { AppShell } from "../layout/AppShell";
+import { ErrorPage } from "../pages/ErrorPage";
 import { NotFoundPage } from "../pages/NotFoundPage";
 import { Placeholder } from "../pages/Placeholder";
 import { NotAllowedPage } from "../pages/NotAllowedPage";
@@ -84,27 +85,33 @@ function Redirector() {
 export const routes: RouteObject[] = [
   { path: "/sign-in", element: <SignInPage /> },
   {
+    errorElement: <ErrorPage />,
     element: (
       <RequireAuth>
         <AppShell />
       </RequireAuth>
     ),
     children: [
-      { index: true, element: <Start /> },
-      ...SCREENS.map((screen) => {
-        const Component = PAGES[screen.id];
-        return {
-          path: screen.path,
-          element: (
-            <Allowed screen={screen}>
-              <Suspense fallback={<p className="sec s13">Loading…</p>}>
-                {Component ? <Component /> : <Placeholder title={screen.title} />}
-              </Suspense>
-            </Allowed>
-          ),
-        };
-      }),
-      { path: "*", element: <Redirector /> },
+      {
+        errorElement: <ErrorPage />, // inside the frame, so the menu stays
+        children: [
+          { index: true, element: <Start /> },
+          ...SCREENS.map((screen) => {
+            const Component = PAGES[screen.id];
+            return {
+              path: screen.path,
+              element: (
+                <Allowed screen={screen}>
+                  <Suspense fallback={<p className="sec s13">Loading…</p>}>
+                    {Component ? <Component /> : <Placeholder title={screen.title} />}
+                  </Suspense>
+                </Allowed>
+              ),
+            };
+          }),
+          { path: "*", element: <Redirector /> },
+        ],
+      },
     ],
   },
 ];

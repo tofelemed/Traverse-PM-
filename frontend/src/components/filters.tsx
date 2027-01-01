@@ -143,11 +143,12 @@ export function FilterCheck({
   );
 }
 
-/** "12 of 40": how many rows the filters leave. */
-export function Count({ shown, of, what }: { shown: number; of?: number; what: string }) {
+/** "12 of 40": how many rows the filters leave; "…" or "—" while that is not known. */
+export function Count({ shown, of, what }: { shown: number | string; of?: number; what: string }) {
   return (
     <span className="count num" role="status">
-      {of === undefined || of === shown ? shown : `${shown} of ${of}`} {what}
+      {of === undefined || of === shown || typeof shown === "string" ? shown : `${shown} of ${of}`}{" "}
+      {what}
     </span>
   );
 }

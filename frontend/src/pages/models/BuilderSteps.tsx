@@ -26,6 +26,7 @@ import { TrendChart } from "../../components/TrendChart";
 import { FilterBar, FilterSelect } from "../../components/filters";
 import { HowTo, KeyValues } from "../../components/ui";
 import { Skeleton } from "../../components/Skeleton";
+import { unread } from "../../components/unread";
 import {
   type BuilderDraft,
   DEFAULT_SENSOR,
@@ -222,10 +223,8 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
         </label>
       </div>
       {draft.asset &&
-        (tags.isPending ? (
-          <Skeleton rows={6} />
-        ) : tags.isError ? (
-          <p role="alert">The asset's tags could not be loaded: {tags.error.message}</p>
+        (!tags.data ? (
+          unread([tags])
         ) : (
           <>
             <div className="builder-row">

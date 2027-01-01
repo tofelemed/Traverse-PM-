@@ -674,7 +674,7 @@ export function Chart(props: ChartProps) {
           })}
           {xTicks.map((t) => (
             <text key={t} x={x(t)} y={H - 8} textAnchor="middle">
-              {tickText(t, win)}
+              {tickText(t)}
             </text>
           ))}
           {props.children}

@@ -8,10 +8,11 @@ import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/f
 import { StatusChip } from "../../components/StatusChip";
 import { useRowKeys } from "../../components/tableKeys";
 import { Empty, Panel, Pill, RecordLink } from "../../components/ui";
-import { Skeleton } from "../../components/Skeleton";
 import { ApplyTemplate } from "./ApplyTemplate";
 import { LifecycleActions } from "./LifecycleActions";
 import { algorithmName } from "./algorithmName";
+import { known } from "../../components/readState";
+import { unread } from "../../components/unread";
 import { alertRate } from "./modelsModel";
 
 const runtimeOf = (m: ModelSummary) => m.runtime?.status ?? "Not scored yet";
@@ -59,7 +60,7 @@ export function ModelsPage() {
       {params.get("apply") === "template" && <ApplyTemplate onClose={() => set({ apply: "" })} />}
       <Panel>
         <FilterBar
-          end={<Count shown={rows.length} of={all.length} what="models" />}
+          end={<Count shown={known(models, rows.length)} of={all.length} what="models" />}
           onClear={(q || status || algorithm) && (() => set({ q: "", status: "", algorithm: "" }))}
         >
           <FilterSearch placeholder="Equipment" value={q} onChange={(v) => set({ q: v })} />
@@ -78,10 +79,8 @@ export function ModelsPage() {
             onChange={(v) => set({ algorithm: v })}
           />
         </FilterBar>
-        {models.isPending ? (
-          <Skeleton rows={6} />
-        ) : models.isError ? (
-          <p role="alert">{models.error.message}</p>
+        {!models.data ? (
+          unread([models])
         ) : rows.length === 0 ? (
           <Empty>{all.length ? "No model matches these filters." : "No models yet."}</Empty>
         ) : (

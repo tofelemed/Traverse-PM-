@@ -15,7 +15,6 @@ import { Chart, Legend } from "../../components/Chart";
 import { trendPoints } from "../../components/chartData";
 import { diZones } from "../../components/chartModel";
 import { excludedPeriods, sensorLabel } from "../asset/assetModel";
-import { Skeleton } from "../../components/Skeleton";
 import { isModelEngineer } from "../admin/adminModel";
 import { FilterSelect } from "../../components/filters";
 import { Empty, KeyValues, PageHeader, Panel, Pill, Tabs } from "../../components/ui";
@@ -27,6 +26,7 @@ import { RescorePanel } from "./RescorePanel";
 import { ShadowPanel } from "./Shadow";
 import { validationReport } from "./builderModel";
 import { ValidationReportTable } from "./ValidationReport";
+import { unread } from "../../components/unread";
 import { algorithmName } from "./algorithmName";
 
 /**
@@ -80,7 +80,7 @@ export function VersionPage() {
         {model.error.message}
       </section>
     );
-  if (!m) return <Skeleton rows={8} />;
+  if (!m) return unread([model], 8);
   if (!version) {
     return (
       <section className="pnl" role="alert">
@@ -230,13 +230,7 @@ export function VersionPage() {
           <ReviewsPanel modelId={m.id} />
           {can("audit_log") && (
             <Panel title="History">
-              {audit.isPending ? (
-                <Skeleton rows={4} />
-              ) : audit.isError ? (
-                <p role="alert">{audit.error.message}</p>
-              ) : (
-                <AuditTable entries={audit.data} />
-              )}
+              {audit.data ? <AuditTable entries={audit.data} /> : unread([audit], 4)}
             </Panel>
           )}
         </>

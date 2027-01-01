@@ -4,7 +4,8 @@ import { useState } from "react";
 import { fetchPriorityMatrix, savePriority } from "../../api/alerts";
 import { errorMessages } from "../../api/client";
 import type { PriorityCell } from "../../api/types";
-import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { unread } from "../../components/unread";
+import { HowTo, PageHeader, Panel, Problems } from "../../components/ui";
 
 const CRITICALITY = [
   { value: "A", label: "A, critical" },
@@ -23,8 +24,7 @@ export function PriorityMatrixPage() {
     queryKey: ["priority-matrix"],
     queryFn: ({ signal }) => fetchPriorityMatrix(signal),
   });
-  if (matrix.isError) return <Problems messages={errorMessages(matrix.error)} />;
-  if (!matrix.data) return <Loading what="priority matrix" />;
+  if (!matrix.data) return unread([matrix], 4);
   return <Form cells={matrix.data} />;
 }
 

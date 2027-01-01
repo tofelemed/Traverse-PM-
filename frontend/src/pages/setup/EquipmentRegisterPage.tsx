@@ -3,23 +3,15 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { nameBeside } from "../../app/format";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
-import {
-  Empty,
-  HowTo,
-  Kpis,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  RecordLink,
-} from "../../components/ui";
+import { Empty, HowTo, Kpis, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
 import { useCan } from "../../app/permissions";
 import { locations } from "../../app/places";
+import { unread } from "../../components/unread";
 import { READINESS, type Readiness, useEquipmentSetup } from "./setupModel";
 
 export function EquipmentRegisterPage() {
   const may = useCan();
-  const { rows, loading, scope } = useEquipmentSetup();
+  const { rows, reads, scope } = useEquipmentSetup();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const type = params.get("type") ?? "";
@@ -37,7 +29,8 @@ export function EquipmentRegisterPage() {
       { replace: true },
     );
   const where = useMemo(() => locations(scope.tree), [scope.tree]);
-  if (loading) return <Loading what="the equipment register" />;
+  const waiting = unread(reads);
+  if (waiting) return waiting;
 
   const typeNames = [...new Set(rows.map((r) => r.type?.name).filter(Boolean))] as string[];
   const count = (k: Readiness) => rows.filter((r) => r.readiness === k).length;

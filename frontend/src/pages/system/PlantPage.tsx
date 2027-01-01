@@ -6,7 +6,8 @@ import { errorMessages } from "../../api/client";
 import { formatDateTime } from "../../app/format";
 import { PLANT_ZONE_KEY, useMe, usePlantTimeZone } from "../../app/session";
 import { setDisplayTimeZone } from "../../app/timeRange";
-import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { HowTo, PageHeader, Panel, Problems } from "../../components/ui";
+import { unread } from "../../components/unread";
 import { isAdministrator } from "../admin/adminModel";
 
 const ZONES: readonly string[] = (() => {
@@ -84,10 +85,8 @@ export function PlantPage() {
           </HowTo>
         }
       />
-      {zone.isPending ? (
-        <Loading what="plant settings" />
-      ) : zone.isError ? (
-        <Problems messages={errorMessages(zone.error)} />
+      {!zone.data ? (
+        unread([zone], 2)
       ) : (
         <ZoneForm key={zone.data} current={zone.data} canEdit={isAdministrator(me.data)} />
       )}

@@ -4,16 +4,8 @@ import { useState } from "react";
 import { errorMessages } from "../../api/client";
 import { type ContentItem, decideStandardContent } from "../../api/standardContent";
 import { useAnnounce } from "../../app/liveContext";
-import {
-  Dialog,
-  Empty,
-  HowTo,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  Problems,
-} from "../../components/ui";
+import { Dialog, Empty, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
+import { unread } from "../../components/unread";
 import { useStandardContent, waitingContent } from "./standardContentModel";
 import { useTypeName } from "./typeName";
 
@@ -85,12 +77,11 @@ export function StandardContentPage() {
           )
         }
       >
-        <Problems messages={content.isError ? errorMessages(content.error) : []} />
         <Problems messages={decide.isError ? errorMessages(decide.error) : []} />
-        {content.isPending ? (
-          <Loading />
+        {!content.data ? (
+          unread([content], 3)
         ) : waiting.length === 0 ? (
-          !content.isError && <Empty>Nothing to decide.</Empty>
+          <Empty>Nothing to decide.</Empty>
         ) : (
           <ContentTable
             items={waiting}

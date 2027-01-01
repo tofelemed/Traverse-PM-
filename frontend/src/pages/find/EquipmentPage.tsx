@@ -5,6 +5,8 @@ import { nameBeside } from "../../app/format";
 import { useModels, useSensorHealth } from "../../app/data";
 import { locations } from "../../app/places";
 import { useScope } from "../../app/scope";
+import { ReadError, Reads } from "../../components/Reads";
+import { known } from "../../components/readState";
 import {
   Badge,
   BandPill,
@@ -104,123 +106,129 @@ export function EquipmentPage() {
           </HowTo>
         }
       />
-      <Kpis
-        cols={4}
-        label="Band totals"
-        items={[
-          {
-            label: "In alert",
-            value: count("Alert"),
-            tone: "danger",
-            onClick: () => pick("Alert"),
-            pressed: band === "Alert",
-          },
-          {
-            label: "In watch",
-            value: count("Watch"),
-            tone: "warning",
-            onClick: () => pick("Watch"),
-            pressed: band === "Watch",
-          },
-          {
-            label: "Unknown",
-            value: count("Unknown"),
-            tone: "unknown",
-            onClick: () => pick("Unknown"),
-            pressed: band === "Unknown",
-          },
-          {
-            label: "Healthy",
-            value: count("Healthy"),
-            tone: "neutral",
-            onClick: () => pick("Healthy"),
-            pressed: band === "Healthy",
-          },
-        ]}
-      />
-      <Panel>
-        <FilterBar
-          onClear={
-            (q || type || crit || band) &&
-            (() => set({ q: "", type: "", criticality: "", band: "" }))
-          }
-          end={
-            <>
-              <Count shown={rows.length} of={all.length} what="equipment" />
-              <button className="btn btn-s" type="button" onClick={exportCsv}>
-                Export CSV
-              </button>
-            </>
-          }
-        >
-          <FilterSearch placeholder="Tag or name" value={q} onChange={(v) => set({ q: v })} />
-          <FilterSelect
-            label="Type"
-            value={type}
-            options={types}
-            onChange={(v) => set({ type: v })}
-          />
-          <FilterSelect
-            label="Criticality"
-            value={crit}
-            options={["A", "B", "C"]}
-            onChange={(v) => set({ criticality: v })}
-          />
-          <FilterSelect
-            label="Band"
-            value={band ?? ""}
-            options={["Alert", "Watch", "Unknown", "Healthy", "Not monitored"]}
-            onChange={(v) => set({ band: v })}
-          />
-        </FilterBar>
-        <div className="tw">
-          <table className="tb">
-            <thead>
-              <tr>
-                <th>Equipment</th>
-                <th>Location</th>
-                <th>Type</th>
-                <th>Criticality</th>
-                <th>Band</th>
-                <th>Health</th>
-                <th className="r">Deviation</th>
-                <th className="r">Good sensors</th>
-                <th className="r">Open alerts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((n) => {
-                const m = model(n.code);
-                return (
-                  <tr key={n.id}>
-                    <td>
-                      <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
-                      <span className="sec">{nameBeside(n.code, n.name)}</span>
-                    </td>
-                    <td className="sec wn">{where.get(n.id)}</td>
-                    <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>
-                    <td>{n.criticality ? <Badge>{n.criticality}</Badge> : "—"}</td>
-                    <td>
-                      <BandPill band={n.band} />
-                    </td>
-                    <td>
-                      <HealthBar health={n.health} band={n.band} />
-                    </td>
-                    <td className="r num">
-                      {m?.runtime?.di === null || m?.runtime?.di === undefined
-                        ? "n/a"
-                        : `${m.runtime.di.toFixed(1)} %`}
-                    </td>
-                    <td className="r num">{coverage(n.code)}</td>
-                    <td className="r num">{n.open_alerts}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {rows.length === 0 && <Empty>No equipment matches these filters.</Empty>}
-        </div>
-      </Panel>
+      <Reads of={[scope.read]}>
+        <Kpis
+          cols={4}
+          label="Band totals"
+          items={[
+            {
+              label: "In alert",
+              value: count("Alert"),
+              tone: "danger",
+              onClick: () => pick("Alert"),
+              pressed: band === "Alert",
+            },
+            {
+              label: "In watch",
+              value: count("Watch"),
+              tone: "warning",
+              onClick: () => pick("Watch"),
+              pressed: band === "Watch",
+            },
+            {
+              label: "Unknown",
+              value: count("Unknown"),
+              tone: "unknown",
+              onClick: () => pick("Unknown"),
+              pressed: band === "Unknown",
+            },
+            {
+              label: "Healthy",
+              value: count("Healthy"),
+              tone: "neutral",
+              onClick: () => pick("Healthy"),
+              pressed: band === "Healthy",
+            },
+          ]}
+        />
+        <Panel>
+          <FilterBar
+            onClear={
+              (q || type || crit || band) &&
+              (() => set({ q: "", type: "", criticality: "", band: "" }))
+            }
+            end={
+              <>
+                <Count shown={rows.length} of={all.length} what="equipment" />
+                <button className="btn btn-s" type="button" onClick={exportCsv}>
+                  Export CSV
+                </button>
+              </>
+            }
+          >
+            <FilterSearch placeholder="Tag or name" value={q} onChange={(v) => set({ q: v })} />
+            <FilterSelect
+              label="Type"
+              value={type}
+              options={types}
+              onChange={(v) => set({ type: v })}
+            />
+            <FilterSelect
+              label="Criticality"
+              value={crit}
+              options={["A", "B", "C"]}
+              onChange={(v) => set({ criticality: v })}
+            />
+            <FilterSelect
+              label="Band"
+              value={band ?? ""}
+              options={["Alert", "Watch", "Unknown", "Healthy", "Not monitored"]}
+              onChange={(v) => set({ band: v })}
+            />
+          </FilterBar>
+          <ReadError reads={[models, sensors]} />
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Equipment</th>
+                  <th>Location</th>
+                  <th>Type</th>
+                  <th>Criticality</th>
+                  <th>Band</th>
+                  <th>Health</th>
+                  <th className="r">Deviation</th>
+                  <th className="r">Good sensors</th>
+                  <th className="r">Open alerts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((n) => {
+                  const m = model(n.code);
+                  return (
+                    <tr key={n.id}>
+                      <td>
+                        <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
+                        <span className="sec">{nameBeside(n.code, n.name)}</span>
+                      </td>
+                      <td className="sec wn">{where.get(n.id)}</td>
+                      <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>
+                      <td>{n.criticality ? <Badge>{n.criticality}</Badge> : "—"}</td>
+                      <td>
+                        <BandPill band={n.band} />
+                      </td>
+                      <td>
+                        <HealthBar health={n.health} band={n.band} />
+                      </td>
+                      <td className="r num">
+                        {known(
+                          models,
+                          m?.runtime?.di === null || m?.runtime?.di === undefined
+                            ? "n/a"
+                            : `${m.runtime.di.toFixed(1)} %`,
+                        )}
+                      </td>
+                      <td className="r num">{known(sensors, coverage(n.code))}</td>
+                      <td className="r num">{n.open_alerts}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {rows.length === 0 && <Empty>No equipment matches these filters.</Empty>}
+          </div>
+        </Panel>
+      </Reads>
     </>
   );
 }

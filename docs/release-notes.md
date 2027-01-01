@@ -40,6 +40,23 @@
   alert raised just before the notifier was interrupted was never e-mailed; it is sent late now,
   unless the alert has closed. A store that is away no longer holds up every e-mail or hides the
   operational alerts.
+- **A page says when its data cannot be read.** It used to show "0 alerts" or an empty list, as if all
+  were well. Now it states the reason with **Try again**, and a figure that is not known is "…" or
+  "—". When the connection is lost, the page keeps its figures and says from when they are. The live
+  stream sends a `ping` every 15 s; without one the browser connects again, and meanwhile reads the
+  figures every 30 s. A page that fails to open leaves the menu usable, and a tab left open during
+  an upgrade reloads by itself.
+- **Nothing typed is lost.** When the session ends during a change, the page asks for the password and
+  stays as it is. A case entry is cleared only once it is saved, and adding a comment no longer
+  discards an unsaved due date or work order. Leaving a case, the Add equipment steps or a filled
+  dialog asks first.
+- **Fixed: numbers.** An amount or a limit typed with a comma, a minus sign or separators is read as
+  meant, or refused if it could mean two values ("42,000"); closing a case shows the value it will
+  store. "-500" used to become 500.
+- **Fixed: history upload.** A file without a quality column was read with its first column as the
+  quality. "None: all samples are good" is now a choice, also in an import profile, and a column
+  that the names do not explain must be chosen (`has_quality` in `POST /ingest/backfill`).
+- **Fixed: chart day marks** stand at the plant's midnight, not at midnight UTC.
 - **Less text.** Help texts, dialogs, empty states and table notes are about half as long, and what a
   page says twice is said once. The equipment page names the model and when it last scored; why a
   model is not scoring is shown only when it is not. Lists leave the equipment code out of the name

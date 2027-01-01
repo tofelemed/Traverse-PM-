@@ -1,15 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { errorMessages } from "../../api/client";
 import { type ImportProfile, deleteProfile, fetchProfiles } from "../../api/profiles";
 import type { Tag } from "../../api/types";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { Panel, Problems, HowTo, Empty } from "../../components/ui";
+import { Panel, HowTo, Empty } from "../../components/ui";
 import { canEditRegistry } from "../registry/registryModel";
 import { ProfileEditor } from "./ProfileEditor";
 import { settingsSummary } from "./profileForm";
+import { unread } from "../../components/unread";
 import { RowMenu } from "../../components/RowMenu";
 
 /** The import profiles: one per data source whose files differ from the plain format. */
@@ -43,8 +43,8 @@ export function ProfilesPanel({ tags }: { tags: readonly Tag[] }) {
         </>
       }
     >
-      {profiles.isError ? (
-        <Problems messages={errorMessages(profiles.error)} />
+      {!profiles.data ? (
+        unread([profiles], 2)
       ) : items.length === 0 ? (
         <Empty>No profiles yet.</Empty>
       ) : (

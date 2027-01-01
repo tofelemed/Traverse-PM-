@@ -40,6 +40,22 @@ export class ApiError extends Error {
   }
 }
 
+/** Set when a change was refused because the session had ended. The page stays as it is, with
+ * what was typed, and the frame asks for the password again (SessionEnded). */
+let ended = false;
+const watchers = new Set<() => void>();
+export const sessionEnded = {
+  get: () => ended,
+  set: (value: boolean) => {
+    ended = value;
+    watchers.forEach((w) => w());
+  },
+  subscribe: (watcher: () => void) => {
+    watchers.add(watcher);
+    return () => void watchers.delete(watcher);
+  },
+};
+
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface RequestOptions {
@@ -89,7 +105,15 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     });
   }
 
-  if (!response.ok) throw new ApiError(response.status, await readProblem(response));
+  if (!response.ok) {
+    const problem = await readProblem(response);
+    // A wrong password is answered 401 as well, and says so itself.
+    if (response.status === 401 && problem.code !== "invalid_credentials") {
+      problem.detail = "Your session has ended. Sign in again.";
+      if (method !== "GET" && !path.startsWith("/auth/log")) sessionEnded.set(true);
+    }
+    throw new ApiError(response.status, problem);
+  }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

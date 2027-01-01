@@ -10,10 +10,11 @@ import {
 } from "../../api/registry";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { HowTo, Loading, PageHeader, Panel } from "../../components/ui";
+import { HowTo, PageHeader, Panel } from "../../components/ui";
 import { canEditRegistry } from "../registry/registryModel";
 import { useTypeName } from "./typeName";
 import { Count, FilterSearch, FilterSelect, FilterBar } from "../../components/filters";
+import { unread } from "../../components/unread";
 import { RowMenu } from "../../components/RowMenu";
 
 type Action = { role: CatalogueRole; kind: "retire" | "restore" };
@@ -48,7 +49,8 @@ export function RolesPage() {
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [action, setAction] = useState<Action | null>(null);
-  if (roles.isPending) return <Loading what="the role catalogue" />;
+  const waiting = unread([roles]);
+  if (waiting) return waiting;
   const quantityName = (c: string) => units.data?.find((q) => q.code === c)?.name ?? c;
   const all = roles.data ?? [];
   const types = [...new Set(all.flatMap((r) => r.types))].sort();

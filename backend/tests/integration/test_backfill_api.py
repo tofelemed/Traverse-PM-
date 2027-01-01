@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -217,3 +217,23 @@ def test_a_model_engineer_previews_and_imports_history_signed_in(env: dict[str, 
     env["worker"].run_once()
     assert _count(env) == 10
     assert _imports_audited(env) == audited_before + 1  # the import, not the preview
+
+
+def test_a_file_without_quality_loads_as_good_samples(env: dict[str, Any]) -> None:
+    """A column named quality is ignored when the user says that the file has none."""
+    start = (datetime.now(UTC) - timedelta(days=2)).replace(microsecond=0)
+    data = "ts,tag,value,quality\n" + "".join(
+        f"{(start + timedelta(minutes=i)).isoformat()},{TAG},{i},batch-7\n" for i in range(4)
+    )
+    form = {"source": SOURCE, "preview": "true"}
+    for extra, rejected in (({}, 4), ({"has_quality": "false"}, 0)):
+        response = env["client"].post(
+            "/api/v1/ingest/backfill",
+            headers=env["headers"],
+            files={"file": ("h.csv", data.encode(), "text/csv")},
+            data=form | extra,
+        )
+        assert response.status_code == 202, response.text
+        env["worker"].run_once()
+        result = _job(env, response.json()["job_id"])["result"]
+        assert (result["rows_read"], result["rejected"]) == (4, rejected)

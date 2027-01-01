@@ -3,7 +3,8 @@ import { useState } from "react";
 
 import { errorMessages } from "../../api/client";
 import { fetchLoopChoices, linkLoops } from "../../api/loops";
-import { Badge, Dialog, Empty, Loading, Problems } from "../../components/ui";
+import { Badge, Dialog, Empty, Problems } from "../../components/ui";
+import { unread } from "../../components/unread";
 
 /** Choose the control loops and instruments that belong to an equipment. */
 export function LinkLoopsDialog({
@@ -94,10 +95,8 @@ export function LinkLoopsDialog({
         </>
       }
     >
-      {choices.isError ? (
-        <Problems messages={errorMessages(choices.error)} />
-      ) : !choices.data ? (
-        <Loading what="loops" />
+      {!choices.data ? (
+        unread([choices], 3)
       ) : loops.length + instruments.length === 0 ? (
         <Empty>
           Nothing has arrived yet. An administrator connects the applications (PMP_KAFKA_SERVERS).

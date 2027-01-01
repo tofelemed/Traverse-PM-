@@ -183,3 +183,14 @@ def test_the_stream_ends_with_the_session(
     with server["db"].session() as s:
         set_active(s, ACTOR, "vera", False)
     assert vera.wait_for("session.ended", 5) is not None
+
+
+def test_a_quiet_stream_still_shows_that_it_is_alive(
+    server: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The browser takes a longer silence for a dead connection and opens a new one."""
+    monkeypatch.setattr(events, "KEEPALIVE_S", 0.3)
+    stream = Stream(server["base"], server["tokens"]["vera"], timeout_s=1.6)
+    assert stream.connected.wait(5)
+    time.sleep(1.8)
+    assert stream.types().count("ping") in range(3, 6)

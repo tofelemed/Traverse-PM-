@@ -1,6 +1,6 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { ApiError } from "../api/client";
+import { ApiError, sessionEnded } from "../api/client";
 
 export const ME_KEY = ["auth", "me"] as const;
 
@@ -14,14 +14,23 @@ export function createQueryClient(): QueryClient {
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({
       // Any read answered 401 means the session ended (idle timeout, sign-out elsewhere):
-      // forget the user, and the route guard sends them to sign-in.
+      // forget the user, and the route guard sends them to sign-in. While the page already
+      // asks for the password, it stays, with what was typed on it.
       onError: (error) => {
-        if (error instanceof ApiError && error.unauthenticated) client.setQueryData(ME_KEY, null);
+        if (error instanceof ApiError && error.unauthenticated && !sessionEnded.get())
+          client.setQueryData(ME_KEY, null);
       },
     }),
     defaultOptions: {
-      queries: { retry: shouldRetry, staleTime: 30_000, refetchOnWindowFocus: true },
-      mutations: { retry: false },
+      // "always": a plant network without internet access makes some browsers report "offline",
+      // and the requests would wait for ever.
+      queries: {
+        retry: shouldRetry,
+        staleTime: 30_000,
+        refetchOnWindowFocus: true,
+        networkMode: "always",
+      },
+      mutations: { retry: false, networkMode: "always" },
     },
   });
   return client;

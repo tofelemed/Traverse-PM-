@@ -7,9 +7,10 @@ import { type Asset, fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
 import { CRITICALITIES, type Level, changeAsset, createAsset } from "../../api/registry";
 import { useMe } from "../../app/session";
-import { Badge, Dialog, HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { Badge, Dialog, HowTo, PageHeader, Panel, Problems } from "../../components/ui";
 import { ImportTab } from "../registry/ImportTab";
 import { canEditRegistry, levelsBelow, parentChoices } from "../registry/registryModel";
+import { unread } from "../../components/unread";
 import { useTypes } from "./setupModel";
 
 const LEVEL_LABEL: Record<string, string> = {
@@ -292,7 +293,8 @@ export function HierarchyPage() {
   const [adding, setAdding] = useState<{ parent: Asset | null } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<number>>(new Set());
   const importing = params.get("import") === "1";
-  if (assets.isPending) return <Loading what="the plant hierarchy" />;
+  const waiting = unread([assets]);
+  if (waiting) return waiting;
 
   const all = assets.data ?? [];
   const children = (id: number | null) => all.filter((a) => a.parent_id === id);

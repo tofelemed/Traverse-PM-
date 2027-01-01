@@ -3,7 +3,9 @@ import { useState } from "react";
 
 import { type Retention, type RetentionItem, fetchRetention, saveRetention } from "../../api/admin";
 import { errorMessages } from "../../api/client";
-import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { HowTo, PageHeader, Panel, Problems } from "../../components/ui";
+import { unread } from "../../components/unread";
+import { readNumber } from "../../app/numbers";
 import { formatDateTime } from "../../app/format";
 
 const YEAR = 365;
@@ -21,7 +23,7 @@ function shown(item: RetentionItem, days: number): string {
 }
 
 function toDays(item: RetentionItem, value: string): number {
-  const n = Number(value);
+  const n = readNumber(value) ?? NaN;
   return item.unit === "years" ? Math.round(n * YEAR) : Math.round(n);
 }
 
@@ -43,7 +45,7 @@ function Form({ r }: { r: Retention }) {
   const problems = r.items
     .filter((i) => {
       const v = values[i.kind] ?? "";
-      return v.trim() === "" || !Number.isFinite(Number(v)) || toDays(i, v) < i.min_days;
+      return !(toDays(i, v) >= i.min_days); // also when it is not a number
     })
     .map((i) => `${i.label}: at least ${minText(i)}`);
   const days = Object.fromEntries(r.items.map((i) => [i.kind, toDays(i, values[i.kind] ?? "0")]));
@@ -161,7 +163,6 @@ function Form({ r }: { r: Retention }) {
 
 export function RetentionPage() {
   const r = useQuery({ queryKey: ["retention"], queryFn: ({ signal }) => fetchRetention(signal) });
-  if (r.isPending) return <Loading what="retention" />;
-  if (r.isError) return <Problems messages={errorMessages(r.error)} />;
+  if (!r.data) return unread([r]);
   return <Form key={JSON.stringify(r.data.items.map((i) => i.days))} r={r.data} />;
 }

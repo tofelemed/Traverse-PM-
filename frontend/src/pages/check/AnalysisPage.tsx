@@ -25,6 +25,7 @@ import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from ".
 import { chartEvents } from "../../app/chartEvents";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
+import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { useCan } from "../../app/permissions";
 import { nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
@@ -47,7 +48,6 @@ import {
   useSettledWindow,
 } from "../../components/chartModel";
 import {
-  Loading,
   Badge,
   Empty,
   HowTo,
@@ -75,6 +75,9 @@ import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
+import { ReadError } from "../../components/Reads";
+import { failedReads } from "../../components/readState";
+import { unread } from "../../components/unread";
 import { findings, useAssetLoops } from "./loopModel";
 
 type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
@@ -136,9 +139,9 @@ export function AnalysisPage() {
   const loops = useAssetLoops(id, from);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
-  if (asset.isError) return <Problems messages={errorMessages(asset.error)} />;
   const a = asset.data;
-  if (!a) return <p className="sec s13">Loading…</p>;
+  if (!a) return unread([asset]);
+  const told = [alerts, cases, forecasts]; // what the conclusion is drawn from
 
   const m = model.data;
   const loadingModel = !!modelId && model.isPending;
@@ -219,67 +222,71 @@ export function AnalysisPage() {
         }
       />
       <ChartGroup from={from} to={now}>
-        <Conclusion
-          model={m}
-          loading={loadingModel}
-          health={health}
-          band={band}
-          alert={shownAlert}
-          others={open.length - (shownAlert ? 1 : 0)}
-          alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
-          closedAlert={closedAlert}
-          openCase={openCase}
-          forecast={forecast}
-          forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
-          picker={
-            models.length > 1 && (
-              <select
-                className="sl modelpick"
-                aria-label="Model shown"
-                value={modelId}
-                onChange={(e) => {
-                  params.set("model", e.target.value);
-                  params.delete("version");
-                  params.delete("alert");
-                  setParams(params, { replace: true });
-                }}
-              >
-                {models.map((x) => (
-                  <option key={x.model_id} value={x.model_id}>
-                    {x.name}: {x.band}
-                    {x.health === null ? "" : `, health ${Math.round(x.health)}`}
-                  </option>
-                ))}
-              </select>
-            )
-          }
-          facts={
-            m ? (
-              <>
-                Model{" "}
-                <Link
-                  to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
-                >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
-                {m.runtime?.last_cycle
-                  ? `, last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
-                  : ", not scored yet"}
-                {!m.runtime
-                  ? ". Not deployed"
-                  : m.runtime.status !== "Running" &&
-                    `. ${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`}
-                {m.runtime?.reason && (
-                  <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
-                )}
-              </>
-            ) : modelId ? (
-              <span className="sec">
-                {model.isError ? "The model could not be read" : "Loading…"}
-              </span>
-            ) : (
-              "No model yet"
-            )
-          }
-        />
+        {failedReads(told).length ? (
+          <ReadError reads={told} />
+        ) : (
+          <Conclusion
+            model={m}
+            loading={loadingModel || told.some((r) => r.isLoading)}
+            health={health}
+            band={band}
+            alert={shownAlert}
+            others={open.length - (shownAlert ? 1 : 0)}
+            alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
+            closedAlert={closedAlert}
+            openCase={openCase}
+            forecast={forecast}
+            forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
+            picker={
+              models.length > 1 && (
+                <select
+                  className="sl modelpick"
+                  aria-label="Model shown"
+                  value={modelId}
+                  onChange={(e) => {
+                    params.set("model", e.target.value);
+                    params.delete("version");
+                    params.delete("alert");
+                    setParams(params, { replace: true });
+                  }}
+                >
+                  {models.map((x) => (
+                    <option key={x.model_id} value={x.model_id}>
+                      {x.name}: {x.band}
+                      {x.health === null ? "" : `, health ${Math.round(x.health)}`}
+                    </option>
+                  ))}
+                </select>
+              )
+            }
+            facts={
+              m ? (
+                <>
+                  Model{" "}
+                  <Link
+                    to={`/models/${m.id}/versions/${m.in_service?.version ?? m.latest.version}`}
+                  >{`${m.name} v${m.in_service?.version ?? m.latest.version}`}</Link>
+                  {m.runtime?.last_cycle
+                    ? `, last scored ${formatDateTime(new Date(m.runtime.last_cycle))}`
+                    : ", not scored yet"}
+                  {!m.runtime
+                    ? ". Not deployed"
+                    : m.runtime.status !== "Running" &&
+                      `. ${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`}
+                  {m.runtime?.reason && (
+                    <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
+                  )}
+                </>
+              ) : modelId ? (
+                <span className="sec">
+                  {model.isError ? "The model could not be read" : "Loading…"}
+                </span>
+              ) : (
+                "No model yet"
+              )
+            }
+          />
+        )}
         <Tabs
           label="Analysis"
           value={tab}
@@ -301,20 +308,18 @@ export function AnalysisPage() {
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
-        ) : loadingModel ? (
-          <Loading what="the model" />
-        ) : model.isError ? (
-          <Problems messages={errorMessages(model.error)} />
+        ) : modelId && !m ? (
+          unread([model])
         ) : !m ? (
           <Panel>
             <Empty>
               No model yet. <Link to="/models">Build a model</Link>.
             </Empty>
           </Panel>
-        ) : latest.isLoading ? (
-          <Loading what="the latest cycle" />
-        ) : tab === "forecast" && forecasts.isLoading ? (
-          <Loading what="the forecasts" />
+        ) : latest.isLoading || latest.error ? (
+          unread([latest])
+        ) : tab === "forecast" && !forecasts.data ? (
+          unread([forecasts])
         ) : tab === "trends" ? (
           <>
             <DeviationPanel model={m} events={events} period={period} />
@@ -979,7 +984,7 @@ export function ForecastTab({
     target: onSensor ? series : "di",
     tag_id: onSensor ? Number(target) : null,
     threshold_kind: onSensor ? (useAlarm ? "alarm" : "custom") : kind,
-    threshold: onSensor && !useAlarm ? Number(limit) : null,
+    threshold: onSensor && !useAlarm ? readNumber(limit) : null,
     direction: onSensor ? direction : null,
     window_days: windowDays,
     // Only the alert's own forecast sets its urgency; an exploratory one does not.
@@ -1029,7 +1034,7 @@ export function ForecastTab({
               disabled={
                 run.isPending ||
                 !model.in_service ||
-                (onSensor && !useAlarm && (limit.trim() === "" || !Number.isFinite(Number(limit))))
+                (onSensor && !useAlarm && readNumber(limit) === null)
               }
               onClick={() => run.mutate(settings())}
             >
@@ -1123,6 +1128,9 @@ export function ForecastTab({
                   value={limit}
                   onChange={(e) => setLimit(e.target.value)}
                 />
+                {limit.trim() && readNumber(limit) === null && (
+                  <span className="err">{NUMBER_HINT}</span>
+                )}
               </div>
             )}
           </>

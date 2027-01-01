@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import { type Page, type Route, expect } from "@playwright/test";
 
 import { loopChoices, loopsOf } from "./loopMock";
 
@@ -294,15 +294,47 @@ export async function mockApi(
     }
     if (
       [
-        "/tags",
         "/tags/coverage",
         "/asset-types",
         "/model-templates",
         "/users",
         "/import-profiles",
-      ].includes(path)
+        "/gateway-sources",
+        "/ingest/rejects",
+        "/ingest/backfill",
+        "/ops/alerts",
+        "/library",
+        "/cases",
+        "/actions",
+        "/notifications/subscriptions",
+        "/notifications/events",
+        "/units",
+        "/roles",
+      ].includes(path) ||
+      /^\/assets\/\d+\/people$/.test(path)
     )
       return json(route, []);
+    if (["/tags", "/unmapped-tags", "/sensors/health", "/audit"].includes(path))
+      return json(route, { items: [], next_cursor: null });
+    if (/^\/tags\/\d+\/trend$/.test(path)) return json(route, { ts: [], mean: [] });
+    if (path === "/notifications/preferences")
+      return json(route, {
+        quiet_start: null,
+        quiet_end: null,
+        per_alert_minutes: 30,
+        time_zone: "UTC",
+        digest_hour: 7,
+      });
+    if (path === "/plant/time-zone") return json(route, { time_zone: "UTC" });
+    if (path === "/dq/rules")
+      return json(route, {
+        scope: url.searchParams.get("scope") ?? "",
+        version: 1,
+        overrides: {},
+        comment: "",
+        created_at: null,
+        defaults: {},
+      });
     if (path === "/standard-content") return json(route, { release: "1.0.0", items: [] });
     if (path === "/forecasts") {
       const at = Date.now();
@@ -534,6 +566,8 @@ export async function mockApi(
         }
       }
     }
+    // A page that asks for something nobody answers shows an error, not what is tested.
+    expect.soft(`${route.request().method()} ${path}`, "no answer in the stand-in server").toBe("");
     return json(route, { title: "Not found", status: 404 }, 404);
   });
   return { roots, leaves, alerts };

@@ -18,9 +18,10 @@ import {
 } from "../../api/admin";
 import { fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
-import { Dialog, HowTo, Loading, PageHeader, Panel, Pill, Problems } from "../../components/ui";
+import { Dialog, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
 import { MIN_PASSWORD, passwordProblems, roleLabel } from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
+import { unread } from "../../components/unread";
 import { RowMenu } from "../../components/RowMenu";
 
 type Tab = "users" | "keys" | "roles";
@@ -304,6 +305,7 @@ function IssueKeyDialog({ onClose }: { onClose: () => void }) {
       <Dialog
         open
         onOpenChange={(o) => !o && onClose()}
+        keepsTyping={false}
         title="Key shown once"
         footer={
           <button className="btn btn-p" type="button" onClick={onClose}>
@@ -401,7 +403,8 @@ function KeysTable() {
       void client.invalidateQueries({ queryKey: ["api-keys"] });
     },
   });
-  if (keys.isPending) return <Loading what="keys" />;
+  const waiting = unread([keys]);
+  if (waiting) return waiting;
   return (
     <>
       <div className="tw">
@@ -547,10 +550,8 @@ export function UsersPage({ tab }: { tab: Tab }) {
       />
       <Panel>
         {tab === "users" &&
-          (users.isPending ? (
-            <Loading what="users" />
-          ) : users.isError ? (
-            <Problems messages={errorMessages(users.error)} />
+          (!users.data ? (
+            unread([users])
           ) : (
             <div className="tw">
               <table className="tb">

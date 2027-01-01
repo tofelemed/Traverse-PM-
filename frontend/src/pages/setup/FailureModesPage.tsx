@@ -15,21 +15,13 @@ import { useMe } from "../../app/session";
 import { medianText } from "../diagnostics/forecastModel";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { RowMenu } from "../../components/RowMenu";
-import {
-  Badge,
-  Dialog,
-  Empty,
-  HowTo,
-  Loading,
-  PageHeader,
-  Panel,
-  Problems,
-} from "../../components/ui";
+import { Badge, Dialog, Empty, HowTo, PageHeader, Panel, Problems } from "../../components/ui";
 import { canEditLibrary } from "../diagnostics/diagnosticsModel";
 import { ModeForm } from "../library/ModeForm";
 import { LibraryImportDialog } from "./LibraryImport";
 import { useTypes } from "./setupModel";
 import { formatDateTime } from "../../app/format";
+import { unread } from "../../components/unread";
 import { useCan } from "../../app/permissions";
 
 const DIRECTION: Record<string, string> = { up: "Rise", down: "Fall", any: "Any" };
@@ -82,7 +74,8 @@ export function FailureModesPage() {
       setRetiring(null);
     },
   });
-  if (types.isPending || all.isPending) return <Loading what="the failure-mode library" />;
+  const waiting = unread([types, all]);
+  if (waiting) return waiting;
 
   const type = (types.data ?? []).find((t) => t.code === typeCode);
   const roleName = (code: string) =>

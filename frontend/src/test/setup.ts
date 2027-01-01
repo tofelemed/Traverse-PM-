@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 
+import { takeUnanswered } from "./fakeApi";
 import { FakeEventSource } from "./fakeEventSource";
 
 // findBy and waitFor wait up to 1 s by default; the CI runners are slower than a laptop
@@ -30,4 +31,7 @@ afterEach(() => {
   cleanup();
   document.documentElement.removeAttribute("data-theme");
   vi.unstubAllGlobals();
+  const unanswered = takeUnanswered();
+  if (unanswered.length)
+    throw new Error(`The stand-in server has no answer for:\n${unanswered.join("\n")}`);
 });
