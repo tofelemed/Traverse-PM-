@@ -70,6 +70,9 @@ Administrators see the built-in operational alerts at the top of Administration:
 that has stopped sending, a scoring pass over half its cycle, no scoring for 10 minutes
 (worker down), a job waiting over 10 minutes, and a failed backup or none for 26 hours.
 
+`docker compose ps` shows the worker as `unhealthy` when no round of scoring worked for three
+minutes; `docker compose logs worker` says why. A second worker that stands by is healthy.
+
 Prometheus metrics are at `http://web:8000/metrics` on the stack's network (the proxy
 answers 404 for `/metrics`, so they are not public). Add a Prometheus service to the
 compose network and scrape `web:8000`. With several web processes each scrape reaches one
@@ -208,3 +211,8 @@ release changes the time series, restore the whole backup instead (Restore into 
 3. Review the draft and publish it. In a public repository everyone can then download it.
 
 `make bundle` makes the same package on a development machine, and `make test-install` tests it.
+`make test-live` takes a test installation that runs through an alert: it imports the demo plant, puts
+a model in service, sends samples over the limit and acknowledges the alert in a browser
+(`PMP_LIVE_URL`, and `PMP_LIVE_COMMAND` when `pmp` does not run in the containers of `make up`).
+Before the first migration after a release, keep its data for the upgrade test:
+`cd backend && uv run python tools/keep_release.py v<version>`, and commit the file it writes.
