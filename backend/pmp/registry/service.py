@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import Select, func, select, text
+from sqlalchemy import ColumnElement, Select, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -372,58 +372,81 @@ def _one_view(session: Session, asset: Asset) -> AssetView:
     return _asset_view(asset, _type_code(session, asset.asset_type_id))
 
 
-def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
-    """Views for many tags with three queries in total (scoring reads thousands per cycle)."""
-    if not tags:
-        return []
-    asset_ids = {t.asset_id for t in tags}
-    assets = {
-        a.id: (a.code, a.asset_type_id)
-        for a in session.scalars(select(Asset).where(Asset.id.in_(asset_ids))).all()
-    }
-    type_ids = {type_id for _, type_id in assets.values() if type_id is not None}
-    type_codes = (
-        dict(
-            session.execute(
-                select(AssetType.id, AssetType.code).where(AssetType.id.in_(type_ids))
-            ).all()
+def _tag_views(session: Session, *where: ColumnElement[bool]) -> list[TagView]:
+    """Views of many tags from one query, in order of source and name. Scoring reads thousands
+    in each cycle, so no ORM objects are built for them."""
+    rows = session.execute(
+        select(
+            Tag.id,
+            Tag.source,
+            Tag.source_name,
+            Tag.asset_id,
+            Asset.code,
+            Tag.description,
+            Tag.unit,
+            Tag.range_lo,
+            Tag.range_hi,
+            Tag.interval_s,
+            Role.code,
+            AssetType.code,
+            Tag.alarm_lo,
+            Tag.alarm_hi,
+            Tag.trip_lo,
+            Tag.trip_hi,
+            Tag.zone_ab,
+            Tag.zone_bc,
+            Tag.zone_cd,
         )
-        if type_ids
-        else {}
+        .join(Asset, Asset.id == Tag.asset_id)
+        .outerjoin(AssetType, AssetType.id == Asset.asset_type_id)
+        .outerjoin(TagRoleMap, TagRoleMap.tag_id == Tag.id)
+        .outerjoin(TypeRole, TypeRole.id == TagRoleMap.type_role_id)
+        .outerjoin(Role, Role.id == TypeRole.role_id)
+        .where(*where)
+        .order_by(Tag.source, Tag.source_name)
     )
-    roles = dict(
-        session.execute(
-            select(TagRoleMap.tag_id, Role.code)
-            .join(TypeRole, TagRoleMap.type_role_id == TypeRole.id)
-            .join(Role, TypeRole.role_id == Role.id)
-            .where(TagRoleMap.tag_id == func.any([t.id for t in tags]))
-        ).all()
-    )
-    views = []
-    for tag in tags:
-        asset_code, type_id = assets[tag.asset_id]
-        views.append(
-            TagView(
-                id=tag.id,
-                source=tag.source,
-                source_name=tag.source_name,
-                asset_id=tag.asset_id,
-                asset_code=asset_code,
-                description=tag.description,
-                unit=tag.unit,
-                range_lo=tag.range_lo,
-                range_hi=tag.range_hi,
-                interval_s=tag.interval_s,
-                role_code=roles.get(tag.id),
-                asset_type_code=type_codes.get(type_id) if type_id is not None else None,
-                alarm_lo=tag.alarm_lo,
-                alarm_hi=tag.alarm_hi,
-                trip_lo=tag.trip_lo,
-                trip_hi=tag.trip_hi,
-                zones=VibrationZones(tag.zone_ab, tag.zone_bc, tag.zone_cd),
-            )
+    return [
+        TagView(
+            id=tag_id,
+            source=source,
+            source_name=source_name,
+            asset_id=asset_id,
+            asset_code=asset_code,
+            description=description,
+            unit=unit,
+            range_lo=range_lo,
+            range_hi=range_hi,
+            interval_s=interval_s,
+            role_code=role_code,
+            asset_type_code=type_code,
+            alarm_lo=alarm_lo,
+            alarm_hi=alarm_hi,
+            trip_lo=trip_lo,
+            trip_hi=trip_hi,
+            zones=VibrationZones(ab, bc, cd) if ab or bc or cd else NO_ZONES,
         )
-    return views
+        for (
+            tag_id,
+            source,
+            source_name,
+            asset_id,
+            asset_code,
+            description,
+            unit,
+            range_lo,
+            range_hi,
+            interval_s,
+            role_code,
+            type_code,
+            alarm_lo,
+            alarm_hi,
+            trip_lo,
+            trip_hi,
+            ab,
+            bc,
+            cd,
+        ) in rows.tuples()
+    ]
 
 
 def _tag_view(session: Session, tag: Tag) -> TagView:
@@ -1489,22 +1512,21 @@ def find_tag(session: Session, source: str, source_name: str) -> TagView | None:
 
 
 def list_tags(session: Session, asset_code: str | None = None) -> list[TagView]:
-    query = select(Tag)
-    if asset_code is not None:
-        query = query.where(Tag.asset_id == _require_asset(session, asset_code).id)
-    tags = session.scalars(query.order_by(Tag.source, Tag.source_name)).all()
-    return _tag_views(session, tags)
+    if asset_code is None:
+        return _tag_views(session)
+    return _tag_views(session, Tag.asset_id == _require_asset(session, asset_code).id)
 
 
 def get_tags(session: Session, tag_ids: Iterable[int]) -> list[TagView]:
     """Tags by ID, ordered by source and name; unknown IDs are left out."""
     ids = list(set(tag_ids))
-    if not ids:
-        return []
-    tags = session.scalars(
-        select(Tag).where(Tag.id == func.any(ids)).order_by(Tag.source, Tag.source_name)
-    ).all()
-    return _tag_views(session, tags)
+    return _tag_views(session, Tag.id == func.any(ids)) if ids else []
+
+
+def tag_sources(session: Session, tag_ids: Iterable[int]) -> dict[int, str]:
+    """The source each tag comes from."""
+    rows = session.execute(select(Tag.id, Tag.source).where(Tag.id == func.any(list(tag_ids))))
+    return dict(rows.tuples().all())
 
 
 def role_gaps(session: Session, asset_code: str) -> Sequence[str]:

@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, EventBus, Permission, audit_change, authorize
@@ -36,8 +36,10 @@ from pmp.dataquality.domain import (
     SensorConfig,
     SensorState,
     SensorStatusChanged,
+    evaluate_latest,
     evaluate_rules,
     evaluate_sensor,
+    moment_of,
     normal_scatter,
     parse_overrides,
     resolve_params,
@@ -51,6 +53,7 @@ from pmp.ingestion import (
     Quality,
     read_last_samples,
     read_last_samples_many,
+    read_last_samples_side_by_side,
     read_samples,
     read_samples_many,
 )
@@ -266,6 +269,22 @@ def _params_for(tag: TagView, rows: Mapping[tuple[str, str], Any]) -> RuleParams
     )
 
 
+def _params_of(tags: Sequence[TagView], rows: Mapping[tuple[str, str], DqRule]) -> list[RuleParams]:
+    """The parameters of each tag. Most tags have no rules of their own and share them."""
+    shared: dict[tuple[str | None, str | None], RuleParams] = {}
+    out = []
+    for tag in tags:
+        role, own = _role_key(tag), str(tag.id)
+        key = (
+            role if role is not None and (ScopeKind.ROLE.value, role) in rows else None,
+            own if (ScopeKind.TAG.value, own) in rows else None,
+        )
+        if key not in shared:
+            shared[key] = _params_for(tag, rows)
+        out.append(shared[key])
+    return out
+
+
 def effective_params(session: Session, tag_id: int) -> RuleParams:
     """The parameters the rules use for one tag right now."""
     tags = get_tags(session, [tag_id])
@@ -387,71 +406,118 @@ def read_sensors(
     training statistics as references. A stored status is never replaced by one
     evaluated for an earlier time."""
     tags = _tags(session, tag_ids)
-    rows = _current_rows(session)
-    excl = _exclusions(session, (t.id for t in tags), at, at)
+    if not tags:
+        return {}
+    params = _params_of(tags, _current_rows(session))
     refs = references or {}
-    readings: dict[int, SensorReading] = {}
-    events: list[SensorStatusChanged] = []
-    params_by_tag = {tag.id: _params_for(tag, rows) for tag in tags}
-    window = max((p.samples_needed for p in params_by_tag.values()), default=MIN_SAMPLES)
-    recent = read_last_samples_many(session, params_by_tag, at, window)
-    stored_rows = {
-        r.tag_id: r
-        for r in session.scalars(
-            select(SensorStatus).where(SensorStatus.tag_id.in_(list(params_by_tag)))
-        ).all()
+    window = max(p.samples_needed for p in params)
+    recent = read_last_samples_side_by_side(session, (t.id for t in tags), at, window)
+    order = np.array([recent.row_of[t.id] for t in tags])
+    recent = replace(
+        recent,
+        row_of={t.id: i for i, t in enumerate(tags)},
+        ts=recent.ts[order],
+        value=recent.value[order],
+        quality=recent.quality[order],
+        count=recent.count[order],
+    )
+    excluded, overridden = np.zeros((2, len(tags)), dtype=bool)
+    for tag_id, periods in _exclusions(session, recent.row_of, at, at).items():
+        row = recent.row_of[tag_id]
+        (excluded[row],), (overridden[row],) = _masks(to_ns(at), periods)
+    codes = evaluate_latest(
+        recent, [_config(t, refs.get(t.id)) for t in tags], params, at, excluded, overridden
+    )
+    state_of = {
+        (code, used): state_for(rule, RuleParams(flatline_used=used))
+        for code, rule in enumerate(RULE_ORDER)
+        for used in (True, False)
     }
-    for tag in tags:
-        reading = _reading(
-            recent[tag.id],
-            _config(tag, refs.get(tag.id)),
-            params_by_tag[tag.id],
-            excl.get(tag.id, []),
-            at,
+    readings = {
+        tag.id: SensorReading(value, state_of[(code, p.flatline_used)], moment_of(ns))
+        if n
+        else SensorReading(None, state_of[(code, p.flatline_used)])
+        for tag, p, code, n, value, ns in zip(
+            tags,
+            params,
+            codes.tolist(),
+            recent.count.tolist(),
+            recent.value[:, -1].tolist(),
+            recent.ts[:, -1].tolist(),
+            strict=True,
         )
-        readings[tag.id], state = reading, reading.state
-
-        # A calculated tag without a value is no failed instrument: the machine stands, or the
-        # status of an input says what is wrong.
-        if not store or (tag.calculated and state.rule is Rule.STALE):
-            continue
-        stored = stored_rows.get(tag.id)
-        if stored is not None and stored.evaluated_at > at:
-            continue
-        if stored is None:
-            session.add(
-                SensorStatus(
-                    tag_id=tag.id,
-                    status=state.status.value,
-                    rule=state.rule.value,
-                    effect=state.effect.value,
-                    since=at,
-                    evaluated_at=at,
-                )
-            )
-            events.append(
-                SensorStatusChanged(
-                    tag_id=tag.id, previous=None, status=state.status, rule=state.rule
-                )
-            )
-            continue
-        if (stored.status, stored.rule) != (state.status.value, state.rule.value):
-            events.append(
-                SensorStatusChanged(
-                    tag_id=tag.id,
-                    previous=Ne107(stored.status),
-                    status=state.status,
-                    rule=state.rule,
-                )
-            )
-            stored.status, stored.rule, stored.since = state.status.value, state.rule.value, at
-        stored.effect = state.effect.value
-        stored.evaluated_at = at
-    session.flush()
+    }
+    events = _store_statuses(session, at, tags, readings) if store else []
     if bus is not None:
         for event in events:
             bus.publish(event)
     return readings
+
+
+def _store_statuses(
+    session: Session, at: datetime, tags: Sequence[TagView], readings: Mapping[int, SensorReading]
+) -> list[SensorStatusChanged]:
+    """One statement for all sensors whose status is as it was, which is nearly all of them."""
+    stored = {
+        tag_id: (status, rule, effect, evaluated_at)
+        for tag_id, status, rule, effect, evaluated_at in session.execute(
+            select(
+                SensorStatus.tag_id,
+                SensorStatus.status,
+                SensorStatus.rule,
+                SensorStatus.effect,
+                SensorStatus.evaluated_at,
+            ).where(SensorStatus.tag_id == func.any([t.id for t in tags]))
+        ).tuples()
+    }
+    events: list[SensorStatusChanged] = []
+    same: list[int] = []
+    added: list[dict[str, Any]] = []
+    changed: list[dict[str, Any]] = []
+    for tag in tags:
+        state = readings[tag.id].state
+        # A calculated tag without a value is no failed instrument: the machine stands, or the
+        # status of an input says what is wrong.
+        if tag.calculated and state.rule is Rule.STALE:
+            continue
+        before = stored.get(tag.id)
+        if before is not None and before[3] > at:
+            continue
+        now = {
+            "tag_id": tag.id,
+            "status": state.status.value,
+            "rule": state.rule.value,
+            "effect": state.effect.value,
+            "evaluated_at": at,
+        }
+        if before is not None and before[:2] == (now["status"], now["rule"]):
+            if before[2] == now["effect"]:
+                same.append(tag.id)
+            else:
+                changed.append(now)
+            continue
+        (added if before is None else changed).append({**now, "since": at})
+        events.append(
+            SensorStatusChanged(
+                tag_id=tag.id,
+                previous=Ne107(before[0]) if before is not None else None,
+                status=state.status,
+                rule=state.rule,
+            )
+        )
+    if same:
+        session.execute(
+            update(SensorStatus)
+            .where(SensorStatus.tag_id == func.any(same), SensorStatus.evaluated_at <= at)
+            .values(evaluated_at=at)
+            .execution_options(synchronize_session=False)
+        )
+    if added:
+        session.execute(insert(SensorStatus), added)
+    for some in ([c for c in changed if "since" in c], [c for c in changed if "since" not in c]):
+        if some:
+            session.execute(update(SensorStatus), some)
+    return events
 
 
 def read_sensors_over(
@@ -748,6 +814,23 @@ def _period_range(samples: Samples) -> float | None:
         return None
     p1, p99 = np.percentile(good, [1, 99])
     return float(p99 - p1)
+
+
+def held_values(
+    session: Session, tag_ids: Iterable[int], cycle_ns: npt.NDArray[np.int64]
+) -> dict[int, npt.NDArray[np.float64]]:
+    """The values of `assess_series`, whatever their quality: each tag's latest sample at every
+    cycle time, NaN before its first one. All tags in two requests."""
+    ids = sorted(set(tag_ids))
+    before = moment_of(int(cycle_ns[0])) - timedelta(microseconds=1)
+    first = read_last_samples_many(session, ids, before, 1)
+    later = read_samples_many(session, ids, before, moment_of(int(cycle_ns[-1])))
+    held = {}
+    for tag_id in ids:
+        samples = Samples.from_rows(first[tag_id] + later.get(tag_id, []))
+        idx = np.searchsorted(samples.ts, cycle_ns, side="right")
+        held[tag_id] = np.concatenate([[np.nan], samples.value])[idx]
+    return held
 
 
 def assess_series(

@@ -6,11 +6,14 @@ and code, and `<database>.sample_1h.t<tag id>` with the hourly roll-up.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from sqlalchemy.orm import Session
 
@@ -50,6 +53,19 @@ class TagCoverage:
     gaps: int
 
 
+@dataclass(frozen=True)
+class LatestSamples:
+    """The latest samples of many tags side by side, for rules that judge all of them at once:
+    a row per tag, its newest sample in the last column. Where a tag has fewer samples than
+    there are columns, the first ones are empty: no number, and the time 0."""
+
+    row_of: Mapping[int, int]  # by tag ID
+    ts: npt.NDArray[np.int64]  # nanoseconds since 1970, exact to the microsecond
+    value: npt.NDArray[np.float64]
+    quality: npt.NDArray[np.int8]
+    count: npt.NDArray[np.int64]  # how many samples each tag has
+
+
 FRAME_COLUMNS = ["tag_id", "ts", "value", "quality", "quality_code"]
 
 
@@ -66,6 +82,8 @@ _TAGS = 500  # tags named in one statement
 # 10 s, then every minute, then every 6 minutes. Slower or silent tags are read one by one.
 _REACH = (timedelta(seconds=10), timedelta(minutes=1), timedelta(minutes=6))
 _READERS = 8
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_MICROSECOND = timedelta(microseconds=1)
 
 
 class Samples:
@@ -231,11 +249,67 @@ class Samples:
             short = [t for t in short if len(result[t]) < limit]
             if not short:
                 return result
-        # Tags that never had a sample are common (registered, not yet connected).
-        slow = [t for ids in _chunks(short, _TAGS) for t in self._latest(ids, at)]
+        return result | self._last_each(short, at, limit)
+
+    def _last_each(
+        self, tag_ids: Sequence[int], at: datetime, limit: int
+    ) -> dict[int, list[Point]]:
+        """`last` for tags that send rarely, one by one. Tags that never had a sample are
+        common (registered, not yet connected) and are left out."""
+        slow = [t for ids in _chunks(tag_ids, _TAGS) for t in self._latest(ids, at)]
         with ThreadPoolExecutor(_READERS) as pool:
-            result |= zip(slow, pool.map(lambda t: self.last(t, at, limit), slow), strict=True)
-        return result
+            return dict(zip(slow, pool.map(lambda t: self.last(t, at, limit), slow), strict=True))
+
+    def last_side_by_side(self, tag_ids: Sequence[int], at: datetime, limit: int) -> LatestSamples:
+        """The same as `last_many`, without an object for each sample."""
+        size = (len(tag_ids), limit)
+        found = LatestSamples(
+            {t: i for i, t in enumerate(tag_ids)},
+            np.zeros(size, dtype=np.int64),
+            np.full(size, np.nan),
+            np.zeros(size, dtype=np.int8),
+            np.zeros(len(tag_ids), dtype=np.int64),
+        )
+        high = self.series.tick(at)
+        short = list(tag_ids)
+        for reach in _REACH:
+            low = self.series.tick(at - limit * reach)
+            for ids in _chunks(short, _TAGS):
+                self._put_latest(
+                    found,
+                    self.series.query(
+                        f"select value, quality from {self._devices(ids)} "
+                        f"where time > {low} and time <= {high} align by device"
+                    ),
+                )
+            short = [t for t in short if found.count[found.row_of[t]] < limit]
+            if not short:
+                return found
+        for tag_id, points in self._last_each(short, at, limit).items():
+            row, n = found.row_of[tag_id], len(points)
+            if n:
+                found.ts[row, -n:] = [(t - _EPOCH) // _MICROSECOND * 1000 for t, _, _ in points]
+                found.value[row, -n:] = [v for _, v, _ in points]
+                found.quality[row, -n:] = [int(q) for _, _, q in points]
+                found.count[row] = n
+        return found
+
+    def _put_latest(self, found: LatestSamples, rows: SeriesRows) -> None:
+        if not rows.times:
+            return
+        limit = found.ts.shape[1]
+        per_tick = 1_000_000_000 // self.series.ticks
+        ts = np.array(rows.times, dtype=np.int64) * per_tick // 1000 * 1000
+        value = np.array(rows.columns["value"], dtype=np.float64)
+        quality = np.array(rows.columns["quality"], dtype=np.int8)
+        end = 0
+        for device, n in Counter(rows.columns["Device"]).items():  # in blocks, as asked for
+            end += n
+            row, kept = found.row_of[int(device.rsplit(".", 1)[1][1:])], min(n, limit)
+            found.ts[row, -kept:] = ts[end - kept : end]
+            found.value[row, -kept:] = value[end - kept : end]
+            found.quality[row, -kept:] = quality[end - kept : end]
+            found.count[row] = kept
 
     def after(
         self, tag_ids: Sequence[int], after: datetime, until: datetime

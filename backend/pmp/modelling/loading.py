@@ -7,7 +7,7 @@ model's status changes (deploy, pause, resume, retire, supersede), as ARC §8.2 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -77,19 +77,12 @@ class LoadedModel:
     def filters(self) -> list[Expression]:
         return [parse_expression(f) for f in self.mode_filters]
 
-    def settling_at(self, session: Session, cycle: datetime) -> Settling | None:
-        """The settling time `cycle` is in; None: it is scored."""
-        if not self.settle_s:
-            return None
-        filters, tag_ids = self.filters, self.filter_tag_ids
-        stop = last_outside(session, filters, tag_ids, cycle, self.cycle_s, self.settle_s)
-        if stop is None:
-            return None
+    def _settling_after(self, session: Session, stop: datetime, cycle: datetime) -> Settling:
         began = stop + timedelta(seconds=self.cycle_s)
         cold = (
             self.startup is not None
             and began <= cycle
-            and stood_still(session, filters, tag_ids, self.cycle_s, stop)
+            and stood_still(session, self.filters, self.filter_tag_ids, self.cycle_s, stop)
         )
         return Settling(began, stop + timedelta(seconds=self.settle_s), cold)
 
@@ -102,6 +95,24 @@ class LoadedModel:
             session, self.filters, self.filter_tag_ids, cycle_ns, self.cycle_s, self.settle_s
         )
         return {c for c, unsettled in zip(cycles, within, strict=True) if unsettled}
+
+
+def settling_at(
+    session: Session, models: Iterable[LoadedModel], cycle: datetime
+) -> dict[int, Settling]:
+    """The settling time `cycle` is in, by version; the others are scored. The history of the
+    operating mode is read once for all models with the same times."""
+    alike: dict[tuple[int, int], list[LoadedModel]] = {}
+    for model in models:
+        if model.settle_s > 0 and model.mode_filters:
+            alike.setdefault((model.cycle_s, model.settle_s), []).append(model)
+    found = {}
+    for times, group in alike.items():
+        filters = [(m.filters, m.filter_tag_ids) for m in group]
+        for model, stop in zip(group, last_outside(session, filters, cycle, *times), strict=True):
+            if stop is not None:
+                found[model.version_id] = model._settling_after(session, stop, cycle)
+    return found
 
 
 def _scales(

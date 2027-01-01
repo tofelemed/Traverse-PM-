@@ -55,7 +55,10 @@ def _distances(query: Array, memory: Array, *, rms: bool = False) -> Array:
     Euclidean distance keep the scale their bandwidth was calibrated on."""
     out = np.full((len(query), len(memory)), np.inf)
     usable = ~np.isnan(query)
-    patterns, inverse = np.unique(usable, axis=0, return_inverse=True)
+    if len(query) == 1:  # a live cycle: sorting one row would take as long as the distances
+        patterns, inverse = usable, np.zeros(1, dtype=np.intp)
+    else:
+        patterns, inverse = np.unique(usable, axis=0, return_inverse=True)
     for p, pattern in enumerate(patterns):
         rows = np.flatnonzero(inverse.ravel() == p)
         if not pattern.any():

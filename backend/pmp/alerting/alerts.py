@@ -9,12 +9,23 @@ events for the caller to publish after commit.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, case, delete, func, literal, or_, select, tuple_
+from sqlalchemy import (
+    and_,
+    case,
+    delete,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.orm import Session
 
 from pmp.alerting.domain import (
@@ -22,6 +33,7 @@ from pmp.alerting.domain import (
     DEFAULT_SENSOR_WARNING,
     JUDGEMENT_TEXT,
     AlertRuleSpec,
+    AlertRuleView,
     Condition,
     Judgement,
     LimitCheck,
@@ -50,7 +62,7 @@ from pmp.alerting.models import (
 )
 from pmp.core import Actor, Event, Permission, audit_change, authorize, notify
 from pmp.modelling import asset_path, model_asset_code, model_assets
-from pmp.registry import find_asset, outage_plan
+from pmp.registry import asset_criticalities, find_asset, outage_plan
 
 MAX_SHELVE = timedelta(days=7)  # UCS §6.6: up to 7 days (configurable maximum)
 _OPEN = [s.value for s in AlertState if s is not AlertState.NORMAL]
@@ -160,7 +172,7 @@ def _release(row: Alert, source: Source) -> bool:
 _DEFAULT_M = AlertRuleSpec.persistence_m
 
 
-def _rule_spec(row: AlertRule) -> AlertRuleSpec:
+def rule_spec(row: AlertRule) -> AlertRuleSpec:
     return AlertRuleSpec(
         kind=RuleKind(row.kind),
         warning=row.warning,
@@ -173,6 +185,35 @@ def _rule_spec(row: AlertRule) -> AlertRuleSpec:
         clear_cycles=row.clear_cycles,
         enabled=row.enabled,
     )
+
+
+def list_rules_of_models(
+    session: Session, model_ids: Collection[int]
+) -> dict[int, list[AlertRuleView]]:
+    """Every model's rules from one query: the DI rule first, then sensor rules by tag."""
+    found: dict[int, list[AlertRuleView]] = {m: [] for m in model_ids}
+    rows = session.execute(
+        select(
+            AlertRule.id,
+            AlertRule.model_id,
+            AlertRule.kind,
+            AlertRule.warning,
+            AlertRule.alert,
+            AlertRule.tag_id,
+            AlertRule.persistence_n,
+            AlertRule.persistence_m,
+            AlertRule.on_delay_s,
+            AlertRule.deadband,
+            AlertRule.clear_cycles,
+            AlertRule.enabled,
+        )
+        .where(AlertRule.model_id == func.any(list(found)))
+        .order_by(AlertRule.kind, AlertRule.tag_id)
+    ).tuples()
+    for rule_id, model_id, kind, *spec in rows:
+        rule = AlertRuleView(rule_id, model_id, AlertRuleSpec(RuleKind(kind), *spec))
+        found[model_id].append(rule)
+    return found
 
 
 # ------------------------------------------------------------------ priority (FR-ALM-04)
@@ -191,12 +232,112 @@ def _criticality(session: Session, model_id: int) -> str:
     return asset.criticality.value if asset is not None and asset.criticality else "C"
 
 
-def _priority(session: Session, model_id: int, severity: Severity) -> str:
-    entry = session.get(PriorityEntry, (_criticality(session, model_id), severity.value))
-    return entry.priority if entry else "P4"
+class _Priorities:
+    """The priorities of new alerts. Nothing is read until the first one is raised, and then
+    for all models at once: in an upset many of them raise alerts in the same cycle."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+        self._read: tuple[dict[tuple[str, Severity], str], dict[int, str]] | None = None
+
+    def of(self, model_id: int, severity: Severity) -> str:
+        if self._read is None:
+            assets = {m: asset for m, (asset, _) in model_assets(self._session).items()}
+            classes = asset_criticalities(self._session, assets.values())
+            self._read = (
+                get_priority_matrix(self._session),
+                {m: classes[asset].value for m, asset in assets.items()},
+            )
+        matrix, class_of = self._read
+        return matrix.get((class_of[model_id], severity), "P4")
 
 
 # ------------------------------------------------------------------ recording changes
+
+
+@dataclass(frozen=True)
+class _Change:
+    """A change of an alert, as it was when it happened, still to be recorded."""
+
+    row: Alert
+    action: str
+    previous: AlertState | None
+    state: str
+    severity: str
+    priority: str
+    ts: datetime
+    actor: Actor
+    comment: str | None
+
+
+def _changed(
+    row: Alert,
+    action: str,
+    previous: AlertState | None,
+    ts: datetime,
+    actor: Actor,
+    comment: str | None = None,
+) -> _Change:
+    return _Change(row, action, previous, row.state, row.severity, row.priority, ts, actor, comment)
+
+
+def _record_all(session: Session, changes: Sequence[_Change]) -> list[AlertChanged]:
+    """Write the log, the audit entries and the notifications of changes together, in their
+    order: a few statements, however many alerts a plant upset raises in one cycle."""
+    if not changes:
+        return []
+    session.flush()  # new alerts get their IDs
+    for c in changes:
+        session.add(
+            AlertEvent(
+                alert_id=c.row.id,
+                ts=c.ts,
+                action=c.action,
+                from_state=c.previous.value if c.previous else None,
+                to_state=c.state,
+                severity=c.severity,
+                priority=c.priority,
+                user_id=c.actor.user_id,
+                comment=c.comment,
+            )
+        )
+        audit_change(
+            session,
+            c.actor,
+            entity="alert",
+            entity_id=c.row.id,
+            action=c.action,
+            before={"state": c.previous.value} if c.previous else None,
+            after={"state": c.state, "severity": c.severity, "priority": c.priority},
+        )
+    notify(
+        session,
+        *(
+            {
+                "type": "alert.changed",
+                "alert_id": c.row.id,
+                "model_id": c.row.model_id,
+                "state": c.state,
+                "severity": c.severity,
+                "priority": c.priority,
+            }
+            for c in changes
+        ),
+    )
+    return [
+        AlertChanged(
+            alert_id=c.row.id,
+            model_id=c.row.model_id,
+            kind=RuleKind(c.row.kind),
+            tag_id=c.row.tag_id,
+            action=c.action,
+            previous=c.previous,
+            state=AlertState(c.state),
+            severity=Severity(c.severity),
+            priority=c.priority,
+        )
+        for c in changes
+    ]
 
 
 def _record(
@@ -208,51 +349,17 @@ def _record(
     actor: Actor,
     comment: str | None = None,
 ) -> AlertChanged:
-    session.flush()
-    session.add(
-        AlertEvent(
-            alert_id=row.id,
-            ts=ts,
-            action=action,
-            from_state=previous.value if previous else None,
-            to_state=row.state,
-            severity=row.severity,
-            priority=row.priority,
-            user_id=actor.user_id,
-            comment=comment,
-        )
-    )
-    audit_change(
-        session,
-        actor,
-        entity="alert",
-        entity_id=row.id,
-        action=action,
-        before={"state": previous.value} if previous else None,
-        after={"state": row.state, "severity": row.severity, "priority": row.priority},
-    )
-    notify(
-        session,
-        {
-            "type": "alert.changed",
-            "alert_id": row.id,
-            "model_id": row.model_id,
-            "state": row.state,
-            "severity": row.severity,
-            "priority": row.priority,
-        },
-    )
-    return AlertChanged(
-        alert_id=row.id,
-        model_id=row.model_id,
-        kind=RuleKind(row.kind),
-        tag_id=row.tag_id,
-        action=action,
-        previous=previous,
-        state=AlertState(row.state),
-        severity=Severity(row.severity),
-        priority=row.priority,
-    )
+    return _record_all(session, [_changed(row, action, previous, ts, actor, comment)])[0]
+
+
+def _move(
+    row: Alert, trigger: Trigger, ts: datetime, actor: Actor, comment: str | None = None
+) -> _Change:
+    previous = AlertState(row.state)
+    row.state = transition(previous, trigger).value
+    if row.state == AlertState.NORMAL.value:
+        row.closed_at = ts
+    return _changed(row, trigger.value, previous, ts, actor, comment)
 
 
 def _apply(
@@ -263,11 +370,7 @@ def _apply(
     actor: Actor,
     comment: str | None = None,
 ) -> AlertChanged:
-    previous = AlertState(row.state)
-    row.state = transition(previous, trigger).value
-    if row.state == AlertState.NORMAL.value:
-        row.closed_at = ts
-    return _record(session, row, trigger.value, previous, ts, actor, comment)
+    return _record_all(session, [_move(row, trigger, ts, actor, comment)])[0]
 
 
 # ------------------------------------------------------------------ evaluation per cycle
@@ -281,11 +384,33 @@ class _Step:
     """What one reason for an alert came to in this cycle."""
 
     key: _Key
-    rule: AlertRule | None
+    rule: AlertRuleView | None
     source: Source
     result: StepResult
     value: float
     text: str = ""
+
+
+@dataclass(frozen=True)
+class CycleInput:
+    """What one model's cycle gives the alert engine (see evaluate_cycle)."""
+
+    model_id: int
+    version_id: int
+    di: float | None
+    z: Mapping[int, float]
+    trace: Callable[[], Mapping[str, Any]]  # only asked for when an alert is raised
+    checks: Sequence[LimitCheck] = ()
+    outage_ended: datetime | None = None
+
+
+@dataclass(frozen=True)
+class CycleAlerts:
+    """What a cycle made of one model's alerts."""
+
+    changes: tuple[AlertChanged, ...]
+    active: Mapping[int, Severity]  # the sensor alerts whose condition is active, by tag
+    by_limits: Mapping[int, Severity]  # of these, those a limit beside the model holds
 
 
 def evaluate_cycle(
@@ -315,78 +440,221 @@ def evaluate_cycle(
     was active before the outage and is gone after it ended with the outage: the system judges
     it so, and nobody is asked. The outcome of a case still replaces that.
     """
+    given = CycleInput(model_id, version_id, di, z, lambda: trace, tuple(checks), outage_ended)
+    return list(evaluate_cycles(session, ts, [given])[model_id].changes)
+
+
+def evaluate_cycles(
+    session: Session,
+    ts: datetime,
+    inputs: Sequence[CycleInput],
+    rules: Mapping[int, Sequence[AlertRuleView]] | None = None,
+) -> dict[int, CycleAlerts]:
+    """`evaluate_cycle` for the same cycle of several models, in a number of statements that
+    does not depend on how many models, sensors and alerts there are. `rules`: every model's,
+    if the caller has read them in this transaction."""
+    models = [i.model_id for i in inputs]
+    if rules is None:
+        rules = list_rules_of_models(session, models)
+    enabled = {m: [r for r in rules[m] if r.spec.enabled] for m in models}
+    opened: dict[int, dict[_Key, Alert]] = {m: {} for m in models}
+    for alert in session.scalars(
+        select(Alert)
+        .where(Alert.model_id == func.any(models), Alert.state.in_(_OPEN))
+        .order_by(Alert.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ):
+        opened[alert.model_id][(RuleKind(alert.kind), alert.tag_id)] = alert
+    memories = _RuleMemories(
+        session, ts, [r.id for i in inputs if i.di is not None for r in enabled[i.model_id]]
+    )
+    checks = {i.model_id: _checks_that_count(opened[i.model_id], i.checks) for i in inputs}
+    limits = _limit_memories(session, [m for m in models if checks[m]])
+    priorities = _Priorities(session)
+    changes: list[_Change] = []
+    parts: list[tuple[int, int]] = []  # each model's own of `changes`
+    for given in inputs:
+        own_rules, own_alerts = enabled[given.model_id], opened[given.model_id]
+        steps = _rule_steps(memories, own_rules, own_alerts, ts, given)
+        steps += _limit_steps(
+            session, limits, own_rules, own_alerts, ts, checks[given.model_id], given
+        )
+        found = _act(session, steps, own_rules, own_alerts, memories, ts, given, priorities)
+        parts.append((len(changes), len(changes) + len(found)))
+        changes += found
+    memories.save()
+    recorded = _record_all(session, changes)
+    out = {}
+    for given, (first, last) in zip(inputs, parts, strict=True):
+        active = [
+            (a.tag_id, Severity(a.severity), a.conditions is not None)
+            for a in opened[given.model_id].values()
+            if a.condition_active and a.state in _OPEN and a.tag_id is not None
+        ]
+        out[given.model_id] = CycleAlerts(
+            tuple(recorded[first:last]),
+            {tag_id: severity for tag_id, severity, _ in active},
+            {tag_id: severity for tag_id, severity, limited in active if limited},
+        )
+    return out
+
+
+def _act(
+    session: Session,
+    steps: Iterable[_Step],
+    rules: Sequence[AlertRuleView],
+    open_alerts: dict[_Key, Alert],
+    memories: _RuleMemories,
+    ts: datetime,
+    given: CycleInput,
+    priorities: _Priorities,
+) -> list[_Change]:
+    """Raise, escalate and clear the model's alerts as its steps say."""
     system = Actor.system()
-    rules = session.scalars(
-        select(AlertRule).where(AlertRule.model_id == model_id, AlertRule.enabled.is_(True))
-    ).all()
-    open_alerts: dict[_Key, Alert] = {
-        (RuleKind(a.kind), a.tag_id): a
-        for a in session.scalars(
-            select(Alert)
-            .where(Alert.model_id == model_id, Alert.state.in_(_OPEN))
-            .order_by(Alert.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        ).all()
-    }
-    steps = [] if di is None else _rule_steps(session, rules, open_alerts, ts, di, z, outage_ended)
-    steps += _limit_steps(session, model_id, rules, open_alerts, ts, checks, outage_ended)
-    changes: list[AlertChanged] = []
+    changes: list[_Change] = []
+    ended = given.outage_ended
     # What rises goes before what ends: an alert that passes from one reason to another stays.
     for s in sorted(steps, key=lambda s: s.result.cleared):
         alert = open_alerts.get(s.key)
         if s.result.raise_to is not None:
-            alert, change = _raise(session, model_id, s, alert, ts, version_id, trace)
+            alert, change = _raise(session, s, alert, ts, given, priorities)
             open_alerts[s.key] = alert
             changes += change
         elif s.result.cleared and alert is not None and not _release(alert, s.source):
             alert.condition_active = False
             if alert.state in (AlertState.ACTIVE_UNACK, AlertState.ACTIVE_ACK):
-                changes.append(_apply(session, alert, clearing(alert.severity), ts, system))
-            if outage_ended and alert.severity == Severity.ALERT.value and not alert.judgement:
-                last = _last_above(session, model_id, s.key, rules)
-                if last is not None and last < outage_ended:
+                changes.append(_move(alert, clearing(alert.severity), ts, system))
+            if ended and alert.severity == Severity.ALERT.value and not alert.judgement:
+                last = _last_above(session, given.model_id, s.key, rules, memories)
+                if last is not None and last < ended:
                     note = "Ended with the planned outage"
-                    changes.append(_judge(session, alert, system, Judgement.OUTAGE, ts, note))
+                    changes.append(_judged(alert, system, Judgement.OUTAGE, ts, note))
     return changes
 
 
 def _last_above(
-    session: Session, model_id: int, key: _Key, rules: Sequence[AlertRule]
+    session: Session,
+    model_id: int,
+    key: _Key,
+    rules: Sequence[AlertRuleView],
+    memories: _RuleMemories,
 ) -> datetime | None:
     """When any reason for the alert was last at or above its limit."""
-    kind, tag_id = key
-    rule_ids = [r.id for r in rules if r.kind == kind.value and r.tag_id == tag_id]
-    of_rule = select(AlertRuleState.last_above).where(AlertRuleState.rule_id.in_(rule_ids))
     of_limits = select(AlertLimitState.last_above).where(
-        AlertLimitState.model_id == model_id, AlertLimitState.tag_id == tag_id
+        AlertLimitState.model_id == model_id, AlertLimitState.tag_id == key[1]
     )
-    found = [*session.scalars(of_rule), *session.scalars(of_limits)]
+    found = [memories.last_above(r.id) for r in rules if r.spec.key == key]
+    found += session.scalars(of_limits)
     return max((at for at in found if at is not None), default=None)
 
 
+@dataclass(frozen=True)
+class _Remembered:
+    """A row of alert_rule_state."""
+
+    levels: tuple[int, ...]
+    clear_count: int
+    condition_since: datetime | None
+    last_cycle: datetime
+    last_above: datetime | None
+    out_of_service: bool = False
+
+
+class _RuleMemories:
+    """What the rules remember, read and written for all of them together. In an ordinary
+    cycle nothing but the time of the cycle changes: one statement for thousands of rules."""
+
+    def __init__(self, session: Session, ts: datetime, rule_ids: Sequence[int]) -> None:
+        self._session, self._ts = session, ts
+        self._stored: dict[int, _Remembered] = {}
+        self._new: dict[int, _Remembered] = {}
+        if not rule_ids:
+            return
+        rows = session.execute(
+            select(
+                AlertRuleState.rule_id,
+                AlertRuleState.levels,
+                AlertRuleState.clear_count,
+                AlertRuleState.condition_since,
+                AlertRuleState.last_cycle,
+                AlertRuleState.last_above,
+                AlertRuleState.out_of_service,
+            ).where(AlertRuleState.rule_id == func.any(list(rule_ids)))
+        ).tuples()
+        for rule_id, levels, clear_count, since, last_cycle, last_above, out in rows:
+            self._stored[rule_id] = _Remembered(
+                tuple(levels), clear_count, since, last_cycle, last_above, out
+            )
+
+    def get(self, rule_id: int) -> _Remembered | None:
+        return self._stored.get(rule_id)
+
+    def put(self, rule_id: int, memory: RuleMemory, above: bool) -> None:
+        before = self._stored.get(rule_id)
+        self._new[rule_id] = _Remembered(
+            memory.levels,
+            memory.clear_count,
+            memory.condition_since,
+            self._ts,
+            self._ts if above else before.last_above if before is not None else None,
+        )
+
+    def last_above(self, rule_id: int) -> datetime | None:
+        memory = self._new.get(rule_id) or self._stored.get(rule_id)
+        if memory is None:  # the rule was not evaluated in this cycle
+            return self._session.scalar(
+                select(AlertRuleState.last_above).where(AlertRuleState.rule_id == rule_id)
+            )
+        return memory.last_above
+
+    def save(self) -> None:
+        same: list[int] = []
+        added: list[dict[str, Any]] = []
+        changed: list[dict[str, Any]] = []
+        for rule_id, memory in self._new.items():
+            before = self._stored.get(rule_id)
+            if before is not None and replace(before, last_cycle=self._ts) == memory:
+                same.append(rule_id)
+                continue
+            row = {
+                "rule_id": rule_id,
+                "levels": list(memory.levels),
+                "clear_count": memory.clear_count,
+                "condition_since": memory.condition_since,
+                "last_cycle": memory.last_cycle,
+                "last_above": memory.last_above,
+            }
+            (added if before is None else changed).append(row)
+        if same:
+            self._session.execute(
+                update(AlertRuleState)
+                .where(AlertRuleState.rule_id == func.any(same))
+                .values(last_cycle=self._ts)
+                .execution_options(synchronize_session=False)
+            )
+        if changed:
+            self._session.execute(update(AlertRuleState), changed)
+        if added:
+            self._session.execute(insert(AlertRuleState), added)
+
+
 def _rule_steps(
-    session: Session,
-    rules: Sequence[AlertRule],
+    memories: _RuleMemories,
+    rules: Sequence[AlertRuleView],
     open_alerts: Mapping[_Key, Alert],
     ts: datetime,
-    di: float,
-    z: Mapping[int, float],
-    outage_ended: datetime | None,
+    given: CycleInput,
 ) -> list[_Step]:
-    memories = {
-        m.rule_id: m
-        for m in session.scalars(
-            select(AlertRuleState).where(AlertRuleState.rule_id.in_([r.id for r in rules]))
-        ).all()
-    }
-    steps = []
+    steps: list[_Step] = []
+    if given.di is None:
+        return steps
     for rule in rules:
-        spec = _rule_spec(rule)
+        spec = rule.spec
         if spec.kind is RuleKind.DI:
-            value: float | None = di
+            value: float | None = given.di
         else:
-            sensor = z.get(rule.tag_id) if rule.tag_id is not None else None
+            sensor = given.z.get(spec.tag_id) if spec.tag_id is not None else None
             value = abs(sensor) if sensor is not None else None
         alert = open_alerts.get(spec.key)
         stored = memories.get(rule.id)
@@ -394,27 +662,20 @@ def _rule_steps(
             continue
         if stored is not None and stored.out_of_service:
             continue  # the model's return to service is handled by sync_out_of_service
-        memory = RuleMemory()
-        if stored is not None and not (outage_ended and stored.last_cycle < outage_ended):
-            memory = RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
+        memory, ended = RuleMemory(), given.outage_ended
+        if stored is not None and not (ended and stored.last_cycle < ended):
+            memory = RuleMemory(stored.levels, stored.clear_count, stored.condition_since)
         result = step(spec, memory, value, ts, _held(alert).get(Source.MODEL))
-        last_above = ts if result.level else stored.last_above if stored is not None else None
-        _save_memory(session, rule.id, stored, result.memory, ts, last_above)
+        memories.put(rule.id, result.memory, result.level > 0)
         steps.append(_Step(spec.key, rule, Source.MODEL, result, value))
     return steps
 
 
-def _limit_steps(
-    session: Session,
-    model_id: int,
-    rules: Sequence[AlertRule],
-    open_alerts: Mapping[_Key, Alert],
-    ts: datetime,
-    checks: Iterable[LimitCheck],
-    outage_ended: datetime | None,
-) -> list[_Step]:
-    """The limits beside the model, with the persistence and clearing of the sensor's rule, or
-    the usual ones for a sensor without a rule."""
+type _Checks = dict[tuple[int, Source], LimitCheck]
+
+
+def _checks_that_count(open_alerts: Mapping[_Key, Alert], checks: Iterable[LimitCheck]) -> _Checks:
+    """The limits beside the model that may raise an alert, keep one or end one."""
     given = {(c.tag_id, c.source): c for c in checks}
     held = {
         (tag_id, source)
@@ -424,20 +685,42 @@ def _limit_steps(
         if source is not Source.MODEL
     }
     given = {key: check for key, check in given.items() if check.raises or key in held}
-    source: Source
     for tag_id, source in held - given.keys():  # a limit that no longer applies
         given[(tag_id, source)] = LimitCheck(tag_id, source, 0, clear=True)
-    if not given:
-        return []
-    memories = {
-        (m.tag_id, Source(m.source)): m
+    return given
+
+
+type _LimitMemories = dict[tuple[int, int, Source], AlertLimitState]
+
+
+def _limit_memories(session: Session, model_ids: Sequence[int]) -> _LimitMemories:
+    if not model_ids:
+        return {}
+    return {
+        (m.model_id, m.tag_id, Source(m.source)): m
         for m in session.scalars(
-            select(AlertLimitState).where(AlertLimitState.model_id == model_id)
+            select(AlertLimitState).where(AlertLimitState.model_id == func.any(list(model_ids)))
         ).all()
     }
-    rule_of = {r.tag_id: r for r in rules if r.kind == RuleKind.SENSOR.value}
+
+
+def _limit_steps(
+    session: Session,
+    memories: _LimitMemories,
+    rules: Sequence[AlertRuleView],
+    open_alerts: Mapping[_Key, Alert],
+    ts: datetime,
+    checks: _Checks,
+    given: CycleInput,
+) -> list[_Step]:
+    """The limits beside the model, with the persistence and clearing of the sensor's rule, or
+    the usual ones for a sensor without a rule."""
+    if not checks:
+        return []
+    model_id, outage_ended = given.model_id, given.outage_ended
+    rule_of = {r.spec.tag_id: r for r in rules if r.spec.kind is RuleKind.SENSOR}
     steps = []
-    for (tag_id, source), check in given.items():
+    for (tag_id, source), check in checks.items():
         key = (RuleKind.SENSOR, tag_id)
         alert_row = open_alerts.get(key)
         if check.level is None or (
@@ -446,14 +729,14 @@ def _limit_steps(
             continue
         rule = rule_of.get(tag_id)
         spec = (
-            _rule_spec(rule)
+            rule.spec
             if rule is not None
             else AlertRuleSpec(
                 RuleKind.SENSOR, DEFAULT_SENSOR_WARNING, DEFAULT_SENSOR_ALERT, tag_id=tag_id
             )
         )
         spec = replace(spec, on_delay_s=max(spec.on_delay_s, check.on_delay_s))
-        stored = memories.get((tag_id, source))
+        stored = memories.get((model_id, tag_id, source))
         anew = [t for t in (check.since, outage_ended) if t is not None]
         known = stored is not None and all(stored.last_cycle >= t for t in anew)
         memory = (
@@ -490,42 +773,14 @@ def _limit_steps(
     return steps
 
 
-def _save_memory(
-    session: Session,
-    rule_id: int,
-    stored: AlertRuleState | None,
-    memory: RuleMemory,
-    ts: datetime,
-    last_above: datetime | None,
-) -> None:
-    if stored is None:
-        session.add(
-            AlertRuleState(
-                rule_id=rule_id,
-                levels=list(memory.levels),
-                clear_count=memory.clear_count,
-                condition_since=memory.condition_since,
-                last_cycle=ts,
-                last_above=last_above,
-            )
-        )
-        return
-    stored.levels = list(memory.levels)
-    stored.clear_count = memory.clear_count
-    stored.condition_since = memory.condition_since
-    stored.last_cycle = ts
-    stored.last_above = last_above
-
-
 def _raise(
     session: Session,
-    model_id: int,
     step: _Step,
     alert: Alert | None,
     ts: datetime,
-    version_id: int,
-    trace: Mapping[str, Any],
-) -> tuple[Alert, list[AlertChanged]]:
+    given: CycleInput,
+    priorities: _Priorities,
+) -> tuple[Alert, list[_Change]]:
     """Raise or escalate the alert, or add the reason to the one there is."""
     system = Actor.system()
     severity = step.result.raise_to
@@ -538,12 +793,12 @@ def _raise(
         _hold(alert, step.source, severity, step.text)  # one more reason, nothing worse
         alert.rule_id = alert.rule_id or (step.rule.id if step.rule is not None else None)
         return alert, []
-    priority = _priority(session, model_id, severity)
+    priority = priorities.of(given.model_id, severity)
     rule = step.rule
     full_trace = {
-        **dict(trace),
+        **given.trace(),
         "value": step.value,
-        "version_id": version_id,
+        "version_id": given.version_id,
         "cycle": ts.isoformat(),
     }
     if step.source is not Source.MODEL:
@@ -551,16 +806,16 @@ def _raise(
     elif rule is not None:
         full_trace["rule"] = {
             "id": rule.id,
-            "kind": rule.kind,
-            "tag_id": rule.tag_id,
-            "warning": rule.warning,
-            "alert": rule.alert,
+            "kind": rule.spec.kind.value,
+            "tag_id": rule.spec.tag_id,
+            "warning": rule.spec.warning,
+            "alert": rule.spec.alert,
         }
     if alert is None:
         kind, tag_id = step.key
         row = Alert(
             rule_id=rule.id if rule is not None else None,
-            model_id=model_id,
+            model_id=given.model_id,
             kind=kind.value,
             tag_id=tag_id,
             state=AlertState.ACTIVE_UNACK.value,
@@ -568,13 +823,13 @@ def _raise(
             priority=priority,
             condition_active=False,
             raised_at=ts,
-            version_id=version_id,
+            version_id=given.version_id,
             trace=full_trace,
         )
         _hold(row, step.source, severity, step.text)
         row.condition_active = True
         session.add(row)
-        return row, [_record(session, row, Trigger.RAISE.value, AlertState.NORMAL, ts, system)]
+        return row, [_changed(row, Trigger.RAISE.value, AlertState.NORMAL, ts, system)]
     _hold(alert, step.source, severity, step.text)
     if not alert.condition_active:  # RTN-unacknowledged comes back, or a shelved one
         alert.condition_active = True
@@ -585,12 +840,12 @@ def _raise(
         # to the watch list and close by itself
         alert.trace = full_trace
         if alert.state != AlertState.SHELVED:
-            return alert, [_apply(session, alert, Trigger.RAISE, ts, system)]
+            return alert, [_move(alert, Trigger.RAISE, ts, system)]
         return alert, []
     alert.severity, alert.priority = severity.value, priority  # escalation to Alert
     if alert.state == AlertState.ACTIVE_ACK:  # the new severity is acknowledged afresh
         alert.ack_by = alert.ack_at = None
-    return alert, [_apply(session, alert, Trigger.ESCALATE, ts, system)]
+    return alert, [_move(alert, Trigger.ESCALATE, ts, system)]
 
 
 # ------------------------------------------------------------------ operator actions (UC-10)
@@ -653,12 +908,10 @@ def acknowledge(
     return changes
 
 
-def _judge(
-    session: Session, row: Alert, actor: Actor, judgement: Judgement, now: datetime, note: str
-) -> AlertChanged:
+def _judged(row: Alert, actor: Actor, judgement: Judgement, now: datetime, note: str) -> _Change:
     row.judgement, row.judged_at, row.judged_by = judgement.value, now, actor.user_id
     text = f"{JUDGEMENT_TEXT[judgement]}. {note}".strip()
-    return _record(session, row, "judge", AlertState(row.state), now, actor, text)
+    return _changed(row, "judge", AlertState(row.state), now, actor, text)
 
 
 def judge(
@@ -679,7 +932,8 @@ def judge(
             raise AlertError(f"Alert {row.id} is a warning, which needs no judgement")
         if row.condition_active:
             raise AlertError(f"Alert {row.id} is still active: judge it when it has ended")
-    return [_judge(session, r, actor, judgement, now, (comment or "").strip()) for r in rows]
+    note = (comment or "").strip()
+    return _record_all(session, [_judged(r, actor, judgement, now, note) for r in rows])
 
 
 def judge_with_case(
@@ -692,10 +946,9 @@ def judge_with_case(
 ) -> list[AlertChanged]:
     """The outcome of a case judges its alerts, the active ones too. The caller has
     authorised the case action."""
-    return [
-        _judge(session, r, actor, judgement, now, f"Case {case} closed")
-        for r in _load(session, alert_ids)
-    ]
+    rows = _load(session, alert_ids)
+    note = f"Case {case} closed"
+    return _record_all(session, [_judged(r, actor, judgement, now, note) for r in rows])
 
 
 def observe(
@@ -1288,20 +1541,3 @@ def alert_events_since(
 
 def last_alert_event_id(session: Session) -> int:
     return int(session.scalar(select(func.max(AlertEvent.id))) or 0)
-
-
-def active_sensor_alerts(
-    session: Session, model_id: int, *, limits_only: bool = False
-) -> dict[int, Severity]:
-    """Sensor alerts whose condition is active, by tag: they set the band (UCS §6.5,
-    decision for 2.3). `limits_only`: those a limit beside the model holds."""
-    query = select(Alert).where(
-        Alert.model_id == model_id,
-        Alert.kind == RuleKind.SENSOR.value,
-        Alert.state.in_(_OPEN),
-        Alert.condition_active.is_(True),
-    )
-    if limits_only:
-        query = query.where(Alert.conditions.is_not(None))
-    rows = session.scalars(query).all()
-    return {r.tag_id: Severity(r.severity) for r in rows if r.tag_id is not None}
