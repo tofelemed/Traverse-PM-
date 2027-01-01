@@ -154,6 +154,11 @@ def test_a_template_must_use_the_types_roles(pumps: Database) -> None:
     bad = {**TEMPLATE, "sensors": [{"role": "rod_drop", "required": True}]}
     with pumps.session() as s, pytest.raises(ModelError, match="no role 'rod_drop'"):
         save_template(s, ACTOR, "pump", "bad", bad)
+    with pumps.session() as s:
+        upsert_role(s, ACTOR, "pump", RoleSpec("phase", "Phase", "deg"))
+    angle = {**TEMPLATE, "sensors": [*TEMPLATE["sensors"], {"role": "phase"}]}
+    with pumps.session() as s, pytest.raises(ModelError, match="angle cannot be a model input"):
+        save_template(s, ACTOR, "pump", "bad", angle)
     bad_filter = {**TEMPLATE, "mode_filters": ["{speed} > 1"]}
     with pumps.session() as s, pytest.raises(ModelError, match="no role 'speed'"):
         save_template(s, ACTOR, "pump", "bad", bad_filter)

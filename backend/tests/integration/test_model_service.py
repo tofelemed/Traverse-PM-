@@ -67,6 +67,7 @@ def _plant(db: Database) -> None:
             )
         for name in ("EQ1.T1", "EQ1.T2", "EQ1.T3", "EQ1.F1", "EQ1.MOTOR"):
             upsert_tag(s, ACTOR, TagSpec("gw-1", name, "EQ-1", "count", 0.0, 200.0, 60))
+        upsert_tag(s, ACTOR, TagSpec("gw-1", "EQ1.PHASE", "EQ-1", "deg", 0.0, 360.0, 60))
         upsert_tag(s, ACTOR, TagSpec("gw-1", "EQ2.T1", "EQ-2", "count", 0.0, 200.0, 60))
 
 
@@ -134,6 +135,7 @@ def test_saving_again_updates_the_draft_then_starts_a_new_version(clean_models: 
     [
         ({"asset_code": "NOPE"}, "Asset 'NOPE' does not exist"),
         ({"sensors": (SensorChoice("EQ2.T1"),)}, "Not tags of EQ-1: EQ2.T1"),
+        ({"sensors": (*DEFINITION.sensors, SensorChoice("EQ1.PHASE"))}, "cannot be a model input"),
         ({"validation_period": days(30, 70)}, "overlaps the validation period"),
         ({"mode_filters": ("EQ2.T1 > 1",)}, "names tags not on EQ-1"),
         ({"algorithm": "xgboost"}, "Unknown or refused algorithm"),

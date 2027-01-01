@@ -149,7 +149,7 @@
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can. Looseness and a worn coupling give the same signs.",
+      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can, unless most of it is at 1x. Looseness and a worn coupling give the same signs.",
       "symptoms": [
         {
           "role": "de_vibration_x",
@@ -295,6 +295,16 @@
         {
           "role": "suction_flow",
           "direction": "down",
+          "weight": 1
+        },
+        {
+          "role": "discharge_pressure",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "discharge_temp",
+          "direction": "up",
           "weight": 1
         }
       ],
@@ -760,7 +770,7 @@
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end. Overall vibration alone cannot tell it from imbalance; the 2x component and the axial vibration can. Looseness and a worn coupling give the same signs.",
+      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end. Overall vibration alone cannot tell it from imbalance; the 2x component and the axial vibration can, unless most of it is at 1x. Looseness and a worn coupling give the same signs.",
       "symptoms": [
         {
           "role": "de_vibration",

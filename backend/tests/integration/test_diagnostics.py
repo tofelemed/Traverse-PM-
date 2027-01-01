@@ -8,6 +8,7 @@ ranks thrust-bearing degradation first, for a model trained on healthy data befo
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +33,8 @@ from pmp.diagnostics import (
     Direction,
     LibraryError,
     ModeSpec,
+    ModeView,
+    Need,
     Symptom,
     asset_coverage,
     diagnose,
@@ -63,6 +66,7 @@ ACTOR = Actor.system()
 DATA = Path(__file__).resolve().parents[3] / "data" / "demo"
 ANCHOR = datetime(2026, 9, 1, tzinfo=UTC)
 LIBRARY = json.loads(MODES_FILE.read_text(encoding="utf-8"))
+COMPRESSOR_MODES = sum(m["asset_type"] == "centrifugal_compressor" for m in LIBRARY["modes"])
 
 
 def days_before(a: int, b: int) -> Period:
@@ -102,7 +106,7 @@ def test_the_library_versions_only_real_changes_and_keeps_history(library: Datab
     with library.session() as s:
         before = int(s.scalar(select(func.max(AuditLog.id))) or 0)  # ids, not a count
         modes = {m.spec.code: m for m in list_modes(s, "centrifugal_compressor")}
-        assert len(modes) == 6
+        assert len(modes) == COMPRESSOR_MODES
         thrust = modes["thrust_bearing_degradation"]
         assert (thrust.version, thrust.spec.iso_code) == (1, "STD")
         assert len(thrust.spec.tasks) == 5
@@ -125,7 +129,9 @@ def test_the_library_versions_only_real_changes_and_keeps_history(library: Datab
         assert "thrust_bearing_degradation" not in {
             m.spec.code for m in list_modes(s, "centrifugal_compressor")
         }
-        assert len(list_modes(s, "centrifugal_compressor", include_retired=True)) == 6
+        assert (
+            len(list_modes(s, "centrifugal_compressor", include_retired=True)) == COMPRESSOR_MODES
+        )
         actions = s.scalars(
             select(AuditLog.action)
             .where(AuditLog.entity == "failure_mode", AuditLog.id > before)
@@ -145,6 +151,27 @@ def test_a_mode_must_use_the_asset_types_roles(library: Database) -> None:
     assert "no role 'rod_drop'" in str(refused.value)
 
 
+def test_what_a_missing_sensor_means_is_kept_and_an_angle_is_refused(library: Database) -> None:
+    def misalignment() -> ModeView:
+        modes = list_modes(s, "centrifugal_compressor")
+        return next(m for m in modes if m.spec.code == "misalignment")
+
+    with library.session() as s:
+        mode = misalignment()
+        assert {x.role for x in mode.spec.symptoms if x.need is Need.EXTRA} == {
+            "de_vibration_2x",
+            "nde_vibration_2x",
+        }
+        needed = tuple(replace(x, need=Need.USUAL) for x in mode.spec.symptoms)
+        changed = replace(mode.spec, symptoms=needed)
+        assert save_mode(s, ACTOR, "centrifugal_compressor", changed).version == 2
+        assert {x.need for x in misalignment().spec.symptoms} == {Need.USUAL}
+
+        phase = replace(mode.spec, symptoms=(Symptom("de_vibration_phase", Direction.UP, 1),))
+        with pytest.raises(LibraryError, match="is an angle"):
+            save_mode(s, ACTOR, "centrifugal_compressor", phase)
+
+
 def test_coverage_names_what_the_chosen_sensors_miss_and_the_tag_that_would_help(
     library: Database,
 ) -> None:
@@ -155,7 +182,7 @@ def test_coverage_names_what_the_chosen_sensors_miss_and_the_tag_that_would_help
         one = asset_coverage(s, "K-101", {pad.id})
         nothing = asset_coverage(s, "K-101", set())
     assert everything.asset_type == "centrifugal_compressor"
-    assert len(everything.modes) == len(one.modes) == 6
+    assert len(everything.modes) == len(one.modes) == COMPRESSOR_MODES
     assert everything.unused == {}
     full = {view.spec.code: c for view, c in everything.modes}["thrust_bearing_degradation"]
     assert full.detection is Detection.CONFIRMED

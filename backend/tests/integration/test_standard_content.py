@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -98,6 +99,67 @@ def test_a_changed_standard_is_offered_and_never_applied_by_itself(
         assert modes["de_bearing_wear"].spec.name == "Wear, our words"
         kept = select(AuditLog.entity_id).where(AuditLog.entity == "standard_content")
         assert "failure_mode/centrifugal_pump/de_bearing_wear" in s.scalars(kept).all()
+
+
+# What the release before did not have: a mode or a template sensor by role.
+NEW_MODES = {
+    "rotor_imbalance",
+    "mechanical_seal_leak",
+    "blocked_strainer",
+    "motor_winding_overheating",
+    "motor_bearing_wear",
+}
+MORE = re.compile(r"_1x$|_2x$|_band$|axial_vibration|^seal_|strainer|^motor_(?!current)")
+
+
+def _release_before() -> dict[ItemKey, dict[str, Any]]:
+    """The pump's content without the modes and sensors that came with the vibration bands."""
+    content: dict[ItemKey, dict[str, Any]] = copy.deepcopy(dict(standard_content()))
+    for key in [k for k in content if k.asset_type == "centrifugal_pump"]:
+        if key.code in NEW_MODES:
+            del content[key]
+        elif key.kind is Kind.FAILURE_MODE:
+            kept = [s for s in content[key]["symptoms"] if s.get("need") != "extra"]
+            content[key]["symptoms"] = kept
+        else:
+            definition = content[key]["definition"]
+            definition["sensors"] = [s for s in definition["sensors"] if not MORE.search(s["role"])]
+    return content
+
+
+def test_new_modes_and_the_bands_are_offered_and_an_own_version_is_left_alone(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service, "standard_content", _release_before)
+    with db.session() as s:
+        prepare_content(s)
+        shafts = next(m for m in list_modes(s) if m.spec.code == "misalignment")
+        assert shafts.asset_type == "centrifugal_pump"
+        own = replace(shafts.spec, symptoms=shafts.spec.symptoms[:2])
+        save_mode(s, SYSTEM, "centrifugal_pump", own, "ours")
+    monkeypatch.undo()
+
+    with db.session() as s:
+        before = {m.spec.code: m for m in list_modes(s, "centrifugal_pump")}
+        sensors = next(t for t in list_templates(s, "centrifugal_pump")).definition["sensors"]
+        waiting = {i.key: i.state for i in prepare_content(s)}
+        assert {m.spec.code: m for m in list_modes(s, "centrifugal_pump")} == before
+        assert list_templates(s, "centrifugal_pump")[0].definition["sensors"] == sensors
+    assert {k.code for k, state in waiting.items() if state is State.NEW} == NEW_MODES
+    assert waiting[replace(WEAR, code="misalignment")] is State.CHANGED
+    assert waiting[PUMP] is State.UPDATE
+    assert waiting[WEAR] is State.UPDATE  # the bearing band
+    assert {k.asset_type for k in waiting} == {"centrifugal_pump"}
+
+    with db.session() as s:
+        others = [k for k in waiting if k.code != "misalignment"]
+        take_over(s, SYSTEM, others)
+        keep_own(s, SYSTEM, [replace(WEAR, code="misalignment")])
+    with db.session() as s:
+        assert prepare_content(s) == []
+        now = {m.spec.code: m.spec for m in list_modes(s, "centrifugal_pump")}
+    assert now.keys() == before.keys() | NEW_MODES
+    assert now["misalignment"] == own
 
 
 def test_an_installation_from_before_keeps_what_it_has(db: Database) -> None:

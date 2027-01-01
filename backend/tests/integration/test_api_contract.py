@@ -629,10 +629,16 @@ def test_every_operation_is_exercised_and_matches_its_schema(
             "code": "blockage",
             "name": "Blockage",
             "iso_code": "PLU",
-            "symptoms": [{"role": "flow", "direction": "down", "weight": 1}],
+            "symptoms": [
+                {"role": "flow", "direction": "down", "weight": 1},
+                {"role": "p_suc", "direction": "down", "weight": 1, "need": "extra"},
+            ],
             "tasks": ["Check the strainer"],
         },
     ).json()
+    assert [s["need"] for s in mode["symptoms"]] == ["usual", "extra"]
+    wrong = [{"role": "flow", "direction": "down", "weight": 1, "need": "sometimes"}]
+    call("PUT", f"{v1}/library", 400, json={**mode, "symptoms": wrong})
     call("GET", f"{v1}/library", 200, params={"asset_type": "pump"})
     template = call(
         "PUT",

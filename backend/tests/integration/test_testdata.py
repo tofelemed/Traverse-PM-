@@ -12,16 +12,18 @@ from pmp.demo import (
     FLEET,
     VALVES,
     demo_tags,
+    draft_machine_models,
     draft_valve_models,
     load_loops,
     load_machines,
     load_valves,
+    monitored_fleet,
     register_machines,
     register_test_equipment,
     register_valves,
 )
 from pmp.demo.loops import ITEMS, LOOPS
-from pmp.demo.machines import SIGNALS
+from pmp.demo.machines import SIGNALS, Kind
 from pmp.demo.testdata import MAY_JUMP, RIG_TAGS
 from pmp.ingestion import count_samples
 from pmp.modelling import get_model
@@ -76,6 +78,28 @@ def test_simulated_machines_register_with_their_roles_and_take_data(
     ]
     with db.session() as s:
         assert count_samples(s) == loaded.report.loaded > 25 * 1440 - 800
+
+
+def test_monitored_machines_get_a_model_with_and_one_without_their_additional_sensors(
+    clean_ingestion: Database,
+) -> None:
+    db, end = clean_ingestion, datetime(2026, 9, 1, tzinfo=UTC)
+    fleet = [next(m for m in monitored_fleet(1) if m.kind is kind) for kind in Kind]
+    with db.session() as s:
+        sync_library(s)
+    with db.session() as s:
+        register_machines(s, Actor.system(), fleet)
+        draft_machine_models(s, Actor.system(), fleet, end, days=1)
+    loaded = load_machines(db, fleet, end, days=1, seed=1)
+    assert loaded.report.reconciles
+    assert loaded.report.rejected == 0
+    with db.session() as s:
+        for machine in fleet:
+            role_of = {t.source_name: t.role_code for t in list_tags(s, machine.asset)}
+            assert set(role_of.values()) == {x.role for x in machine.signals}
+            for name, signals in (("main", machine.signals), ("basic", SIGNALS[machine.kind])):
+                chosen = get_model(s, machine.asset, name).latest.sensors
+                assert {role_of[x.source_name] for x in chosen} == {x.role for x in signals}
 
 
 def test_simulated_valves_register_with_their_roles_and_get_draft_models(
