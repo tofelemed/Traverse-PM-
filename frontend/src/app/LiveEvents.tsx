@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
 import { fetchFleetKpis } from "../api/fleet";
 import { API_BASE, sessionEnded } from "../api/client";
 import { INVALIDATES, LiveContext, type LiveStatus, useAnnounce } from "./liveContext";
 import { ME_KEY } from "./queryClient";
 
-const BATCH_MS = 1000; // many models score in the same second: refresh once
+const BATCH_MS = 1000; // many alerts change in the same second: read them once
+const SETTLED_MS = 10_000; // a cycle of many models takes some seconds: read it once, at its end
 /** The server sends something at least every 15 s; a longer silence is a dead connection, which
  * the browser does not notice by itself (a cable pulled, a Wi-Fi handover). */
 const SILENCE_MS = 45_000;
@@ -27,7 +28,8 @@ interface StreamEvent {
  * read again, because events sent while the stream was down are not replayed. While it is down
  * the figures are read every 30 s instead, so a page never stands still unnoticed: either it
  * is up to date, or the reads fail and ConnectionNotice says so. A new alert is announced to
- * screen readers. `session.ended` sends the user to sign-in.
+ * screen readers. `session.ended` sends the user to sign-in. A page nobody sees reads nothing:
+ * what changed meanwhile is read when it is looked at again.
  */
 export function LiveEvents({ children }: { children: ReactNode }) {
   const client = useQueryClient();
@@ -35,8 +37,6 @@ export function LiveEvents({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const [streamCycle, setStreamCycle] = useState<Date | null>(null);
   const ended = useSyncExternalStore(sessionEnded.subscribe, sessionEnded.get);
-  const pending = useRef(new Set<string>());
-  const timer = useRef<number | undefined>(undefined);
 
   const kpis = useQuery({
     queryKey: ["fleet", "kpis"],
@@ -76,19 +76,46 @@ export function LiveEvents({ children }: { children: ReactNode }) {
       }, SILENCE_MS);
     }
 
+    // Reads to make stale, with the time by which at the latest. An event never puts off
+    // what an earlier one asked for.
+    const pending = new Map<string, { at: number; latest: number }>();
+    let timer: number | undefined;
+
     function flush() {
-      const domains = [...pending.current];
-      pending.current.clear();
-      void client.invalidateQueries({
-        predicate: (query) => domains.includes(String(query.queryKey[0])),
-      });
+      if (document.hidden) return; // kept until `visibilitychange`
+      const now = performance.now();
+      const due = [...pending].filter(([, p]) => p.at <= now).map(([domain]) => domain);
+      due.forEach((d) => pending.delete(d));
+      if (due.length)
+        void client.invalidateQueries({
+          predicate: (query) => due.includes(String(query.queryKey[0])),
+        });
+      wait();
     }
 
-    function schedule(domains: readonly string[]) {
-      domains.forEach((d) => pending.current.add(d));
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, BATCH_MS);
+    function wait() {
+      window.clearTimeout(timer);
+      if (!pending.size) return;
+      const next = Math.min(...[...pending.values()].map((p) => p.at));
+      timer = window.setTimeout(flush, Math.max(0, next - performance.now()));
     }
+
+    function schedule(domains: readonly string[], settled: boolean) {
+      const at = performance.now() + BATCH_MS;
+      for (const d of domains) {
+        const before = pending.get(d);
+        const latest = Math.min(before?.latest ?? Infinity, settled ? at + SETTLED_MS : at);
+        pending.set(d, { at: Math.min(at, latest), latest });
+      }
+      wait();
+    }
+
+    function seen() {
+      if (document.hidden) return;
+      for (const p of pending.values()) p.at = 0;
+      flush();
+    }
+    document.addEventListener("visibilitychange", seen);
 
     function handle(type: string, raw: string) {
       heard();
@@ -114,8 +141,9 @@ export function LiveEvents({ children }: { children: ReactNode }) {
           `New ${event.severity ?? ""} alert${event.priority ? `, priority ${event.priority}` : ""}`.trim(),
         );
       }
-      const domains = INVALIDATES[type];
-      if (domains) schedule(domains);
+      const stale = INVALIDATES[type];
+      if (stale?.settled) schedule(stale.settled, true);
+      if (stale?.now) schedule(stale.now, false);
     }
 
     function connect() {
@@ -156,7 +184,8 @@ export function LiveEvents({ children }: { children: ReactNode }) {
     return () => {
       closed = true;
       source?.close();
-      [timer.current, poll, silence].forEach((t) => window.clearTimeout(t));
+      document.removeEventListener("visibilitychange", seen);
+      [timer, poll, silence].forEach((t) => window.clearTimeout(t));
     };
   }, [client, announce, ended]);
 

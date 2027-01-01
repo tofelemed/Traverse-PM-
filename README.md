@@ -203,7 +203,7 @@ with the reason; saving the definition again moves a Failed version back to Draf
 ## Live scoring
 
 The worker role (`make worker`) runs the scoring scheduler next to the job queue. One worker
-leads at a time. Each deployed model is scored on its cycle (default every 60 s, 20 s after
+leads at a time. Each deployed model is scored on its cycle (default every 60 s, 3 s after
 the cycle time so late samples still count): data-quality rules, coverage and operating mode
 first, then prediction, Deviation Index, Health and band (PMP-UCS-001 §6.2). Scores, sensor
 outputs and the runtime status are written together; a cycle is never written twice and
@@ -221,7 +221,7 @@ uv run pmp score once K-101 main              # score the latest cycle by hand
 `median` as an argument for the baseline) in a separate `pmp_perf` database.
 `make perf-ingest` checks NFR-PERF-04 (10,000 samples/s through the REST endpoint, about a
 minute) and `make perf-latency` NFR-PERF-02 and AC-05 (sample to browser within one cycle
-plus 5 s, on the wall clock, about 5 minutes); each uses its own database.
+plus 5 s, 100 models of 50 sensors, on the wall clock, about 8 minutes); each uses its own database.
 
 ## Alerts
 

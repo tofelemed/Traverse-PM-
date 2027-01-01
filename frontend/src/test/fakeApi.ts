@@ -375,7 +375,12 @@ function modelRoutes(m: (typeof MODELS)[number]): Record<string, Handler> {
 /** A plant where nothing has been set up or has happened beyond TREE, MODELS and ALERTS. */
 export const QUIET: Record<string, Handler> = {
   "GET /plant/time-zone": () => ({ status: 200, body: { time_zone: "UTC" } }),
-  "GET /cases": nothing,
+  "GET /cases": () => ({ status: 200, body: { items: [], next_cursor: null, total: 0 } }),
+  "GET /cases/totals": () => ({
+    status: 200,
+    body: { total: 0, open: 0, action_required: 0, overdue: 0, closed_30d: 0 },
+  }),
+  "GET /models/scores": nothing,
   "GET /sensors/health": noItems,
   "GET /model-reviews": nothing,
   "GET /asset-types": nothing,

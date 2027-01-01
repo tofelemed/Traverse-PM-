@@ -14,6 +14,7 @@ import { changedFields } from "../admin/adminModel";
 import { useDebounced } from "../../app/useDebounced";
 import { formatDateTime } from "../../app/format";
 import { FilterSelect, FilterBar, FilterDate, FilterSearch } from "../../components/filters";
+import { ShowMore } from "../../components/ShowMore";
 import { unread } from "../../components/unread";
 
 const stamp = (iso: string) => formatDateTime(new Date(iso));
@@ -171,15 +172,11 @@ export function AuditPage() {
             </table>
             {rows.length === 0 && <Empty>No changes match.</Empty>}
             {pages.hasNextPage && (
-              <button
-                className="btn btn-s"
-                type="button"
-                style={{ marginTop: 12 }}
-                disabled={pages.isFetchingNextPage}
+              <ShowMore
+                shown={rows.length}
+                pending={pages.isFetchingNextPage}
                 onClick={() => void pages.fetchNextPage()}
-              >
-                Show older changes
-              </button>
+              />
             )}
           </div>
         )}

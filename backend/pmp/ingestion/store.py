@@ -265,10 +265,26 @@ class Samples:
         counts = rows.columns.get("count(value)", [])
         return {t: int(n) for t, n in zip(self._tags(rows), counts, strict=True) if n}
 
+    def total_since(self, since: datetime) -> int:
+        """Samples of all tags together from `since` on."""
+        rows = self.series.query(
+            f"select count(value) from {self.raw}.* where time >= {self.series.tick_after(since)} "
+            f"group by level = {self.raw.count('.')}"
+        )
+        return sum(int(n) for column in rows.columns.values() for n in column if n)
+
     def newest(self) -> datetime | None:
-        rows = self.series.query(f"select max_time(value) from {self.raw}.* align by device")
-        found = [t for t in rows.columns.get("max_time(value)", []) if t is not None]
-        return self.series.moment(max(found)) if found else None
+        return max(self.newest_by_tag().values(), default=None)
+
+    def newest_by_tag(self) -> dict[int, datetime]:
+        """When each tag last sent, from IoTDB's cache of last values: one quick question for
+        thousands of tags."""
+        rows = self.series.query(f"select last value from {self.raw}.*")
+        names = rows.columns.get("Timeseries", [])
+        return {
+            int(name.rsplit(".", 2)[1][1:]): self.series.moment(t)
+            for name, t in zip(names, rows.times, strict=True)
+        }
 
     def with_history(self, tag_ids: Sequence[int]) -> set[int]:
         found: set[int] = set()
@@ -297,11 +313,21 @@ class Samples:
             sums[bucket] = total + mean * n, count + n
         return [(bucket, total / n) for bucket, (total, n) in sorted(sums.items())]
 
-    def coverage(self) -> list[TagCoverage]:
+    def coverage(self, tag_ids: Sequence[int] | None = None) -> list[TagCoverage]:
+        """Counted from the hourly roll-up, for every tag or for these. The time it takes
+        grows with what is stored: pages read `tag_coverage`, which is kept."""
+        if tag_ids is None:
+            return self._coverage(f"{self.hourly}.*")
+        return [
+            c
+            for ids in _chunks(tag_ids, _TAGS)
+            for c in self._coverage(", ".join(f"{self.hourly}.t{int(t)}" for t in ids))
+        ]
+
+    def _coverage(self, devices: str) -> list[TagCoverage]:
         # Hours more than two apart have at least two whole hours without a sample between.
-        """Read from the hourly roll-up, so it stays quick however much is stored."""
         rows = self.series.query(
-            f"select sum(n), min_time(n), max_time(n) from {self.hourly}.* "
+            f"select sum(n), min_time(n), max_time(n) from {devices} "
             "group by session(2h) align by device"
         )
         c = rows.columns

@@ -304,7 +304,7 @@ export async function mockApi(
         "/ingest/backfill",
         "/ops/alerts",
         "/library",
-        "/cases",
+        "/models/scores",
         "/actions",
         "/notifications/subscriptions",
         "/notifications/events",
@@ -314,6 +314,9 @@ export async function mockApi(
       /^\/assets\/\d+\/people$/.test(path)
     )
       return json(route, []);
+    if (path === "/cases") return json(route, { items: [], next_cursor: null, total: 0 });
+    if (path === "/cases/totals")
+      return json(route, { total: 0, open: 0, action_required: 0, overdue: 0, closed_30d: 0 });
     if (["/tags", "/unmapped-tags", "/sensors/health", "/audit"].includes(path))
       return json(route, { items: [], next_cursor: null });
     if (/^\/tags\/\d+\/trend$/.test(path)) return json(route, { ts: [], mean: [] });
@@ -336,40 +339,40 @@ export async function mockApi(
         defaults: {},
       });
     if (path === "/standard-content") return json(route, { release: "1.0.0", items: [] });
-    if (path === "/forecasts") {
+    if (path === "/forecasts" || path === "/forecasts/1") {
       const at = Date.now();
-      return json(route, [
-        {
-          id: 1,
-          model_id: Number(url.searchParams.get("model_id")),
-          version_id: 1,
-          alert_id: null,
-          target: "di",
-          tag_id: null,
-          tag: null,
-          threshold_kind: "alert",
-          threshold: 25,
-          direction: "up",
-          window_days: 7,
-          at: new Date(at).toISOString(),
-          fit: { method: "linear", params: { a: 15, b: 2 }, r2: 0.9 },
-          points: 24,
-          valid: true,
-          reason: null,
-          median_h: 120,
-          lower_h: 100,
-          upper_h: 140,
-          crossing_at: new Date(at + 120 * 3_600_000).toISOString(),
-          urgency: "High",
-          summary: "Reaches 25 in 4.2 d\u20135.8 d (median 5.0 d) at the current trend",
-          series: Array.from({ length: 24 }, (_, i) => ({
-            ts: new Date(at - (23 - i) * 3_600_000).toISOString(),
-            value: 15 - (23 - i) / 12,
-          })),
-          created_at: new Date(at).toISOString(),
-          created_by: 1,
-        },
-      ]);
+      const forecast = {
+        id: 1,
+        model_id: Number(url.searchParams.get("model_id")),
+        version_id: 1,
+        alert_id: null,
+        target: "di",
+        tag_id: null,
+        tag: null,
+        threshold_kind: "alert",
+        threshold: 25,
+        direction: "up",
+        window_days: 7,
+        at: new Date(at).toISOString(),
+        fit: { method: "linear", params: { a: 15, b: 2 }, r2: 0.9 },
+        points: 24,
+        valid: true,
+        reason: null,
+        median_h: 120,
+        lower_h: 100,
+        upper_h: 140,
+        crossing_at: new Date(at + 120 * 3_600_000).toISOString(),
+        urgency: "High",
+        summary: "Reaches 25 in 4.2 d\u20135.8 d (median 5.0 d) at the current trend",
+        series: Array.from({ length: 24 }, (_, i) => ({
+          ts: new Date(at - (23 - i) * 3_600_000).toISOString(),
+          value: 15 - (23 - i) / 12,
+        })),
+        created_at: new Date(at).toISOString(),
+        created_by: 1,
+      };
+      // The list leaves the plotted values out; the one that is drawn is read on its own.
+      return json(route, path === "/forecasts" ? [{ ...forecast, series: [] }] : forecast);
     }
     const method = route.request().method();
     if (path === "/alerts") return json(route, { items: alerts, next_cursor: null });

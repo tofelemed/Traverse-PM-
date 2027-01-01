@@ -19,6 +19,13 @@ NAMING_CONVENTION = {
 }
 
 
+# Connections of one process. All of them together stay below PostgreSQL's max_connections
+# (deploy/compose.yaml: 200, for 8 web processes and the worker).
+POOL_KEPT = 5
+POOL_MOST = 15
+POOL_WAIT_S = 15  # then the page is told that the server is busy (503)
+
+
 class Base(DeclarativeBase):
     """Base class for all ORM tables. Each table belongs to exactly one module."""
 
@@ -43,7 +50,12 @@ class Database:
         # Times leave the database in UTC whatever the server's own time zone is: day buckets
         # and API timestamps must not move with the database host's setting.
         self.engine: Engine = create_engine(
-            url, pool_pre_ping=True, connect_args={"options": "-c timezone=UTC"}
+            url,
+            pool_pre_ping=True,
+            pool_size=POOL_KEPT,
+            max_overflow=POOL_MOST - POOL_KEPT,
+            pool_timeout=POOL_WAIT_S,
+            connect_args={"options": "-c timezone=UTC"},
         )
         self._sessions = sessionmaker(self.engine, expire_on_commit=False, info=dict(info or {}))
 

@@ -213,10 +213,15 @@ def get_forecasts(
     model_id: int,
     alert_id: int | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    series: Annotated[
+        bool, Query(description="false: without the readings each forecast was fitted to")
+    ] = True,
 ) -> list[ForecastOut]:
     with database_of(request).session() as session:
         _visible_model(session, user, model_id)
-        views = list_forecasts(session, model_id=model_id, alert_id=alert_id, limit=limit)
+        views = list_forecasts(
+            session, model_id=model_id, alert_id=alert_id, limit=limit, light=not series
+        )
         horizon = bands_of(settings_of(request)).medium_h
         return [forecast_out(v, horizon) for v in views]
 

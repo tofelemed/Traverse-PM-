@@ -309,6 +309,35 @@ describe("notifications", () => {
 });
 
 describe("ingestion health (FR-ING-07)", () => {
+  it("draws the first tags of thousands, and searches them all", async () => {
+    const routes = asUser(ADMIN);
+    const tags = Array.from({ length: 450 }, (_, i) => ({
+      tag_id: i,
+      source: "gw-1",
+      source_name: `T${String(i).padStart(4, "0")}`,
+      asset_code: "K-101",
+      interval_s: 60,
+      last_sample_ts: "2026-10-29T11:57:00Z",
+      stale: false,
+    }));
+    const health = (await import("../../test/fakeApi")).QUIET["GET /ingest/health"]!;
+    routes["GET /ingest/health"] = (call) => {
+      const { body } = health(call) as { body: object };
+      return { status: 200, body: { ...body, tags } };
+    };
+    fakeApi(routes);
+    const user = userEvent.setup();
+    renderApp("/system/ingestion");
+    const table = await screen.findByRole("table", { name: "Tags and their newest sample" });
+    expect(within(table).getAllByRole("row")).toHaveLength(201);
+    expect(screen.getByText("200 of 450")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(401);
+    await user.type(screen.getByRole("searchbox", { name: "Tag or asset" }), "T0449");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+  });
+
   it("says how long ago, from the server clock", () => {
     const now = "2026-10-29T12:00:00Z";
     expect(ageText(null, now)).toBe("never");

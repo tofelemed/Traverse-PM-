@@ -101,6 +101,25 @@ def score_trend(
     return replace(trend, source="hourly" if hourly else "raw")
 
 
+def score_trends(
+    session: Session, model_ids: Iterable[int], start: datetime, end: datetime, px: int = 1000
+) -> dict[int, Trend]:
+    """`score_trend` of several models, for a page that shows them together."""
+    _check(start, end, px)
+    models = sorted(set(model_ids))
+    raw = end - start < RAW_BELOW
+    bucket = None if raw else _bucket_s(start, end, px)
+    hourly = end - start > HOURLY_ABOVE
+    rows = score_store(session).score_rows_of(models, start, end, bucket, hourly)
+    return {
+        m: replace(
+            _build(start, end, raw, bucket, SCORE_SERIES, rows[m]),
+            source="hourly" if hourly else "raw",
+        )
+        for m in models
+    }
+
+
 def output_trends(
     session: Session,
     version_ids: Iterable[int],

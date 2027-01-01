@@ -1,9 +1,16 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { type Reject, fetchIngestionHealth, fetchRejects, testBroker } from "../../api/ingestion";
+import {
+  type IngestionHealth,
+  type Reject,
+  fetchIngestionHealth,
+  fetchRejects,
+  testBroker,
+} from "../../api/ingestion";
 import { fetchSources } from "../../api/registry";
+import { flatten, useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import {
   HowTo,
@@ -19,9 +26,10 @@ import { OpsAlerts } from "../admin/OpsAlerts";
 import { isAdministrator } from "../admin/adminModel";
 import { ageText, skewText, sourceState, tagsInView } from "../admin/ingestionModel";
 import { canEditRegistry } from "../registry/registryModel";
-import { useEquipmentSetup, useUnmapped } from "../setup/setupModel";
+import { useUnmapped } from "../setup/setupModel";
 import { RegisterSourceDialog, SourceActions } from "./RegisterSource";
 import { formatDateTime, formatTime } from "../../app/format";
+import { useFirstRows } from "../../components/useFirstRows";
 import { unread } from "../../components/unread";
 import {
   Count,
@@ -40,6 +48,8 @@ const REASON: Record<string, string> = {
   source_mismatch: "Source differs from the topic",
   not_stored: "Could not be stored",
 };
+
+const WAITING_SHOWN = 8;
 
 function exportRejects(rows: Reject[]) {
   const lines = [
@@ -84,10 +94,6 @@ export function IngestionPage() {
   const me = useMe();
   const admin = isAdministrator(me.data);
   const [registering, setRegistering] = useState<string | null>(null);
-  const { rows } = useEquipmentSetup();
-  const [source, setSource] = useState("");
-  const [text, setText] = useState("");
-  const [staleOnly, setStaleOnly] = useState(false);
   if (!health.data)
     return (
       <>
@@ -105,8 +111,6 @@ export function IngestionPage() {
   const now = h.checked_at;
   const perMinute = h.sources.reduce((a, s) => a + s.per_minute, 0);
   const expected = h.tags.reduce((a, t) => a + 60 / Math.max(1, t.interval_s), 0);
-  const tags = tagsInView(h, source, staleOnly, text);
-  const assetId = (code: string) => rows.find((r) => r.node.code === code)?.node.id;
   const waiting = unmapped.data ?? [];
 
   return (
@@ -314,7 +318,16 @@ export function IngestionPage() {
         />
       )}
       {waiting.length > 0 && (
-        <Panel title={`Unregistered tags (${waiting.length})`}>
+        <Panel
+          title={`Unregistered tags (${waiting.length})`}
+          actions={
+            waiting.length > WAITING_SHOWN && (
+              <Link className="btn btn-g btn-sm" to="/setup/tags">
+                View all
+              </Link>
+            )
+          }
+        >
           <div className="tw">
             <table className="tb">
               <thead>
@@ -327,7 +340,7 @@ export function IngestionPage() {
                 </tr>
               </thead>
               <tbody>
-                {waiting.map((u) => (
+                {waiting.slice(0, WAITING_SHOWN).map((u) => (
                   <tr key={`${u.source}/${u.source_name}`}>
                     <td>
                       <b>{u.source_name}</b>
@@ -389,65 +402,81 @@ export function IngestionPage() {
           </div>
         )}
       </Panel>
-      <Panel title="Tags">
-        <FilterBar end={<Count shown={tags.length} of={h.tags.length} what="tags" />}>
-          <FilterSearch
-            label="Tag or asset"
-            placeholder="Tag or asset"
-            value={text}
-            onChange={setText}
-          />
-          <FilterSelect
-            label="Source"
-            value={source}
-            options={h.sources.map((s) => s.source)}
-            onChange={setSource}
-          />
-          <FilterCheck label="Stale only" checked={staleOnly} onChange={setStaleOnly} />
-        </FilterBar>
-        <div className="tw">
-          <table className="tb">
-            <caption className="sr">Tags and their newest sample</caption>
-            <thead>
-              <tr>
-                <th>Tag</th>
-                <th>Equipment</th>
-                <th>Source</th>
-                <th style={{ textAlign: "right" }}>Scan interval</th>
-                <th>Newest sample</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tags.map((t) => {
-                const id = assetId(t.asset_code);
-                return (
-                  <tr key={t.tag_id}>
-                    <td>{t.source_name}</td>
-                    <td>
-                      {id ? (
-                        <RecordLink to={`/assets/${id}`}>{t.asset_code}</RecordLink>
-                      ) : (
-                        t.asset_code
-                      )}
-                    </td>
-                    <td>{t.source}</td>
-                    <td className="num" style={{ textAlign: "right" }}>
-                      {t.interval_s} s
-                    </td>
-                    <td>
-                      {t.stale ? (
-                        <Pill tone="warning">Stale, {ageText(t.last_sample_ts, now)}</Pill>
-                      ) : (
-                        ageText(t.last_sample_ts, now)
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
+      <TagList health={h} />
     </>
+  );
+}
+
+/** Every registered tag with its newest sample; drawn in parts, for there are thousands. */
+function TagList({ health: h }: { health: IngestionHealth }) {
+  const { tree } = useScope();
+  const [source, setSource] = useState("");
+  const [text, setText] = useState("");
+  const [staleOnly, setStaleOnly] = useState(false);
+  const assetIds = useMemo(() => new Map(flatten(tree).map((n) => [n.code, n.id])), [tree]);
+  const tags = tagsInView(h, source, staleOnly, text);
+  const list = useFirstRows(tags);
+  return (
+    <Panel title="Tags">
+      <FilterBar end={<Count shown={tags.length} of={h.tags.length} what="tags" />}>
+        <FilterSearch
+          label="Tag or asset"
+          placeholder="Tag or asset"
+          value={text}
+          onChange={setText}
+        />
+        <FilterSelect
+          label="Source"
+          value={source}
+          options={h.sources.map((s) => s.source)}
+          onChange={setSource}
+        />
+        <FilterCheck label="Stale only" checked={staleOnly} onChange={setStaleOnly} />
+      </FilterBar>
+      <div className="tw">
+        <table className="tb">
+          <caption className="sr">Tags and their newest sample</caption>
+          <thead>
+            <tr>
+              <th>Tag</th>
+              <th>Equipment</th>
+              <th>Source</th>
+              <th style={{ textAlign: "right" }}>Scan interval</th>
+              <th>Newest sample</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.shown.map((t) => {
+              const id = assetIds.get(t.asset_code);
+              return (
+                <tr key={t.tag_id}>
+                  <td>{t.source_name}</td>
+                  <td>
+                    {id ? (
+                      <RecordLink to={`/assets/${id}`}>{t.asset_code}</RecordLink>
+                    ) : (
+                      t.asset_code
+                    )}
+                  </td>
+                  <td>{t.source}</td>
+                  <td className="num" style={{ textAlign: "right" }}>
+                    {t.interval_s} s
+                  </td>
+                  <td>
+                    {t.stale ? (
+                      <Pill tone="warning">Stale, {ageText(t.last_sample_ts, h.checked_at)}</Pill>
+                    ) : (
+                      ageText(t.last_sample_ts, h.checked_at)
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {tags.length === 0 && <Empty>No tags match these filters.</Empty>}
+      </div>
+      {list.more}
+    </Panel>
   );
 }

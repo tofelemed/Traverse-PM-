@@ -49,6 +49,7 @@ from pmp.api.common import (
     encode_cursor,
     not_found,
     utc,
+    visible_scopes,
 )
 from pmp.api.deps import (
     SignedIn,
@@ -59,9 +60,9 @@ from pmp.api.deps import (
     signed_in,
 )
 from pmp.api.problems import ProblemError
-from pmp.cases import case_number, count_open_cases, open_cases_for_alerts
+from pmp.cases import CaseQuery, case_number, count_cases, open_cases_for_alerts
 from pmp.core import ApiKeyScope, user_names
-from pmp.dataquality import get_sensor_statuses
+from pmp.dataquality import count_sensor_statuses
 from pmp.modelling import (
     ReviewAction,
     ReviewSource,
@@ -71,8 +72,15 @@ from pmp.modelling import (
     version_numbers,
 )
 from pmp.prognostics import latest_for_alerts
-from pmp.registry import AssetView, find_asset, get_tags, list_subtree, list_tags
-from pmp.scoring import get_runtime_statuses, health_tree
+from pmp.registry import (
+    AssetView,
+    assets_within,
+    find_asset,
+    get_tags,
+    list_subtree,
+    tags_within,
+)
+from pmp.scoring import band_counts, get_runtime_statuses
 
 router = APIRouter(prefix="/api/v1", tags=["alerts"])
 User = Annotated[SignedIn, Depends(signed_in)]
@@ -598,25 +606,19 @@ class FleetKpis(BaseModel):
 def get_kpis(request: Request, user: User) -> FleetKpis:
     now = datetime.now(UTC)
     with database_of(request).session() as session:
-        models = visible_models(session, user)
-        assets = list_subtree(session)
-        ids = {a.id for a in assets if can_see(user, a.path)}
-        roots = [a for a in assets if a.id in ids and a.parent_id not in ids]
-        bands: Counter[str] = Counter()
-        for root in roots:
-            for node in health_tree(session, root.code):
-                bands.update({b.value: n for b, n in node.counts.items()})
+        scopes = visible_scopes(user)
+        ids = set(session.scalars(assets_within(scopes)).all())
+        models = {m for m, (asset_id, _) in model_assets(session).items() if asset_id in ids}
+        bands = {b.value: n for b, n in band_counts(session, ids).items()}
         counts = alert_counts(session, sorted(models))
-        paths = {a.id: a.path for a in assets}
-        tag_ids = [t.id for t in list_tags(session) if can_see(user, paths.get(t.asset_id))]
-        sensors = Counter(v.status.value for v in get_sensor_statuses(session, tag_ids))
+        sensors = count_sensor_statuses(session, tags_within(scopes))
         runtimes = {r.model_id: r for r in get_runtime_statuses(session)}
         deployed = [
             v
             for v in list_active_versions(session)
             if v.model_id in models and v.status.value == "Deployed"
         ]
-        open_cases = count_open_cases(session, ids)
+        open_cases = count_cases(session, CaseQuery(open_only=True, assets=assets_within(scopes)))
     statuses = Counter(
         runtimes[v.model_id].status.value if v.model_id in runtimes else "Not scored yet"
         for v in deployed
@@ -631,11 +633,11 @@ def get_kpis(request: Request, user: User) -> FleetKpis:
     cycles = [r.last_cycle for m, r in runtimes.items() if m in models and r.last_cycle]
     return FleetKpis(
         last_cycle=max(cycles, default=None),
-        assets_by_band=dict(bands),
+        assets_by_band=bands,
         open_alerts=counts["open"],
         warnings=sum(counts["warnings"].values()),
         unacknowledged_alerts=counts["unacknowledged"],
-        sensors_by_status=dict(sensors),
+        sensors_by_status=sensors,
         models_by_status=dict(statuses),
         stale_models=sorted(stale),
         open_cases=open_cases,

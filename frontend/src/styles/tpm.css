@@ -324,6 +324,12 @@ body {
 .s13 {
   font-size: 13px;
 }
+.more {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
 .meta {
   font-size: 12px;
   color: var(--traverse-text-secondary);

@@ -47,7 +47,7 @@ def forget_last_cycle(session: Session, version_ids: Iterable[int]) -> None:
     session.execute(
         update(RuntimeStatusRow)
         .where(RuntimeStatusRow.version_id.in_(list(version_ids)))
-        .values(last_cycle=None)
+        .values(last_cycle=None, band=None, di=None, health=None)
     )
 
 

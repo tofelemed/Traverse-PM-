@@ -7,8 +7,8 @@ harmless. Where the samples themselves are kept is pmp.ingestion.store's concern
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -17,14 +17,17 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Float,
+    ForeignKey,
     Identity,
     Integer,
     String,
     Text,
+    delete,
     func,
     select,
     text,
 )
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core import Actor, Base, Permission, audit_change, authorize
@@ -37,7 +40,14 @@ from pmp.ingestion.domain import (
     to_utc,
 )
 from pmp.ingestion.store import SampleRow, TagCoverage, store_of
-from pmp.registry import RegistryError, TagSpec, find_asset, resolve_tag_ids, upsert_tag
+from pmp.registry import (
+    RegistryError,
+    TagSpec,
+    find_asset,
+    get_tags,
+    resolve_tag_ids,
+    upsert_tag,
+)
 
 
 class UnmappedTag(Base):
@@ -49,6 +59,18 @@ class UnmappedTag(Base):
     first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     count: Mapped[int] = mapped_column(BigInteger)
+
+
+class TagCoverageRow(Base):
+    """How much is stored per tag, as last counted (TagCoverage)."""
+
+    __tablename__ = "tag_coverage"
+
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
+    first_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    samples: Mapped[int] = mapped_column(BigInteger)
+    gaps: Mapped[int] = mapped_column(Integer)
 
 
 class IngestSource(Base):
@@ -406,7 +428,7 @@ def read_samples_many(
 
 def samples_since(session: Session, since: datetime) -> int:
     """Samples whose timestamp is at or after `since` (what arrived live in that span)."""
-    return sum(store_of(session).counts(since).values())
+    return store_of(session).total_since(since)
 
 
 def count_samples(session: Session, tag_ids: Iterable[int] | None = None) -> int:
@@ -449,10 +471,33 @@ def tags_with_history(session: Session, tag_ids: Sequence[int]) -> set[int]:
     return store_of(session).with_history(list(tag_ids)) if tag_ids else set()
 
 
-def tag_coverage(session: Session) -> list[TagCoverage]:
-    """Stored data per tag, for the historical-data and register screens. Read from the
-    hourly roll-up, so it stays quick however much history is stored."""
-    return store_of(session).coverage()
+def tag_coverage(session: Session, tag_ids: Collection[int]) -> list[TagCoverage]:
+    """Stored data per tag, for the historical-data and register screens: as of the last
+    `refresh_coverage`, and counted now for a tag that has sent its first data since."""
+    kept = {
+        r.tag_id: TagCoverage(r.tag_id, r.first_ts, r.last_ts, r.samples, r.gaps)
+        for r in session.scalars(select(TagCoverageRow)).all()
+    }
+    new = sorted(set(tag_ids) - kept.keys())
+    return [kept[t] for t in sorted(set(tag_ids) & kept.keys())] + store_of(session).coverage(new)
+
+
+def refresh_coverage(session: Session) -> None:
+    """Count again how much is stored per tag. The time grows with the history (seconds for
+    years of it), so the worker does it, and not a page."""
+    found = store_of(session).coverage()
+    registered = {t.id for t in get_tags(session, [c.tag_id for c in found])}
+    rows = [asdict(c) for c in found if c.tag_id in registered]
+    session.execute(delete(TagCoverageRow).where(TagCoverageRow.tag_id.not_in(registered)))
+    if rows:  # two workers may do this at once, in the same order
+        new = insert(TagCoverageRow)
+        fields = ("first_ts", "last_ts", "samples", "gaps")
+        session.execute(
+            new.on_conflict_do_update(
+                index_elements=["tag_id"], set_={f: new.excluded[f] for f in fields}
+            ),
+            sorted(rows, key=lambda r: int(r["tag_id"])),
+        )
 
 
 def promote_unmapped_tag(

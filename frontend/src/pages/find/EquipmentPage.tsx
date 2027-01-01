@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 
+import type { ModelSummary } from "../../api/types";
 import { nameBeside } from "../../app/format";
 import { useModels, useSensorHealth } from "../../app/data";
 import { locations } from "../../app/places";
@@ -52,12 +53,24 @@ export function EquipmentPage() {
       !needle || n.code.toLowerCase().includes(needle) || n.name.toLowerCase().includes(needle)
     );
   });
-  const model = (code: string) => (models.data ?? []).find((m) => m.asset_code === code);
+  const modelOf = useMemo(() => {
+    const first = new Map<string, ModelSummary>();
+    for (const m of models.data ?? []) if (!first.has(m.asset_code)) first.set(m.asset_code, m);
+    return first;
+  }, [models.data]);
+  const coverageOf = useMemo(() => {
+    const counts = new Map<string, { good: number; all: number }>();
+    for (const s of sensors.data ?? []) {
+      if (!s.models.length) continue;
+      const c = counts.get(s.asset_code) ?? { good: 0, all: 0 };
+      counts.set(s.asset_code, { good: c.good + Number(s.status === "Good"), all: c.all + 1 });
+    }
+    return counts;
+  }, [sensors.data]);
+  const model = (code: string) => modelOf.get(code);
   const coverage = (code: string) => {
-    const mine = (sensors.data ?? []).filter((s) => s.asset_code === code && s.models.length);
-    return mine.length
-      ? `${mine.filter((s) => s.status === "Good").length} of ${mine.length}`
-      : "—";
+    const c = coverageOf.get(code);
+    return c ? `${c.good} of ${c.all}` : "—";
   };
   const count = (b: string) => all.filter((n) => n.band === b).length;
   const pick = (b: string) => set({ band: band === b ? "" : b });

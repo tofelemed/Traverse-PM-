@@ -33,5 +33,14 @@ export function createQueryClient(): QueryClient {
       mutations: { retry: false, networkMode: "always" },
     },
   });
+  // Changed on the setup pages, which mark them stale: no need to read them at every return to
+  // the window.
+  for (const queryKey of [
+    ["asset-types"],
+    ["templates"],
+    ["model-templates"],
+    ["tags", "coverage"],
+  ])
+    client.setQueryDefaults(queryKey, { staleTime: 10 * 60_000 });
   return client;
 }

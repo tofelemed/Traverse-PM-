@@ -44,9 +44,7 @@ def decode_cursor(cursor: str) -> Any:
         padded = cursor + "=" * (-len(cursor) % 4)
         return json.loads(base64.urlsafe_b64decode(padded.encode()))
     except (ValueError, json.JSONDecodeError):
-        raise ProblemError(
-            400, "invalid_cursor", "Invalid cursor", "Use next_cursor as given."
-        ) from None
+        raise bad_cursor() from None
 
 
 def page[T](
@@ -60,6 +58,20 @@ def page[T](
     chunk = list(items[start : start + limit])
     more = start + limit < len(items)
     return chunk, (encode_cursor(key(chunk[-1])) if more and chunk else None)
+
+
+def after_id(cursor: str | None) -> int:
+    """Where the next page of a list in order of ID begins: after this ID."""
+    if cursor is None:
+        return 0
+    key = decode_cursor(cursor)
+    if not isinstance(key, int) or isinstance(key, bool):
+        raise bad_cursor()
+    return key
+
+
+def bad_cursor() -> ProblemError:
+    return ProblemError(400, "invalid_cursor", "Invalid cursor", "Use next_cursor as given.")
 
 
 def _gt(a: Any, b: Any) -> bool:
@@ -79,6 +91,11 @@ def utc(value: datetime | None, name: str) -> datetime | None:
 
 def can_see(user: SignedIn, asset_path: str | None) -> bool:
     return user.session.principal.grant(Permission.VIEW, asset_path)
+
+
+def visible_scopes(user: SignedIn) -> list[int] | None:
+    """`can_see` for a query: the assets at the top of what the user may see; None: all."""
+    return user.session.principal.visible_scopes()
 
 
 def not_found(what: str) -> ProblemError:

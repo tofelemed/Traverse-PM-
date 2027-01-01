@@ -5,15 +5,17 @@ from __future__ import annotations
 import json
 import math
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Set
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import psycopg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session
 
 from pmp import cli
 from pmp.alerting import AlertRuleSpec, RuleKind, set_alert_rules
@@ -26,6 +28,7 @@ from pmp.core import (
     get_settings,
     lock_for_transaction,
 )
+from pmp.dataquality import read_sensors
 from pmp.ingestion import Quality, SampleRow, write_samples
 from pmp.modelling import (
     Action,
@@ -55,7 +58,9 @@ from pmp.scoring import (
     RuntimeStatus,
     Scheduler,
     ScoreComputed,
+    band_counts,
     get_runtime_statuses,
+    health_tree,
     score_models,
 )
 from pmp.scoring.series import SeriesScores
@@ -183,6 +188,22 @@ def test_each_cycle_is_scored_once_on_the_clock(deployed: Database) -> None:
     assert statuses[0].status is RuntimeStatus.RUNNING
     assert statuses[0].health is not None
     assert statuses[0].band is not Band.UNKNOWN  # placeholder model: any real band
+
+
+def test_the_latest_score_is_kept_with_the_status(deployed: Database) -> None:
+    """Lists read it from there; a status from before it was kept reads the score itself."""
+    scheduler = Scheduler(deployed, clock=Clock(LIVE + timedelta(minutes=1, seconds=30)))
+    scheduler.tick()
+    with deployed.session() as s:
+        (kept,) = get_runtime_statuses(s)
+        (stored,) = stored_scores(deployed)
+        assert (kept.di, kept.health, kept.band) == (stored.di, stored.health, stored.band)
+        s.execute(text("UPDATE runtime_status SET band = NULL, di = NULL, health = NULL"))
+    with deployed.session() as s:
+        assert get_runtime_statuses(s) == [kept]
+        (site,) = health_tree(s)
+        assert band_counts(s) == site.counts == {kept.band: 1}
+        assert band_counts(s, [-1]) == {}
 
 
 def test_only_the_latest_cycle_is_scored_live_and_restarts_do_not_duplicate(
@@ -429,6 +450,32 @@ def test_sensors_no_deployed_model_scores_still_get_a_current_status(deployed: D
     later = statuses()
     assert later["EQ1.T1"][1] > first["EQ1.T1"][1]  # the paused model's sensor too
     assert later["EQ1.SPARE"][1] > first["EQ1.SPARE"][1]
+
+
+def test_critical_equipment_is_scored_first(
+    deployed: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A few models at a time, so its score does not wait for the whole plant's sensors; a
+    sensor that two models share is read once and serves both."""
+    _deploy(deployed, tmp_path, "second")
+    with deployed.session() as s:
+        first, second = list_active_versions(s)
+    assert first.criticality is second.criticality is Criticality.A  # the asset's class
+    asked: list[int] = []
+
+    def counted(session: Session, at: datetime, tag_ids: Set[int], **more: Any) -> Any:
+        asked.append(len(tag_ids))
+        return read_sensors(session, at, tag_ids, **more)
+
+    monkeypatch.setattr("pmp.scoring.runtime.SENSORS_AT_ONCE", 1)
+    monkeypatch.setattr("pmp.scoring.runtime.read_sensors", counted)
+    active = [replace(first, criticality=Criticality.C), second]
+    results = score_models(deployed, LIVE + timedelta(minutes=10), active, ModelCache())
+    assert [(r.version_id, r.status) for r in results] == [
+        (second.version_id, RuntimeStatus.RUNNING),
+        (first.version_id, RuntimeStatus.RUNNING),
+    ]
+    assert asked == [len(TAGS), 0]
 
 
 def test_a_model_waits_for_the_longest_grace_of_its_sources(deployed: Database) -> None:

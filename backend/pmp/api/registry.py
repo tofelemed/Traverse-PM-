@@ -23,7 +23,7 @@ from pmp.api.assets import (
     get_asset_types,
     tag_out,
 )
-from pmp.api.common import MAX_LIMIT, Page, can_see, not_found, page
+from pmp.api.common import MAX_LIMIT, Page, can_see, not_found, page, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, authorize
@@ -55,11 +55,10 @@ from pmp.registry import (
     iso_failure_modes,
     list_roles,
     list_sources,
-    list_subtree,
-    list_tags,
     register_source,
     set_role_retired,
     set_type_retired,
+    tags_within,
     units_of,
     update_source,
     upsert_asset,
@@ -582,9 +581,7 @@ class CoverageOut(BaseModel):
 )
 def get_tag_coverage(request: Request, user: User) -> list[CoverageOut]:
     with database_of(request).session() as session:
-        paths = {a.id: a.path for a in list_subtree(session)}
-        visible = {t.id for t in list_tags(session) if can_see(user, paths.get(t.asset_id))}
-        rows = tag_coverage(session)
+        rows = tag_coverage(session, session.scalars(tags_within(visible_scopes(user))).all())
     return [
         CoverageOut(
             tag_id=r.tag_id,
@@ -594,7 +591,6 @@ def get_tag_coverage(request: Request, user: User) -> list[CoverageOut]:
             gaps=r.gaps,
         )
         for r in rows
-        if r.tag_id in visible
     ]
 
 
@@ -619,9 +615,8 @@ def get_tag_trend(
     if end <= start:
         raise ProblemError(400, "invalid_period", "The period ends before it starts")
     with database_of(request).session() as session:
-        paths = {a.id: a.path for a in list_subtree(session)}
-        tag = next((t for t in list_tags(session) if t.id == tag_id), None)
-        if tag is None or not can_see(user, paths.get(tag.asset_id)):
+        query = tags_within(visible_scopes(user))
+        if session.scalar(query.where(query.selected_columns[0] == tag_id)) is None:
             raise not_found("Tag")
         rows = tag_trend(session, tag_id, start, end, points)
     return TrendOut(ts=[t.isoformat() for t, _ in rows], mean=[v for _, v in rows])

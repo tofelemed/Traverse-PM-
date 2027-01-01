@@ -17,12 +17,11 @@ export interface Page<T> {
   next_cursor: string | null;
 }
 
-/** Every asset the user may see (flat, hierarchy order), following the pages. */
 /** Every item of a cursor-paged list, following the pages. */
 export async function fetchAllPages<T>(
   path: string,
   signal?: AbortSignal,
-  query: Record<string, string | number | null> = {},
+  query: Record<string, string | number | boolean | null> = {},
 ): Promise<T[]> {
   const items: T[] = [];
   let cursor: string | null = null;
@@ -37,18 +36,9 @@ export async function fetchAllPages<T>(
   return items;
 }
 
-export async function fetchAllAssets(signal?: AbortSignal): Promise<Asset[]> {
-  const assets: Asset[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: Page<Asset> = await api<Page<Asset>>("/assets", {
-      query: { limit: 500, cursor },
-      signal,
-    });
-    assets.push(...page.items);
-    cursor = page.next_cursor;
-  } while (cursor);
-  return assets;
+/** Every asset the user may see (flat, hierarchy order). */
+export function fetchAllAssets(signal?: AbortSignal): Promise<Asset[]> {
+  return fetchAllPages<Asset>("/assets", signal);
 }
 
 /** The hierarchy with the health roll-up and open-alert counts (SCR-01). */

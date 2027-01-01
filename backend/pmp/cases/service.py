@@ -18,15 +18,16 @@ activities and announced as `case.changed`.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath
 from typing import Any
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import Select, Text, cast, func, literal, or_, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
+from sqlalchemy.sql.elements import ColumnElement
 
 from pmp.alerting import (
     AlertError,
@@ -73,7 +74,14 @@ from pmp.modelling import (
     request_sensor_review,
 )
 from pmp.prognostics import latest_for_alerts, list_forecasts
-from pmp.registry import AssetView, find_asset, get_asset_by_id, get_tags
+from pmp.registry import (
+    AssetView,
+    asset_places,
+    assets_named,
+    find_asset,
+    get_asset_by_id,
+    get_tags,
+)
 from pmp.scoring import cycle_outputs, latest_cycle, outside_envelope_share, score_trend
 
 SNAPSHOT_DAYS = 7
@@ -181,10 +189,10 @@ class CaseQuery:
     priorities: tuple[str, ...] = ()
     assignee_id: int | None = None
     overdue_on: date | None = None  # only cases overdue on this day
+    closed_since: datetime | None = None  # only cases closed from then on
     outcome: Outcome | None = None
-    asset_ids: tuple[int, ...] | None = None  # None: every asset
-    text: str | None = None
-    limit: int = 200
+    assets: Collection[int] | Select[int] | None = None  # None: every asset
+    text: str | None = None  # in the title, the number or the code of the equipment
 
 
 # ------------------------------------------------------------------ helpers
@@ -1226,9 +1234,7 @@ def closed_cases(session: Session, start: datetime, end: datetime) -> list[Close
     raised = {
         a.id: a.raised_at for a in get_alerts(session, [i for ids in alerts.values() for i in ids])
     }
-    paths = {
-        a.id: a.path for a in (get_asset_by_id(session, i) for i in {r.asset_id for r in rows})
-    }
+    places = asset_places(session, {r.asset_id for r in rows})
     out = []
     for row in rows:
         ids = alerts.get(row.id, ())
@@ -1236,7 +1242,7 @@ def closed_cases(session: Session, start: datetime, end: datetime) -> list[Close
         out.append(
             ClosedCase(
                 id=row.id,
-                asset_path=paths[row.asset_id],
+                asset_path=places[row.asset_id].path,
                 created_at=row.created_at,
                 closed_at=row.closed_at or row.updated_at,
                 outcome=Outcome(str(row.outcome)),
@@ -1268,11 +1274,14 @@ def mode_evidence(session: Session, mode_ids: Iterable[int]) -> dict[int, ModeEv
     if not ids:
         return {}
     rows = session.scalars(
-        select(CaseRow).where(
-            CaseRow.confirmed_mode_id.in_(ids), CaseRow.outcome == Outcome.TRUE_FINDING.value
-        )
+        select(CaseRow)
+        .options(defer(CaseRow.snapshot))
+        .where(CaseRow.confirmed_mode_id.in_(ids), CaseRow.outcome == Outcome.TRUE_FINDING.value)
     ).all()
     alerts = _alert_ids(session, [r.id for r in rows])
+    raised = {
+        a.id: a.raised_at for a in get_alerts(session, [i for ids in alerts.values() for i in ids])
+    }
     found: dict[int, list[CaseRow]] = {}
     for row in rows:
         found.setdefault(row.confirmed_mode_id or 0, []).append(row)
@@ -1281,9 +1290,9 @@ def mode_evidence(session: Session, mode_ids: Iterable[int]) -> dict[int, ModeEv
         leads = []
         for row in cases:
             ends = [t for t in (row.dcs_alarm_at, row.functional_failure_at) if t is not None]
-            linked = get_alerts(session, alerts.get(row.id, ()))
+            linked = [raised[i] for i in alerts.get(row.id, ())]
             if ends and linked:
-                start = min(a.raised_at for a in linked)
+                start = min(linked)
                 leads.append((min(ends) - start).total_seconds() / 3600)
         leads.sort()
         mid = len(leads) // 2
@@ -1307,7 +1316,7 @@ def _attachment(row: AttachmentRow) -> AttachmentView:
 
 def _summaries(session: Session, rows: list[CaseRow]) -> list[CaseSummary]:
     alerts = _alert_ids(session, [r.id for r in rows])
-    assets = {a: get_asset_by_id(session, a) for a in {r.asset_id for r in rows}}
+    assets = asset_places(session, {r.asset_id for r in rows})
     return [
         CaseSummary(
             id=r.id,
@@ -1366,37 +1375,74 @@ def get_case(session: Session, case_id: int) -> CaseDetail:
 _ORDER = {s.value: i for i, s in enumerate(CaseStatus)}
 
 
+type CaseKey = tuple[bool, str, date, int]  # where a case stands in the list
+
+ENDED = (CaseStatus.CLOSED.value, CaseStatus.CANCELLED.value)
+
+
 def list_cases(session: Session, query: CaseQuery) -> list[CaseSummary]:
-    """Open cases first, then priority, due date and newest (SCR-09)."""
-    q = select(CaseRow)
-    if query.statuses:
-        q = q.where(CaseRow.status.in_([s.value for s in query.statuses]))
-    if query.open_only:
-        closed = [CaseStatus.CLOSED.value, CaseStatus.CANCELLED.value]
-        q = q.where(CaseRow.status.not_in(closed))
-    if query.priorities:
-        q = q.where(CaseRow.priority.in_(query.priorities))
-    if query.assignee_id is not None:
-        q = q.where(CaseRow.assignee_id == query.assignee_id)
-    if query.overdue_on is not None:
-        closed = [CaseStatus.CLOSED.value, CaseStatus.CANCELLED.value]
-        q = q.where(CaseRow.due < query.overdue_on, CaseRow.status.not_in(closed))
-    if query.outcome is not None:
-        q = q.where(CaseRow.outcome == query.outcome.value)
-    if query.asset_ids is not None:
-        q = q.where(CaseRow.asset_id.in_(query.asset_ids))
-    if query.text:
-        q = q.where(CaseRow.title.ilike(f"%{query.text.strip()}%"))
-    rows = list(session.scalars(q.order_by(CaseRow.id.desc()).limit(query.limit)).all())
-    rows.sort(
-        key=lambda r: (
-            not CaseStatus(r.status).is_open,
-            r.priority,
-            r.due or date.max,
-            -r.id,
-        )
+    """Every such case: open ones first, then priority, due date and newest (SCR-09)."""
+    return page_of_cases(session, query)[0]
+
+
+def page_of_cases(
+    session: Session, query: CaseQuery, after: CaseKey | None = None, limit: int | None = None
+) -> tuple[list[CaseSummary], CaseKey | None]:
+    """The next `limit` cases in that order after `after`, and where the page after it begins
+    (None: these are the last)."""
+    key = (
+        CaseRow.status.in_(ENDED),
+        CaseRow.priority,
+        func.coalesce(CaseRow.due, date.max),
+        -CaseRow.id,
     )
-    return _summaries(session, rows)
+    q = select(CaseRow).options(defer(CaseRow.snapshot)).where(*_matching(query)).order_by(*key)
+    if after is not None:
+        q = q.where(tuple_(*key) > tuple_(*(literal(v) for v in after)))
+    if limit is not None:
+        q = q.limit(limit + 1)
+    rows = list(session.scalars(q).all())
+    more = limit is not None and len(rows) > limit
+    following = None
+    if limit is not None and more:
+        last = rows[limit - 1]
+        following = last.status in ENDED, last.priority, last.due or date.max, -last.id
+    return _summaries(session, rows[:limit]), following
+
+
+def count_cases(session: Session, query: CaseQuery) -> int:
+    return session.scalar(select(func.count()).select_from(CaseRow).where(*_matching(query))) or 0
+
+
+def _matching(query: CaseQuery) -> list[ColumnElement[bool]]:
+    q: list[ColumnElement[bool]] = []
+    if query.statuses:
+        q.append(CaseRow.status.in_([s.value for s in query.statuses]))
+    if query.open_only:
+        q.append(CaseRow.status.not_in(ENDED))
+    if query.priorities:
+        q.append(CaseRow.priority.in_(query.priorities))
+    if query.assignee_id is not None:
+        q.append(CaseRow.assignee_id == query.assignee_id)
+    if query.overdue_on is not None:
+        q += [CaseRow.due < query.overdue_on, CaseRow.status.not_in(ENDED)]
+    if query.closed_since is not None:
+        q += [CaseRow.status == CaseStatus.CLOSED.value, CaseRow.closed_at >= query.closed_since]
+    if query.outcome is not None:
+        q.append(CaseRow.outcome == query.outcome.value)
+    if query.assets is not None:
+        q.append(CaseRow.asset_id.in_(query.assets))
+    if query.text and (words := query.text.strip()):
+        digits = cast(CaseRow.id, Text)
+        number = func.concat("C-", func.lpad(digits, func.greatest(4, func.length(digits)), "0"))
+        q.append(
+            or_(
+                CaseRow.title.icontains(words, autoescape=True),
+                number.icontains(words, autoescape=True),
+                CaseRow.asset_id.in_(assets_named(words)),
+            )
+        )
+    return q
 
 
 def list_actions(
@@ -1409,6 +1455,7 @@ def list_actions(
         return []
     query = (
         select(ActivityRow, CaseRow)
+        .options(defer(CaseRow.snapshot))
         .join(CaseRow, CaseRow.id == ActivityRow.case_id)
         .where(ActivityRow.type == ActivityType.ACTION.value, CaseRow.asset_id.in_(ids))
         .order_by(ActivityRow.id)
@@ -1442,22 +1489,6 @@ def open_cases_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[in
         )
     ).all()
     return {int(a): int(c) for a, c in rows}
-
-
-def count_open_cases(session: Session, asset_ids: Iterable[int]) -> int:
-    """Open cases on these assets (the fleet KPI strip, FR-VIS-01)."""
-    ids = sorted(set(asset_ids))
-    if not ids:
-        return 0
-    closed = [CaseStatus.CLOSED.value, CaseStatus.CANCELLED.value]
-    return int(
-        session.scalar(
-            select(func.count())
-            .select_from(CaseRow)
-            .where(CaseRow.asset_id.in_(ids), CaseRow.status.not_in(closed))
-        )
-        or 0
-    )
 
 
 def assignable_people(session: Session, asset_path: str) -> list[Person]:
@@ -1502,4 +1533,4 @@ def last_case_event_id(session: Session) -> int:
 
 def overdue_cases(session: Session, today: date) -> list[CaseSummary]:
     """Open cases whose due date has passed (the overdue notification, UCS §6.10)."""
-    return list_cases(session, CaseQuery(overdue_on=today, limit=10_000))
+    return list_cases(session, CaseQuery(overdue_on=today))

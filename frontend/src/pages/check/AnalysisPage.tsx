@@ -11,6 +11,7 @@ import {
   type Forecast,
   type ForecastIn,
   type Reference,
+  fetchForecast,
   fetchForecasts,
   runForecast,
 } from "../../api/forecasts";
@@ -23,7 +24,7 @@ import {
 } from "../../api/models";
 import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
-import { useCases, useSensorHealth } from "../../app/data";
+import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { useCan } from "../../app/permissions";
@@ -128,14 +129,13 @@ export function AnalysisPage() {
     enabled: !!asset.data,
   });
   const { tree } = useScope();
-  const allCases = useCases(false);
+  const cases = useCasesOf(asset.data);
   const may = useCan();
   const forecasts = useQuery({
     queryKey: ["forecasts", modelId],
     queryFn: ({ signal }) => fetchForecasts(modelId!, 20, signal),
     enabled: !!modelId,
   });
-  const cases = useCases(true);
   const loops = useAssetLoops(id, from);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
@@ -157,7 +157,7 @@ export function AnalysisPage() {
     alerts.isSuccess && !askedAlert
       ? history.data?.find((x) => x.id === Number(params.get("alert")) && x.closed_at)
       : undefined;
-  const openCase = (cases.data ?? []).find((c) => c.asset_id === id);
+  const openCase = (cases.data ?? []).find(caseIsOpen);
   const sensors = latest.data?.sensors ?? [];
   const health = chosen ? chosen.health : a.health.health;
   const band = chosen ? chosen.band : a.health.band;
@@ -171,7 +171,7 @@ export function AnalysisPage() {
     .find((n) => n.level === "unit");
   const events = chartEvents({
     alerts: history.data,
-    cases: (allCases.data ?? []).filter((c) => c.asset_id === id),
+    cases: cases.data ?? [],
     model: m,
     now,
   });
@@ -328,7 +328,7 @@ export function AnalysisPage() {
         ) : tab === "diagnosis" ? (
           <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={shownAlert} />
         ) : tab === "forecast" ? (
-          <ForecastTab
+          <StoredForecast
             key={`${m.id}-${shownAlert?.id}`}
             model={m}
             sensors={sensors}
@@ -939,6 +939,21 @@ function alarmFor(sensor: SensorNow | undefined, direction: "up" | "down"): numb
   return (direction === "up" ? sensor?.alarm_hi : sensor?.alarm_lo) ?? null;
 }
 
+/** The list of forecasts is without the readings they were fitted to, which the tab draws. */
+function StoredForecast({ last, ...rest }: Parameters<typeof ForecastTab>[0]) {
+  const drawn = useQuery({
+    queryKey: ["forecasts", "one", last?.id],
+    queryFn: ({ signal }) => fetchForecast(last!.id, signal),
+    enabled: !!last,
+    staleTime: Infinity, // a stored forecast never changes
+    placeholderData: keepPreviousData,
+  });
+  // Later ones come from this tab itself, which must keep what was typed.
+  const [stored] = useState(!!last);
+  if (stored && !drawn.data) return unread([drawn]);
+  return <ForecastTab {...rest} last={drawn.data} />;
+}
+
 export function ForecastTab({
   model,
   sensors,
@@ -1252,7 +1267,7 @@ export function ForecastTab({
 }
 
 function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow[] }) {
-  const health = useSensorHealth();
+  const health = useSensorHealth(model.asset_code);
   const mayExclude = useCan()("sensor_exclusion");
   const client = useQueryClient();
   const [excluding, setExcluding] = useState<SensorNow | null>(null);

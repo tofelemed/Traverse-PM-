@@ -1,13 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { fetchCases } from "../../api/cases";
+import {
+  type CaseStatus,
+  type CaseTotals,
+  type Outcome,
+  fetchCaseTotals,
+  fetchCases,
+} from "../../api/cases";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
+import { useDebounced } from "../../app/useDebounced";
 import { caseStatusTone, OUTCOME_LABEL } from "../../app/words";
 import { Reads } from "../../components/Reads";
+import { ShowMore } from "../../components/ShowMore";
+import { known } from "../../components/readState";
 import {
   Count,
   FilterBar,
@@ -26,10 +34,19 @@ import {
   RecordLink,
 } from "../../components/ui";
 
-const STATUSES = ["Open", "Investigating", "Action required", "Monitoring", "Closed", "Cancelled"];
+const STATUSES: CaseStatus[] = [
+  "Open",
+  "Investigating",
+  "Action required",
+  "Monitoring",
+  "Closed",
+  "Cancelled",
+];
+const PRIORITIES = ["P1", "P2", "P3", "P4"];
+const OUTCOMES = Object.keys(OUTCOME_LABEL) as Outcome[];
+const FILTERS = ["q", "status", "priority", "outcome", "overdue", "mine"];
 
 export function CasesPage() {
-  const [now] = useState(() => Date.now());
   const scope = useScope();
   const may = useCan();
   // The filters are in the address, so a filtered list can be bookmarked, sent and returned to.
@@ -49,31 +66,40 @@ export function CasesPage() {
       },
       { replace: true },
     );
-  const all = useQuery({
-    queryKey: ["cases", "all"],
-    queryFn: ({ signal }) => fetchCases({}, signal),
+  const clear = (...keys: string[]) =>
+    setParams(
+      (now) => {
+        keys.forEach((k) => now.delete(k));
+        return now;
+      },
+      { replace: true },
+    );
+  const asset = scope.node?.code ?? null;
+  const filter = {
+    status: STATUSES.find((s) => s === status),
+    priority: PRIORITIES.find((p) => p === priority),
+    outcome: OUTCOMES.find((o) => o === outcome),
+    overdue,
+    mine,
+    asset,
+    q: useDebounced(q.trim(), 250),
+  };
+  const totals = useQuery({
+    queryKey: ["cases", "totals", asset],
+    queryFn: ({ signal }) => fetchCaseTotals(asset, signal),
+    enabled: !!scope.read.data,
   });
-  const filtered = useQuery({
-    queryKey: ["cases", "list", mine],
-    queryFn: ({ signal }) => fetchCases({ mine }, signal),
-    enabled: mine,
+  const list = useInfiniteQuery({
+    queryKey: ["cases", "list", filter],
+    queryFn: ({ pageParam, signal }) => fetchCases(filter, signal, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: keepPreviousData,
+    enabled: !!scope.read.data,
   });
-  const base = (mine ? filtered.data : all.data) ?? [];
-  const inScope = (c: { asset_id: number }) => scope.ids === null || scope.ids.has(c.asset_id);
-  const cases = (all.data ?? []).filter(inScope);
-  const isOpen = (s: string) => s !== "Closed" && s !== "Cancelled";
-  const monthAgo = now - 30 * 86_400_000;
-  const closed30 = cases.filter((c) => c.closed_at && Date.parse(c.closed_at) > monthAgo);
-  const needle = q.trim().toLowerCase();
-  const rows = base.filter(
-    (c) =>
-      inScope(c) &&
-      (!status || c.status === status) &&
-      (!priority || c.priority === priority) &&
-      (!outcome || c.outcome === outcome) &&
-      (!overdue || c.overdue) &&
-      (!needle || `${c.number} ${c.title} ${c.asset_code}`.toLowerCase().includes(needle)),
-  );
+  const rows = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const found = list.data?.pages.at(-1)?.total;
+  const count = (key: keyof CaseTotals) => totals.data?.[key] ?? "…";
 
   return (
     <>
@@ -93,35 +119,35 @@ export function CasesPage() {
           </>
         }
       />
-      <Reads of={[all, scope.read]}>
+      <Reads of={[totals, scope.read]}>
         <Kpis
           cols={4}
           label="Case totals"
           items={[
             {
               label: "Open cases",
-              value: cases.filter((c) => isOpen(c.status)).length,
+              value: count("open"),
               tone: "info",
               onClick: () => set("status", ""),
               pressed: false,
             },
             {
               label: "Action required",
-              value: cases.filter((c) => c.status === "Action required").length,
+              value: count("action_required"),
               tone: "warning",
               onClick: () => set("status", "Action required"),
               pressed: status === "Action required",
             },
             {
               label: "Overdue",
-              value: cases.filter((c) => c.overdue).length,
+              value: count("overdue"),
               tone: "neutral",
               onClick: () => set("overdue", overdue ? "" : "1"),
               pressed: overdue,
             },
             {
               label: "Closed, last 30 days",
-              value: closed30.length,
+              value: count("closed_30d"),
               tone: "success",
               onClick: () => set("status", "Closed"),
               pressed: status === "Closed",
@@ -130,11 +156,8 @@ export function CasesPage() {
         />
         <Panel>
           <FilterBar
-            onClear={
-              (q || status || priority || outcome || overdue || mine) &&
-              (() => setParams({}, { replace: true }))
-            }
-            end={<Count shown={rows.length} of={cases.length} what="cases" />}
+            onClear={FILTERS.some((k) => params.get(k)) && (() => clear(...FILTERS))}
+            end={<Count shown={known(list, found ?? 0)} of={totals.data?.total} what="cases" />}
           >
             <FilterSearch placeholder="Search" value={q} onChange={(v) => set("q", v)} />
             <FilterSelect
@@ -146,7 +169,7 @@ export function CasesPage() {
             <FilterSelect
               label="Priority"
               value={priority}
-              options={["P1", "P2", "P3", "P4"]}
+              options={PRIORITIES}
               onChange={(v) => set("priority", v)}
             />
             <FilterSelect
@@ -166,8 +189,8 @@ export function CasesPage() {
               onChange={(v) => set("mine", v ? "1" : "")}
             />
           </FilterBar>
-          <Reads of={[mine ? filtered : all]} rows={4}>
-            <div className="tw">
+          <Reads of={[list]} rows={4}>
+            <div className={`tw${list.isPlaceholderData ? " busy" : ""}`}>
               <table className="tb">
                 <thead>
                   <tr>
@@ -215,6 +238,14 @@ export function CasesPage() {
               </table>
               {rows.length === 0 && <Empty>No cases match these filters.</Empty>}
             </div>
+            {list.hasNextPage && (
+              <ShowMore
+                shown={rows.length}
+                of={found}
+                pending={list.isFetchingNextPage}
+                onClick={() => void list.fetchNextPage()}
+              />
+            )}
           </Reads>
         </Panel>
       </Reads>

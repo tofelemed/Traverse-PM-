@@ -62,3 +62,36 @@ describe("alerts of one equipment", () => {
     });
   });
 });
+
+describe("closed alerts", () => {
+  it("follow the open ones a page at a time", async () => {
+    const alert = (id: number, closed: boolean) => ({
+      ...ALERTS[0]!,
+      id,
+      severity: "Alert",
+      state: closed ? "Normal" : "Active-Acknowledged",
+      closed_at: closed ? "2026-10-20T08:00:00Z" : null,
+    });
+    const routes = sessionRoutes(true);
+    routes["GET /alerts"] = ({ query }) => {
+      const body = !query.get("include_closed")
+        ? { items: [alert(1, false)], next_cursor: null }
+        : query.get("cursor")
+          ? { items: [alert(3, true)], next_cursor: null }
+          : { items: [alert(2, true)], next_cursor: "p2" };
+      return { status: 200, body };
+    };
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    renderApp("/alerts?closed=true&group=off&sort=urgency");
+
+    expect(await screen.findByRole("checkbox", { name: "Select alert A-2" })).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Select alert A-1" })).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: "Select alert A-3" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByRole("checkbox", { name: "Select alert A-3" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    const closed = calls.filter((c) => c.query.get("include_closed"));
+    expect(closed.map((c) => c.query.get("sort"))).toEqual([null, null].map(() => "newest"));
+  });
+});

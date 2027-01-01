@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { fakeApi, sessionRoutes } from "../../test/fakeApi";
@@ -24,5 +24,39 @@ describe("unit page", () => {
     expect(within(figures).getByText("Open alerts").parentElement).toHaveTextContent(
       "Open alerts…",
     );
+  });
+
+  it("reads the trends of all its equipment in one request", async () => {
+    const routes = sessionRoutes(true);
+    const ts = ["2026-10-20T08:00:00Z", "2026-10-21T08:00:00Z"];
+    const di = { di: [10, 20], health: [80, 60] };
+    routes["GET /models/scores"] = () => ({
+      status: 200,
+      body: [
+        {
+          model_id: 1,
+          alert_limit: 30,
+          raw: true,
+          bucket_s: null,
+          source: "raw",
+          ts,
+          min: di,
+          max: di,
+        },
+      ],
+    });
+    const { calls } = fakeApi(routes);
+    renderApp("/units/5");
+    const list = await screen.findByRole("region", { name: "Equipment in the unit" });
+    await waitFor(() => expect(calls.some((c) => c.path === "/models/scores")).toBe(true));
+    expect(
+      within(list).getAllByRole("img", { name: /^Deviation Index of/ }).length,
+    ).toBeGreaterThan(0);
+    const trends = calls.filter((c) => /scores/.test(c.path));
+    expect(trends.map((c) => c.path)).toEqual(["/models/scores"]);
+    expect(trends[0]!.query.get("under")).toBe("SA-AMM");
+    expect(calls.filter((c) => /^\/models\/\d/.test(c.path))).toEqual([]);
+    const sensors = calls.find((c) => c.path === "/sensors/health")!;
+    expect(sensors.query.get("scope")).toBe("SA-AMM");
   });
 });

@@ -57,6 +57,27 @@
   quality. "None: all samples are good" is now a choice, also in an import profile, and a column
   that the names do not explain must be chosen (`has_quality` in `POST /ingest/backfill`).
 - **Fixed: chart day marks** stand at the plant's midnight, not at midnight UTC.
+- **Faster with many models** (migration 0043). Measured with 500 models and 5,000 tags on 4 vCPU:
+  the fleet figures take 0.07 s instead of 0.92 s, the list of models 0.06 s instead of 0.50 s, a
+  page of sensor health 0.06 s instead of 1.2 s, a report by unit 0.23 s instead of 1.7 s, and a
+  scoring cycle 12.0 s instead of 14.2 s. The latest band, Deviation Index and health are kept with
+  the model's state, and how much history each tag has is counted once an hour and after an import.
+  The API keeps its connection to IoTDB open.
+- **Critical equipment is scored first** in each cycle, a few models at a time. With 100 models of 50
+  sensors (4 vCPU) a new sample of class A equipment is on the screen after at most 64.9 s, within
+  the target of one cycle plus 5 s; the last of all models follows after at most 74.3 s.
+  `make perf-latency` now measures this size; it used to measure one model of four sensors.
+- **Long lists are read in parts.** Cases are filtered and counted on the server, so an old open case
+  is no longer left out once there are more than 200 (`GET /cases` answers a page with `items`,
+  `next_cursor` and `total`; new: `GET /cases/totals`). Closed alerts come 200 at a time under **Show
+  more** instead of stopping at 10,000 without saying so; sensors and tags show 200 rows at a time.
+  The unit page reads all its trends in one request (`GET /models/scores?under=`), and the list of
+  forecasts can leave the plotted values out (`series=false`).
+- **A page in a hidden tab reads nothing** until it is opened again, and a burst of events causes one
+  reading instead of many.
+- **Database connections:** each process uses at most 15, and a request that gets none within
+  15 s is answered 503 with a time to try again. The stack allows PostgreSQL 200 connections; with a
+  PostgreSQL of your own allow 15 for each web process and the worker.
 - **Less text.** Help texts, dialogs, empty states and table notes are about half as long, and what a
   page says twice is said once. The equipment page names the model and when it last scored; why a
   model is not scoring is shown only when it is not. Lists leave the equipment code out of the name

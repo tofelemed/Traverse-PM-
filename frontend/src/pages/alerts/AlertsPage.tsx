@@ -1,9 +1,21 @@
 import * as Popover from "@radix-ui/react-popover";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { addObservation, fetchAlert, fetchAllAlerts, unshelveAlerts } from "../../api/alerts";
+import {
+  addObservation,
+  fetchAlert,
+  fetchAlerts,
+  fetchAllAlerts,
+  unshelveAlerts,
+} from "../../api/alerts";
 import { errorMessages } from "../../api/client";
 import type { Alert, AlertDetail } from "../../api/types";
 import { formatDateTime, formatDuration } from "../../app/format";
@@ -12,6 +24,7 @@ import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import { alertState } from "../../app/words";
 import { Reads } from "../../components/Reads";
+import { ShowMore } from "../../components/ShowMore";
 import { known } from "../../components/readState";
 import {
   Badge,
@@ -34,6 +47,7 @@ import {
   SORTS,
   URGENCIES,
   applicable,
+  closedFilter,
   filterQuery,
   groupByEquipment,
   isWatchList,
@@ -44,6 +58,7 @@ import {
   readFilter,
   storeSaved,
   toApiFilter,
+  wantsClosed,
   writeFilter,
   type ListFilter,
 } from "./alertsModel";
@@ -107,10 +122,23 @@ export function AlertsPage() {
 
   const list = useQuery({
     queryKey: ["alerts", "list", filterQuery(filter)],
-    queryFn: async ({ signal }) => (await fetchAllAlerts(toApiFilter(filter), signal)).items,
+    queryFn: ({ signal }) => fetchAllAlerts(toApiFilter(filter), signal),
     placeholderData: keepPreviousData,
   });
-  const inScope = (list.data ?? []).filter((a) => scope.ids === null || scope.ids.has(a.asset_id));
+  // Closed alerts pile up for years: they come after the open ones, a page at a time.
+  const past = useInfiniteQuery({
+    queryKey: ["alerts", "closed", filterQuery(filter)],
+    queryFn: ({ pageParam, signal }) =>
+      fetchAlerts({ ...closedFilter(filter), cursor: pageParam, limit: 200 }, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: keepPreviousData,
+    enabled: wantsClosed(filter),
+  });
+  const closed = wantsClosed(filter) ? (past.data?.pages.flatMap((p) => p.items) ?? []) : [];
+  const inScope = [...(list.data?.items ?? []), ...closed].filter(
+    (a) => scope.ids === null || scope.ids.has(a.asset_id),
+  );
   const open = inScope.filter((a) => !a.closed_at);
   const quickRows = inScope.filter((a) => {
     switch (quick) {
@@ -421,7 +449,7 @@ export function AlertsPage() {
               />
             </FilterBar>
           )}
-          <Reads of={[list, scope.read]}>
+          <Reads of={wantsClosed(filter) ? [list, past, scope.read] : [list, scope.read]}>
             <div className={`tw${list.isPlaceholderData ? " busy" : ""}`}>
               <table className="tb">
                 <thead>
@@ -460,6 +488,13 @@ export function AlertsPage() {
                 <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
               )}
             </div>
+            {wantsClosed(filter) && past.hasNextPage && (
+              <ShowMore
+                shown={quickRows.length}
+                pending={past.isFetchingNextPage}
+                onClick={() => void past.fetchNextPage()}
+              />
+            )}
           </Reads>
         </section>
         {detailId && (

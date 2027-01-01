@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { fetchAllAlerts } from "../../api/alerts";
-import { fetchModel, fetchScores } from "../../api/models";
+import { type ModelTrend, fetchScoresBelow } from "../../api/models";
 import type { AssetNode } from "../../api/types";
-import { useCases, useSensorHealth } from "../../app/data";
+import { useModels, useOpenCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
 import { find, flatten, placeText, useScope } from "../../app/scope";
 import { ReadError, Reads } from "../../components/Reads";
@@ -20,9 +20,16 @@ export function UnitPage() {
   const { assetId } = useParams();
   const scope = useScope();
   const unit = find(scope.tree, Number(assetId));
-  const cases = useCases(true);
-  const sensors = useSensorHealth();
+  const cases = useOpenCases();
+  const sensors = useSensorHealth(unit?.code ?? null);
+  const models = useModels();
   const [now] = useState(() => Date.now());
+  const trends = useQuery({
+    queryKey: ["scores", "below", unit?.code, "spark7d"],
+    queryFn: ({ signal }) =>
+      fetchScoresBelow(unit!.code, new Date(now - 7 * DAY), new Date(now), 120, signal),
+    enabled: !!unit,
+  });
   const [hoverDay, setHoverDay] = useState<number | null>(null);
   const history = useQuery({
     queryKey: ["alerts", "unit", unit?.code],
@@ -51,6 +58,16 @@ export function UnitPage() {
   const unitSensors = (sensors.data ?? []).filter((s) => codes.has(s.asset_code));
   const good = unitSensors.filter((s) => s.status === "Good").length;
   const openCases = (cases.data ?? []).filter((c) => ids.has(c.asset_id)).length;
+
+  const rowReads = (n: AssetNode) => {
+    const id = worstModel(n.models)?.model_id;
+    const model = models.data?.find((m) => m.id === id);
+    const di = model?.runtime?.di ?? null;
+    return {
+      trend: trends.data?.find((t) => t.model_id === id),
+      deviation: id ? known(models, di === null ? "n/a" : `${di.toFixed(1)} %`) : "n/a",
+    };
+  };
 
   // Open alerts at the end of each of the last 30 days.
   const days = Array.from({ length: 30 }, (_, i) => now - (29 - i) * DAY);
@@ -82,7 +99,7 @@ export function UnitPage() {
           </HowTo>
         }
       />
-      <ReadError reads={[cases, sensors]} />
+      <ReadError reads={[cases, sensors, models, trends]} />
       <section className="strip" aria-label="Unit summary">
         <div>
           <span className="l">Band</span>
@@ -113,7 +130,7 @@ export function UnitPage() {
       {equipment.length ? (
         <section className="pnl uls" aria-label="Equipment in the unit">
           {equipment.map((n) => (
-            <UnitRow key={n.id} node={n} now={now} />
+            <UnitRow key={n.id} node={n} now={now} {...rowReads(n)} />
           ))}
         </section>
       ) : (
@@ -207,21 +224,19 @@ export function UnitPage() {
   );
 }
 
-function UnitRow({ node, now }: { node: AssetNode; now: number }) {
-  const modelId = worstModel(node.models)?.model_id;
-  const scores = useQuery({
-    queryKey: ["scores", modelId, "spark7d"],
-    queryFn: ({ signal }) =>
-      fetchScores(modelId!, new Date(now - 7 * DAY), new Date(now), 120, signal),
-    enabled: !!modelId,
-  });
-  const model = useQuery({
-    queryKey: ["models", modelId],
-    queryFn: ({ signal }) => fetchModel(modelId!, signal),
-    enabled: !!modelId,
-  });
-  const alertLimit = model.data?.alert_rules.find((r) => r.kind === "di")?.alert ?? null;
-  const pts = scores.data ? trendPoints(scores.data, "di").filter((p) => p[1] !== null) : [];
+function UnitRow({
+  node,
+  now,
+  trend,
+  deviation,
+}: {
+  node: AssetNode;
+  now: number;
+  trend: ModelTrend | undefined;
+  deviation: string;
+}) {
+  const alertLimit = trend?.alert_limit ?? null;
+  const pts = trend ? trendPoints(trend, "di").filter((p) => p[1] !== null) : [];
   const vals = pts.map((p) => p[1]!);
   const top = Math.max(1, ...vals, alertLimit ?? 0) * 1.1;
   const x = (t: number) => ((t - (now - 7 * DAY)) / (7 * DAY)) * 300;
@@ -229,7 +244,6 @@ function UnitRow({ node, now }: { node: AssetNode; now: number }) {
   const d = pts
     .map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]!).toFixed(1)}`)
     .join("");
-  const di = model.data?.runtime?.di;
   return (
     <Link className="ulr" to={`/assets/${node.id}`}>
       <span className="uln">
@@ -247,11 +261,7 @@ function UnitRow({ node, now }: { node: AssetNode; now: number }) {
         {alertLimit !== null && <line x1="0" x2="300" y1={y(alertLimit)} y2={y(alertLimit)} />}
         <path d={d} />
       </svg>
-      <span className="num">
-        {modelId
-          ? known(model, di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`)
-          : "n/a"}
-      </span>
+      <span className="num">{deviation}</span>
     </Link>
   );
 }

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import ANY
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +15,7 @@ from sqlalchemy import text
 
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
-from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
+from pmp.registry import AssetLevel, AssetSpec, TagSpec, find_asset, upsert_asset, upsert_tag
 from pmp.scoring import Scheduler
 from tests.integration.stored import change_scores, stored_scores
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -165,6 +166,97 @@ def test_tags_types_and_sensor_health(api: dict[str, Any]) -> None:
     assert all(h["models"] for h in health), "each sensor names the model scoring it"
 
 
+def _pages(api: dict[str, Any], path: str, user: str, **params: Any) -> list[Any]:
+    found, cursor = [], None
+    for _ in range(30):
+        page = get(api, path, user, **params, **({"cursor": cursor} if cursor else {})).json()
+        found += page["items"]
+        if (cursor := page["next_cursor"]) is None:
+            return found
+    pytest.fail("the pages never end")
+
+
+def test_sensors_and_tags_by_page_within_a_scope(api: dict[str, Any]) -> None:
+    with api["db"].session() as s:
+        for n in range(3):
+            upsert_tag(s, ACTOR, TagSpec("gw", f"B.T{n}", "SITE-B", "bar", 0, 9, 60))
+        s.execute(
+            text(
+                "INSERT INTO sensor_status (tag_id, status, rule, effect, since, evaluated_at) "
+                "SELECT id, 'Good', 'none', 'used', now(), now() FROM tag "
+                "WHERE source_name LIKE 'B.T%'"
+            )
+        )
+    for path in ("/api/v1/tags", "/api/v1/sensors/health"):
+        every = _pages(api, path, "viewer", limit=2)
+        assert [t["source_name"] for t in every][-3:] == ["B.T0", "B.T1", "B.T2"]
+        assert len(every) == 7
+        theirs = _pages(api, path, "bob", limit=2)
+        assert [t["source_name"] for t in theirs] == ["B.T0", "B.T1", "B.T2"]
+        assert get(api, path, cursor="!!").status_code == 400
+    sensors = "/api/v1/sensors/health"
+    assert len(_pages(api, sensors, "viewer", limit=2, scope="SITE-B", status="Good")) == 3
+    assert _pages(api, sensors, "viewer", limit=2, scope="SITE-B", status="Failure") == []
+    assert len(_pages(api, sensors, "viewer", limit=3, scope="SITE-A", status="Failure")) == 4
+    assert _pages(api, sensors, "bob", limit=2, scope="SITE-A") == []
+
+
+def test_cases_by_page_keep_their_order_and_totals(api: dict[str, Any]) -> None:
+    """Open first, then priority, due date and newest; the totals count what the user may see."""
+    with api["db"].session() as s:
+        s.execute(text('TRUNCATE "case" RESTART IDENTITY CASCADE'))
+        s.execute(
+            text(
+                'INSERT INTO "case" (title, status, priority, asset_id, due, outcome, closed_at, '
+                "priority_set, review_requested, snapshot, created_at, updated_at) "
+                "SELECT 'Case 100% ' || n, (ARRAY['Open','Action required','Closed','Cancelled'])"
+                "[n % 4 + 1], 'P' || (n % 3 + 1), a.id, "
+                "CASE WHEN n % 5 > 0 THEN current_date + n - 12 END, "
+                "CASE WHEN n % 4 = 2 THEN 'false_alert' END, "
+                "CASE WHEN n % 4 > 1 THEN now() - make_interval(days => n * 3) END, "
+                "false, false, '{}', now(), now() FROM generate_series(1, 24) n "
+                "JOIN asset a ON a.code = CASE WHEN n % 6 = 0 THEN 'SITE-B' ELSE 'EQ-1' END"
+            )
+        )
+    path = "/api/v1/cases"
+    every = _pages(api, path, "viewer", limit=500)
+
+    def place(c: dict[str, Any]) -> tuple[Any, ...]:
+        ended = c["status"] in ("Closed", "Cancelled")
+        return ended, c["priority"], c["due"] or "9999-12-31", -c["id"]
+
+    assert len(every) == 24
+    assert every == sorted(every, key=place)
+    for limit in (1, 5, 24):
+        assert _pages(api, path, "viewer", limit=limit) == every
+    first = get(api, path, limit=5).json()
+    assert (len(first["items"]), first["total"]) == (5, 24)
+    assert get(api, path, cursor="!!").status_code == 400
+    assert get(api, path, cursor=first["next_cursor"][:-4]).status_code == 400
+
+    totals = get(api, f"{path}/totals").json()
+    today = datetime.now(UTC).date().isoformat()
+    still = [c for c in every if c["status"] in ("Open", "Action required")]
+    assert totals == {
+        "total": 24,
+        "open": len(still),
+        "action_required": sum(c["status"] == "Action required" for c in every),
+        "overdue": sum(c["due"] is not None and c["due"] < today for c in still),
+        "closed_30d": sum(c["status"] == "Closed" and c["id"] * 3 <= 30 for c in every),
+    }
+    theirs = _pages(api, path, "bob", limit=2)
+    assert {c["asset_code"] for c in theirs} == {"SITE-B"}
+    assert len(theirs) == get(api, f"{path}/totals", "bob").json()["total"] == 4
+    assert get(api, f"{path}/totals", asset="SITE-A").json()["total"] == 20
+    assert get(api, f"{path}/totals", asset="NOPE").status_code == 404
+
+    def found(words: str) -> int:
+        total: int = get(api, path, q=words).json()["total"]
+        return total
+
+    assert (found("c-0007"), found("site-b"), found("100%"), found("10_%")) == (1, 4, 24, 0)
+
+
 def test_models_with_runtime_and_rules(api: dict[str, Any]) -> None:
     (model,) = get(api, "/api/v1/models").json()
     assert model["runtime"]["status"] == "Insufficient data"
@@ -196,6 +288,20 @@ def test_score_trends_raw_and_downsampled(api: dict[str, Any]) -> None:
     assert long["min"]["di"][1] is None  # Insufficient data: no DI
     assert get(api, path, **{"from": "2026-06-01T00:00:00"}).status_code == 400  # no zone
     assert get(api, path, px=0).status_code == 400
+
+
+def test_the_trends_below_an_asset_are_those_of_its_models(api: dict[str, Any]) -> None:
+    (model,) = get(api, "/api/v1/models").json()
+    path = "/api/v1/models/scores"
+    for days, px in ((1 / 24, 100), (3, 10)):
+        period = {"from": LIVE.isoformat(), "to": (LIVE + timedelta(days=days)).isoformat()}
+        one = get(api, f"/api/v1/models/{model['id']}/scores", px=px, **period).json()
+        (both,) = get(api, path, under="SITE-A", px=px, **period).json()
+        assert (both.pop("model_id"), both.pop("alert_limit")) == (model["id"], ANY)
+        assert both == one
+    assert get(api, path, under="SITE-B").json() == []
+    assert get(api, path, under="NOPE").status_code == 404
+    assert get(api, path, "bob", under="SITE-A").status_code == 404
 
 
 def test_one_version_and_status_periods(api: dict[str, Any]) -> None:

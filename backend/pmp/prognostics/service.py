@@ -18,7 +18,7 @@ from enum import StrEnum
 
 import numpy as np
 from sqlalchemy import and_, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from pmp.alerting import (
     AlertError,
@@ -139,7 +139,8 @@ class ForecastView:
         return None if self.median_h is None else self.at + timedelta(hours=self.median_h)
 
 
-def _view(row: ForecastRow) -> ForecastView:
+def _view(row: ForecastRow, *, light: bool = False, source_name: str | None = None) -> ForecastView:
+    """`light`: without the curve, which is large; lists do not show it."""
     return ForecastView(
         id=row.id,
         model_id=row.model_id,
@@ -147,7 +148,7 @@ def _view(row: ForecastRow) -> ForecastView:
         alert_id=row.alert_id,
         target=Target(row.target),
         tag_id=row.tag_id,
-        source_name=row.series.get("source_name"),
+        source_name=source_name if light else row.series.get("source_name"),
         threshold_kind=ThresholdKind(row.threshold_kind),
         threshold=row.threshold,
         direction=row.direction,
@@ -166,7 +167,9 @@ def _view(row: ForecastRow) -> ForecastView:
         series=[
             (datetime.fromisoformat(ts), float(y))
             for ts, y in zip(row.series["ts"], row.series["y"], strict=True)
-        ],
+        ]
+        if not light
+        else [],
         created_at=row.created_at,
         created_by=row.created_by,
         reference_basis=None
@@ -413,20 +416,24 @@ def list_forecasts(
     model_id: int | None = None,
     alert_id: int | None = None,
     limit: int = 20,
+    light: bool = False,
 ) -> list[ForecastView]:
-    """Newest first."""
-    query = select(ForecastRow).order_by(ForecastRow.id.desc()).limit(limit)
+    """Newest first. `light`: without the readings each one was fitted to (`series`)."""
+    name = ForecastRow.series["source_name"].astext
+    query = select(ForecastRow, name).order_by(ForecastRow.id.desc()).limit(limit)
+    if light:
+        query = query.options(defer(ForecastRow.series))
     if model_id is not None:
         query = query.where(ForecastRow.model_id == model_id)
     if alert_id is not None:
         query = query.where(ForecastRow.alert_id == alert_id)
-    return [_view(r) for r in session.scalars(query).all()]
+    return [_view(r, light=light, source_name=n) for r, n in session.execute(query).all()]
 
 
 def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, ForecastView]:
     """The newest forecast stored with each alert (the alert list's urgency, FR-PRG-02). Once
     an alert is past the model's own DI limit, a forecast against that limit is over: it would
-    read "limit passed" where the plant's alarm is what counts."""
+    read "limit passed" where the plant's alarm is what counts. The views are without `series`."""
     severities = alert_severities(session, alert_ids)
     if not severities:
         return {}
@@ -441,8 +448,16 @@ def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, F
         .where(ForecastRow.alert_id.in_(severities), ~over)
         .group_by(ForecastRow.alert_id)
     )
-    rows = session.scalars(select(ForecastRow).where(ForecastRow.id.in_(newest))).all()
-    return {r.alert_id: _view(r) for r in rows if r.alert_id is not None}
+    rows = session.execute(
+        select(ForecastRow, ForecastRow.series["source_name"].astext)
+        .options(defer(ForecastRow.series))
+        .where(ForecastRow.id.in_(newest))
+    ).all()
+    return {
+        r.alert_id: _view(r, light=True, source_name=name)
+        for r, name in rows
+        if r.alert_id is not None
+    }
 
 
 def describe(view: ForecastView, unit: str = "", horizon_h: float = HORIZON_H) -> str:

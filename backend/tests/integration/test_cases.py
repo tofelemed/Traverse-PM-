@@ -26,7 +26,7 @@ from pmp.cases import (
     change_status,
     close_case,
     complete_action,
-    count_open_cases,
+    count_cases,
     create_case,
     get_case,
     link_alerts,
@@ -129,7 +129,7 @@ def test_detect_diagnose_act_close(db: Database, tmp_path: Path) -> None:
 
     with db.session() as s:
         assert open_cases_for_alerts(s, [alert_id]) == {alert_id: case.id}
-        assert count_open_cases(s, [case.asset_id]) == 1
+        assert count_cases(s, CaseQuery(open_only=True, assets=[case.asset_id])) == 1
         with pytest.raises(CaseConflictError, match="already in open case C-0001"):
             create_case(s, ana, [alert_id], now=NOW)
         # a second alert of the asset joins the case and raises its priority to P1
@@ -202,7 +202,7 @@ def test_detect_diagnose_act_close(db: Database, tmp_path: Path) -> None:
     ]
     with db.session() as s:
         assert open_cases_for_alerts(s, [alert_id]) == {}  # free for a new case
-        assert count_open_cases(s, [case.asset_id]) == 0
+        assert count_cases(s, CaseQuery(open_only=True, assets=[case.asset_id])) == 0
         transitions = s.scalar(
             select(func.count())
             .select_from(AuditLog)

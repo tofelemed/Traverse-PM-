@@ -23,6 +23,7 @@ from pmp.modelling import (
     request_review,
     resolve_review,
 )
+from pmp.registry import list_subtree
 
 router = APIRouter(prefix="/api/v1", tags=["models"])
 User = Annotated[SignedIn, Depends(signed_in)]
@@ -106,7 +107,8 @@ def get_reviews(
         found = list_reviews(
             session, model_id=model_id, tag_id=tag_id, sensors_only=sensors, open_only=open_only
         )
-        views = [v for v in found if can_see(user, asset_path(session, v.asset_code))]
+        paths = {a.code: a.path for a in list_subtree(session)}
+        views = [v for v in found if can_see(user, paths.get(v.asset_code))]
         names = user_names(session, _people(views))
     return [_out(v, names) for v in views]
 

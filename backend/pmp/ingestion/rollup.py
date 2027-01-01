@@ -2,8 +2,8 @@
 
 IoTDB does not do it by itself. PMP recalculates it: after a history
 import for the hours imported, every five minutes for the last two hours, and every half
-hour for as far back as late samples are accepted. Calculating an hour twice gives the same
-result, so two workers may both do it."""
+hour for as far back as late samples are accepted, with the count of what is stored per tag.
+Calculating an hour twice gives the same result, so two workers may both do it."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 
 from pmp.core import Database
-from pmp.ingestion.service import server_now
+from pmp.ingestion.service import refresh_coverage, server_now
 from pmp.ingestion.store import store_of
 
 logger = logging.getLogger(__name__)
@@ -50,8 +50,12 @@ def keep_rollup(
         try:
             with database.session() as session:
                 now = server_now(session)
-            span = RECENT if rounds % _LATE_EVERY else max(RECENT, late_window)
+            late = rounds % _LATE_EVERY == 0
+            span = max(RECENT, late_window) if late else RECENT
             refresh_rollup(database, now - span, now)
+            if late:
+                with database.session() as session:
+                    refresh_coverage(session)
             for refresh in others:
                 refresh(database, now - (max(RECENT, late_window) if behind else RECENT), now)
             behind = False

@@ -93,6 +93,7 @@ export function isWatchList(filter: ListFilter): boolean {
   return filter.severities.length === 1 && filter.severities[0] === "Warning";
 }
 
+/** The open alerts of the list. */
 export function toApiFilter(filter: ListFilter): AlertFilter {
   return {
     asset: filter.scope ?? undefined,
@@ -102,8 +103,21 @@ export function toApiFilter(filter: ListFilter): AlertFilter {
     kind: filter.kind ?? undefined,
     urgencies: filter.urgencies,
     hasCase: filter.hasCase === null ? undefined : filter.hasCase === "yes",
-    includeClosed: filter.closed,
     sort: filter.sort,
+  };
+}
+
+/** A state is one of an open alert, so with a state chosen there are no closed ones. */
+export const wantsClosed = (filter: ListFilter) => filter.closed && filter.states.length === 0;
+
+/** The closed alerts of the list. What ranks an open alert says nothing about a closed one. */
+export function closedFilter(filter: ListFilter): AlertFilter {
+  const byTime = filter.sort === "oldest" || filter.sort === "priority";
+  return {
+    ...toApiFilter(filter),
+    includeClosed: true,
+    states: ["Normal"],
+    sort: byTime ? filter.sort : "newest",
   };
 }
 

@@ -6,8 +6,9 @@ own connection, and if it dies PostgreSQL releases the lock so another worker ta
 Each model's cycle times are whole multiples of its cycle (default 60 s, minimum 10 s).
 Cycle T is scored once T + grace has passed, so late gateway samples are still included.
 The grace is 3 s by default (PMP_SCORING_GRACE_S), which leaves 2 s for the 1 s poll,
-scoring and delivery, so a new score reaches the screens within one cycle plus 5 s
-(NFR-PERF-02, AC-05; measured in 9.2 with `make perf-latency`). A source that sends late
+scoring and delivery. That is enough for the critical equipment, which is scored first, to
+reach the screens within one cycle plus 5 s (NFR-PERF-02, AC-05); with many models the last
+ones take longer (`make perf-latency`). A source that sends late
 can have its own (`pmp ingest grace`), and a model waits for the longest grace among its
 sensors' sources.
 Only the latest due cycle is scored (ARC §5.1). Cycles missed during an outage are added

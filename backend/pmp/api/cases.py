@@ -3,16 +3,26 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import Select
 from sqlalchemy.orm import Session
 
 from pmp.alerting import get_alerts
-from pmp.api.common import can_see, not_found
+from pmp.api.common import (
+    Page,
+    bad_cursor,
+    can_see,
+    decode_cursor,
+    encode_cursor,
+    not_found,
+    visible_scopes,
+)
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import (
@@ -22,6 +32,7 @@ from pmp.cases import (
     CaseConflictError,
     CaseDetail,
     CaseError,
+    CaseKey,
     CaseQuery,
     CaseStatus,
     CaseSummary,
@@ -35,17 +46,18 @@ from pmp.cases import (
     change_status,
     close_case,
     complete_action,
+    count_cases,
     create_case,
     get_case,
     link_alerts,
     list_actions,
-    list_cases,
+    page_of_cases,
     update_action,
     update_case,
 )
 from pmp.core import active_people, user_names
 from pmp.prognostics import latest_for_alerts
-from pmp.registry import AssetLevel, find_asset, list_subtree
+from pmp.registry import AssetLevel, assets_within, find_asset, list_subtree
 
 router = APIRouter(prefix="/api/v1", tags=["cases"])
 User = Annotated[SignedIn, Depends(signed_in)]
@@ -242,10 +254,6 @@ def _problem(error: CaseError) -> ProblemError:
     return ProblemError(400, "case_refused", message)
 
 
-def _visible_assets(session: Session, user: SignedIn) -> tuple[int, ...]:
-    return tuple(a.id for a in list_subtree(session) if can_see(user, a.path))
-
-
 def _visible_case(session: Session, user: SignedIn, case_id: int) -> CaseDetail:
     try:
         found = get_case(session, case_id)
@@ -259,7 +267,39 @@ def _visible_case(session: Session, user: SignedIn, case_id: int) -> CaseDetail:
 # ------------------------------------------------------------------ reads
 
 
-@router.get("/cases", response_model=list[CaseOut], summary="The case list (SCR-09)")
+class CasePage(Page[CaseOut]):
+    total: int = Field(description="how many cases these filters leave, on all pages")
+
+
+class CaseTotals(BaseModel):
+    total: int
+    open: int
+    action_required: int
+    overdue: int
+    closed_30d: int = Field(description="closed in the last 30 days")
+
+
+def _assets(session: Session, user: SignedIn, code: str | None) -> Select[int]:
+    """The assets the user may see; with `code`, of those at or below it."""
+    if code is None:
+        return assets_within(visible_scopes(user))
+    asset = find_asset(session, code)
+    if asset is None:
+        raise not_found("Asset")
+    return assets_within(visible_scopes(user), asset.id)
+
+
+def _place(cursor: str | None) -> CaseKey | None:
+    if cursor is None:
+        return None
+    try:
+        ended, priority, due, number = decode_cursor(cursor)
+        return bool(ended), str(priority), date.fromisoformat(due), int(number)
+    except (TypeError, ValueError):
+        raise bad_cursor() from None
+
+
+@router.get("/cases", response_model=CasePage, summary="The case list (SCR-09)")
 def get_cases(
     request: Request,
     user: User,
@@ -271,16 +311,16 @@ def get_cases(
     overdue: bool = False,
     outcome: OutcomeName | None = None,
     asset: Annotated[str | None, Query(description="asset code: cases at or below it")] = None,
-    q: Annotated[str | None, Query(description="text in the title", max_length=200)] = None,
-    limit: Annotated[int, Query(ge=1, le=500)] = 200,
-) -> list[CaseOut]:
+    q: Annotated[
+        str | None,
+        Query(description="text in the title, number or equipment code", max_length=200),
+    ] = None,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> CasePage:
     """Open cases first, then priority, due date and newest."""
+    after = _place(cursor)
     with database_of(request).session() as session:
-        visible = set(_visible_assets(session, user))
-        if asset is not None:
-            if find_asset(session, asset) is None:
-                raise not_found("Asset")
-            visible &= {a.id for a in list_subtree(session, asset)}
         query = CaseQuery(
             statuses=tuple(CaseStatus(s) for s in status or ()),
             open_only=open_only,
@@ -288,13 +328,36 @@ def get_cases(
             assignee_id=user.session.principal.user_id if mine else assignee_id,
             overdue_on=_today() if overdue else None,
             outcome=Outcome(outcome) if outcome else None,
-            asset_ids=tuple(sorted(visible)),
+            assets=_assets(session, user, asset),
             text=q,
-            limit=limit,
         )
-        cases = list_cases(session, query)
+        cases, following = page_of_cases(session, query, after, limit)
         names = _display_names(session, {c.assignee_id for c in cases})
-        return [CaseOut(**_summary_fields(c, names)) for c in cases]
+        return CasePage(
+            items=[CaseOut(**_summary_fields(c, names)) for c in cases],
+            next_cursor=encode_cursor(following) if following else None,
+            total=count_cases(session, query),
+        )
+
+
+@router.get("/cases/totals", response_model=CaseTotals, summary="How many cases there are")
+def get_case_totals(
+    request: Request,
+    user: User,
+    asset: Annotated[str | None, Query(description="asset code: cases at or below it")] = None,
+) -> CaseTotals:
+    with database_of(request).session() as session:
+        every = CaseQuery(assets=_assets(session, user, asset))
+        month = datetime.now(UTC) - timedelta(days=30)
+        return CaseTotals(
+            total=count_cases(session, every),
+            open=count_cases(session, replace(every, open_only=True)),
+            action_required=count_cases(
+                session, replace(every, statuses=(CaseStatus.ACTION_REQUIRED,))
+            ),
+            overdue=count_cases(session, replace(every, overdue_on=_today())),
+            closed_30d=count_cases(session, replace(every, closed_since=month)),
+        )
 
 
 class PlannedActionOut(ActionOut):

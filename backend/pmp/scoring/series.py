@@ -17,8 +17,8 @@ is deleted before it is written again.
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator, Sequence, Set
 from datetime import datetime, timedelta
 from itertools import groupby
 from typing import Any
@@ -98,7 +98,18 @@ class SeriesScores:
             or row.last_cycle < ts
         )
 
-    def add(self, record: ScoreRecord) -> bool:
+    def left_over(self, ts: datetime) -> Set[int]:
+        """The versions with a score at `ts`. Before a cycle is scored, there are some only
+        after a failure; asked once for all models."""
+        return {
+            _id(names[-1])
+            for _, names, _ in self._records(
+                f"select status from {self.scores}.*.* "
+                f"where time = {self.series.tick(ts)} align by device"
+            )
+        }
+
+    def add(self, record: ScoreRecord, left_over: Set[int] | None = None) -> bool:
         """Store a live cycle, once. False if it was completed before."""
         if not self.is_new(record.model_id, record.version_id, record.ts):
             return False
@@ -106,7 +117,12 @@ class SeriesScores:
         at = f"time = {self.series.tick(record.ts)}"
         # The score goes first and the outputs after it, so a score that is not there says
         # that nothing of this cycle is.
-        if self.series.query(f"select status from {device} where {at}").times:
+        there = (
+            record.version_id in left_over
+            if left_over is not None
+            else bool(self.series.query(f"select status from {device} where {at}").times)
+        )
+        if there:
             self._delete(record.model_id, record.version_id, at)
         self._insert([record])
         return True
@@ -247,6 +263,42 @@ class SeriesScores:
                 f"from {source} group by ([{low}, {high}), 1h) "
                 f"having count({counted}) > 0 align by device"
             )
+        if not self.prefix:
+            self._count_running(scores, low, high)
+
+    def _count_running(self, source: str, low: int, high: int) -> None:
+        """Into the roll-up: how many cycles of each hour were scored normally."""
+        if self.series.has(f"{source}.status"):
+            level = self.series.database.count(".") + 2
+            self.series.query(
+                f"select count(status) into {self.scores}_1h.${{{level}}}.::(running) "
+                f"from {source} where status = '{RUNNING}' "
+                f"group by ([{low}, {high}), 1h) having count(status) > 0 align by device"
+            )
+
+    def _counted_hours(self) -> tuple[int, int] | None:
+        """The first and the last hour `running` was counted for."""
+        rows = self._records(
+            f"select min_time(running), max_time(running) from {self.scores}_1h.*.* align by device"
+        )
+        first = [r["min_time(running)"] for _, _, r in rows if r["min_time(running)"] is not None]
+        last = [r["max_time(running)"] for _, _, r in rows if r["max_time(running)"] is not None]
+        return (min(first), max(last)) if first and last else None
+
+    def count_older_hours(self) -> None:
+        """Hours rolled up before `running` was counted (release 0.2) get it once."""
+        known = self._counted_hours()
+        rows = self._records(f"select min_time(status) from {self.scores}.*.* align by device")
+        begins = [r["min_time(status)"] for _, _, r in rows if r["min_time(status)"] is not None]
+        if known is None or not begins:
+            return
+        hour = _HOUR_S * self.series.ticks
+        span = 30 * 24 * hour
+        high, first = known[0], min(begins) // hour * hour
+        while high > first:  # the newest first, so that what is counted stays in one piece
+            low = max(first, high - span)
+            self._count_running(f"{self.scores}.*.*", low, high)
+            high = low
 
     def forget_hours(self, model_id: int, version_id: int, start: datetime, end: datetime) -> None:
         """Drop a version's roll-ups for the hours [start, end) touches, before they are
@@ -302,6 +354,25 @@ class SeriesScores:
         source = f"{branch}.m{int(model_id)}.{version}"
         rows = self._trend(source, SCORE_SERIES, "coverage", start, end, bucket_s, hourly)
         return _merged((r for _, r in rows), SCORE_SERIES, bucket_s is not None)
+
+    def score_rows_of(
+        self,
+        model_ids: Sequence[int],
+        start: datetime,
+        end: datetime,
+        bucket_s: float | None,
+        hourly: bool,
+    ) -> dict[int, list[Row]]:
+        """The same for several models at once, each over all its versions."""
+        branch = f"{self.scores}_1h" if hourly else self.scores
+        found: dict[int, list[Row]] = {m: [] for m in model_ids}
+        for models in _chunks(model_ids, _NAMES):
+            source = ", ".join(f"{branch}.m{int(m)}.*" for m in models)
+            for names, row in self._trend(
+                source, SCORE_SERIES, "coverage", start, end, bucket_s, hourly
+            ):
+                found[_id(names[-2])].append(row)
+        return {m: _merged(rows, SCORE_SERIES, bucket_s is not None) for m, rows in found.items()}
 
     def output_rows(
         self,
@@ -521,12 +592,31 @@ class SeriesScores:
         return self.series.moment(max(found)) if found else None
 
     def running_cycles(self, start: datetime, end: datetime) -> dict[int, int]:
-        """Running cycles in [start, end) per version."""
-        rows = self._records(
-            f"select count(status) from {self.scores}.*.* "
-            f"where {self._period(start, end)} and status = '{RUNNING}' align by device"
-        )
-        counts = {_id(names[-1]): int(r["count(status)"]) for _, names, r in rows}
+        """Running cycles in [start, end) per version: whole hours from the roll-up, the rest
+        and the hours it does not have yet from the cycles."""
+        hour = _HOUR_S * self.series.ticks
+        begin, stop = self.series.tick_after(start), self.series.tick_after(end)
+        low = high = begin
+        if known := self._counted_hours():
+            # The last hour may still be going on.
+            low = max(-(-begin // hour) * hour, known[0])
+            high = min(stop // hour * hour, known[1])
+            if high <= low:
+                low = high = begin
+        counts: Counter[int] = Counter()
+        if high > low:
+            for _, names, r in self._records(
+                f"select sum(running) from {self.scores}_1h.*.* "
+                f"where time >= {low} and time < {high} align by device"
+            ):
+                counts[_id(names[-1])] += int(r["sum(running)"] or 0)
+        for a, b in ((begin, low), (high, stop)):
+            if b > a:
+                for _, names, r in self._records(
+                    f"select count(status) from {self.scores}.*.* "
+                    f"where time >= {a} and time < {b} and status = '{RUNNING}' align by device"
+                ):
+                    counts[_id(names[-1])] += int(r["count(status)"])
         return {v: n for v, n in counts.items() if n}
 
     def outside_share(self, version_id: int, start: datetime, end: datetime) -> float | None:
@@ -592,11 +682,15 @@ def refresh_scores(
     were replaced."""
     with database.session() as session:
         store = score_store(session, shadow=shadow)
+        # A long period without a version: the worker has just started.
+        catch_up = version is None and not shadow and end - start >= timedelta(days=1)
         if version is not None:
             store.forget_hours(*version, start, end)
         while start <= end:
             store.refresh(start, min(end, start + _SPAN), version)
             start += _SPAN
+        if catch_up:
+            store.count_older_hours()
 
 
 def _state(record: ScoreRecord) -> str:

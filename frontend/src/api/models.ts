@@ -18,6 +18,25 @@ export function fetchModels(signal?: AbortSignal): Promise<ModelSummary[]> {
   return api<ModelSummary[]>("/models", { signal });
 }
 
+export interface ModelTrend extends Trend {
+  model_id: number;
+  alert_limit: number | null; // of the Deviation Index
+}
+
+/** The DI and Health trend of every model in service at or below an asset, in one request. */
+export function fetchScoresBelow(
+  asset: string,
+  from: Date,
+  to: Date,
+  px: number,
+  signal?: AbortSignal,
+): Promise<ModelTrend[]> {
+  return api<ModelTrend[]>("/models/scores", {
+    query: { under: asset, from: from.toISOString(), to: to.toISOString(), px },
+    signal,
+  });
+}
+
 /** DI and Health over a period, downsampled to about `px` points (min and max per bucket). */
 export function fetchScores(
   modelId: number,

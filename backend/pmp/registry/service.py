@@ -8,13 +8,13 @@ other modules cannot depend on the registry's tables.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, func, select, text
+from sqlalchemy.orm import Session, aliased
 
 from pmp.core import Actor, Permission, audit_change, authorize
 from pmp.registry.domain import (
@@ -302,7 +302,7 @@ def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
             select(TagRoleMap.tag_id, Role.code)
             .join(TypeRole, TagRoleMap.type_role_id == TypeRole.id)
             .join(Role, TypeRole.role_id == Role.id)
-            .where(TagRoleMap.tag_id.in_([t.id for t in tags]))
+            .where(TagRoleMap.tag_id == func.any([t.id for t in tags]))
         ).all()
     )
     views = []
@@ -747,6 +747,59 @@ def asset_codes(session: Session, asset_ids: Iterable[int]) -> dict[int, str]:
         return {}
     rows = session.execute(select(Asset.id, Asset.code).where(Asset.id.in_(ids))).all()
     return {row.id: row.code for row in rows}
+
+
+def asset_criticalities(session: Session, asset_ids: Iterable[int]) -> dict[int, Criticality]:
+    """By ID, in one query; an asset without a class counts as C (decision 4.2)."""
+    ids = set(asset_ids)
+    rows = session.execute(select(Asset.id, Asset.criticality).where(Asset.id.in_(ids))).all()
+    return {id_: Criticality(value) if value else Criticality.C for id_, value in rows}
+
+
+@dataclass(frozen=True)
+class AssetPlace:
+    id: int
+    code: str
+    path: str
+
+
+def asset_places(session: Session, asset_ids: Iterable[int]) -> dict[int, AssetPlace]:
+    """Code and path of assets by ID, in one query (for lists); unknown IDs are left out."""
+    ids = list(set(asset_ids))
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(Asset.id, Asset.code, Asset.path).where(Asset.id == func.any(ids))
+    ).all()
+    return {r.id: AssetPlace(r.id, r.code, r.path) for r in rows}
+
+
+def assets_within(scopes: Collection[int] | None, *under: int) -> Select[int]:
+    """A query of the assets at or beneath one of `scopes` (None: all), and at or beneath
+    each of `under`. For filters in SQL: `Row.asset_id.in_(assets_within(...))`."""
+    query = select(Asset.id)
+    limits: list[Collection[int]] = [] if scopes is None else [scopes]
+    for tops in [*limits, *([u] for u in under)]:
+        top = aliased(Asset)
+        query = query.where(
+            select(top.id).where(top.id.in_(tops), Asset.path.op("<@")(top.path)).exists()
+        )
+    return query
+
+
+def tags_within(
+    scopes: Collection[int] | None, *under: int, asset_id: int | None = None
+) -> Select[int]:
+    """A query of the tags on `assets_within` (or, of those, on `asset_id` itself only)."""
+    query = select(Tag.id)
+    if scopes is not None or under:
+        query = query.where(Tag.asset_id.in_(assets_within(scopes, *under)))
+    return query if asset_id is None else query.where(Tag.asset_id == asset_id)
+
+
+def assets_named(text: str) -> Select[int]:
+    """A query of the assets whose code contains `text`, in any case."""
+    return select(Asset.id).where(Asset.code.icontains(text, autoescape=True))
 
 
 def find_asset(session: Session, code: str) -> AssetView | None:
@@ -1222,7 +1275,7 @@ def get_tags(session: Session, tag_ids: Iterable[int]) -> list[TagView]:
     if not ids:
         return []
     tags = session.scalars(
-        select(Tag).where(Tag.id.in_(ids)).order_by(Tag.source, Tag.source_name)
+        select(Tag).where(Tag.id == func.any(ids)).order_by(Tag.source, Tag.source_name)
     ).all()
     return _tag_views(session, tags)
 
