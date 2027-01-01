@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { errorMessages } from "../../api/client";
 import {
   type Group,
   type Grouping,
@@ -11,7 +10,8 @@ import {
 } from "../../api/reports";
 import { formatDate } from "../../app/format";
 import { FilterSelect } from "../../components/filters";
-import { Empty, RecordLink, Panel, Problems } from "../../components/ui";
+import { Empty, RecordLink, Panel } from "../../components/ui";
+import { unread } from "../../components/unread";
 import { MonthBars } from "./MonthBars";
 import { count, hours, lastYear, monthText, rate } from "./reportsModel";
 
@@ -25,10 +25,8 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
   const months = found.data ?? [];
   return (
     <Panel title="Month by month, last 12 months">
-      {found.isError ? (
-        <Problems messages={errorMessages(found.error)} />
-      ) : !found.data ? (
-        <p className="sec s13">Loading…</p>
+      {!found.data ? (
+        unread([found], 3)
       ) : (
         <div className="col" style={{ gap: 20 }}>
           <MonthBars
@@ -98,10 +96,8 @@ export function BreakdownPanel({ scope, days }: { scope: string | null; days: nu
         />
       }
     >
-      {found.isError ? (
-        <Problems messages={errorMessages(found.error)} />
-      ) : !found.data ? (
-        <p className="sec s13">Loading…</p>
+      {!found.data ? (
+        unread([found], 3)
       ) : found.data.length === 0 ? (
         <Empty>Nothing was scored, alerted or closed in this window.</Empty>
       ) : (
@@ -160,10 +156,8 @@ export function RepeatsPanel({ scope, days }: { scope: string | null; days: numb
   });
   return (
     <Panel title={`Repeated findings, last ${days} days`}>
-      {found.isError ? (
-        <Problems messages={errorMessages(found.error)} />
-      ) : !found.data ? (
-        <p className="sec s13">Loading…</p>
+      {!found.data ? (
+        unread([found], 3)
       ) : found.data.length === 0 ? (
         <Empty>No failure mode came back in this window.</Empty>
       ) : (

@@ -1,5 +1,5 @@
 import * as Popover from "@radix-ui/react-popover";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -11,6 +11,8 @@ import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import { alertState } from "../../app/words";
+import { Reads } from "../../components/Reads";
+import { known } from "../../components/readState";
 import {
   Badge,
   Empty,
@@ -106,6 +108,7 @@ export function AlertsPage() {
   const list = useQuery({
     queryKey: ["alerts", "list", filterQuery(filter)],
     queryFn: async ({ signal }) => (await fetchAllAlerts(toApiFilter(filter), signal)).items,
+    placeholderData: keepPreviousData,
   });
   const inScope = (list.data ?? []).filter((a) => scope.ids === null || scope.ids.has(a.asset_id));
   const open = inScope.filter((a) => !a.closed_at);
@@ -161,7 +164,7 @@ export function AlertsPage() {
     tone?: "warning" | "danger" | "neutral" | "info",
   ) => ({
     label,
-    value: n,
+    value: known(list, n),
     tone,
     pressed: quick === key,
     onClick: () => setParam("q", quick === key || key === "all" ? null : key),
@@ -357,7 +360,10 @@ export function AlertsPage() {
               }
               end={
                 <>
-                  <Count shown={quickRows.length} what={watch ? "warnings" : "alerts"} />
+                  <Count
+                    shown={known(list, quickRows.length)}
+                    what={watch ? "warnings" : "alerts"}
+                  />
                   <ViewMenu
                     filter={filter}
                     grouped={grouped}
@@ -415,45 +421,46 @@ export function AlertsPage() {
               />
             </FilterBar>
           )}
-          <div className="tw">
-            <table className="tb">
-              <thead>
-                <tr>
-                  <th style={{ width: 32 }}>
-                    <span className="sr">Select</span>
-                  </th>
-                  <th style={{ width: 32 }}>
-                    <span className="sr">Expand</span>
-                  </th>
-                  <th>Priority</th>
-                  <th>State</th>
-                  <th>Equipment</th>
-                  <th>Rule</th>
-                  <th className="r">DI&nbsp;%</th>
-                  <th className="r">Age</th>
-                  <th>Urgency</th>
-                  <th>Case</th>
-                  <th>
-                    <span className="sr">Details</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {grouped
-                  ? groups.map((g) => (
-                      <Fragment key={g.lead.id}>
-                        {row(g.lead, false, g.rest)}
-                        {expanded.has(g.lead.asset_id) && g.rest.map((a) => row(a, true))}
-                      </Fragment>
-                    ))
-                  : quickRows.map((a) => row(a, false))}
-              </tbody>
-            </table>
-            {list.isPending && <p className="sec s13">Loading…</p>}
-            {list.isSuccess && quickRows.length === 0 && (
-              <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
-            )}
-          </div>
+          <Reads of={[list, scope.read]}>
+            <div className={`tw${list.isPlaceholderData ? " busy" : ""}`}>
+              <table className="tb">
+                <thead>
+                  <tr>
+                    <th style={{ width: 32 }}>
+                      <span className="sr">Select</span>
+                    </th>
+                    <th style={{ width: 32 }}>
+                      <span className="sr">Expand</span>
+                    </th>
+                    <th>Priority</th>
+                    <th>State</th>
+                    <th>Equipment</th>
+                    <th>Rule</th>
+                    <th className="r">DI&nbsp;%</th>
+                    <th className="r">Age</th>
+                    <th>Urgency</th>
+                    <th>Case</th>
+                    <th>
+                      <span className="sr">Details</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {grouped
+                    ? groups.map((g) => (
+                        <Fragment key={g.lead.id}>
+                          {row(g.lead, false, g.rest)}
+                          {expanded.has(g.lead.asset_id) && g.rest.map((a) => row(a, true))}
+                        </Fragment>
+                      ))
+                    : quickRows.map((a) => row(a, false))}
+                </tbody>
+              </table>
+              {quickRows.length === 0 && (
+                <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
+              )}
+            </div>
+          </Reads>
         </section>
         {detailId && (
           <AlertInspector
@@ -683,7 +690,7 @@ export function AlertInspector({
         </button>
       </div>
       {!a ? (
-        <p className="sec s13">{detail.isError ? detail.error.message : "Loading…"}</p>
+        <Reads of={[detail]}>{null}</Reads>
       ) : (
         <>
           <dl className="kvs">

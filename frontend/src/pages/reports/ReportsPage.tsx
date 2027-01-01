@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { errorMessages } from "../../api/client";
 import { type Indicators, fetchIndicators } from "../../api/reports";
 import { useScope } from "../../app/scope";
 import { downloadCsv } from "../../app/csv";
 import { FilterSelect } from "../../components/filters";
-import { HowTo, Loading, PageHeader, Panel, Problems } from "../../components/ui";
+import { HowTo, PageHeader, Panel } from "../../components/ui";
+import { unread } from "../../components/unread";
 import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
 import { count, hours, percent } from "./reportsModel";
 
@@ -105,10 +105,8 @@ export function ReportsPage() {
           </>
         }
       />
-      {found.isPending ? (
-        <Loading what="indicators" />
-      ) : found.isError ? (
-        <Problems messages={errorMessages(found.error)} />
+      {!found.data ? (
+        unread([found], 3)
       ) : (
         <>
           <Panel title="Indicators">

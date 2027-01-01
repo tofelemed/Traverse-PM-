@@ -1,6 +1,7 @@
 /** Import profiles in the browser: the read settings, the editor's form, and reading the
  * first lines of a CSV with a profile's separator. */
 import type { ImportProfile, ProfileIn, ReadSettings, UnitRule } from "../../api/profiles";
+import { readNumber } from "../../app/numbers";
 
 export const DEFAULT_SETTINGS: ReadSettings = {
   layout: null,
@@ -64,6 +65,45 @@ export function splitLine(line: string, delimiter: string): string[] {
   return line.split(delimiter).map((c) => c.trim().replace(/^"|"$/g, ""));
 }
 
+/** Which column holds what, as far as the names say; "" where they do not. */
+export function matchColumns(columns: readonly string[]): Partial<ReadSettings> {
+  const left = new Set(columns);
+  const take = (...patterns: RegExp[]) => {
+    for (const p of patterns)
+      for (const c of left)
+        if (p.test(c)) {
+          left.delete(c);
+          return c;
+        }
+    return "";
+  };
+  const long = columns.length <= 5 && columns.some((c) => /tag|name|point/i.test(c));
+  const ts_column = take(/^ts$/i, /time/i, /date/i);
+  if (!long) return { layout: "wide", ts_column };
+  const tag_column = take(/^tag$/i, /tag/i, /name|point/i);
+  let value_column = take(/^value$/i, /val/i);
+  const quality_column = take(/^quality$/i, /qual/i, /status/i);
+  // One column left over is the value, whatever it is called.
+  if (!value_column && left.size === 1) value_column = [...left][0]!;
+  return { layout: "long", ts_column, tag_column, value_column, quality_column };
+}
+
+/** What is missing before a file can be read with these columns. */
+export function columnProblems(s: ReadSettings): string[] {
+  const needed: [string, string][] =
+    s.layout === "wide"
+      ? [["time", s.ts_column]]
+      : [
+          ["time", s.ts_column],
+          ["tag", s.tag_column],
+          ["value", s.value_column],
+        ];
+  const missing = needed.filter(([, c]) => !c.trim()).map(([what]) => `Choose the ${what} column.`);
+  if (missing.length) return missing;
+  const used = needed.map(([, c]) => c).concat(s.layout !== "wide" ? s.quality_column || [] : []);
+  return new Set(used).size < used.length ? ["Each column can be used once."] : [];
+}
+
 export interface AliasRow {
   file: string; // the name in the file
   tag: string; // the registry tag name
@@ -119,14 +159,13 @@ export function profileForm(
   };
 }
 
-const NUMBER = /^-?\d+(\.\d+)?$/;
-
 /** What must be fixed before the profile can be saved (the server checks the registry). */
 export function profileProblems(f: ProfileForm): string[] {
   const out: string[] = [];
   if (!/^[A-Za-z0-9 _.()-]{1,64}$/.test(f.name.trim()))
     out.push("Name: 1 to 64 letters, digits, spaces or . _ - ( )");
   if (!f.source) out.push("Choose the data source the files come from.");
+  out.push(...columnProblems(f.settings));
   const seen = new Set<string>();
   for (const a of f.aliases) {
     const name = a.file.trim();
@@ -141,10 +180,7 @@ export function profileProblems(f: ProfileForm): string[] {
     tags.add(u.tag);
     if (u.mode === "unit" && !u.from_unit)
       out.push(`Choose the file's unit for ${u.tag || "a tag"}.`);
-    if (
-      u.mode === "custom" &&
-      (!NUMBER.test(u.scale) || !NUMBER.test(u.offset) || Number(u.scale) === 0)
-    )
+    if (u.mode === "custom" && (!readNumber(u.scale) || readNumber(u.offset) === null))
       out.push(`${u.tag || "A tag"}: the scale is a number other than 0 and the offset a number.`);
   }
   return [...new Set(out)];
@@ -156,7 +192,7 @@ export function profileBody(f: ProfileForm): ProfileIn {
     units[u.tag] =
       u.mode === "unit"
         ? { from_unit: u.from_unit }
-        : { scale: Number(u.scale), offset: Number(u.offset) };
+        : { scale: readNumber(u.scale)!, offset: readNumber(u.offset)! };
   return {
     name: f.name.trim(),
     description: f.description.trim(),

@@ -19,8 +19,9 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
     queryFn: ({ signal }) => fetchAssetTree(signal),
   });
 
+  const { data, error, isLoading, refetch } = tree;
   const value = useMemo<ScopeState>(() => {
-    const roots = tree.data ?? [];
+    const roots = data ?? [];
     const node =
       find(roots, choice.unit) ?? find(roots, choice.area) ?? find(roots, choice.site) ?? null;
     const inside = node ? flatten([node]) : flatten(roots);
@@ -49,9 +50,10 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
       node,
       ids: node ? new Set(inside.map((n) => n.id)) : null,
       equipment,
-      label: `${where}, ${equipment.length} equipment`,
+      label: data ? `${where}, ${equipment.length} equipment` : where,
+      read: { data, error, isLoading, refetch },
     };
-  }, [choice, tree.data]);
+  }, [choice, data, error, isLoading, refetch]);
 
   return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
 }

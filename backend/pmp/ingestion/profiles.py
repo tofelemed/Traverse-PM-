@@ -151,8 +151,7 @@ def _check_settings(s: ProfileSettings, problems: list[str]) -> None:
         ("time", s.ts_column),
         ("tag", s.tag_column),
         ("value", s.value_column),
-        ("quality", s.quality_column),
-    ):
+    ):  # the quality column may be empty: every sample is then good
         if not column.strip():
             problems.append(f"Name the {label} column")
     if s.delimiter not in DELIMITERS:

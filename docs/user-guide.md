@@ -46,6 +46,11 @@ open the new pages.
 - **⋯** at the end of a table row opens the actions for that row. In a list with check boxes,
   the actions appear once you select a row.
 - Links keep the screen's filters and time window, so a link you send shows the same thing.
+- A figure shown as "—" could not be read; it does not mean zero. **Try again** reads it once more.
+  When the connection to the server is lost, the page keeps its figures and says from when they
+  are.
+- If your session ends while you save, enter your password in the window that opens and save
+  again: what you typed is still there.
 
 ## 3. Finding problems
 
@@ -166,6 +171,9 @@ sensor puts it in Function check, out of every model, until the end you set.
      retrain.
    - **Sensor issue**: tune the sensor's data-quality rules (choose the sensor).
 
+   The value of the finding is shown as it will be stored; write 42000 or 42000.50, without a
+   comma between the thousands.
+
 Maintenance users see and work on the cases assigned to them.
 
 **Action plan** lists the open actions of all cases, the earliest due first, with the equipment,
@@ -215,7 +223,8 @@ come together in one summary. Shelved alerts are not e-mailed.
 5. **Historical data**: upload history in four steps; it trains the models. Live data
    then keeps arriving over MQTT (see **Live data**). Files from another system
    (other column names, a semicolon separator, a decimal comma, local times, its own tag
-   names or other units) are read with an **import profile** (below).
+   names or other units) are read with an **import profile** (below). Choose **None: all samples
+   are good** when the file has no quality column.
 6. **Models**: build one in the **Model builder** (Asset and sensors, Training period,
    Cleanse data, Train and validate, Alert limits, Deploy), or apply a template to many
    pieces of equipment of one type. A model needs at least 3 sensors. Drafts save as you

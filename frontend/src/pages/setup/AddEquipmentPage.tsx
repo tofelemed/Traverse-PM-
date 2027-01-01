@@ -9,7 +9,6 @@ import { useScope } from "../../app/scope";
 import {
   Badge,
   KeyValues,
-  Loading,
   PageHeader,
   Pill,
   Problems,
@@ -17,7 +16,9 @@ import {
   Steps,
   HowTo,
 } from "../../components/ui";
-import { defaultRange, roleKind, useTypes, useUnmapped } from "./setupModel";
+import { unread } from "../../components/unread";
+import { UnsavedChanges } from "../../components/UnsavedChanges";
+import { defaultRange, rangeOf, roleKind, useTypes, useUnmapped } from "./setupModel";
 
 const CRIT_LABEL: Record<string, string> = { A: "A, critical", B: "B, important", C: "C, other" };
 
@@ -106,6 +107,14 @@ export function AddEquipmentPage() {
     (n) => n.code.toLowerCase() === form.code.trim().toLowerCase(),
   );
 
+  const rangeFor = (role: Role, problems: string[]) =>
+    rangeOf(ranges[role.code] ?? defaultRange(role.unit).map(String), problems);
+  const rangeProblems = roles.flatMap((role) => {
+    const problems: string[] = [];
+    if (map[role.code]) rangeFor(role, problems);
+    return problems.map((p) => `${role.name}: ${p}`);
+  });
+
   const save = useMutation({
     // One request, one transaction: a refused tag leaves no half-made equipment.
     mutationFn: async () => {
@@ -114,15 +123,15 @@ export function AddEquipmentPage() {
         const tag = map[role.code];
         if (!tag) return [];
         const source = (unmapped.data ?? []).find((u) => u.source_name === tag)?.source ?? "";
-        const [lo, hi] = ranges[role.code] ?? defaultRange(role.unit);
+        const [range_lo, range_hi] = rangeFor(role, [])!;
         return [
           {
             source,
             source_name: tag,
             asset: code,
             unit: role.unit,
-            range_lo: Number(lo),
-            range_hi: Number(hi),
+            range_lo,
+            range_hi,
             interval_s: 60,
             description: role.name,
             role: role.code,
@@ -149,12 +158,13 @@ export function AddEquipmentPage() {
     },
   });
 
-  if (types.isPending || unmapped.isPending) return <Loading what="setup data" />;
+  const waiting = unread([scope.read, types, unmapped]);
+  if (waiting) return waiting;
 
   const valid: Record<number, boolean> = {
     1: !!form.unit,
     2: !!form.code.trim() && !!form.name.trim() && !!form.type && !codeTaken,
-    3: true,
+    3: rangeProblems.length === 0,
     4: true,
   };
   const labels = ["Location", "Details", "Tags and roles", "Review"];
@@ -181,8 +191,11 @@ export function AddEquipmentPage() {
     setStep(step + 1);
   };
 
+  const begun = !save.isSuccess && (!!form.unit || !!form.code || !!form.name);
+
   return (
     <>
+      <UnsavedChanges dirty={begun} />
       <PageHeader
         parent={{ label: "Plant and equipment", to: "/setup/plant?view=list" }}
         title="Add equipment"
@@ -398,6 +411,7 @@ export function AddEquipmentPage() {
                 </tbody>
               </table>
             </div>
+            {touched && <Problems messages={rangeProblems} />}
             <p className="sec s13" style={{ marginTop: 12 }}>
               {mapped} of {roles.length} roles mapped.{" "}
               {names.length === 0

@@ -5,10 +5,10 @@ import { useState } from "react";
 import { type Delivery, fetchDeliveries, sendTestEmail } from "../../api/notifications";
 import { formatDateTime, formatIso } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
-import { Skeleton } from "../../components/Skeleton";
 import { Problems } from "../registry/common";
 import { FilterSelect, FilterBar, Count } from "../../components/filters";
 import { Empty, Panel } from "../../components/ui";
+import { unread } from "../../components/unread";
 
 const STATUSES: Delivery["status"][] = ["pending", "sent", "failed", "held", "summarised"];
 
@@ -32,10 +32,8 @@ export function NotificationLogTab() {
             onChange={(v) => setStatus(v as Delivery["status"] | "")}
           />
         </FilterBar>
-        {log.isPending ? (
-          <Skeleton rows={4} />
-        ) : log.isError ? (
-          <p role="alert">The log could not be loaded: {log.error.message}</p>
+        {!log.data ? (
+          unread([log], 4)
         ) : log.data.length === 0 ? (
           <Empty>No notification yet.</Empty>
         ) : (

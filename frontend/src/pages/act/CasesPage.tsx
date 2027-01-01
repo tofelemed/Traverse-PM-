@@ -7,6 +7,7 @@ import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { caseStatusTone, OUTCOME_LABEL } from "../../app/words";
+import { Reads } from "../../components/Reads";
 import {
   Count,
   FilterBar,
@@ -92,127 +93,131 @@ export function CasesPage() {
           </>
         }
       />
-      <Kpis
-        cols={4}
-        label="Case totals"
-        items={[
-          {
-            label: "Open cases",
-            value: cases.filter((c) => isOpen(c.status)).length,
-            tone: "info",
-            onClick: () => set("status", ""),
-            pressed: false,
-          },
-          {
-            label: "Action required",
-            value: cases.filter((c) => c.status === "Action required").length,
-            tone: "warning",
-            onClick: () => set("status", "Action required"),
-            pressed: status === "Action required",
-          },
-          {
-            label: "Overdue",
-            value: cases.filter((c) => c.overdue).length,
-            tone: "neutral",
-            onClick: () => set("overdue", overdue ? "" : "1"),
-            pressed: overdue,
-          },
-          {
-            label: "Closed, last 30 days",
-            value: closed30.length,
-            tone: "success",
-            onClick: () => set("status", "Closed"),
-            pressed: status === "Closed",
-          },
-        ]}
-      />
-      <Panel>
-        <FilterBar
-          onClear={
-            (q || status || priority || outcome || overdue || mine) &&
-            (() => setParams({}, { replace: true }))
-          }
-          end={<Count shown={rows.length} of={cases.length} what="cases" />}
-        >
-          <FilterSearch placeholder="Search" value={q} onChange={(v) => set("q", v)} />
-          <FilterSelect
-            label="Status"
-            value={status}
-            options={STATUSES}
-            onChange={(v) => set("status", v)}
-          />
-          <FilterSelect
-            label="Priority"
-            value={priority}
-            options={["P1", "P2", "P3", "P4"]}
-            onChange={(v) => set("priority", v)}
-          />
-          <FilterSelect
-            label="Outcome"
-            value={outcome}
-            options={Object.entries(OUTCOME_LABEL).map(([value, label]) => ({ value, label }))}
-            onChange={(v) => set("outcome", v)}
-          />
-          <FilterCheck
-            label="Overdue"
-            checked={overdue}
-            onChange={(v) => set("overdue", v ? "1" : "")}
-          />
-          <FilterCheck
-            label="Assigned to me"
-            checked={mine}
-            onChange={(v) => set("mine", v ? "1" : "")}
-          />
-        </FilterBar>
-        <div className="tw">
-          <table className="tb">
-            <thead>
-              <tr>
-                <th>Case</th>
-                <th>Title</th>
-                <th>Equipment</th>
-                <th>Priority</th>
-                <th>Status</th>
-                <th>Assignee</th>
-                <th>Due</th>
-                <th>Outcome</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => (
-                <tr key={c.id}>
-                  <td>
-                    <RecordLink to={`/cases/${c.id}`}>{c.number}</RecordLink>
-                  </td>
-                  <td className="w">{c.title}</td>
-                  <td>
-                    <RecordLink to={`/assets/${c.asset_id}`}>{c.asset_code}</RecordLink>
-                  </td>
-                  <td>
-                    <Badge>{c.priority}</Badge>
-                  </td>
-                  <td>
-                    <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
-                  </td>
-                  <td>{c.assignee ?? <span className="sec">Unassigned</span>}</td>
-                  <td
-                    style={
-                      c.overdue
-                        ? { color: "var(--traverse-status-danger-fg)", fontWeight: 600 }
-                        : undefined
-                    }
-                  >
-                    {c.due ? formatDateTime(new Date(`${c.due}T12:00:00`)).slice(0, 6) : "—"}
-                    {c.overdue ? ", overdue" : ""}
-                  </td>
-                  <td>{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {all.isSuccess && rows.length === 0 && <Empty>No cases match these filters.</Empty>}
-        </div>
-      </Panel>
+      <Reads of={[all, scope.read]}>
+        <Kpis
+          cols={4}
+          label="Case totals"
+          items={[
+            {
+              label: "Open cases",
+              value: cases.filter((c) => isOpen(c.status)).length,
+              tone: "info",
+              onClick: () => set("status", ""),
+              pressed: false,
+            },
+            {
+              label: "Action required",
+              value: cases.filter((c) => c.status === "Action required").length,
+              tone: "warning",
+              onClick: () => set("status", "Action required"),
+              pressed: status === "Action required",
+            },
+            {
+              label: "Overdue",
+              value: cases.filter((c) => c.overdue).length,
+              tone: "neutral",
+              onClick: () => set("overdue", overdue ? "" : "1"),
+              pressed: overdue,
+            },
+            {
+              label: "Closed, last 30 days",
+              value: closed30.length,
+              tone: "success",
+              onClick: () => set("status", "Closed"),
+              pressed: status === "Closed",
+            },
+          ]}
+        />
+        <Panel>
+          <FilterBar
+            onClear={
+              (q || status || priority || outcome || overdue || mine) &&
+              (() => setParams({}, { replace: true }))
+            }
+            end={<Count shown={rows.length} of={cases.length} what="cases" />}
+          >
+            <FilterSearch placeholder="Search" value={q} onChange={(v) => set("q", v)} />
+            <FilterSelect
+              label="Status"
+              value={status}
+              options={STATUSES}
+              onChange={(v) => set("status", v)}
+            />
+            <FilterSelect
+              label="Priority"
+              value={priority}
+              options={["P1", "P2", "P3", "P4"]}
+              onChange={(v) => set("priority", v)}
+            />
+            <FilterSelect
+              label="Outcome"
+              value={outcome}
+              options={Object.entries(OUTCOME_LABEL).map(([value, label]) => ({ value, label }))}
+              onChange={(v) => set("outcome", v)}
+            />
+            <FilterCheck
+              label="Overdue"
+              checked={overdue}
+              onChange={(v) => set("overdue", v ? "1" : "")}
+            />
+            <FilterCheck
+              label="Assigned to me"
+              checked={mine}
+              onChange={(v) => set("mine", v ? "1" : "")}
+            />
+          </FilterBar>
+          <Reads of={[mine ? filtered : all]} rows={4}>
+            <div className="tw">
+              <table className="tb">
+                <thead>
+                  <tr>
+                    <th>Case</th>
+                    <th>Title</th>
+                    <th>Equipment</th>
+                    <th>Priority</th>
+                    <th>Status</th>
+                    <th>Assignee</th>
+                    <th>Due</th>
+                    <th>Outcome</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <RecordLink to={`/cases/${c.id}`}>{c.number}</RecordLink>
+                      </td>
+                      <td className="w">{c.title}</td>
+                      <td>
+                        <RecordLink to={`/assets/${c.asset_id}`}>{c.asset_code}</RecordLink>
+                      </td>
+                      <td>
+                        <Badge>{c.priority}</Badge>
+                      </td>
+                      <td>
+                        <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
+                      </td>
+                      <td>{c.assignee ?? <span className="sec">Unassigned</span>}</td>
+                      <td
+                        style={
+                          c.overdue
+                            ? { color: "var(--traverse-status-danger-fg)", fontWeight: 600 }
+                            : undefined
+                        }
+                      >
+                        {c.due ? formatDateTime(new Date(`${c.due}T12:00:00`)).slice(0, 6) : "—"}
+                        {c.overdue ? ", overdue" : ""}
+                      </td>
+                      <td>{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {rows.length === 0 && <Empty>No cases match these filters.</Empty>}
+            </div>
+          </Reads>
+        </Panel>
+      </Reads>
     </>
   );
 }

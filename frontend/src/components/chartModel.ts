@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 
-import { formatDateTime, formatTime } from "../app/format";
+import { formatDateTime, formatTime, momentAt, wallTime } from "../app/format";
+import { displayTimeZone } from "../app/timeRange";
 
 /** A time window in epoch milliseconds. */
 export interface Win {
@@ -84,21 +85,26 @@ const STEPS = [
   30 * 1440,
 ].map((m) => m * 60_000);
 
-/** Round moments for the time axis: about `count` of them inside the window. */
-export function timeTicks(w: Win, count = 6): number[] {
+/**
+ * Round moments for the time axis: about `count` of them inside the window, on the plant's
+ * own clock. A day mark stands at the plant's midnight, also across a summer-time change.
+ */
+export function timeTicks(w: Win, count = 6, timeZone = displayTimeZone()): number[] {
   const raw = (w.to - w.from) / count;
   const step = STEPS.find((s) => s >= raw) ?? STEPS.at(-1)!;
-  // Day steps start at midnight UTC; shorter ones at a multiple of the step.
-  const first = Math.ceil(w.from / step) * step;
+  const end = wallTime(w.to, timeZone);
   const out: number[] = [];
-  for (let t = first; t <= w.to; t += step) out.push(t);
+  for (let t = Math.ceil(wallTime(w.from, timeZone) / step) * step; t <= end; t += step) {
+    const at = momentAt(t, timeZone);
+    const skipped = wallTime(at, timeZone) !== t; // the hour that summer time leaves out
+    if (!skipped && at >= w.from && at <= w.to && at > (out.at(-1) ?? -Infinity)) out.push(at);
+  }
   return out;
 }
 
-export function tickText(t: number, w: Win): string {
-  const span = w.to - w.from;
+/** The date at midnight, the time of day at any other mark. */
+export function tickText(t: number): string {
   const date = new Date(t);
-  if (span > 3 * 86_400_000) return formatDateTime(date).slice(0, 6);
   const time = formatTime(date);
   return time === "00:00" ? formatDateTime(date).slice(0, 6) : time;
 }

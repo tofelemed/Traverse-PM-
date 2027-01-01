@@ -4,21 +4,10 @@ import { useState } from "react";
 import { errorMessages } from "../../api/client";
 import { type TagPatch, changeTag, fetchRoles, fetchUnits } from "../../api/registry";
 import type { Tag } from "../../api/types";
+import { numberField } from "../../app/numbers";
 import { Dialog, Problems } from "../../components/ui";
 
 const text = (v: number | null) => (v === null ? "" : String(v));
-
-/** A number field: blank is "none" where `optional`, otherwise a problem. */
-function parse(raw: string, what: string, optional: boolean, problems: string[]): number | null {
-  const v = raw.trim().replace(",", ".");
-  if (!v) {
-    if (!optional) problems.push(`Give the ${what}.`);
-    return null;
-  }
-  const n = Number(v);
-  if (!Number.isFinite(n)) problems.push(`The ${what} is not a number.`);
-  return n;
-}
 
 /**
  * Change a tag's unit, instrument range, DCS alarm limits (PHI-001 §5.3) and description. A
@@ -52,10 +41,10 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
   if (!unit.trim()) problems.push("Give the unit.");
   const patch: TagPatch = {
     unit: unit.trim(),
-    range_lo: parse(lo, "range low", false, problems) ?? undefined,
-    range_hi: parse(hi, "range high", false, problems) ?? undefined,
-    alarm_lo: parse(alarmLo, "alarm low", true, problems),
-    alarm_hi: parse(alarmHi, "alarm high", true, problems),
+    range_lo: numberField(lo, "range low", problems) ?? undefined,
+    range_hi: numberField(hi, "range high", problems) ?? undefined,
+    alarm_lo: numberField(alarmLo, "alarm low", problems, true),
+    alarm_hi: numberField(alarmHi, "alarm high", problems, true),
     description: description.trim(),
     confirm_unit_change: unitChanges && confirm,
   };

@@ -7,7 +7,6 @@ import { fetchAllTags, fetchAssetTypes } from "../../api/registry";
 import { formatDateTime } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
 import { useMe } from "../../app/session";
-import { Skeleton } from "../../components/Skeleton";
 import { ReviewsPanel } from "../models/Reviews";
 import { share } from "../models/builderModel";
 import { Field, Problems } from "../registry/common";
@@ -22,6 +21,7 @@ import {
 } from "./adminModel";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { FilterBar, FilterSelect } from "../../components/filters";
+import { unread } from "../../components/unread";
 
 const DAYS = [7, 30, 90];
 
@@ -106,10 +106,8 @@ export function RulesTab() {
             />
           )}
         </FilterBar>
-        {scope === null ? null : rules.isPending ? (
-          <Skeleton rows={6} />
-        ) : rules.isError ? (
-          <p role="alert">The rules could not be loaded: {rules.error.message}</p>
+        {scope === null ? null : !rules.data ? (
+          unread([rules])
         ) : (
           <RuleEditor
             key={`${scope}:${rules.data.version}`}

@@ -11,6 +11,7 @@ import { alertState, shortTag } from "../../app/words";
 import type { Band } from "../../components/status";
 import { Pill } from "../../components/ui";
 import { bandTone } from "../../components/tones";
+import { known } from "../../components/readState";
 import { forecastLine } from "../diagnostics/forecastModel";
 
 function Answer({
@@ -142,7 +143,7 @@ export function Conclusion({
                 : blind
                   ? "Cannot be assessed"
                   : deviates
-                    ? "No clear match"
+                    ? known(diagnosis, "No clear match")
                     : "None"
           }
         >

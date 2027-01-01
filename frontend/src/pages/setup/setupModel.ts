@@ -11,6 +11,7 @@ import {
 } from "../../api/registry";
 import { type ModelTemplate, fetchTemplates } from "../../api/templates";
 import type { AssetNode, ModelSummary, Tag } from "../../api/types";
+import { numberField } from "../../app/numbers";
 import { useModels } from "../../app/data";
 import { useScope } from "../../app/scope";
 import type { ToneName } from "../../components/ui";
@@ -133,7 +134,8 @@ export function useEquipmentSetup() {
   const templates = useTemplates();
   const models = useModels();
   const coverage = useCoverage();
-  const loading = tags.isPending || types.isPending || models.isPending;
+  const reads = [scope.read, tags, types, models];
+  const loading = reads.some((r) => r.data === undefined);
   const cov = new Map((coverage.data ?? []).map((c) => [c.tag_id, c]));
   const rows = loading
     ? []
@@ -150,7 +152,19 @@ export function useEquipmentSetup() {
   // Stored data is known only once the coverage has arrived: until then a screen says it is
   // checking, never that nothing is stored.
   const coverageKnown = coverage.isSuccess;
-  return { rows, loading, tags, types, templates, models, coverage, coverageKnown, scope };
+  return { rows, reads, tags, types, templates, models, coverage, coverageKnown, scope };
+}
+
+/** The two ends of an instrument range as typed; null, with the reasons, when unusable. */
+export function rangeOf(
+  [lo, hi]: readonly string[],
+  problems: string[],
+): readonly [number, number] | null {
+  const low = numberField(lo ?? "", "range low", problems);
+  const high = numberField(hi ?? "", "range high", problems);
+  if (low === null || high === null) return null;
+  if (low >= high) problems.push("The range low must be below the range high.");
+  return [low, high];
 }
 
 /** A sensible instrument range for a unit, used until the real range is entered. */

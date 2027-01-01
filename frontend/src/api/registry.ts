@@ -317,6 +317,8 @@ export function uploadHistory(
   form.append("preview", String(preview));
   for (const [key, value] of Object.entries(options))
     if (value !== null && value !== "") form.append(key, String(value));
+  // An empty form field cannot be told from a missing one, which means "quality".
+  if (options.quality_column === "") form.append("has_quality", "false");
   return api<QueuedJob>("/ingest/backfill", { method: "POST", body: form });
 }
 

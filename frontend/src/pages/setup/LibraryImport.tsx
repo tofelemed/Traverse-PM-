@@ -46,6 +46,7 @@ export function LibraryImportDialog({ onClose }: { onClose: () => void }) {
       open
       wide
       onOpenChange={(o) => !o && onClose()}
+      keepsTyping={!report?.imported}
       title="Import a failure-mode library"
       description="A library file exported from a PMP site. Modes are matched by equipment type and code."
       footer={

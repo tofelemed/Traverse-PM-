@@ -35,7 +35,9 @@ from pmp.core import EVENT_CHANNEL, resolve_session
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["events"])
 User = Annotated[SignedIn, Depends(signed_in)]
-KEEPALIVE_S = 15.0  # a comment line keeps proxies from closing a quiet stream
+# After this long without an event a `ping` is sent: it keeps proxies from closing a quiet
+# stream, and its absence tells the browser that the connection is dead.
+KEEPALIVE_S = 15.0
 RECHECK_S = 60.0  # how often the session and the visible models are checked again
 QUEUE_SIZE = 1000  # per stream; beyond this the oldest events are dropped
 
@@ -151,7 +153,7 @@ async def get_events(
 
     async def stream() -> AsyncIterator[str]:
         nonlocal models
-        started = last_check = time.monotonic()
+        started = last_check = sent = time.monotonic()
         try:
             yield ": connected\n\n"
             while True:
@@ -163,13 +165,15 @@ async def get_events(
                 if models is None:
                     yield _frame({"type": "session.ended"})
                     return
-                wait = max(0.05, min(KEEPALIVE_S, RECHECK_S - (now - last_check)))
+                if now - sent >= KEEPALIVE_S:
+                    yield _frame({"type": "ping"})
+                    sent = now
+                wait = max(0.05, min(KEEPALIVE_S - (now - sent), RECHECK_S - (now - last_check)))
                 if timeout_s is not None:
                     wait = min(wait, max(0.0, timeout_s - (now - started)))
                 try:
                     event = await asyncio.wait_for(queue.get(), timeout=wait)
                 except TimeoutError:
-                    yield ": keepalive\n\n"
                     continue
                 model_id = event.get("model_id")
                 if model_id is not None and model_id not in models and now - last_check > 5:
@@ -178,6 +182,7 @@ async def get_events(
                         continue  # reported at the top of the loop
                 if model_id is None or model_id in models:
                     yield _frame(event)
+                    sent = time.monotonic()
         finally:
             hub.unsubscribe(queue)
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { fetchAsset } from "../../api/assets";
@@ -22,6 +22,7 @@ import {
 import { errorMessages } from "../../api/client";
 import { fetchLibrary } from "../../api/diagnostics";
 import { formatDateTime, fromZoneInput } from "../../app/format";
+import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
@@ -38,6 +39,8 @@ import {
   Problems,
   Tabs,
 } from "../../components/ui";
+import { unread } from "../../components/unread";
+import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { timeZoneLabel } from "../../app/timeRange";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
@@ -55,9 +58,38 @@ function day(d: string | null): string {
   return d ? formatDateTime(new Date(`${d}T12:00:00`)).slice(0, 6) : "no date";
 }
 
+/** A change to the case; what it returns replaces the case on screen. */
+function useCaseChange(id: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (run: () => Promise<CaseDetail>) => run(),
+    onSuccess: (c) => {
+      client.setQueryData(["cases", id], c);
+      void client.invalidateQueries({ queryKey: ["cases"] });
+      void client.invalidateQueries({ queryKey: ["alerts"] });
+      void client.invalidateQueries({ queryKey: ["fleet"] });
+    },
+  });
+}
+
+type CaseFields = Pick<CaseDetail, "priority" | "assignee_id" | "due" | "work_order">;
+
+/** What is being written in the activity panel. */
+interface Entry {
+  kind: "comment" | "action" | "attachment";
+  text: string;
+  owner: number | null;
+  due: string;
+  file: File | null;
+}
+const NO_ENTRY: Entry = { kind: "comment", text: "", owner: null, due: "", file: null };
+
 export function CasePage() {
   const { caseId } = useParams();
-  const id = Number(caseId);
+  return <OneCase key={caseId} id={Number(caseId)} />;
+}
+
+function OneCase({ id }: { id: number }) {
   const client = useQueryClient();
   const detail = useQuery({
     queryKey: ["cases", id],
@@ -71,19 +103,13 @@ export function CasePage() {
   const [cancelling, setCancelling] = useState(false);
   const may = useCan();
   const me = useMe().data;
-  const act = useMutation({
-    mutationFn: (run: () => Promise<CaseDetail>) => run(),
-    onSuccess: (c) => {
-      client.setQueryData(["cases", id], c);
-      void client.invalidateQueries({ queryKey: ["cases"] });
-      void client.invalidateQueries({ queryKey: ["alerts"] });
-      void client.invalidateQueries({ queryKey: ["fleet"] });
-    },
-  });
+  const act = useCaseChange(id);
+  // Kept here until saved, so that a comment, or another person's change, does not undo them.
+  const [fields, setFields] = useState<Partial<CaseFields>>({});
+  const [entry, setEntry] = useState(NO_ENTRY);
 
   const c = detail.data;
-  if (detail.isError) return <Problems messages={errorMessages(detail.error)} />;
-  if (!c) return <p className="sec s13">Loading…</p>;
+  if (!c) return unread([detail]);
   const open = c.status !== "Closed" && c.status !== "Cancelled";
   // A maintenance user works on the cases assigned to them, or that hold an action of theirs.
   const assigned = !!me && c.assignee_id === me.id;
@@ -94,9 +120,13 @@ export function CasePage() {
   const step = c.status === "Cancelled" ? -1 : FLOW.indexOf(c.status);
   const move = (to: Exclude<CaseStatus, "Open" | "Closed">) =>
     act.mutate(() => transitionCase(id, to));
+  const changed = changesTo(c, fields);
 
   return (
     <>
+      <UnsavedChanges
+        dirty={Object.keys(changed).length > 0 || entry.text.trim() !== "" || entry.file !== null}
+      />
       <PageHeader
         parent={{ label: "Cases", to: "/cases" }}
         title={`${c.number} ${c.title}`}
@@ -179,12 +209,16 @@ export function CasePage() {
         ))}
       </div>
       <Fields
-        key={`${c.id}-${c.updated_at}`}
         c={c}
         people={people.data ?? []}
         editable={manages}
-        onSave={(patch) => act.mutate(() => updateCase(id, patch))}
-        saving={act.isPending}
+        draft={fields}
+        onChange={(next) => setFields({ ...fields, ...next })}
+        onSave={
+          Object.keys(changed).length > 0 && !act.isPending
+            ? () => act.mutate(() => updateCase(id, changed), { onSuccess: () => setFields({}) })
+            : undefined
+        }
       />
       <Problems messages={act.isError ? errorMessages(act.error) : []} />
       {c.status === "Cancelled" && <div className="notice warn">Cancelled: {c.cancel_reason}</div>}
@@ -197,7 +231,7 @@ export function CasePage() {
         </div>
       )}
       <div className="half">
-        <ActionsPanel c={c} open={works} caseOpen={open} onRun={(run) => act.mutate(run)} />
+        <ActionsPanel c={c} open={works} caseOpen={open} />
         <Panel title={`Linked alert${c.snapshot.alerts.length === 1 ? "" : "s"}`}>
           {c.snapshot.alerts.map((a) => (
             <div key={a.id} className="li">
@@ -220,8 +254,8 @@ export function CasePage() {
         open={observes}
         works={works}
         people={people.data ?? []}
-        onRun={(run) => act.mutate(run)}
-        busy={act.isPending}
+        entry={entry}
+        onEntry={setEntry}
       />
       {closing && (
         <CloseDialog
@@ -241,33 +275,29 @@ export function CasePage() {
   );
 }
 
+/** The fields that differ from what is stored. */
+function changesTo(c: CaseDetail, draft: Partial<CaseFields>): Partial<CaseFields> {
+  const keys = Object.keys(draft) as (keyof CaseFields)[];
+  return Object.fromEntries(keys.filter((k) => draft[k] !== c[k]).map((k) => [k, draft[k]]));
+}
+
 function Fields({
   c,
   people,
   editable,
+  draft,
+  onChange,
   onSave,
-  saving,
 }: {
   c: CaseDetail;
   people: { id: number; username: string; display_name: string }[];
   editable: boolean;
-  onSave: (patch: {
-    priority?: string;
-    assignee_id?: number | null;
-    due?: string | null;
-    work_order?: string | null;
-  }) => void;
-  saving: boolean;
+  draft: Partial<CaseFields>;
+  onChange: (next: Partial<CaseFields>) => void;
+  /** Undefined while there is nothing to save. */
+  onSave: (() => void) | undefined;
 }) {
-  const [priority, setPriority] = useState(c.priority);
-  const [assignee, setAssignee] = useState<number | null>(c.assignee_id);
-  const [due, setDue] = useState(c.due ?? "");
-  const [wo, setWo] = useState(c.work_order ?? "");
-  const changed =
-    priority !== c.priority ||
-    assignee !== c.assignee_id ||
-    due !== (c.due ?? "") ||
-    wo !== (c.work_order ?? "");
+  const shown: CaseFields = { ...c, ...draft };
   return (
     <section className="pnl" aria-label="Case fields">
       <div className="fline" style={{ marginBottom: 0 }}>
@@ -276,9 +306,9 @@ function Fields({
           <select
             id="cs-p"
             className="sl"
-            value={priority}
+            value={shown.priority}
             disabled={!editable}
-            onChange={(e) => setPriority(e.target.value)}
+            onChange={(e) => onChange({ priority: e.target.value })}
           >
             {["P1", "P2", "P3", "P4"].map((p) => (
               <option key={p}>{p}</option>
@@ -290,9 +320,11 @@ function Fields({
           <select
             id="cs-a"
             className="sl"
-            value={assignee ?? ""}
+            value={shown.assignee_id ?? ""}
             disabled={!editable}
-            onChange={(e) => setAssignee(e.target.value ? Number(e.target.value) : null)}
+            onChange={(e) =>
+              onChange({ assignee_id: e.target.value ? Number(e.target.value) : null })
+            }
           >
             <option value="">Unassigned</option>
             {people.map((p) => (
@@ -308,9 +340,9 @@ function Fields({
             id="cs-d"
             className="in"
             type="date"
-            value={due}
+            value={shown.due ?? ""}
             disabled={!editable}
-            onChange={(e) => setDue(e.target.value)}
+            onChange={(e) => onChange({ due: e.target.value || null })}
           />
         </div>
         <div className="fld">
@@ -318,11 +350,11 @@ function Fields({
           <input
             id="cs-w"
             className="in mono"
-            value={wo}
+            value={shown.work_order ?? ""}
             maxLength={40}
             disabled={!editable}
             placeholder="WO-"
-            onChange={(e) => setWo(e.target.value)}
+            onChange={(e) => onChange({ work_order: e.target.value || null })}
           />
         </div>
         <span className="grow" />
@@ -333,24 +365,7 @@ function Fields({
           </span>
         )}
         {editable && (
-          <button
-            className="btn btn-s"
-            type="button"
-            disabled={!changed || saving}
-            onClick={() => {
-              const patch: {
-                priority?: string;
-                assignee_id?: number | null;
-                due?: string | null;
-                work_order?: string | null;
-              } = {};
-              if (priority !== c.priority) patch.priority = priority;
-              if (assignee !== c.assignee_id) patch.assignee_id = assignee;
-              if (due !== (c.due ?? "")) patch.due = due || null;
-              if (wo !== (c.work_order ?? "")) patch.work_order = wo || null;
-              onSave(patch);
-            }}
-          >
+          <button className="btn btn-s" type="button" disabled={!onSave} onClick={onSave}>
             Save
           </button>
         )}
@@ -364,30 +379,39 @@ function ActivityPanel({
   open,
   works,
   people,
-  onRun,
-  busy,
+  entry,
+  onEntry,
 }: {
   c: CaseDetail;
   open: boolean;
   /** False for an operator, who adds comments only. */
   works: boolean;
   people: { id: number; username: string; display_name: string }[];
-  onRun: (run: () => Promise<CaseDetail>) => void;
-  busy: boolean;
+  entry: Entry;
+  onEntry: (next: Entry) => void;
 }) {
-  const [kind, setKind] = useState<"comment" | "action" | "attachment">("comment");
-  const [draft, setDraft] = useState("");
-  const [owner, setOwner] = useState<number | null>(null);
-  const [due, setDue] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const save = useCaseChange(c.id);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const { kind, owner, due, file } = entry;
+  const write = (next: Partial<Entry>) => onEntry({ ...entry, ...next });
   const add = () => {
-    const text = draft.trim();
-    if (kind === "comment" && text) onRun(() => addComment(c.id, text));
-    else if (kind === "action" && text) onRun(() => addAction(c.id, text, owner, due || null));
-    else if (kind === "attachment" && file) onRun(() => addAttachment(c.id, file, text));
-    else return;
-    setDraft("");
-    setFile(null);
+    const text = entry.text.trim();
+    if (save.isPending || (kind === "attachment" ? !file : !text)) return;
+    save.mutate(
+      () =>
+        kind === "comment"
+          ? addComment(c.id, text)
+          : kind === "action"
+            ? addAction(c.id, text, owner, due || null)
+            : addAttachment(c.id, file!, text),
+      {
+        // Only now: an entry that was refused can be sent again.
+        onSuccess: () => {
+          onEntry({ ...NO_ENTRY, kind });
+          if (fileInput.current) fileInput.current.value = "";
+        },
+      },
+    );
   };
   const log = [...c.activities].reverse();
   return (
@@ -399,7 +423,7 @@ function ActivityPanel({
               <Tabs
                 label="Entry type"
                 value={kind}
-                onChange={setKind}
+                onChange={(next) => write({ kind: next })}
                 tabs={[
                   { value: "comment", label: "Comment" },
                   { value: "action", label: "Action" },
@@ -414,8 +438,9 @@ function ActivityPanel({
                 className="in"
                 type="file"
                 aria-label="File"
+                ref={fileInput}
                 style={{ paddingTop: 7 }}
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => write({ file: e.target.files?.[0] ?? null })}
               />
             )}
             <input
@@ -429,8 +454,8 @@ function ActivityPanel({
                     : "What the file shows (optional)"
               }
               aria-label="New entry"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              value={entry.text}
+              onChange={(e) => write({ text: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && add()}
             />
             {kind === "action" && (
@@ -440,7 +465,7 @@ function ActivityPanel({
                   aria-label="Owner"
                   style={{ width: 180 }}
                   value={owner ?? ""}
-                  onChange={(e) => setOwner(e.target.value ? Number(e.target.value) : null)}
+                  onChange={(e) => write({ owner: e.target.value ? Number(e.target.value) : null })}
                 >
                   <option value="">Owner</option>
                   {people.map((p) => (
@@ -454,14 +479,15 @@ function ActivityPanel({
                   type="date"
                   aria-label="Due"
                   value={due}
-                  onChange={(e) => setDue(e.target.value)}
+                  onChange={(e) => write({ due: e.target.value })}
                 />
               </>
             )}
-            <button className="btn btn-s" type="button" disabled={busy} onClick={add}>
-              Add
+            <button className="btn btn-s" type="button" disabled={save.isPending} onClick={add}>
+              {save.isPending ? "Adding…" : "Add"}
             </button>
           </div>
+          <Problems messages={save.isError ? errorMessages(save.error) : []} />
         </>
       )}
       <div className="tw">
@@ -497,17 +523,8 @@ function ActivityPanel({
   );
 }
 
-function ActionsPanel({
-  c,
-  caseOpen,
-  open,
-  onRun,
-}: {
-  c: CaseDetail;
-  caseOpen: boolean;
-  open: boolean;
-  onRun: (run: () => Promise<CaseDetail>) => void;
-}) {
+function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean; open: boolean }) {
+  const act = useCaseChange(c.id);
   const may = useCan();
   const me = useMe().data;
   // The owner of an action may mark it done even when the case is someone else's.
@@ -546,7 +563,8 @@ function ActionsPanel({
             <button
               className="btn btn-s btn-sm"
               type="button"
-              onClick={() => onRun(() => completeAction(c.id, a.id))}
+              disabled={act.isPending}
+              onClick={() => act.mutate(() => completeAction(c.id, a.id))}
             >
               Mark done
             </button>
@@ -560,13 +578,15 @@ function ActionsPanel({
               key={m.mode_id}
               className="btn btn-s btn-sm"
               type="button"
-              onClick={() => onRun(() => addModeTasks(c.id, m.mode_id!))}
+              disabled={act.isPending}
+              onClick={() => act.mutate(() => addModeTasks(c.id, m.mode_id!))}
             >
               Add tasks of {m.name}
             </button>
           ))}
         </div>
       )}
+      <Problems messages={act.isError ? errorMessages(act.error) : []} />
     </Panel>
   );
 }
@@ -709,6 +729,8 @@ function CloseDialog({
   const [sensor, setSensor] = useState("");
   const [tried, setTried] = useState(false);
   const finding = outcome === "true_finding";
+  const amount = readNumber(value);
+  const unclear = value.trim() !== "" && (amount === null || amount < 0);
   const close = useMutation({
     mutationFn: () =>
       closeCase(c.id, {
@@ -717,7 +739,7 @@ function CloseDialog({
         sensor_ids: outcome === "sensor_issue" && sensor ? [Number(sensor)] : [],
         dcs_alarm_at: finding && dcsAlarm ? fromZoneInput(dcsAlarm).toISOString() : null,
         functional_failure_at: finding && failure ? fromZoneInput(failure).toISOString() : null,
-        value_estimate: value.trim() ? Number(value.replace(/[^\d.]/g, "")) : null,
+        value_estimate: amount,
         lessons:
           [lessons.trim(), value.trim() && basis !== "None claimed" ? `Value basis: ${basis}.` : ""]
             .filter(Boolean)
@@ -730,7 +752,7 @@ function CloseDialog({
       onClose();
     },
   });
-  const valid = outcome !== "" && (outcome !== "true_finding" || mode !== "");
+  const valid = outcome !== "" && (outcome !== "true_finding" || mode !== "") && !unclear;
   return (
     <Dialog
       open
@@ -805,6 +827,13 @@ function CloseDialog({
             value={value}
             onChange={(e) => setValue(e.target.value)}
           />
+          {unclear ? (
+            <span className="err">
+              {amount === null ? NUMBER_HINT : "The value cannot be below 0."}
+            </span>
+          ) : (
+            amount !== null && <span className="meta">Stored as {amount.toLocaleString()}</span>
+          )}
         </div>
         <div className="fld">
           <label htmlFor="cl-b">Basis of the estimate</label>

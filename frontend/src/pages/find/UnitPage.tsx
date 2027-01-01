@@ -9,12 +9,12 @@ import type { AssetNode } from "../../api/types";
 import { useCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
 import { find, flatten, placeText, useScope } from "../../app/scope";
+import { ReadError, Reads } from "../../components/Reads";
+import { known } from "../../components/readState";
 import { trendPoints } from "../../components/chartData";
 import { BandPill, Empty, HealthBar, HowTo, PageHeader, Panel } from "../../components/ui";
 
 const DAY = 86_400_000;
-/** A figure still being read; a zero would say that there is nothing. */
-const WAITING = "…";
 
 export function UnitPage() {
   const { assetId } = useParams();
@@ -36,7 +36,7 @@ export function UnitPage() {
     enabled: !!unit,
   });
 
-  if (!scope.tree.length) return <p className="sec s13">Loading…</p>;
+  if (!scope.read.data) return <Reads of={[scope.read]}>{null}</Reads>;
   if (!unit) return <Navigate to="/units" replace />;
 
   const equipment = flatten([unit]).filter((n) => n.level === "equipment");
@@ -82,6 +82,7 @@ export function UnitPage() {
           </HowTo>
         }
       />
+      <ReadError reads={[cases, sensors]} />
       <section className="strip" aria-label="Unit summary">
         <div>
           <span className="l">Band</span>
@@ -96,17 +97,17 @@ export function UnitPage() {
         <div>
           <span className="l">Open alerts</span>
           <span className="v">
-            {history.data ? open.length : WAITING}
+            {known(history, open.length)}
             {history.data && <small>{unack} unacknowledged</small>}
           </span>
         </div>
         <div>
           <span className="l">Open cases</span>
-          <span className="v">{cases.data ? openCases : WAITING}</span>
+          <span className="v">{known(cases, openCases)}</span>
         </div>
         <div>
           <span className="l">Sensors in scoring</span>
-          <span className="v">{sensors.data ? `${good} of ${unitSensors.length}` : WAITING}</span>
+          <span className="v">{known(sensors, `${good} of ${unitSensors.length}`)}</span>
         </div>
       </section>
       {equipment.length ? (
@@ -129,76 +130,78 @@ export function UnitPage() {
           </Link>
         }
       >
-        <div className="ichart">
-          <svg
-            className="chart"
-            viewBox="0 0 1100 200"
-            role="img"
-            aria-label={`Open alerts at the end of each day, last 30 days; now ${open.length}`}
-            onPointerMove={(e) => {
-              const box = e.currentTarget.getBoundingClientRect();
-              const px = ((e.clientX - box.left) / box.width) * 1100;
-              const i = Math.floor((px - 44) / 35);
-              setHoverDay(i >= 0 && i < counts.length ? i : null);
-            }}
-            onPointerLeave={() => setHoverDay(null)}
-          >
-            <line className="g" x1="40" x2="1090" y1="20" y2="20" />
-            <line className="g" x1="40" x2="1090" y1="90" y2="90" />
-            <line className="ax" x1="40" x2="1090" y1="160" y2="160" />
-            <text x="34" y="24" textAnchor="end">
-              {top}
-            </text>
-            <text x="34" y="94" textAnchor="end">
-              {Math.round(top / 2)}
-            </text>
-            <text x="34" y="164" textAnchor="end">
-              0
-            </text>
-            {counts.map((c, i) => {
-              const h = (c / top) * 140;
-              return (
-                <rect
-                  key={i}
-                  className="bar"
-                  x={44 + i * 35}
-                  y={160 - h}
-                  width={26}
-                  height={h}
-                  opacity={hoverDay === null || hoverDay === i ? 1 : 0.5}
-                />
-              );
-            })}
-            <text x="40" y="184">
-              {formatDateTime(new Date(days[0]!)).slice(0, 6)}
-            </text>
-            <text x="565" y="184" textAnchor="middle">
-              {formatDateTime(new Date(days[15]!)).slice(0, 6)}
-            </text>
-            <text x="1090" y="184" textAnchor="end">
-              {formatDateTime(new Date(now)).slice(0, 6)}
-            </text>
-          </svg>
-          {hoverDay !== null && (
-            <div
-              className={`ichart-tip${hoverDay > 18 ? " left" : ""}`}
-              style={{ left: `${((44 + hoverDay * 35 + 13) / 1100) * 100}%` }}
-              aria-hidden="true"
+        <Reads of={[history]} rows={4}>
+          <div className="ichart">
+            <svg
+              className="chart"
+              viewBox="0 0 1100 200"
+              role="img"
+              aria-label={`Open alerts at the end of each day, last 30 days; now ${open.length}`}
+              onPointerMove={(e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                const px = ((e.clientX - box.left) / box.width) * 1100;
+                const i = Math.floor((px - 44) / 35);
+                setHoverDay(i >= 0 && i < counts.length ? i : null);
+              }}
+              onPointerLeave={() => setHoverDay(null)}
             >
-              <div className="ichart-tip-t">
-                {formatDateTime(new Date(days[hoverDay]!)).slice(0, 6)}
+              <line className="g" x1="40" x2="1090" y1="20" y2="20" />
+              <line className="g" x1="40" x2="1090" y1="90" y2="90" />
+              <line className="ax" x1="40" x2="1090" y1="160" y2="160" />
+              <text x="34" y="24" textAnchor="end">
+                {top}
+              </text>
+              <text x="34" y="94" textAnchor="end">
+                {Math.round(top / 2)}
+              </text>
+              <text x="34" y="164" textAnchor="end">
+                0
+              </text>
+              {counts.map((c, i) => {
+                const h = (c / top) * 140;
+                return (
+                  <rect
+                    key={i}
+                    className="bar"
+                    x={44 + i * 35}
+                    y={160 - h}
+                    width={26}
+                    height={h}
+                    opacity={hoverDay === null || hoverDay === i ? 1 : 0.5}
+                  />
+                );
+              })}
+              <text x="40" y="184">
+                {formatDateTime(new Date(days[0]!)).slice(0, 6)}
+              </text>
+              <text x="565" y="184" textAnchor="middle">
+                {formatDateTime(new Date(days[15]!)).slice(0, 6)}
+              </text>
+              <text x="1090" y="184" textAnchor="end">
+                {formatDateTime(new Date(now)).slice(0, 6)}
+              </text>
+            </svg>
+            {hoverDay !== null && (
+              <div
+                className={`ichart-tip${hoverDay > 18 ? " left" : ""}`}
+                style={{ left: `${((44 + hoverDay * 35 + 13) / 1100) * 100}%` }}
+                aria-hidden="true"
+              >
+                <div className="ichart-tip-t">
+                  {formatDateTime(new Date(days[hoverDay]!)).slice(0, 6)}
+                </div>
+                <div className="ichart-tip-r">
+                  <span>Open at the end of the day</span>
+                  <b>{counts[hoverDay]}</b>
+                </div>
+                <div className="ichart-tip-r">
+                  <span>Raised that day</span>
+                  <b>{raisedOn[hoverDay]}</b>
+                </div>
               </div>
-              <div className="ichart-tip-r">
-                <span>Open at the end of the day</span>
-                <b>{counts[hoverDay]}</b>
-              </div>
-              <div className="ichart-tip-r">
-                <span>Raised that day</span>
-                <b>{raisedOn[hoverDay]}</b>
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        </Reads>
       </Panel>
     </>
   );
@@ -245,7 +248,9 @@ function UnitRow({ node, now }: { node: AssetNode; now: number }) {
         <path d={d} />
       </svg>
       <span className="num">
-        {model.isLoading ? WAITING : di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`}
+        {modelId
+          ? known(model, di === null || di === undefined ? "n/a" : `${di.toFixed(1)} %`)
+          : "n/a"}
       </span>
     </Link>
   );

@@ -10,6 +10,8 @@ import type { AssetNode, ModelDetail } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { useCases, useOpenAlerts, WINDOWS, windowMs, type WindowKey } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
+import { ReadError, Reads } from "../../components/Reads";
+import { known } from "../../components/readState";
 import { ScoringStale } from "../../components/ScoringStale";
 import { useScope } from "../../app/scope";
 import { alertState, alertText, plainReason } from "../../app/words";
@@ -145,115 +147,115 @@ export function OverviewPage() {
         }
       />
       <ScoringStale />
-      <Kpis label="Fleet summary" items={kpis} />
-      <Panel
-        title="Equipment needing attention"
-        id="att-h"
-        actions={
-          <Link className="btn btn-g btn-sm" to="/equipment">
-            View all
-          </Link>
-        }
-      >
-        <div className="tw">
-          <table className="tb">
-            <thead>
-              <tr>
-                <th>Band</th>
-                <th>Equipment</th>
-                <th>Likely cause</th>
-                <th>Health</th>
-              </tr>
-            </thead>
-            <tbody>
-              {attention.slice(0, 8).map((n, i) => {
-                const diag = causes[i]?.data;
-                const cause =
-                  n.band === "Unknown"
-                    ? plainReason(worstModel(n.models)?.reason)
-                    : diag?.cause
-                      ? `${diag.cause.name}${diag.cause.confirmed ? "" : ", not confirmed"}`
-                      : causes[i]?.isPending
-                        ? "…"
-                        : "No clear match";
-                return (
-                  <tr
-                    key={n.id}
-                    className={`click${current?.id === n.id ? " sel" : ""}`}
-                    tabIndex={0}
-                    onClick={() => setPicked(n.id)}
-                    onKeyDown={(e) => e.key === "Enter" && setPicked(n.id)}
-                  >
-                    <td>
-                      <BandPill band={n.band} />
-                    </td>
-                    <td>
-                      <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
-                      <span className="sec s13">{nameBeside(n.code, n.name)}</span>
-                    </td>
-                    <td className="w">{cause}</td>
-                    <td>
-                      <HealthBar health={n.health} band={n.band} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {attention.length === 0 && <Empty>Nothing needs attention in this scope.</Empty>}
-        </div>
-      </Panel>
-      {current ? (
-        <TrendPanel node={current} windowMs={windowMs(win)} />
-      ) : (
-        <Panel title="Deviation trend">
-          <Empty>No equipment is monitored in this scope.</Empty>
+      <Reads of={[scope.read, alerts]}>
+        <Kpis label="Fleet summary" items={kpis} />
+        <Panel
+          title="Equipment needing attention"
+          id="att-h"
+          actions={
+            <Link className="btn btn-g btn-sm" to="/equipment">
+              View all
+            </Link>
+          }
+        >
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Band</th>
+                  <th>Equipment</th>
+                  <th>Likely cause</th>
+                  <th>Health</th>
+                </tr>
+              </thead>
+              <tbody>
+                {attention.slice(0, 8).map((n, i) => {
+                  const diag = causes[i]?.data;
+                  const cause =
+                    n.band === "Unknown"
+                      ? plainReason(worstModel(n.models)?.reason)
+                      : diag?.cause
+                        ? `${diag.cause.name}${diag.cause.confirmed ? "" : ", not confirmed"}`
+                        : known(causes[i]!, "No clear match");
+                  return (
+                    <tr
+                      key={n.id}
+                      className={`click${current?.id === n.id ? " sel" : ""}`}
+                      tabIndex={0}
+                      onClick={() => setPicked(n.id)}
+                      onKeyDown={(e) => e.key === "Enter" && setPicked(n.id)}
+                    >
+                      <td>
+                        <BandPill band={n.band} />
+                      </td>
+                      <td>
+                        <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
+                        <span className="sec s13">{nameBeside(n.code, n.name)}</span>
+                      </td>
+                      <td className="w">{cause}</td>
+                      <td>
+                        <HealthBar health={n.health} band={n.band} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {attention.length === 0 && <Empty>Nothing needs attention in this scope.</Empty>}
+          </div>
         </Panel>
-      )}
-      <Panel
-        title="Latest alerts"
-        id="ev-h"
-        actions={
-          <Link className="btn btn-g btn-sm" to="/alerts">
-            All alerts
-          </Link>
-        }
-      >
-        <div className="tw">
-          <table className="tb">
-            <thead>
-              <tr>
-                <th>Opened</th>
-                <th>Equipment</th>
-                <th>Alert</th>
-                <th>Priority</th>
-                <th>State</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((e) => {
-                const st = alertState(e.state);
-                return (
-                  <tr key={e.id}>
-                    <td className="sec">{formatDateTime(new Date(e.raised_at))}</td>
-                    <td>
-                      <RecordLink to={`/assets/${e.asset_id}`}>{e.asset_code}</RecordLink>
-                    </td>
-                    <td>{alertText(e)}</td>
-                    <td>
-                      <Badge>{e.priority ?? "—"}</Badge>
-                    </td>
-                    <td>
-                      <Pill tone={st.tone}>{st.label}</Pill>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {events.length === 0 && <Empty>No open alerts in this scope.</Empty>}
-        </div>
-      </Panel>
+        {current ? (
+          <TrendPanel node={current} windowMs={windowMs(win)} />
+        ) : (
+          <Panel title="Deviation trend">
+            <Empty>No equipment is monitored in this scope.</Empty>
+          </Panel>
+        )}
+        <Panel
+          title="Latest alerts"
+          id="ev-h"
+          actions={
+            <Link className="btn btn-g btn-sm" to="/alerts">
+              All alerts
+            </Link>
+          }
+        >
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Opened</th>
+                  <th>Equipment</th>
+                  <th>Alert</th>
+                  <th>Priority</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {events.map((e) => {
+                  const st = alertState(e.state);
+                  return (
+                    <tr key={e.id}>
+                      <td className="sec">{formatDateTime(new Date(e.raised_at))}</td>
+                      <td>
+                        <RecordLink to={`/assets/${e.asset_id}`}>{e.asset_code}</RecordLink>
+                      </td>
+                      <td>{alertText(e)}</td>
+                      <td>
+                        <Badge>{e.priority ?? "—"}</Badge>
+                      </td>
+                      <td>
+                        <Pill tone={st.tone}>{st.label}</Pill>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {events.length === 0 && <Empty>No open alerts in this scope.</Empty>}
+          </div>
+        </Panel>
+      </Reads>
     </>
   );
 }
@@ -294,7 +296,7 @@ function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: numbe
           <TrendChartBody model={model.data} code={node.code} events={events} />
         </ChartGroup>
       ) : modelId ? (
-        <p className="sec s13">Loading…</p>
+        <Reads of={[model]}>{null}</Reads>
       ) : (
         <Empty>No model scores this equipment yet.</Empty>
       )}
@@ -322,6 +324,7 @@ function TrendChartBody({
   const rule = model.alert_rules.find((r) => r.kind === "di");
   return (
     <>
+      <ReadError reads={[scores]} />
       <Chart
         from={group.extent.from}
         to={group.extent.to}

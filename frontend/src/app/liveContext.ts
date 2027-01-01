@@ -25,5 +25,6 @@ export function useAnnounce(): (message: string) => void {
 export const INVALIDATES: Record<string, readonly string[]> = {
   "score.updated": ["fleet", "assets", "models", "scores", "health", "sensors"],
   "alert.changed": ["alerts", "fleet", "assets", "models"],
+  "case.changed": ["cases", "alerts"],
   "job.progress": ["jobs", "models"],
 };

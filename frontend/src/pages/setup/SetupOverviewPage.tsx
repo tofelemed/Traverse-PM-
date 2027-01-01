@@ -8,8 +8,9 @@ import { fetchLibrary } from "../../api/diagnostics";
 import { fetchIngestionHealth } from "../../api/ingestion";
 import { useCan } from "../../app/permissions";
 import { flatten } from "../../app/scope";
-import { HowTo, Loading, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
+import { HowTo, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
 import { useEquipmentSetup, useUnmapped } from "./setupModel";
+import { unread } from "../../components/unread";
 import { formatDate } from "../../app/format";
 
 type StepKey = "hierarchy" | "equipment" | "tags" | "mapping" | "history" | "models";
@@ -39,7 +40,7 @@ function fmtDate(iso: string): string {
 export function SetupOverviewPage() {
   const may = useCan();
   const seesSources = may("registry");
-  const { rows, loading, tags, coverage, coverageKnown, scope } = useEquipmentSetup();
+  const { rows, reads, tags, coverage, coverageKnown, scope } = useEquipmentSetup();
   const unmapped = useUnmapped();
   const library = useQuery({
     queryKey: ["library", "all"],
@@ -55,7 +56,8 @@ export function SetupOverviewPage() {
     enabled: seesSources,
   });
 
-  if (loading) return <Loading what="setup" />;
+  const waiting = unread([...reads, unmapped, library]);
+  if (waiting) return waiting;
 
   const nodes = flatten(scope.tree);
   const sites = nodes.filter((n) => n.level === "site").length;

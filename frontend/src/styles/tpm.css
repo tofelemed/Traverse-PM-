@@ -1866,3 +1866,16 @@ button.idc {
 .legacy .link-button {
   font-size: 12px;
 }
+.notice.read-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.notice.read-error .btn {
+  flex: none;
+}
+/* The rows of the previous filter, until the new ones have been read. */
+.tw.busy {
+  opacity: 0.5;
+}

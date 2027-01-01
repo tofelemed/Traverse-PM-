@@ -7,7 +7,7 @@ import { setTypeRetired } from "../../api/registry";
 import { type ModelTemplate, deleteTemplate } from "../../api/templates";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { HowTo, Loading, PageHeader, Panel } from "../../components/ui";
+import { HowTo, PageHeader, Panel } from "../../components/ui";
 import { isModelEngineer } from "../admin/adminModel";
 import { canEditRegistry } from "../registry/registryModel";
 import { ExportPackButton, ImportPackDialog } from "./Packs";
@@ -15,6 +15,7 @@ import { TemplateEditor } from "./TemplateEditor";
 import { roleKind, useEquipmentSetup } from "./setupModel";
 import { algorithmName } from "../models/algorithmName";
 import { RowMenu } from "../../components/RowMenu";
+import { unread } from "../../components/unread";
 import { FilterSelect } from "../../components/filters";
 
 /**
@@ -26,14 +27,15 @@ export function TypesPage() {
   const me = useMe();
   const editable = canEditRegistry(me.data);
   const [params, setParams] = useSearchParams();
-  const { rows, loading, types, templates, models } = useEquipmentSetup();
+  const { rows, reads, types, templates, models } = useEquipmentSetup();
   const [editing, setEditing] = useState<ModelTemplate | "new" | null>(null);
   const [removing, setRemoving] = useState<ModelTemplate | null>(null);
   const [importing, setImporting] = useState(false);
   const [typeAction, setTypeAction] = useState<"retire" | "restore" | null>(null);
   const client = useQueryClient();
   const engineer = isModelEngineer(me.data);
-  if (loading) return <Loading what="equipment types" />;
+  const waiting = unread([...reads, templates]);
+  if (waiting) return waiting;
 
   const all = types.data ?? [];
   const type = all.find((t) => t.code === params.get("type")) ?? all[0];

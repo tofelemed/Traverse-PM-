@@ -18,9 +18,10 @@ import {
   updateSubscription,
 } from "../../api/notifications";
 import { useMe } from "../../app/session";
-import { Dialog, HowTo, Loading, PageHeader, Panel, Pill, Problems } from "../../components/ui";
+import { Dialog, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
 import { isAdministrator } from "../admin/adminModel";
 import { eventsFor } from "../admin/notificationModel";
+import { unread } from "../../components/unread";
 import { RowMenu } from "../../components/RowMenu";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
@@ -233,7 +234,8 @@ function MyNotifications({
   const test = useMutation({
     mutationFn: () => sendTestEmail(testTo.trim() || me.data?.email || ""),
   });
-  if (subs.isPending) return <Loading what="your subscriptions" />;
+  const waiting = unread([subs, prefs, events]);
+  if (waiting) return waiting;
   const labels = new Map((events.data ?? []).map((e) => [e.value, e.label]));
   const p = prefs.data;
   const quietValue =

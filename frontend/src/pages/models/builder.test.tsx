@@ -101,6 +101,17 @@ function detail(versions: ReturnType<typeof version>[]): ModelDetail {
   };
 }
 
+/** A training that raises few false alerts on its held-back days. */
+const FEW_FALSE_ALERTS = {
+  per_week: 0.5,
+  allowed_per_week: 1,
+  accepted: true,
+  holdout_days: 30,
+  uncertain: false,
+  per_rule: true,
+  rules: [],
+};
+
 describe("builder rules (UC-05)", () => {
   it("checks each step before Next", () => {
     const draft = newDraft("", NOW);
@@ -274,6 +285,7 @@ describe("validation report (plan 7.3)", () => {
     const fresh = { ...detail([validated]), alert_rules: [] };
     routes["GET /models/9"] = () => ({ status: 200, body: fresh });
     routes["GET /tags"] = () => ({ status: 200, body: { items: TAGS, next_cursor: null } });
+    routes["POST /versions/30/false-alerts"] = () => ({ status: 200, body: FEW_FALSE_ALERTS });
     fakeApi(routes);
     const user = userEvent.setup();
     renderApp("/models/9/build/4");
@@ -300,18 +312,7 @@ describe("validation report (plan 7.3)", () => {
     const fresh = { ...detail([validated]), alert_rules: [] };
     routes["GET /models/9"] = () => ({ status: 200, body: fresh });
     routes["GET /tags"] = () => ({ status: 200, body: { items: TAGS, next_cursor: null } });
-    routes["POST /versions/30/false-alerts"] = () => ({
-      status: 200,
-      body: {
-        per_week: 0.5,
-        allowed_per_week: 1,
-        accepted: true,
-        holdout_days: 30,
-        uncertain: false,
-        per_rule: true,
-        rules: [],
-      },
-    });
+    routes["POST /versions/30/false-alerts"] = () => ({ status: 200, body: FEW_FALSE_ALERTS });
     fakeApi(routes);
     renderApp("/models/9/build/5"); // straight to the limits, step 4 never left by Next
 
@@ -334,6 +335,7 @@ describe("SCR-06 model builder", () => {
       saved = detail([version(30, 1, "Training")]);
       return { status: 202, body: { version: saved.latest, job_id: 5 } };
     };
+    routes["GET /tags/11/trend"] = () => ({ status: 200, body: { ts: [], mean: [] } });
     routes["GET /models/9"] = () => ({ status: 200, body: saved });
     routes["GET /jobs/5"] = () => ({
       status: 200,
@@ -417,6 +419,7 @@ describe("SCR-06 model builder", () => {
   it("deploys a validated version after confirming, saving the limits first when one is in service", async () => {
     const routes = sessionRoutes(true);
     const model = detail([version(3, 1, "Deployed"), version(4, 2, "Validated")]);
+    routes["GET /versions/4/shadow"] = () => ({ status: 200, body: null }); // never ran in shadow
     routes["GET /models/9"] = () => ({ status: 200, body: model });
     routes["PUT /models/9/alert-rules"] = () => ({ status: 200, body: model });
     routes["POST /versions/4/deploy"] = () => ({ status: 200, body: model });
@@ -466,6 +469,7 @@ describe("SCR-06 model builder", () => {
       model = { ...model, approval: "requested", versions: [{ ...base, approval }] };
       return { status: 200, body: model };
     };
+    routes["GET /versions/4/shadow"] = () => ({ status: 200, body: null });
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
     const { unmount } = renderApp("/models/9/build/6");

@@ -42,6 +42,37 @@ describe("chart window", () => {
     expect(ticks.length).toBeGreaterThanOrEqual(4);
     expect(ticks.every((t) => t % H === 0 && t >= 0 && t <= 24 * H)).toBe(true);
   });
+
+  it("puts day marks at the plant's midnight", () => {
+    const w = { from: Date.parse("2026-10-18T09:13:00Z"), to: Date.parse("2026-10-25T09:13:00Z") };
+    const ticks = timeTicks(w, 7, "Asia/Dubai"); // four hours before UTC
+    expect(ticks).toHaveLength(7);
+    expect(ticks.map((t) => new Date(t).toISOString().slice(11, 16))).toEqual(
+      Array(7).fill("20:00"),
+    );
+  });
+
+  it("keeps them at midnight when summer time begins or ends", () => {
+    const days = (from: string, to: string) =>
+      timeTicks({ from: Date.parse(from), to: Date.parse(to) }, 4, "Europe/Amsterdam").map((t) =>
+        new Date(t).toISOString().slice(0, 16),
+      );
+    expect(days("2026-10-23T10:00Z", "2026-10-27T10:00Z")).toEqual([
+      "2026-10-23T22:00",
+      "2026-10-24T22:00", // 25 October has 25 hours
+      "2026-10-25T23:00",
+      "2026-10-26T23:00",
+    ]);
+    // 29 March has no 02:00 to 03:00: no mark there, and none twice.
+    const hours = days("2026-03-29T00:00Z", "2026-03-29T04:00Z");
+    expect(hours).toEqual([
+      "2026-03-29T00:00",
+      "2026-03-29T01:00",
+      "2026-03-29T02:00",
+      "2026-03-29T03:00",
+      "2026-03-29T04:00",
+    ]);
+  });
 });
 
 describe("value at the cursor", () => {

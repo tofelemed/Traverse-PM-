@@ -4,7 +4,7 @@
  */
 import * as RadixDialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
-import { useId, type ReactNode, createContext, useContext } from "react";
+import { useId, type ReactNode, createContext, useContext, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { BackLink } from "./BackLink";
@@ -363,7 +363,19 @@ export function Steps({ steps, label }: { steps: StepItem[]; label: string }) {
   );
 }
 
-/** Modal dialog with the design's coloured title bar. */
+const focusOnShow = (button: HTMLButtonElement | null) => button?.focus();
+
+/** Typed text, a date or a chosen file: what would have to be entered again. */
+function isTyping(target: EventTarget): boolean {
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (!(target instanceof HTMLInputElement)) return false;
+  return !["checkbox", "radio", "search", "range"].includes(target.type);
+}
+
+/**
+ * Modal dialog with the design's coloured title bar. Once something has been typed, Escape, a
+ * click beside it and the cross ask before they close it; a Cancel button in `footer` does not.
+ */
 export function Dialog({
   open,
   onOpenChange,
@@ -372,6 +384,7 @@ export function Dialog({
   footer,
   wide,
   description,
+  keepsTyping = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -380,15 +393,35 @@ export function Dialog({
   footer?: ReactNode;
   wide?: boolean;
   description?: string;
+  /** False once what was typed has been saved and the dialog only shows the result. */
+  keepsTyping?: boolean;
 }) {
+  const typed = useRef(false);
+  const [asking, setAsking] = useState(false);
+  const change = (next: boolean) => {
+    if (!next && typed.current && keepsTyping) return setAsking(!asking);
+    onOpenChange(next);
+  };
+  const leave = () => {
+    typed.current = false;
+    setAsking(false);
+    onOpenChange(false);
+  };
   return (
-    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
+    <RadixDialog.Root open={open} onOpenChange={change}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="scrim">
           <RadixDialog.Content
             className={`dlg${wide ? " wide" : ""}`}
             aria-describedby={description ? undefined : undefined}
             style={{ fontFamily: "var(--app-font)", fontSize: 14, lineHeight: 1.5 }}
+            onOpenAutoFocus={() => {
+              typed.current = false;
+              setAsking(false);
+            }}
+            onInput={(e) => {
+              if (isTyping(e.target)) typed.current = true;
+            }}
           >
             <div className="dlgh">
               <RadixDialog.Title asChild>
@@ -402,7 +435,24 @@ export function Dialog({
               <RadixDialog.Description className="sr">{description}</RadixDialog.Description>
             )}
             <div className="dlgb">{children}</div>
-            {footer && <div className="dlgf">{footer}</div>}
+            {asking ? (
+              <div className="dlgf" role="alert">
+                <b className="grow">Leave without saving?</b>
+                <button
+                  className="btn btn-s"
+                  type="button"
+                  ref={focusOnShow}
+                  onClick={() => setAsking(false)}
+                >
+                  Keep editing
+                </button>
+                <button className="btn btn-d" type="button" onClick={leave}>
+                  Leave
+                </button>
+              </div>
+            ) : (
+              footer && <div className="dlgf">{footer}</div>
+            )}
           </RadixDialog.Content>
         </RadixDialog.Overlay>
       </RadixDialog.Portal>

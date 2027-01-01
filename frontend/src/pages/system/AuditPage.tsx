@@ -9,12 +9,12 @@ import {
   fetchAuditPage,
   fetchUsers,
 } from "../../api/admin";
-import { errorMessages } from "../../api/client";
-import { Loading, PageHeader, Panel, Problems, ICONS, Empty, Icon } from "../../components/ui";
+import { PageHeader, Panel, ICONS, Empty, Icon } from "../../components/ui";
 import { changedFields } from "../admin/adminModel";
 import { useDebounced } from "../../app/useDebounced";
 import { formatDateTime } from "../../app/format";
 import { FilterSelect, FilterBar, FilterDate, FilterSearch } from "../../components/filters";
+import { unread } from "../../components/unread";
 
 const stamp = (iso: string) => formatDateTime(new Date(iso));
 const words = (s: string) => s.replace(/[._]/g, " ");
@@ -101,10 +101,8 @@ export function AuditPage() {
             onChange={(entityId) => setFilter({ ...filter, entityId })}
           />
         </FilterBar>
-        {pages.isPending ? (
-          <Loading what="the audit log" />
-        ) : pages.isError ? (
-          <Problems messages={errorMessages(pages.error)} />
+        {!pages.data ? (
+          unread([pages], 3)
         ) : (
           <div className="tw">
             <table className="tb">

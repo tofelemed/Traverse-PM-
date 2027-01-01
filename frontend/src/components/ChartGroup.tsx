@@ -254,7 +254,7 @@ export function ChartOverview({
         <rect className="ov-h" x={x(window.to) - 2} y={10} width={4} height={H - 32} rx={2} />
         {ticks.map((t) => (
           <text key={t} x={x(t)} y={H - 2} textAnchor="middle" style={{ fontSize: 10 }}>
-            {tickText(t, extent)}
+            {tickText(t)}
           </text>
         ))}
       </svg>

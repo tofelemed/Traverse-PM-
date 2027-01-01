@@ -13,21 +13,20 @@ import {
   promoteUnmapped,
 } from "../../api/registry";
 import type { Tag } from "../../api/types";
-import {
-  Dialog,
-  HowTo,
-  Loading,
-  PageHeader,
-  Panel,
-  Pill,
-  Problems,
-  Empty,
-} from "../../components/ui";
+import { Dialog, HowTo, PageHeader, Panel, Pill, Problems, Empty } from "../../components/ui";
 import { EditTagDialog } from "./EditTagDialog";
-import { defaultRange, type EquipmentSetup, useEquipmentSetup, useUnmapped } from "./setupModel";
+import {
+  defaultRange,
+  type EquipmentSetup,
+  rangeOf,
+  useEquipmentSetup,
+  useUnmapped,
+} from "./setupModel";
 import { formatDateTime } from "../../app/format";
+import { numberField } from "../../app/numbers";
 import { useCan } from "../../app/permissions";
 import { downloadCsv } from "../../app/csv";
+import { unread } from "../../components/unread";
 import { FilterSelect, FilterBar, Count, FilterCheck } from "../../components/filters";
 
 type Choice = { kind: "tag"; tag: Tag } | { kind: "unmapped"; item: Unmapped };
@@ -58,6 +57,8 @@ function ChooseTagDialog({
     (c) =>
       (c.kind === "tag" ? `t:${c.tag.id}` : `u:${c.item.source}/${c.item.source_name}`) === value,
   );
+  const problems: string[] = [];
+  const range = chosen?.kind === "unmapped" ? rangeOf([lo, hi], problems) : null;
   const save = useMutation({
     mutationFn: async () => {
       if (!chosen) return;
@@ -68,8 +69,8 @@ function ChooseTagDialog({
           source_name: chosen.item.source_name,
           asset: row.node.code,
           unit: role.unit,
-          range_lo: Number(lo),
-          range_hi: Number(hi),
+          range_lo: range![0],
+          range_hi: range![1],
           interval_s: 60,
           description: role.name,
           role: role.code,
@@ -93,7 +94,7 @@ function ChooseTagDialog({
           <button
             className="btn btn-p"
             type="button"
-            disabled={!chosen || save.isPending}
+            disabled={!chosen || problems.length > 0 || save.isPending}
             onClick={() => save.mutate()}
           >
             Map tag
@@ -160,6 +161,7 @@ function ChooseTagDialog({
         </div>
       )}
       {choices.length === 0 && <p className="sec s13">No free tags. Register the tag first.</p>}
+      <Problems messages={problems} />
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
   );
@@ -207,21 +209,13 @@ export function RegisterDialog({
     }
   };
   const problems: string[] = [];
-  const num = (raw: string, what: string) => {
-    const n = Number(raw.trim().replace(",", "."));
-    if (!raw.trim() || !Number.isFinite(n)) problems.push(`The ${what} is not a number.`);
-    return n;
-  };
-  const rangeLo = num(lo, "range low");
-  const rangeHi = num(hi, "range high");
-  const intervalS = item ? 60 : num(intervalText, "sample interval");
+  const range = rangeOf([lo, hi], problems);
+  const intervalS = item ? 60 : numberField(intervalText, "sample interval", problems);
   if (!item && !source) problems.push("Choose the gateway source.");
   if (!item && !sourceName.trim()) problems.push("Give the tag name as the gateway sends it.");
   if (!asset) problems.push("Choose the equipment.");
   if (!unit.trim()) problems.push("Give the unit.");
-  if (Number.isFinite(rangeLo) && Number.isFinite(rangeHi) && rangeLo >= rangeHi)
-    problems.push("The range low must be below the range high.");
-  if (!item && Number.isFinite(intervalS) && (intervalS < 1 || !Number.isInteger(intervalS)))
+  if (intervalS !== null && (intervalS < 1 || !Number.isInteger(intervalS)))
     problems.push("The sample interval is a whole number of seconds, at least 1.");
   const [tried, setTried] = useState(false);
   const save = useMutation({
@@ -231,9 +225,9 @@ export function RegisterDialog({
         source_name: item?.source_name ?? sourceName.trim(),
         asset,
         unit: unit.trim() || role?.unit || "",
-        range_lo: rangeLo,
-        range_hi: rangeHi,
-        interval_s: intervalS,
+        range_lo: range![0],
+        range_hi: range![1],
+        interval_s: intervalS!,
         description,
         role: roleCode || null,
       };
@@ -406,7 +400,7 @@ function alarmText(t: Tag): string {
 export function TagMappingPage() {
   const editable = useCan()("registry");
   const [params, setParams] = useSearchParams();
-  const { rows, loading, tags } = useEquipmentSetup();
+  const { rows, reads, tags } = useEquipmentSetup();
   const unmapped = useUnmapped();
   const [missing, setMissing] = useState(false);
   const [choose, setChoose] = useState<Role | null>(null);
@@ -419,7 +413,8 @@ export function TagMappingPage() {
     queryFn: ({ signal }) => fetchLatest(row!.model!.id, null, signal),
     enabled: !!row?.model?.in_service,
   });
-  if (loading) return <Loading what="tags" />;
+  const unreadYet = unread([...reads, unmapped]);
+  if (unreadYet) return unreadYet;
 
   const allTags = tags.data ?? [];
   const value = (tagId: number) => {

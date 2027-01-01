@@ -77,7 +77,9 @@ class LoadRequest(BaseModel):
     ts_column: str = "ts"
     tag_column: str = "tag"
     value_column: str = "value"
-    quality_column: str = "quality"
+    quality_column: str = Field(
+        default="quality", description="empty: no quality column, all samples are good"
+    )
     delimiter: Annotated[str, Field(pattern=r"^(,|;|\t|\|)$")] = ","
     decimal: Annotated[str, Field(pattern=r"^[.,]$")] = "."
     ts_format: str | None = None
@@ -211,6 +213,9 @@ def upload_history(
     tag_column: Annotated[str, Form()] = "tag",
     value_column: Annotated[str, Form()] = "value",
     quality_column: Annotated[str, Form()] = "quality",
+    has_quality: Annotated[
+        bool, Form(description="false: the file has no quality column, all samples are good")
+    ] = True,
     delimiter: Annotated[str, Form(pattern=r"^(,|;|\t|\|)$")] = ",",
     decimal: Annotated[str, Form(pattern=r"^[.,]$")] = ".",
     ts_format: Annotated[str | None, Form()] = None,
@@ -248,7 +253,7 @@ def upload_history(
         ts_column,
         tag_column,
         value_column,
-        quality_column,
+        quality_column if has_quality else "",
         delimiter,
         decimal,
         ts_format or None,

@@ -27,6 +27,8 @@ import {
 } from "../../components/ui";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { formatDay } from "../../app/format";
+import { known } from "../../components/readState";
+import { unread } from "../../components/unread";
 import { type Planning, dayText, inView, limitShort, limitText, planOf } from "./actionsModel";
 
 /** Every open action across the cases, the earliest due first: the planner's work list. */
@@ -71,7 +73,7 @@ export function ActionsPage() {
   const owns = (a: PlannedAction) => a.owner_id === me?.id && may("work_on_cases", true);
   const card = (label: string, value: Planning, tone?: "danger" | "warning") => ({
     label,
-    value: plan[value],
+    value: known(actions, plan[value]),
     tone: plan[value] > 0 ? tone : undefined,
     onClick: () => set("view", view === value ? "" : value),
     pressed: view === value,
@@ -105,7 +107,7 @@ export function ActionsPage() {
           onClear={
             (unit || mine || done || view !== "all") && (() => setParams({}, { replace: true }))
           }
-          end={<Count shown={rows.length} what="actions" />}
+          end={<Count shown={known(actions, rows.length)} what="actions" />}
         >
           <FilterSelect
             label="Unit"
@@ -126,10 +128,8 @@ export function ActionsPage() {
             onChange={(v) => set("mine", v ? "1" : "")}
           />
         </FilterBar>
-        {actions.isError ? (
-          <Problems messages={errorMessages(actions.error)} />
-        ) : !actions.data ? (
-          <p className="sec s13">Loading…</p>
+        {!actions.data ? (
+          unread([actions])
         ) : rows.length === 0 ? (
           <Empty>
             {done ? "No actions done yet." : "No open actions here."} Actions are added on a{" "}

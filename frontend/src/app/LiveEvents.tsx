@@ -1,12 +1,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { fetchFleetKpis } from "../api/fleet";
-import { API_BASE } from "../api/client";
+import { API_BASE, sessionEnded } from "../api/client";
 import { INVALIDATES, LiveContext, type LiveStatus, useAnnounce } from "./liveContext";
 import { ME_KEY } from "./queryClient";
 
 const BATCH_MS = 1000; // many models score in the same second: refresh once
+/** The server sends something at least every 15 s; a longer silence is a dead connection, which
+ * the browser does not notice by itself (a cable pulled, a Wi-Fi handover). */
+const SILENCE_MS = 45_000;
+const FIRST_POLL_MS = 5_000;
+const POLL_MS = 30_000;
 
 interface StreamEvent {
   type: string;
@@ -19,14 +24,17 @@ interface StreamEvent {
 /**
  * The live event stream (ARC §7.4, plan 5.3) for the whole app: each event marks the
  * affected cached reads stale so the screens refetch them; after a reconnect everything is
- * read again, because events sent while the stream was down are not replayed. A new alert
- * is announced to screen readers. `session.ended` sends the user to sign-in.
+ * read again, because events sent while the stream was down are not replayed. While it is down
+ * the figures are read every 30 s instead, so a page never stands still unnoticed: either it
+ * is up to date, or the reads fail and ConnectionNotice says so. A new alert is announced to
+ * screen readers. `session.ended` sends the user to sign-in.
  */
 export function LiveEvents({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const announce = useAnnounce();
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const [streamCycle, setStreamCycle] = useState<Date | null>(null);
+  const ended = useSyncExternalStore(sessionEnded.subscribe, sessionEnded.get);
   const pending = useRef(new Set<string>());
   const timer = useRef<number | undefined>(undefined);
 
@@ -37,9 +45,36 @@ export function LiveEvents({ children }: { children: ReactNode }) {
   const kpiCycle = kpis.data?.last_cycle ? new Date(kpis.data.last_cycle) : null;
 
   useEffect(() => {
+    if (ended) return; // opened again after the next sign-in
     let source: EventSource | null = null;
     let lostConnection = false;
     let closed = false;
+    let poll: number | undefined;
+    let silence: number | undefined;
+
+    const refresh = () =>
+      void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
+
+    function lost() {
+      if (lostConnection) return;
+      lostConnection = true;
+      const again = () => {
+        refresh();
+        poll = window.setTimeout(again, POLL_MS);
+      };
+      poll = window.setTimeout(again, FIRST_POLL_MS);
+    }
+
+    /** Called with everything the stream sends. */
+    function heard() {
+      window.clearTimeout(silence);
+      silence = window.setTimeout(() => {
+        source?.close();
+        setStatus("offline");
+        lost();
+        connect();
+      }, SILENCE_MS);
+    }
 
     function flush() {
       const domains = [...pending.current];
@@ -56,6 +91,7 @@ export function LiveEvents({ children }: { children: ReactNode }) {
     }
 
     function handle(type: string, raw: string) {
+      heard();
       let event: StreamEvent;
       try {
         event = JSON.parse(raw) as StreamEvent;
@@ -64,6 +100,7 @@ export function LiveEvents({ children }: { children: ReactNode }) {
       }
       if (type === "session.ended") {
         closed = true;
+        window.clearTimeout(silence);
         source?.close();
         client.setQueryData(ME_KEY, null);
         return;
@@ -85,14 +122,17 @@ export function LiveEvents({ children }: { children: ReactNode }) {
       source = new EventSource(`${API_BASE}/events`, { withCredentials: true });
       source.onopen = () => {
         setStatus("live");
+        heard();
+        window.clearTimeout(poll);
         if (lostConnection) {
           lostConnection = false;
-          void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
+          refresh();
         }
       };
       source.onerror = () => {
         if (closed) return;
-        lostConnection = true;
+        window.clearTimeout(silence);
+        lost();
         // EventSource retries by itself while the connection is CONNECTING; a CLOSED
         // stream (an HTTP error such as 401) is retried here after a pause.
         setStatus(source?.readyState === EventSource.CLOSED ? "offline" : "connecting");
@@ -105,7 +145,7 @@ export function LiveEvents({ children }: { children: ReactNode }) {
           }, 5000);
         }
       };
-      for (const type of [...Object.keys(INVALIDATES), "session.ended"]) {
+      for (const type of [...Object.keys(INVALIDATES), "ping", "session.ended"]) {
         source.addEventListener(type, (message: MessageEvent<string>) =>
           handle(type, message.data),
         );
@@ -116,9 +156,9 @@ export function LiveEvents({ children }: { children: ReactNode }) {
     return () => {
       closed = true;
       source?.close();
-      window.clearTimeout(timer.current);
+      [timer.current, poll, silence].forEach((t) => window.clearTimeout(t));
     };
-  }, [client, announce]);
+  }, [client, announce, ended]);
 
   const lastCycle = streamCycle && (!kpiCycle || streamCycle > kpiCycle) ? streamCycle : kpiCycle;
   return <LiveContext.Provider value={{ status, lastCycle }}>{children}</LiveContext.Provider>;

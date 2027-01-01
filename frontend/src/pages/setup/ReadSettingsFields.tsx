@@ -77,7 +77,14 @@ export function ReadSettingsFields({
                 value={String(value[k])}
                 onChange={(e) => set(k, e.target.value)}
               >
-                {!columns.includes(String(value[k])) && <option>{String(value[k])}</option>}
+                {k === "quality_column" ? (
+                  <option value="">None: all samples are good</option>
+                ) : (
+                  !value[k] && <option value="">Choose a column</option>
+                )}
+                {value[k] && !columns.includes(String(value[k])) && (
+                  <option>{String(value[k])}</option>
+                )}
                 {columns.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
@@ -87,6 +94,7 @@ export function ReadSettingsFields({
                 id={`${id}-${k}`}
                 className="in mono"
                 value={String(value[k])}
+                placeholder={k === "quality_column" ? "None: all samples are good" : undefined}
                 onChange={(e) => set(k, e.target.value)}
               />
             )}
