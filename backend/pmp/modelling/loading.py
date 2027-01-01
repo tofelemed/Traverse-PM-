@@ -60,6 +60,7 @@ class LoadedModel:
     settle_s: int = 0  # cycles this soon after a start are not scored
     # The duty sensors' trained ranges: a cycle outside one is not scored.
     duty: Mapping[str, DutyRange] = field(default_factory=dict)
+    asset_id: int = 0
 
     def settling(self, session: Session, cycles: Sequence[datetime]) -> set[datetime]:
         """Those of `cycles` (oldest first) that are within the settling time."""
@@ -121,10 +122,8 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         scatter[n] = float(stats["residual_sigma_raw"] if noise is None else noise)
         median, p90 = stats.get("estimate_median"), stats.get("estimate_p90")
         references[n] = None if median is None or p90 is None else (float(median), float(p90))
-    asset_tags = {
-        t.source_name: t.id
-        for t in list_tags(session, get_asset_by_id(session, _asset_id(session, row)).code)
-    }
+    asset = get_asset_by_id(session, _asset_id(session, row))
+    asset_tags = {t.source_name: t.id for t in list_tags(session, asset.code)}
     filter_names = sorted(set().union(*(parse_expression(f).names for f in view.mode_filters)))
     try:
         detector = get_detector(str(manifest.get("algorithm", row.algorithm))).load(algorithm_dir)
@@ -156,6 +155,7 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
             )
             for n in duty_sensors(row.params or {})
         },
+        asset_id=asset.id,
     )
 
 

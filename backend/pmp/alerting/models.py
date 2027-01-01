@@ -122,6 +122,9 @@ class AlertRuleState(Base):
     condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_cycle: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     out_of_service: Mapped[bool] = mapped_column(Boolean, default=False)
+    # the rule's alert was active before a planned outage and has not been seen above its
+    # limits since (migration 0051)
+    after_outage: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class PriorityEntry(Base):

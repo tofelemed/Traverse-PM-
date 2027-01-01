@@ -30,8 +30,8 @@ from pmp.alerting.engine import (
 )
 from pmp.alerting.models import Alert, AlertEvent, AlertRule, AlertRuleState, PriorityEntry
 from pmp.core import Actor, Event, Permission, audit_change, authorize, notify
-from pmp.modelling import asset_path, model_asset_code
-from pmp.registry import find_asset
+from pmp.modelling import asset_path, model_asset_code, model_assets
+from pmp.registry import find_asset, outage_plan
 
 MAX_SHELVE = timedelta(days=7)  # UCS §6.6: up to 7 days (configurable maximum)
 _OPEN = [s.value for s in AlertState if s is not AlertState.NORMAL]
@@ -213,6 +213,7 @@ def evaluate_cycle(
     di: float,
     z: Mapping[int, float],
     trace: Mapping[str, Any],
+    outage_ended: datetime | None = None,
 ) -> list[AlertChanged]:
     """Evaluate the model's enabled rules for one scored cycle (status Running).
 
@@ -220,6 +221,11 @@ def evaluate_cycle(
     sensors not in `z` (excluded) are not evaluated this cycle (UCS §6.6). `trace` is
     stored with any alert raised: model version, cycle, inputs, contributions and
     data-quality states (NFR-ACC-01).
+
+    `outage_ended`: when the last planned outage of the equipment ended. What a rule counted
+    before it says nothing of the equipment after the work, so it counts afresh. An alert that
+    was active before the outage and is gone after it ended with the outage: the system judges
+    it so, and nobody is asked. The outcome of a case still replaces that.
     """
     system = Actor.system()
     rules = session.scalars(
@@ -258,14 +264,16 @@ def evaluate_cycle(
             continue
         if stored is not None and stored.out_of_service:
             continue  # the model's return to service is handled by sync_out_of_service
-        memory = (
-            RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
-            if stored
-            else RuleMemory()
-        )
+        memory, after_outage = RuleMemory(), False
+        if stored is not None and outage_ended and stored.last_cycle < outage_ended:
+            after_outage = True
+        elif stored is not None:
+            memory = RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
+            after_outage = stored.after_outage
         active = Severity(alert.severity) if alert is not None and alert.condition_active else None
         result = step(spec, memory, value, ts, active)
-        _save_memory(session, rule.id, stored, result.memory, ts)
+        after_outage = after_outage and active is not None and result.level == 0
+        _save_memory(session, rule.id, stored, result.memory, ts, after_outage)
 
         if result.raise_to is not None:
             changes += _raise(session, rule, alert, result.raise_to, value, ts, version_id, trace)
@@ -273,6 +281,9 @@ def evaluate_cycle(
             alert.condition_active = False
             if alert.state in (AlertState.ACTIVE_UNACK, AlertState.ACTIVE_ACK):
                 changes.append(_apply(session, alert, clearing(alert.severity), ts, system))
+            if after_outage and alert.severity == Severity.ALERT.value and not alert.judgement:
+                note = "Ended with the planned outage"
+                changes.append(_judge(session, alert, system, Judgement.OUTAGE, ts, note))
     return changes
 
 
@@ -282,6 +293,7 @@ def _save_memory(
     stored: AlertRuleState | None,
     memory: RuleMemory,
     ts: datetime,
+    after_outage: bool,
 ) -> None:
     if stored is None:
         session.add(
@@ -298,6 +310,7 @@ def _save_memory(
     stored.clear_count = memory.clear_count
     stored.condition_since = memory.condition_since
     stored.last_cycle = ts
+    stored.after_outage = after_outage
 
 
 def _raise(
@@ -960,6 +973,21 @@ def get_alerts(session: Session, alert_ids: Iterable[int]) -> list[AlertView]:
 
 def get_alert(session: Session, alert_id: int) -> AlertView:
     return _view(_load(session, [alert_id], lock=False)[0])
+
+
+def held_alerts(
+    session: Session, alerts: Iterable[AlertView], now: datetime
+) -> dict[int, datetime]:
+    """The active alerts among these that a planned outage of their equipment holds (ISA-18.2,
+    suppressed by design), and when it ends. They stay listed, but ask nothing of anybody: the
+    forecasts behind them are of a machine that was running."""
+    active = [a for a in alerts if a.condition_active]
+    plan = outage_plan(session, now) if active else None
+    if plan is None or not plan.by_asset:
+        return {}
+    assets = model_assets(session)
+    until = {a.id: plan.until(assets[a.model_id][0], now) for a in active}
+    return {alert_id: end for alert_id, end in until.items() if end is not None}
 
 
 def alert_severities(session: Session, alert_ids: Iterable[int]) -> dict[int, Severity]:

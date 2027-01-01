@@ -1,8 +1,10 @@
-"""What maintenance leaves of a model's periods (PHI-001 §7.2, ISO 17359).
+"""What maintenance and planned outages leave of a model's periods (PHI-001 §7.2, ISO 17359).
 
 A model learns what it is trained on as normal, so the time an equipment was not normal is
 left out: from when the fault began, or the work if that is not known, to the end of the
 work. Work that changed what is normal leaves out everything before its end as well.
+
+A planned outage of the equipment, or of the unit or area it is in, is left out as well.
 
 Only events inside the chosen periods count: work done after them does not change what the
 equipment was like then.
@@ -11,7 +13,7 @@ equipment was like then.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from sqlalchemy import select
@@ -19,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from pmp.modelling.definitions import ModelError, Period
 from pmp.modelling.models import MaintenanceEvent
+from pmp.registry import OutageView, outage_plan
 
 
 def left_out(events: Iterable[MaintenanceEvent], first: datetime, last: datetime) -> list[Period]:
@@ -65,15 +68,25 @@ class Usable:
     training: list[Period]
     validation: list[Period]
     maintenance: list[Period]  # left out of both
+    outages: list[OutageView] = field(default_factory=list)  # these too, as far as inside
+
+    @property
+    def left_out(self) -> list[Period]:
+        return [*self.maintenance, *(Period(o.start_at, o.end_at) for o in self.outages)]
 
     @property
     def problem(self) -> str | None:
-        """Why the periods cannot be used, if maintenance leaves nothing of one."""
+        """Why the periods cannot be used, if what is left out leaves nothing of one."""
         for what, rest in (("training", self.training), ("validation", self.validation)):
             if not rest:
+                cause = "maintenance leaves"
+                if self.outages:
+                    cause = "a planned outage leaves"
+                if self.outages and self.maintenance:
+                    cause = "maintenance and planned outages leave"
                 return (
-                    f"Training blocked: maintenance leaves nothing of the {what} period. Choose "
-                    f"periods after {self.maintenance[-1].end:%Y-%m-%d %H:%M} UTC."
+                    f"Training blocked: {cause} nothing of the {what} period. Choose periods "
+                    f"after {max(p.end for p in self.left_out):%Y-%m-%d %H:%M} UTC."
                 )
         return None
 
@@ -81,9 +94,19 @@ class Usable:
 def usable_periods(
     session: Session, asset_id: int, training: Sequence[Period], validation: Period
 ) -> Usable:
+    first, last = min(p.start for p in training), validation.end
     rows = session.scalars(select(MaintenanceEvent).where(MaintenanceEvent.asset_id == asset_id))
-    out = left_out(rows, min(p.start for p in training), validation.end)
-    return Usable(without(training, out), without([validation], out), out)
+    outages = [
+        replace(o, start_at=max(o.start_at, first), end_at=min(o.end_at, last))
+        for o in outage_plan(session, first, [asset_id]).by_asset.get(asset_id, ())
+        if o.start_at < last
+    ]
+    chosen = Usable(list(training), [validation], left_out(rows, first, last), outages)
+    return replace(
+        chosen,
+        training=without(training, chosen.left_out),
+        validation=without([validation], chosen.left_out),
+    )
 
 
 def require_usable(usable: Usable) -> None:

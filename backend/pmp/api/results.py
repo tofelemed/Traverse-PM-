@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from pmp.alerting import AlertState, list_alerts
+from pmp.alerting import AlertState, held_alerts, list_alerts
 from pmp.api.common import not_found
 from pmp.api.deps import authenticate_api_key, database_of
 from pmp.core import ApiKeyScope
@@ -60,7 +60,8 @@ def _results(session: Session, scope: str | None) -> HealthResults:
     versions = {v.model_id: v for v in list_active_versions(session)}
     di = {s.model_id: s.di for s in get_runtime_statuses(session)}
     open_alerts = list_alerts(session, open_only=True)
-    forecasts = latest_for_alerts(session, [a.id for a in open_alerts])
+    held = held_alerts(session, open_alerts, server_now(session))
+    forecasts = latest_for_alerts(session, [a.id for a in open_alerts if a.id not in held])
     active: dict[int, int] = {}
     urgencies: dict[int, list[str]] = {}
     for alert in open_alerts:

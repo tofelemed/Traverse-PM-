@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
@@ -37,6 +37,7 @@ from pmp.core import (
 from pmp.ingestion import SourceHealth, refusal_text, server_now, source_health
 from pmp.modelling import list_active_versions
 from pmp.notifications import undelivered
+from pmp.registry import sources_in_outage
 from pmp.scoring import OVERRUN_SHARE, get_runtime_statuses
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,9 @@ def _sources(session: Session, now: datetime) -> list[SourceHealth] | None:
         return None
 
 
-def _source_alerts(sources: list[SourceHealth], now: datetime) -> Iterator[OpsAlert]:
+def _source_alerts(
+    sources: list[SourceHealth], now: datetime, in_outage: Collection[str]
+) -> Iterator[OpsAlert]:
     link = "/system/ingestion"
     for s in sources:
         if s.refused_since is not None:
@@ -112,6 +115,8 @@ def _source_alerts(sources: list[SourceHealth], now: datetime) -> Iterator[OpsAl
                 since=s.refused_since,
                 link=link,
             )
+        elif s.stale and s.source in in_outage:
+            continue  # its sensors are all on equipment in a planned outage
         elif s.stale and s.last_received_at is not None:
             yield OpsAlert(
                 kind="source_stale",
@@ -147,7 +152,7 @@ def operational_alerts(session: Session, now: datetime) -> list[OpsAlert]:
             )
         )
     else:
-        alerts.extend(_source_alerts(sources, now))
+        alerts.extend(_source_alerts(sources, now, sources_in_outage(session, now)))
     scoring = read_state(session, SCORING_STATE)
     deployed = [v for v in list_active_versions(session) if v.status.value == "Deployed"]
     if scoring is not None:
