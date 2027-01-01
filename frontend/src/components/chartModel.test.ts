@@ -97,6 +97,8 @@ describe("value zones", () => {
   it("split the Deviation Index at the warning and alert limits", () => {
     const [ok, watch, alert] = diZones(15, 25);
     expect([ok!.lo, ok!.hi, watch!.lo, watch!.hi, alert!.lo]).toEqual([0, 15, 15, 25, 25]);
+    // Healthy is never green (PHI-001 §8.4).
+    expect([ok!.tone, watch!.tone, alert!.tone]).toEqual(["neutral", "warning", "danger"]);
   });
 
   it("place the same limits on the Health Score (alert limit at 50)", () => {

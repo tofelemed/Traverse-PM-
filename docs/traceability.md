@@ -16,12 +16,12 @@ Phase 1"). Status values:
 | Out of scope (R3/R4) | Release 3 (stretch list) or Release 4. |
 | Client | The client's or gateway owner's responsibility. |
 
-In the requirements table, **Proving test** names a test by its file below `backend/tests/` (`unit/`,
+In the tables below, **Proving test** names a test by its file below `backend/tests/` (`unit/`,
 `integration/`) or `frontend/` (`src/`, `e2e/`, `e2e-live/`), and after `::` its function or the
 beginning of its title. A `make` target is a check of its own. `backend/tests/unit/test_traceability.py`
-fails when a named test does not exist, or when a requirement that is met names none. The use cases and
-screens rest on these requirements; the later check lists (A, P2, G, R and L) say what was built, and
-do not name their tests one by one.
+fails when a named test does not exist, or when an item of such a table is met and names none. The use
+cases and screens rest on the requirements. The check lists without that column (A, P2, L and the data
+governance check) say what was built, and do not name their tests one by one yet.
 
 ## Summary
 
@@ -271,27 +271,27 @@ C-32 and C-34: not in a release.
 Checked against the build on 29 November 2026 after the PHI-001 compliance work (migration
 0026). PHI-001 governs where it is more specific than the Rev A documents.
 
-| Item | Rule (PHI-001) | Status | Built |
-| ---- | -------------- | ------ | ----- |
-| G1 | §13.1 Creating a case from an alert acknowledges it | Gap, fixed | Creating or linking acknowledges the alerts; a returned-to-normal one closes |
-| G2 | §5.3, §12.2 Tag alarm limit as the forecast threshold | Gap, fixed | Tag alarm low and high (screen, API, workbook); sensor forecasts default to alarm high for a rising value, alarm low for a falling one; vibration zone D without an alarm limit (migration 0052); trip limits beyond them (migration 0047) |
-| G3 | §12 The forecast trends the most important sensor | Gap, fixed | Opens on a sensor alert's own sensor, else the top contributor, else the DI |
-| G4 | §12.2 Horizon 30 days | Gap, fixed | "Not reached within 30 d" beyond the horizon; urgency stays from the lower bound |
-| G5 | §8.4 Healthy is never green | Gap, fixed | The Healthy chart zone and its label are neutral |
-| G6 | §13.1 Closed only from Monitoring | Gap, fixed | Action required closes no longer; the work is done first |
-| G7, G8 | §13.2 Each outcome teaches the system | Gap, fixed | False alert: review limits; known condition: retrain; sensor issue: tune the sensor's data-quality rules (a sensor request, closed by a rule set covering it) |
-| G9 | Robustness: re-imports do not erase | Gap, fixed | Blank cell or missing optional column keeps the stored value, `-` clears it; the check lists every field change and dry runs count exactly |
-| G10 | §14 Criticality-weighted roll-up, configurable | Not built (option) | PHI-001 names it an option beside the worst-band rule, which is built; deferred |
-| G11 | §7.6 At most 1 estimated false alert per model-week | Gap, fixed | Deploy blocked above it, counted on the hold-out with the limits deployed; no override. A hold-out under 7 days is marked uncertain. One estimate, rule by rule, behind the validation report, the limits screen and the deploy check; Suggest limits raises the noisiest rules' warnings, from the proposed limits up, until the hold-out gives at most one a week |
-| G12 | §7.4 step 4 Bandwidth by mean relative deviation | Gap, fixed | Mean absolute scaled residual; a tie keeps the smaller bandwidth |
-| G13 | §12.1 x_ref = median of x̂ over training; P90 option | Gap, fixed | Both stored at training; older versions fall back to the sensor median, stated, with P90 refused |
-| G14 | §3.2 A model needs related signals | Gap, fixed | At least 3 sensors on every route (builder, API, templates); older models keep running and are flagged |
-| G15 | §13.2 Lead time, avoided events, library evidence | Gap, fixed | A true finding records the DCS alarm and functional failure times; the library shows confirmed cases, before-failure count and median lead time |
-| G16 | §5.2 Historian compression | Gap, fixed | The history check warns per tag on repeated values and runs past the flatline window |
-| R1 | Robustness | Fixed | An equipment's type cannot change while tags are mapped to its roles |
-| R2 | Robustness | Fixed | A tag used by models in service cannot move; a unit change needs confirmation and asks those models to retrain |
-| R3 | Robustness | Fixed | Add equipment is one transaction (`POST /equipment`) |
-| R4 | Robustness | Fixed | Creating an existing type or role on screen is refused (409); imports still update |
+| Item | Rule (PHI-001) | Status | Built | Proving test |
+| ---- | -------------- | ------ | ----- | ------------ |
+| G1 | §13.1 Creating a case from an alert acknowledges it | Gap, fixed | Creating or linking acknowledges the alerts; a returned-to-normal one closes | `integration/test_cases.py::test_taking_an_alert_into_a_case_acknowledges_it` |
+| G2 | §5.3, §12.2 Tag alarm limit as the forecast threshold | Gap, fixed | Tag alarm low and high (screen, API, workbook); sensor forecasts default to alarm high for a rising value, alarm low for a falling one; vibration zone D without an alarm limit (migration 0052); trip limits beyond them (migration 0047) | `integration/test_prognostics.py::test_a_sensor_forecast_takes_the_tag_alarm_limit` |
+| G3 | §12 The forecast trends the most important sensor | Gap, fixed | Opens on a sensor alert's own sensor, else the top contributor, else the DI | `src/pages/check/forecast.test.tsx::opens on a sensor alert's own sensor`, `src/pages/check/forecast.test.tsx::opens on the sensor contributing most, else the DI` |
+| G4 | §12.2 Horizon 30 days | Gap, fixed | "Not reached within 30 d" beyond the horizon; urgency stays from the lower bound | `unit/test_prognostics.py::test_the_wording_stops_at_the_horizon`, `unit/test_prognostics.py::test_urgency_follows_the_lower_bound_beyond_the_horizon_too` |
+| G5 | §8.4 Healthy is never green | Gap, fixed | The Healthy chart zone and its label are neutral | `src/components/chartModel.test.ts::split the Deviation Index at the warning and alert limits` |
+| G6 | §13.1 Closed only from Monitoring | Gap, fixed | Action required closes no longer; the work is done first | `unit/test_cases.py::test_closure_needs_an_outcome_and_a_mode_for_a_true_finding` |
+| G7, G8 | §13.2 Each outcome teaches the system | Gap, fixed | False alert: review limits; known condition: retrain; sensor issue: tune the sensor's data-quality rules (a sensor request, closed by a rule set covering it) | `integration/test_model_reviews.py::test_a_false_alert_closure_asks_for_a_review_of_the_model`, `integration/test_model_reviews.py::test_a_known_condition_asks_for_a_retrain`, `integration/test_model_reviews.py::test_a_sensor_issue_asks_for_the_sensor_rules_and_a_rule_set_answers_it` |
+| G9 | Robustness: re-imports do not erase | Gap, fixed | Blank cell or missing optional column keeps the stored value, `-` clears it; the check lists every field change and dry runs count exactly | `integration/test_registry_import.py::test_a_blank_cell_keeps_the_stored_value_and_a_dash_clears_it` |
+| G10 | §14 Criticality-weighted roll-up, configurable | Not built (option) | PHI-001 names it an option beside the worst-band rule, which is built; deferred | — |
+| G11 | §7.6 At most 1 estimated false alert per model-week | Gap, fixed | Deploy blocked above it, counted on the hold-out with the limits deployed; no override. A hold-out under 7 days is marked uncertain. One estimate, rule by rule, behind the validation report, the limits screen and the deploy check; Suggest limits raises the noisiest rules' warnings, from the proposed limits up, until the hold-out gives at most one a week | `integration/test_model_lifecycle.py::test_deploy_is_blocked_above_one_false_alert_a_week` |
+| G12 | §7.4 step 4 Bandwidth by mean relative deviation | Gap, fixed | Mean absolute scaled residual; a tie keeps the smaller bandwidth | `unit/test_aakr.py::test_the_bandwidth_minimises_the_mean_relative_deviation` |
+| G13 | §12.1 x_ref = median of x̂ over training; P90 option | Gap, fixed | Both stored at training; older versions fall back to the sensor median, stated, with P90 refused | `integration/test_prognostics.py::test_a_sensor_is_trended_at_the_reference_operating_point`, `integration/test_prognostics.py::test_a_version_without_the_stored_estimate_falls_back_to_the_sensor_median` |
+| G14 | §3.2 A model needs related signals | Gap, fixed | At least 3 sensors on every route (builder, API, templates); older models keep running and are flagged | `unit/test_model_definitions.py::test_each_problem_is_reported` |
+| G15 | §13.2 Lead time, avoided events, library evidence | Gap, fixed | A true finding records the DCS alarm and functional failure times; the library shows confirmed cases, before-failure count and median lead time | `integration/test_model_reviews.py::test_a_true_finding_records_the_dcs_alarm_and_feeds_the_library`, `integration/test_reports.py::test_a_true_finding_gives_the_lead_time_and_an_avoided_event` |
+| G16 | §5.2 Historian compression | Gap, fixed | The history check warns per tag on repeated values and runs past the flatline window | `unit/test_compression.py::test_a_compressed_export_is_reported_and_a_live_one_is_not` |
+| R1 | Robustness | Fixed | An equipment's type cannot change while tags are mapped to its roles | `integration/test_tag_guard.py::test_equipment_with_mapped_tags_keeps_its_type` |
+| R2 | Robustness | Fixed | A tag used by models in service cannot move; a unit change needs confirmation and asks those models to retrain | `integration/test_tag_guard.py::test_a_tag_used_by_a_model_in_service_does_not_move`, `integration/test_tag_guard.py::test_a_unit_change_needs_confirmation_and_asks_for_a_retrain` |
+| R3 | Robustness | Fixed | Add equipment is one transaction (`POST /equipment`) | `integration/test_api_contract.py::test_every_operation_is_exercised_and_matches_its_schema` |
+| R4 | Robustness | Superseded by governance G14 | Types and roles are no longer created on screen | — |
 
 ### Independent line-by-line check (29 November 2026)
 

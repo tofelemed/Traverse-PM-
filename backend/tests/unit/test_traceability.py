@@ -41,14 +41,20 @@ def _exists(file: str, name: str | None) -> bool:
     )
 
 
-def _requirements() -> dict[str, tuple[str, str]]:
-    """Of every functional and non-functional requirement, its state and its proof."""
-    found = {}
+def _items() -> dict[str, tuple[str, str]]:
+    """Of every item of the tables with a column for it, its state and its proof."""
+    found: dict[str, tuple[str, str]] = {}
+    state = None  # the column of the state, in such a table
     for line in TABLE.splitlines():
-        if re.match(r"\| N?FR-", line):
-            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
-            assert len(cells) == 6, line[:60]
-            found[cells[0]] = (cells[3], cells[5])
+        cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+        if not cells:
+            state = None
+        elif cells[-1] == "Proving test":
+            state, width = cells.index("Status"), len(cells)
+        elif state is not None and not cells[0].startswith("--"):
+            assert len(cells) == width, line[:60]
+            assert cells[0] not in found, cells[0]
+            found[cells[0]] = (cells[state], cells[-1])
     return found
 
 
@@ -61,15 +67,15 @@ def test_every_named_test_exists() -> None:
     assert {m["target"] for m in TARGET.finditer(TABLE)} - targets == set()
 
 
-def test_a_met_requirement_names_the_test_that_proves_it() -> None:
-    requirements = _requirements()
-    assert len(requirements) == 85
-    met = {key: proof for key, (state, proof) in requirements.items() if MET.match(state)}
-    assert len(met) > 65
-    assert [
+def test_what_is_met_names_the_test_that_proves_it() -> None:
+    items = _items()
+    assert len([key for key in items if re.match(r"N?FR-", key)]) == 85
+    met = {key: (state, proof) for key, (state, proof) in items.items() if MET.match(state)}
+    assert len(met) > 85
+    without = {key: met[key] for key in met if not TEST.search(met[key][1])}
+    measured = [
         key
-        for key, proof in met.items()
-        if not (
-            TEST.search(proof) or ("measured" in requirements[key][0] and MEASURED.search(proof))
-        )
-    ] == []
+        for key, (state, proof) in without.items()
+        if "measured" in state and MEASURED.search(proof)
+    ]
+    assert sorted(without) == sorted(measured)
