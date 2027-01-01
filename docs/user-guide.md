@@ -75,7 +75,11 @@ open the new pages.
   failure mode has a symptom that deviates clearly (3 sigma) in the expected direction; the
   sensor that deviates most is named instead. "Possibly" stands before a cause whose symptoms
   are mostly not measured, and "or" between causes that the readings support equally well. If several models score the
-  equipment, the worst is shown; choose another at the top right of the panel.
+  equipment, the worst is shown; choose another at the top right of the panel. **Vibration zone**
+  names the worst zone (A to D) of the readings now, for tags that have zone limits.
+- **Settling until** stands in place of the band after a start: the model judges the machine again
+  from then. Until then a sensor past its DCS alarm limit, or in vibration zone C or D, still
+  raises an alert or a warning.
 - The **period** (at the end of the row of tabs) can be set from 1 hour to 90 days, or to your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under
   **Administration → Plant settings**. Every time on screen is shown in it, and every time you type
@@ -114,11 +118,16 @@ open the new pages.
   by how well each explains the data. The range is where the crossing falls with 80 %
   probability if the change goes on in the same way; early in a fault it is wide. "At the
   earliest" means that the limit is more likely not reached within 30 days. The limit is the tag's DCS alarm or trip limit
-  (high for a rising value, low for a falling one), or a value you enter. A forecast to the trip
+  (high for a rising value, low for a falling one), vibration zone D, or a value you enter. A forecast to the trip
   limit is a trial while the alarm limit is still ahead. Forecasts look 30 days ahead; beyond
   that they read "not reached within 30 d". Run with an alert open, the forecast is stored
   with that alert, whichever of its model's targets it is on, and sets its urgency
   (Immediate, High, Medium, Low) from the earliest end of the range.
+- **Start-up** compares a start with the earlier ones, sensor by sensor, over the time since the
+  start. The shaded range holds the middle 90 % of the starts the model learnt from. A sensor
+  outside the warning limits for 15 minutes raises a warning, unless the machine stood for less
+  than an hour. The tab is there only when the model learnt from at least 5 complete starts; the
+  page of the model version says how many there were.
 - **Control loop** shows what the plant's other applications say about this equipment: the
   verdict on its control loop for the last 12 hours, whether the valve sticks, and the
   condition of its instruments (NE 107) with when each began and ended. It stands beside the
@@ -144,6 +153,9 @@ sensor puts it in Function check, out of every model, until the end you set.
 - An alert is raised when the DI or a sensor stays past its limit long enough. Its
   **priority** (P1 highest to P4) comes from the equipment's criticality and the severity;
   an administrator sets it under Administration, **Priority matrix**.
+- A **fixed limit** raises an alert beside the model: vibration zone D, or a DCS alarm limit during
+  a start. Zone C and a start outside its usual range give a warning. One sensor has one alert; it
+  takes the higher severity, and its details name every reason.
 - **Alerts** lists what needs a response. The **Watch list** beside it holds warnings: the
   deviation is past the warning limit but not the alert limit. A warning sends no e-mail,
   needs no acknowledgement and closes by itself. If it passes the alert limit it moves to
@@ -247,7 +259,9 @@ e-mails about open alerts wait and are sent when it is back.
    modes** exports and imports the whole library as one file; an import is checked first
    and saved only when no mode is refused.
 3. **Tags**: the plant tags, imported or registered one at a time (**Register a tag** on
-   Tags and mapping), with their DCS alarm and trip limits. **⋯** on a tag removes one registered by mistake,
+   Tags and mapping), with their DCS alarm and trip limits. A tag that measures vibration
+   or shaft displacement also takes **Vibration zone limits**: enter those of your licensed copy of
+   the standard or of the machine's manual. **⋯** on a tag removes one registered by mistake,
    as long as it has no stored history and no model uses it. A tag that models in service use cannot
    move to other equipment; changing its unit needs confirming, and those models are asked
    to retrain. Once a tag has history its unit is fixed: a signal in another unit is

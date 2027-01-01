@@ -470,7 +470,7 @@ export async function mockApi(
         health: node,
       });
     }
-    const modelMatch = /^\/models\/(\d+)(\/[a-z-]+)?$/.exec(path);
+    const modelMatch = /^\/models\/(\d+)(\/[a-z-]+(?:\/curve)?)?$/.exec(path);
     if (modelMatch) {
       const model = models[Number(modelMatch[1]) - 1];
       if (!model) return json(route, { title: "Not found", status: 404 }, 404);
@@ -498,7 +498,15 @@ export async function mockApi(
         case undefined:
           return json(route, {
             ...model,
-            versions: [{ ...model.latest, sensors: [], params: { cycle_s: 60 }, error: null }],
+            versions: [
+              {
+                ...model.latest,
+                sensors: [],
+                params: { cycle_s: 60 },
+                error: null,
+                metrics: { startup: { starts: 9, needed: 5 } },
+              },
+            ],
             alert_rules: [
               { id: 1, kind: "di", tag_id: null, warning: 15, alert: 25, state: "Normal" },
             ],
@@ -525,6 +533,50 @@ export async function mockApi(
               sigma: 2,
               warning: 3,
               alert: 5,
+            })),
+            zoned: [
+              {
+                tag_id: 4,
+                source_name: `${model.asset_code}.VI4.PV`,
+                description: "VI4 casing vibration",
+                unit: "mm/s",
+                actual: 5,
+                zone_ab: 2,
+                zone_bc: 4,
+                zone_cd: 7,
+                zone: "C",
+              },
+            ],
+          });
+        case "/starts":
+          return json(route, {
+            settle_s: 7200,
+            learnt: 9,
+            sensors: [
+              {
+                tag_id: 1,
+                source_name: `${model.asset_code}.TI1.PV`,
+                description: "TI1 sensor 1",
+                unit: "°C",
+              },
+            ],
+            starts: [{ at: "2026-10-20T06:00:00Z", learnt: false, settling: false }],
+          });
+        case "/starts/curve":
+          return json(route, {
+            start: url.searchParams.get("at"),
+            settle_s: 7200,
+            band: [0, 1800, 3600, 5400, 7200].map((after_s) => ({
+              after_s,
+              median: 30 + after_s / 300,
+              low: 28 + after_s / 300,
+              high: 32 + after_s / 300,
+              warn_low: 24 + after_s / 300,
+              warn_high: 36 + after_s / 300,
+            })),
+            actual: [0, 1800, 3600, 5400, 7200].map((after_s) => ({
+              after_s,
+              value: 31 + after_s / 300,
             })),
           });
         case "/scores":

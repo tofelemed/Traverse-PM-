@@ -2,6 +2,16 @@
 
 ## Unreleased: maintenance
 
+- **New: vibration zones and start-up monitoring** (migration 0052). A tag that measures vibration
+  or shaft displacement takes the limits between the zones A to D (Tags and mapping, the columns
+  `zone_ab`, `zone_bc` and `zone_cd` of the workbook, or the API); no values are supplied. Zone C
+  raises a warning and zone D an alert, whatever the model says, also while a model cannot score
+  and for a tag that is not in it. Without an alarm limit, a forecast goes to zone D
+  (`threshold_kind: zone`). After a start the state says until when the machine settles. In that
+  time a sensor past its DCS alarm limit raises an alert. A version that learnt from at least 5
+  starts also warns when a sensor leaves its usual start-up range, and shows each start beside it
+  on the **Start-up** tab (`GET /models/{id}/starts`, `/starts/curve`). Versions trained before
+  this release get that range when they are trained again.
 - **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
   events, the failures announced and the open risks. **Open risk** lists the equipment with an
   active alert by criticality and by how soon a limit may be reached, with the latest date to act
