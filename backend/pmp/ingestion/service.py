@@ -39,7 +39,7 @@ from pmp.ingestion.domain import (
     map_quality,
     to_utc,
 )
-from pmp.ingestion.store import SampleRow, TagCoverage, store_of
+from pmp.ingestion.store import Mean, SampleRow, TagCoverage, store_of
 from pmp.registry import (
     RegistryError,
     TagSpec,
@@ -509,6 +509,14 @@ def tag_trend(
     the hourly roll-up (the model builder's period chart)."""
     hours = max(1, int((end - start).total_seconds() // 3600 // max(points, 1)) + 1)
     return store_of(session).trend(tag_id, start, end, hours)
+
+
+def tag_means(
+    session: Session, tag_ids: Sequence[int], start: datetime, end: datetime, step_s: int | None
+) -> dict[int, list[Mean]]:
+    """Several tags over one period, as (start, mean, samples) per step of `step_s` seconds
+    without what is Bad. None: per whole hour from the roll-up, for a long period."""
+    return store_of(session).means(tag_ids, start, end, step_s)
 
 
 def has_history(session: Session, tag_id: int) -> bool:

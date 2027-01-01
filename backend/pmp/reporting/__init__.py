@@ -6,6 +6,13 @@ Public interface of the module (ARC-001 §4.1). Other modules may import only
 what this file exports, never the module's internal files.
 """
 
+from pmp.reporting.comparison import (
+    Comparison,
+    ComparisonError,
+    Machine,
+    Measurement,
+    compare,
+)
 from pmp.reporting.indicators import (
     TARGET_FALSE_PER_MODEL_WEEK,
     Breakdown,
@@ -21,12 +28,17 @@ from pmp.reporting.risk import OpenRisk, open_risks
 __all__ = [
     "TARGET_FALSE_PER_MODEL_WEEK",
     "Breakdown",
+    "Comparison",
+    "ComparisonError",
     "Group",
     "Indicators",
+    "Machine",
+    "Measurement",
     "OpenRisk",
     "RepeatedFinding",
     "breakdown",
     "case_indicators",
+    "compare",
     "open_risks",
     "repeated_findings",
 ]

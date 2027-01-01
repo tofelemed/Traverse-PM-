@@ -411,7 +411,9 @@ def read_sensors(
         )
         readings[tag.id], state = reading, reading.state
 
-        if not store:
+        # A calculated tag without a value is no failed instrument: the machine stands, or the
+        # status of an input says what is wrong.
+        if not store or (tag.calculated and state.rule is Rule.STALE):
             continue
         stored = stored_rows.get(tag.id)
         if stored is not None and stored.evaluated_at > at:

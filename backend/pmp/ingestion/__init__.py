@@ -119,6 +119,7 @@ from pmp.ingestion.service import (
     source_graces,
     source_stats,
     tag_coverage,
+    tag_means,
     tag_trend,
     write_samples,
 )
@@ -229,6 +230,7 @@ __all__ = [
     "source_of",
     "source_stats",
     "tag_coverage",
+    "tag_means",
     "tag_trend",
     "tags_with_history",
     "write_samples",

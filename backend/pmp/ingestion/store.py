@@ -26,6 +26,7 @@ def series_name(tag_id: int) -> str:
 
 
 type Point = tuple[datetime, float, Quality]
+type Mean = tuple[datetime, float, int]  # start, mean, samples
 
 
 @dataclass(frozen=True)
@@ -359,6 +360,32 @@ class Samples:
             total, count = sums.get(bucket, (0.0, 0))
             sums[bucket] = total + mean * n, count + n
         return [(bucket, total / n) for bucket, (total, n) in sorted(sums.items())]
+
+    def means(
+        self, tag_ids: Sequence[int], start: datetime, end: datetime, step_s: int | None
+    ) -> dict[int, list[Mean]]:
+        """Means over `step_s` seconds from `start` of what is not Bad; None: the whole hours
+        of the roll-up, which has every sample in it. Steps without a sample are left out."""
+        low, high = self.series.tick_after(start), self.series.tick_after(end)
+        found: dict[int, list[Mean]] = {t: [] for t in tag_ids}
+        names = ("value_mean", "n") if step_s is None else ("avg(value)", "count(value)")
+        for ids in _chunks(tag_ids, _TAGS):
+            if step_s is None:
+                devices = ", ".join(f"{self.hourly}.t{int(t)}" for t in ids)
+                how = f"where time >= {low} and time < {high}"
+            else:
+                devices = self._devices(ids)
+                how = (
+                    f"where quality != {Quality.BAD.value} "
+                    f"group by ([{low}, {high}), {int(step_s)}s) having count(value) > 0"
+                )
+            rows = self.series.query(
+                f"select {', '.join(names)} from {devices} {how} align by device"
+            )
+            columns = (rows.columns.get(n, []) for n in names)
+            for tag, t, mean, n in zip(self._tags(rows), rows.times, *columns, strict=True):
+                found[tag].append((self.series.moment(t), float(mean), int(n)))
+        return found
 
     def coverage(self, tag_ids: Sequence[int] | None = None) -> list[TagCoverage]:
         """Counted from the hourly roll-up, for every tag or for these. The time it takes

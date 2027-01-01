@@ -38,7 +38,14 @@ from pmp.core import (
     RoleAssignment,
     Worker,
 )
-from pmp.dataquality import ExclusionKind, add_exclusion, read_sensors_over
+from pmp.dataquality import (
+    ExclusionKind,
+    Rule,
+    add_exclusion,
+    get_sensor_statuses,
+    read_sensors,
+    read_sensors_over,
+)
 from pmp.ingestion import (
     BackfillError,
     BackfillOptions,
@@ -248,6 +255,16 @@ def test_a_sensor_set_aside_by_hand_makes_the_result_bad(pump: Database) -> None
     _write(pump, T0, 1)
     calculate_due(pump, NOW, 3)
     assert _stored(pump, tag)[T0][1] is Quality.BAD
+
+
+def test_a_stopped_machine_is_no_failed_sensor(pump: Database) -> None:
+    tag = _add(pump)
+    flow = _ids(pump)[FLOW]
+    with pump.session() as s:
+        readings = read_sensors(s, NOW, [tag, flow])
+        listed = {v.tag_id: v.rule for v in get_sensor_statuses(s, [tag, flow])}
+    assert readings[tag].state.rule is Rule.STALE
+    assert listed == {flow: Rule.STALE}  # of an instrument it is one
 
 
 def test_a_value_made_from_a_calculated_one_follows_in_the_same_tick(pump: Database) -> None:

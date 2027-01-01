@@ -29,6 +29,7 @@ from pmp.calculated.service import (
     create_calculated,
     get_calculated,
     list_calculated,
+    made_from_calculated,
     preview,
     remove_calculated,
 )
@@ -66,6 +67,7 @@ __all__ = [
     "get_calculated",
     "get_formula",
     "list_calculated",
+    "made_from_calculated",
     "make_past_handler",
     "preview",
     "remove_calculated",

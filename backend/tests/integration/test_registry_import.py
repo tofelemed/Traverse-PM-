@@ -46,9 +46,9 @@ def test_demo_hierarchy_imports_from_csv(equipment_library: Database) -> None:
         assert k101.asset_type_code == "centrifugal_compressor"
         assert [a.code for a in list_ancestors(s, "K-101")] == ["DEMO", "SITE-A", "SA-AMM"]
         assert len(list_tags(s, "K-101")) == 18
-        assert list(role_gaps(s, "K-101")) == []  # all 18 roles filled
+        assert list(role_gaps(s, "K-101")) == ["polytropic_efficiency"]  # all that are measured
         assert "speed" not in role_gaps(s, "P-104A")
-        assert len(role_gaps(s, "P-205")) == 4  # a small pump with only 4 of 8 sensors
+        assert len(role_gaps(s, "P-205")) == 7  # a small pump with only 4 of 11 sensors
 
 
 def test_demo_hierarchy_imports_from_the_workbook(equipment_library: Database) -> None:

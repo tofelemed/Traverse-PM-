@@ -177,14 +177,8 @@ def _check_depth(session: Session, inputs: Mapping[str, TagView], own_tag: int |
         raise CalculationError("A calculated value cannot be made from itself")
     if not calculated:
         return
-    deeper = session.scalars(
-        select(CalculatedInput.tag_id).where(
-            CalculatedInput.tag_id.in_([t.id for t in calculated]),
-            CalculatedInput.input_tag_id.in_(select(CalculatedValue.tag_id)),
-        )
-    ).first()
-    if deeper is not None:
-        name = next(t.source_name for t in calculated if t.id == deeper)
+    second = made_from_calculated(session)
+    if name := next((t.source_name for t in calculated if t.id in second), None):
         raise CalculationError(
             f"{name} is made from a calculated value itself; choose measured tags instead"
         )
@@ -203,6 +197,17 @@ def calculated_from(session: Session, tag_id: int) -> list[str]:
         select(CalculatedInput.tag_id).where(CalculatedInput.input_tag_id == tag_id)
     ).all()
     return [t.source_name for t in get_tags(session, set(users))]
+
+
+def made_from_calculated(session: Session) -> set[int]:
+    """The calculated values that take another calculated value."""
+    return set(
+        session.scalars(
+            select(CalculatedInput.tag_id).where(
+                CalculatedInput.input_tag_id.in_(select(CalculatedValue.tag_id))
+            )
+        )
+    )
 
 
 @dataclass(frozen=True)

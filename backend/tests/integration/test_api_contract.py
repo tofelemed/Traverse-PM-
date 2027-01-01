@@ -121,6 +121,13 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/units"): V,
     ("GET", "/api/v1/reference/iso14224"): V,
     ("GET", "/api/v1/unmapped-tags"): Permission.REGISTRY,
+    ("GET", "/api/v1/calculated-values"): V,
+    ("GET", "/api/v1/calculated-values/choices"): Permission.REGISTRY,
+    ("POST", "/api/v1/calculated-values/preview"): Permission.REGISTRY,
+    ("POST", "/api/v1/calculated-values"): Permission.REGISTRY,
+    ("PUT", "/api/v1/calculated-values/{tag_id}"): Permission.REGISTRY,
+    ("DELETE", "/api/v1/calculated-values/{tag_id}"): Permission.REGISTRY,
+    ("GET", "/api/v1/assets/{asset_id}/comparison"): V,
     ("GET", "/api/v1/tags/coverage"): V,
     ("GET", "/api/v1/tags/{tag_id}/trend"): V,
     ("POST", "/api/v1/unmapped-tags/promote"): Permission.REGISTRY,
@@ -283,6 +290,7 @@ NOT_AUDITED = {
             ("POST", "actions/{action_id}/reopen"),
         )
     ),
+    ("POST", "/api/v1/calculated-values/preview"),  # calculates, and stores nothing
     # data, recorded as jobs and samples
     ("POST", "/api/v1/ingest/samples"),
     ("POST", "/api/v1/ingest/backfill"),
@@ -769,6 +777,41 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     refused = call("PATCH", f"{v1}/tags/{used['id']}", 400, json={"unit": "bar"})
     assert "has history stored in" in refused.json()["detail"]
     call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"})
+    heat = {}
+    for name, unit in (("FLOW", "t/h"), ("IN", "degC"), ("OUT", "degC")):
+        made = {
+            "source": "gw-1",
+            "source_name": f"EQ1.{name}",
+            "asset": "EQ-1",
+            "unit": unit,
+            "range_lo": 0,
+            "range_hi": 200,
+            "interval_s": 60,
+        }
+        heat[name] = call("POST", f"{v1}/tags", 201, json=made).json()["id"]
+    choices = call("GET", f"{v1}/calculated-values/choices", 200, params={"asset": "EQ-1"}).json()
+    assert set(heat.values()) <= {t["id"] for t in choices["tags"]}
+    setup: dict[str, object] = {
+        "asset": "EQ-1",
+        "formula": "heat_duty",
+        "inputs": {
+            "flow": heat["FLOW"],
+            "inlet_temp": heat["IN"],
+            "outlet_temp": heat["OUT"],
+        },
+        "constants": {"heat_capacity": 4.2, "running_above": 5},
+    }
+    call("POST", f"{v1}/calculated-values/preview", 200, json=setup)
+    call("POST", f"{v1}/calculated-values/preview", 400, json={**setup, "formula": "none"})
+    saved = {**setup, "name": "EQ1.DUTY", "range_lo": 0, "range_hi": 5000}
+    value = call("POST", f"{v1}/calculated-values", 201, json=saved).json()["tag"]["id"]
+    call("POST", f"{v1}/calculated-values", 400, json=saved)  # the name is taken
+    call("GET", f"{v1}/calculated-values", 200, params={"asset": "EQ-1"})
+    setup["constants"] = {"heat_capacity": 4.0, "running_above": 5}
+    call("PUT", f"{v1}/calculated-values/{value}", 200, json=setup)
+    call("PUT", f"{v1}/calculated-values/999999", 404, json=setup)
+    call("DELETE", f"{v1}/calculated-values/{value}", 204)
+    call("DELETE", f"{v1}/calculated-values/{value}", 404)
     with (DATA / "registry" / "registry.xlsx").open("rb") as workbook:
         call(
             "POST",
@@ -835,6 +878,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     period = {"from": LIVE.isoformat(), "to": (LIVE + timedelta(hours=1)).isoformat()}
     call("GET", f"{v1}/models/{model['id']}/scores", 200, params=period)
     call("GET", f"{v1}/models/scores", 200, params={"under": "EQ-1", **period})
+    call("GET", f"{v1}/assets/{added['asset']['id']}/comparison", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/outputs", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/status-periods", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/latest", 200)
