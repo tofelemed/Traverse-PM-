@@ -275,8 +275,11 @@ def run_forecast(
     actor: Actor,
     request: ForecastRequest,
     bands: UrgencyBands | None = None,
+    *,
+    chosen_by: int | None = None,
 ) -> ForecastView:
-    """UC-11: fit the target over the window, store the forecast with its alert."""
+    """UC-11: fit the target over the window, store the forecast with its alert. `chosen_by`:
+    who chose what to forecast, when the system repeats a person's forecast."""
     try:
         model = get_model_by_id(session, request.model_id)
     except ModelError:  # authorised first, so a refused user learns nothing (decision 6.7)
@@ -373,7 +376,7 @@ def run_forecast(
             "y": [round(float(v), 6) for v in values],
             "source_name": source_name,
         },
-        created_by=actor.user_id,
+        created_by=actor.user_id or chosen_by,
     )
     session.add(row)
     session.flush()
