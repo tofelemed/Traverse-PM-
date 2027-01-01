@@ -38,6 +38,10 @@
 - **Time to limit names its limit** ("4-9 d to alarm 95 °C"). Once an alert is past the model's own
   limit, the forecast moves on to the plant's alarm limit instead of reading "Immediate, limit
   passed" for good, and somebody's trial forecast is no longer shown as the equipment's.
+- **Fixed:** the limit an engineer chose for an alert's forecast was kept for one repeat only, then
+  replaced by the usual one.
+- **Fixed:** with several training periods, samples between them no longer enter a sensor's
+  reference range and scatter.
 - **Alert list:** the most urgent alert stands for its equipment, a closed group is selected as a
   whole, and each action applies to the selected alerts that take it. A link to an alert opens the
   equipment on that alert. A case is due by priority, or before the forecast limit if earlier.
