@@ -104,6 +104,14 @@ def issue_api_key(session: Session, actor: Actor, *, name: str, scope: ApiKeySco
     name = name.strip()
     if not name:
         raise ApiKeyError("A key needs a name, e.g. 'Site A gateway'")
+    # Two keys of one name invite revoking the one a gateway still uses.
+    same = func.lower(ApiKey.name) == name.lower()
+    if session.scalar(select(ApiKey.id).where(same, ApiKey.revoked_at.is_(None)).limit(1)):
+        raise ApiKeyError(f"An active key is already named {name!r}. Give this one another name")
+    return _issue(session, actor, name, scope)
+
+
+def _issue(session: Session, actor: Actor, name: str, scope: ApiKeyScope) -> IssuedKey:
     key, prefix = generate_key()
     row = ApiKey(
         prefix=prefix, key_hash=_hash(key), name=name, scope=scope.value, created_by=actor.user_id
@@ -164,7 +172,7 @@ def rotate_api_key(session: Session, actor: Actor, key_id: int) -> IssuedKey:
     row = session.get(ApiKey, key_id)
     if row is None or row.revoked_at is not None:
         raise ApiKeyError(f"API key {key_id} does not exist or is revoked")
-    issued = issue_api_key(session, actor, name=row.name, scope=ApiKeyScope(row.scope))
+    issued = _issue(session, actor, row.name, ApiKeyScope(row.scope))
     audit_change(
         session,
         actor,

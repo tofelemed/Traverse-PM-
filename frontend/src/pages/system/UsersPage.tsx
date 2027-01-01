@@ -22,6 +22,7 @@ import { Dialog, HowTo, PageHeader, Panel, Pill, Problems } from "../../componen
 import { MIN_PASSWORD, passwordProblems, roleLabel } from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
 import { unread } from "../../components/unread";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
 
 type Tab = "users" | "keys" | "roles";
@@ -71,7 +72,7 @@ function ScopeSelect({
 
 function scopeText(grant: RoleGrant | undefined, names: Map<number, string>): string {
   if (!grant || grant.scope_asset_id === null) return "All sites";
-  return names.get(grant.scope_asset_id) ?? `Asset ${grant.scope_asset_id}`;
+  return names.get(grant.scope_asset_id) ?? `Equipment ${grant.scope_asset_id}`;
 }
 
 function AddUserDialog({ onClose }: { onClose: () => void }) {
@@ -79,7 +80,7 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
   const [username, setUsername] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("analyst");
+  const [role, setRole] = useState("viewer");
   const [scope, setScope] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [tried, setTried] = useState(false);
@@ -184,12 +185,23 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function RoleDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+/** The name, e-mail address, role and scope of a user. */
+function EditUserDialog({ user, onClose }: { user: AdminUser; onClose: () => void }) {
   const client = useQueryClient();
+  const [name, setName] = useState(user.display_name);
+  const [email, setEmail] = useState(user.email ?? "");
   const [role, setRole] = useState(user.roles[0]?.role ?? "viewer");
   const [scope, setScope] = useState<number | null>(user.roles[0]?.scope_asset_id ?? null);
   const save = useMutation({
-    mutationFn: () => changeUser(user.id, { roles: [{ role, scope_asset_id: scope }] }),
+    mutationFn: () =>
+      changeUser(user.id, {
+        display_name: name.trim(),
+        email: email.trim(),
+        // Only when changed: a user may hold more roles than this form shows.
+        ...(role !== user.roles[0]?.role || scope !== user.roles[0].scope_asset_id
+          ? { roles: [{ role, scope_asset_id: scope }] }
+          : {}),
+      }),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["users"] });
       onClose();
@@ -199,7 +211,7 @@ function RoleDialog({ user, onClose }: { user: AdminUser; onClose: () => void })
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={`Role of ${user.display_name}`}
+      title={`Edit ${user.display_name}`}
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={onClose}>
@@ -208,7 +220,7 @@ function RoleDialog({ user, onClose }: { user: AdminUser; onClose: () => void })
           <button
             className="btn btn-p"
             type="button"
-            disabled={save.isPending}
+            disabled={save.isPending || !name.trim()}
             onClick={() => save.mutate()}
           >
             Save
@@ -217,6 +229,20 @@ function RoleDialog({ user, onClose }: { user: AdminUser; onClose: () => void })
       }
     >
       <div className="fg">
+        <div className="fld">
+          <label htmlFor="ur-n">Name</label>
+          <input id="ur-n" className="in" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="fld">
+          <label htmlFor="ur-e">E-mail (for notifications)</label>
+          <input
+            id="ur-e"
+            className="in"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </div>
         <div className="fld">
           <label htmlFor="ur-r">Role</label>
           <select id="ur-r" className="sl" value={role} onChange={(e) => setRole(e.target.value)}>
@@ -232,7 +258,6 @@ function RoleDialog({ user, onClose }: { user: AdminUser; onClose: () => void })
           <ScopeSelect id="ur-s" value={scope} onChange={setScope} />
         </div>
       </div>
-      <p className="sec s13">The change applies from the user's next request.</p>
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
   );
@@ -467,7 +492,8 @@ function KeysTable() {
           }
         >
           <p className="s13">
-            The old key stops working now. Copy the new key; it is not shown again.
+            Copy the new key now; it is not shown again. The old key works until you revoke it, so
+            switch the sending system first.
           </p>
           <input
             className="in mono"
@@ -500,7 +526,9 @@ function KeysTable() {
           }
         >
           <p className="s13">
-            Anything using this key is refused from now on. This cannot be undone.
+            Key {revoking.prefix}…, issued {stamp(revoking.created_at)}, last used{" "}
+            {stamp(revoking.last_used_at).replace("Never", "never")}. Anything using it is refused
+            from now on, and this cannot be undone.
           </p>
           <Problems messages={revoke.isError ? errorMessages(revoke.error) : []} />
         </Dialog>
@@ -516,7 +544,8 @@ export function UsersPage({ tab }: { tab: Tab }) {
   const assets = useAssets();
   const [adding, setAdding] = useState(false);
   const [issuing, setIssuing] = useState(false);
-  const [roleOf, setRoleOf] = useState<AdminUser | null>(null);
+  const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [leaving, setLeaving] = useState<AdminUser | null>(null);
   const [passwordOf, setPasswordOf] = useState<AdminUser | null>(null);
   const toggle = useMutation({
     mutationFn: (u: AdminUser) => changeUser(u.id, { active: !u.active }),
@@ -591,12 +620,12 @@ export function UsersPage({ tab }: { tab: Tab }) {
                           <RowMenu
                             of={u.display_name}
                             actions={[
-                              { label: "Change role", onSelect: () => setRoleOf(u) },
+                              { label: "Edit", onSelect: () => setEditing(u) },
                               { label: "Reset password", onSelect: () => setPasswordOf(u) },
                               {
                                 label: u.active ? "Deactivate" : "Activate",
                                 danger: u.active,
-                                onSelect: () => toggle.mutate(u),
+                                onSelect: () => (u.active ? setLeaving(u) : toggle.mutate(u)),
                               },
                             ]}
                           />
@@ -635,7 +664,19 @@ export function UsersPage({ tab }: { tab: Tab }) {
       </Panel>
       {adding && <AddUserDialog onClose={() => setAdding(false)} />}
       {issuing && <IssueKeyDialog onClose={() => setIssuing(false)} />}
-      {roleOf && <RoleDialog user={roleOf} onClose={() => setRoleOf(null)} />}
+      {editing && <EditUserDialog user={editing} onClose={() => setEditing(null)} />}
+      {leaving && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setLeaving(null)}
+          title={`Deactivate ${leaving.display_name}?`}
+          consequence="They are signed out at once and can no longer sign in."
+          confirmLabel="Deactivate"
+          onConfirm={async () => {
+            await toggle.mutateAsync(leaving);
+          }}
+        />
+      )}
       {passwordOf && <PasswordDialog user={passwordOf} onClose={() => setPasswordOf(null)} />}
     </>
   );

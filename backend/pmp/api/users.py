@@ -21,6 +21,7 @@ from pmp.core import (
     list_users,
     reset_password,
     set_active,
+    set_details,
     set_roles,
 )
 
@@ -58,6 +59,10 @@ class NewUser(BaseModel):
 
 
 class UserPatch(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=200)
+    email: str | None = Field(
+        default=None, max_length=200, pattern=EMAIL, description="blank: no address"
+    )
     roles: list[RoleIn] | None = Field(default=None, min_length=1)
     active: bool | None = None
     password: str | None = Field(
@@ -123,12 +128,22 @@ def post_user(request: Request, user: User, body: NewUser) -> UserAdminOut:
 
 
 @router.patch(
-    "/{user_id}", response_model=UserAdminOut, summary="Change roles, (de)activate, reset password"
+    "/{user_id}",
+    response_model=UserAdminOut,
+    summary="Change details or roles, (de)activate, reset password",
 )
 def patch_user(request: Request, user: User, user_id: int, body: UserPatch) -> UserAdminOut:
     try:
         with database_of(request).session() as session:
             target = _by_id(session, user, user_id)
+            if body.display_name is not None or body.email is not None:
+                set_details(
+                    session,
+                    user.actor,
+                    target.username,
+                    display_name=body.display_name,
+                    email=body.email,
+                )
             if body.roles is not None:
                 set_roles(session, user.actor, target.username, _assignments(body.roles))
             if body.active is not None:

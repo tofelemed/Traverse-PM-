@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 
 import { endExclusion } from "../../api/admin";
 import { fetchAllAlerts } from "../../api/alerts";
@@ -18,6 +18,7 @@ import {
 import {
   fetchLatest,
   fetchModel,
+  fetchModels,
   fetchOutputs,
   fetchScores,
   fetchStatusPeriods,
@@ -28,7 +29,7 @@ import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { useCan } from "../../app/permissions";
-import { nodesAbove, placeText, useScope } from "../../app/scope";
+import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
 import { Chart, Legend, type Pt } from "../../components/Chart";
@@ -123,6 +124,12 @@ export function AnalysisPage() {
     queryFn: ({ signal }) => fetchLatest(modelId!, null, signal),
     enabled: !!model.data?.in_service,
   });
+  const ownModels = useQuery({
+    queryKey: ["models", "of", asset.data?.code],
+    queryFn: ({ signal }) => fetchModels(signal, asset.data!.code),
+    enabled: !!asset.data && !modelId, // none in service: is one being made?
+  });
+  const inPreparation = ownModels.data?.find((x) => x.latest.status !== "Retired");
   const history = useQuery({
     queryKey: ["alerts", "asset", asset.data?.code, "history"],
     queryFn: async ({ signal }) =>
@@ -141,6 +148,8 @@ export function AnalysisPage() {
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
   const a = asset.data;
+  const level = find(tree, id)?.level;
+  if (level && level !== "equipment") return <Navigate to={`/units/${id}`} replace />;
   if (!a) return unread([asset]);
   const told = [alerts, cases, forecasts]; // what the conclusion is drawn from
 
@@ -228,7 +237,8 @@ export function AnalysisPage() {
         ) : (
           <Conclusion
             model={m}
-            loading={loadingModel || told.some((r) => r.isLoading)}
+            inPreparation={inPreparation}
+            loading={loadingModel || ownModels.isLoading || told.some((r) => r.isLoading)}
             health={health}
             band={band}
             alert={shownAlert}
@@ -278,11 +288,14 @@ export function AnalysisPage() {
                   {m.runtime?.reason && (
                     <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
                   )}
+                  {(m.open_reviews ?? 0) > 0 && ". Review requested"}
                 </>
               ) : modelId ? (
                 <span className="sec">
                   {model.isError ? "The model could not be read" : "Loading…"}
                 </span>
+              ) : inPreparation ? (
+                "No model in service"
               ) : (
                 "No model yet"
               )
@@ -315,7 +328,8 @@ export function AnalysisPage() {
         ) : !m ? (
           <Panel>
             <Empty>
-              No model yet. <Link to="/models">Build a model</Link>.
+              {inPreparation ? "No model in service." : "No model yet."}{" "}
+              {!inPreparation && may("models") && <Link to="/models">Build a model</Link>}
             </Empty>
           </Panel>
         ) : latest.isLoading || latest.error ? (
@@ -330,12 +344,13 @@ export function AnalysisPage() {
         ) : tab === "diagnosis" ? (
           <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={shownAlert} />
         ) : tab === "forecast" ? (
-          <StoredForecast
+          <ForecastTab
             key={`${m.id}-${shownAlert?.id}`}
             model={m}
             sensors={sensors}
             alert={shownAlert}
             last={openingForecast(forecasts.data ?? [], shownAlert)}
+            stored={forecasts.data}
           />
         ) : (
           <SensorsTab model={m} sensors={sensors} />
@@ -604,7 +619,10 @@ function TrendsTab({
     [sensors],
   );
   const [picked, setPicked] = useState<string[] | null>(null);
-  const chosen = picked ?? (asked ? [asked] : ranked.slice(0, 2).map((s) => s.source_name));
+  // The two largest when the page opens: the charts stay while the contributions change.
+  const top = ranked.slice(0, 2).map((s) => s.source_name);
+  const [opened] = useState(top);
+  const chosen = picked ?? (asked ? [asked] : opened.length ? opened : top);
   const outputs = useQuery({
     queryKey: ["models", model.id, "outputs", chosen.join(","), version, shown.from, shown.to],
     queryFn: ({ signal }) =>
@@ -941,31 +959,25 @@ function alarmFor(sensor: SensorNow | undefined, direction: "up" | "down"): numb
   return (direction === "up" ? sensor?.alarm_hi : sensor?.alarm_lo) ?? null;
 }
 
-/** The list of forecasts is without the readings they were fitted to, which the tab draws. */
-function StoredForecast({ last, ...rest }: Parameters<typeof ForecastTab>[0]) {
-  const drawn = useQuery({
-    queryKey: ["forecasts", "one", last?.id],
-    queryFn: ({ signal }) => fetchForecast(last!.id, signal),
-    enabled: !!last,
-    staleTime: Infinity, // a stored forecast never changes
-    placeholderData: keepPreviousData,
-  });
-  // Later ones come from this tab itself, which must keep what was typed.
-  const [stored] = useState(!!last);
-  if (stored && !drawn.data) return unread([drawn]);
-  return <ForecastTab {...rest} last={drawn.data} />;
-}
+const targetOf = (f: { target?: string; tag_id?: number | null }) =>
+  f.target === "di" ? "di" : String(f.tag_id);
+
+const openingDirection = (sensor: SensorNow | undefined): "up" | "down" =>
+  sensor?.alarm_hi == null && sensor?.alarm_lo != null ? "down" : "up";
 
 export function ForecastTab({
   model,
   sensors,
   alert,
   last,
+  stored = [],
 }: {
   model: ModelDetail;
   sensors: SensorNow[];
   alert: Alert | undefined;
   last: Forecast | undefined;
+  /** The forecasts of this model, newest first; without the readings they were fitted to. */
+  stored?: readonly Forecast[];
 }) {
   const client = useQueryClient();
   const [target, setTarget] = useState<string>(() => defaultTarget(sensors, alert, last));
@@ -984,11 +996,7 @@ export function ForecastTab({
   const onSensor = target !== "di";
   const sensor = sensors.find((s) => String(s.tag_id) === target);
   const [direction, setDirection] = useState<"up" | "down">(() =>
-    last && String(last.tag_id) === target
-      ? last.direction
-      : sensor?.alarm_hi == null && sensor?.alarm_lo != null
-        ? "down"
-        : "up",
+    last && String(last.tag_id) === target ? last.direction : openingDirection(sensor),
   );
   const [windowDays, setWindowDays] = useState<number>(
     WINDOW_CHOICES.find((w) => w === last?.window_days) ?? 7,
@@ -998,7 +1006,13 @@ export function ForecastTab({
   // load-corrected value, not to the residual.
   const [custom, setCustom] = useState(ownLimit);
   const useAlarm = series !== "residual" && alarm !== null && !custom;
-  const [shown, setShown] = useState<Forecast | undefined>(last);
+  const [openId, setOpenId] = useState(last?.id);
+  const drawn = useQuery({
+    queryKey: ["forecasts", "one", openId],
+    queryFn: ({ signal }) => fetchForecast(openId!, signal),
+    enabled: openId !== undefined,
+    staleTime: Infinity, // a stored forecast never changes
+  });
   const settings = (): ForecastIn => ({
     model_id: model.id,
     target: onSensor ? series : "di",
@@ -1017,10 +1031,12 @@ export function ForecastTab({
   const run = useMutation({
     mutationFn: (body: ForecastIn) => runForecast(body),
     onSuccess: (f, body) => {
+      if (targetOf(body) !== target) return; // another target was chosen meanwhile
       setViewing(body);
-      if (f.id === shown?.id) return;
-      setShown(f);
-      void client.invalidateQueries({ queryKey: ["forecasts"] });
+      if (f.id === openId) return;
+      client.setQueryData(["forecasts", "one", f.id], f);
+      setOpenId(f.id);
+      void client.invalidateQueries({ queryKey: ["forecasts", model.id] });
       void client.invalidateQueries({ queryKey: ["alerts"] });
     },
   });
@@ -1032,7 +1048,15 @@ export function ForecastTab({
     }, SCORING_CYCLE_MS);
     return () => window.clearInterval(timer);
   }, [viewing, mutate]);
-  const f = shown ?? last;
+  const choose = (value: string) => {
+    setTarget(value);
+    setViewing(null);
+    setDirection(openingDirection(sensors.find((s) => String(s.tag_id) === value)));
+    setCustom(false);
+    setLimit("");
+    setOpenId(stored.find((x) => targetOf(x) === value)?.id);
+  };
+  const f = openId === undefined ? undefined : drawn.data;
   const tagName = (id: number | null) =>
     shortTag(sensors.find((s) => s.tag_id === id)?.source_name ?? "Sensor value");
   const chart = f ? forecastChart(f) : null;
@@ -1042,6 +1066,11 @@ export function ForecastTab({
       title="Time to limit"
       actions={
         <>
+          <HowTo title="Time to limit">
+            The trend since the change began, extended to the limit. Load-corrected shows the sensor
+            as if the load stayed at the reference load. Immediate, High and Medium: the early end
+            of the 80 % interval is within 1, 7 or 30 days.
+          </HowTo>
           {f && (
             <Pill tone={f.urgency === "Immediate" || f.urgency === "High" ? "warning" : "neutral"}>
               {f.urgency}
@@ -1067,12 +1096,7 @@ export function ForecastTab({
       <div className="fline">
         <div className="fld">
           <label htmlFor="fc-t">Target</label>
-          <select
-            id="fc-t"
-            className="sl"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          >
+          <select id="fc-t" className="sl" value={target} onChange={(e) => choose(e.target.value)}>
             <option value="di">Deviation Index</option>
             {sensors.map((s) => (
               <option key={s.tag_id} value={s.tag_id}>
@@ -1186,8 +1210,13 @@ export function ForecastTab({
       </div>
 
       <Problems messages={run.isError ? errorMessages(run.error) : []} />
-      {!f || !chart ? (
-        <Empty>No forecast yet.</Empty>
+      {openId !== undefined && !f ? (
+        unread([drawn])
+      ) : !f || !chart ? (
+        <Empty>
+          Not run for{" "}
+          {onSensor ? shortTag(sensor?.source_name ?? "this sensor") : "the Deviation Index"} yet.
+        </Empty>
       ) : (
         <>
           <h3 className="pt">

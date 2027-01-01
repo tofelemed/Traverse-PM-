@@ -7,7 +7,7 @@ from itertools import pairwise
 
 import numpy as np
 
-from pmp.modelling.acceptance import RuleShape, _Holdout, _steps, _suggest, _up_to_three_figures
+from pmp.modelling.acceptance import RuleShape, _Holdout, _steps, _suggest, up_to_three_figures
 
 WEEK = 7 * 1440  # one-minute cycles
 
@@ -70,10 +70,10 @@ def test_a_rule_that_cannot_be_quietened_is_reported_unmet() -> None:
     assert [r.tag_id for r in suggestion.after.rules if r.alerts] == [1]
 
 
-def test_steps_are_rounded_up_to_three_figures() -> None:
-    assert _up_to_three_figures(3.1500001) == 3.16
-    assert _up_to_three_figures(12.34) == 12.4
-    assert _up_to_three_figures(0.012341) == 0.0124
+def test_steps_are_roundedup_to_three_figures() -> None:
+    assert up_to_three_figures(3.1500001) == 3.16
+    assert up_to_three_figures(12.34) == 12.4
+    assert up_to_three_figures(0.012341) == 0.0124
     steps = _steps(3.0)
     assert steps[0] == 3.0
     assert all(b > a for a, b in pairwise(steps))

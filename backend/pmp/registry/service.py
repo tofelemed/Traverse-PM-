@@ -14,6 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import Select, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from pmp.core import Actor, Permission, audit_change, authorize
@@ -991,6 +992,27 @@ def _resolve_role(session: Session, asset: Asset, role_code: str) -> TypeRole:
         type_code = _type_code(session, asset.asset_type_id)
         raise RegistryError(f"Asset type {type_code!r} has no role {role_code!r}")
     return role
+
+
+def remove_tag(session: Session, actor: Actor, tag_id: int) -> None:
+    """Take out a tag registered by mistake, which would count as a failed sensor for good.
+    One with stored history or in a version of a model is part of the record and stays."""
+    tag = session.get(Tag, tag_id)
+    if tag is None:
+        raise RegistryError(f"Tag {tag_id} does not exist")
+    asset = session.get_one(Asset, tag.asset_id)
+    authorize(actor, Permission.REGISTRY, asset.path, what=f"tags of {asset.code}")
+    if _has_history(session, tag_id):
+        raise RegistryError(f"{tag.source_name} has stored history, so it cannot be removed")
+    name = tag.source_name
+    before = _tag_snapshot(tag, asset.code, _role_code_of_tag(session, tag_id))
+    try:
+        with session.begin_nested():
+            session.delete(tag)
+            session.flush()
+    except IntegrityError:
+        raise RegistryError(f"A model uses {name}, so it cannot be removed") from None
+    audit_change(session, actor, entity="tag", entity_id=tag_id, action="delete", before=before)
 
 
 def _set_role(session: Session, tag: Tag, asset: Asset, role: TypeRole | None) -> None:

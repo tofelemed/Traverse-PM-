@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   type PlannedAction,
   completeAction,
+  reopenAction,
   fetchActions,
   fetchCasePeople,
   planAction,
@@ -58,9 +59,16 @@ export function ActionsPage() {
     queryFn: ({ signal }) => fetchActions(done ? "done" : "open", mine, signal),
   });
   const refresh = () => client.invalidateQueries({ queryKey: ["cases"] });
+  const undo = useMutation({
+    mutationFn: (a: PlannedAction) => reopenAction(a.case_id, a.id),
+    onSuccess: refresh,
+  });
   const finish = useMutation({
     mutationFn: (a: PlannedAction) => completeAction(a.case_id, a.id),
-    onSuccess: refresh,
+    onSuccess: () => {
+      undo.reset();
+      return refresh();
+    },
   });
   const inScope = (actions.data ?? []).filter(
     (a) => scope.ids === null || scope.ids.has(a.asset_id),
@@ -85,7 +93,8 @@ export function ActionsPage() {
         actions={
           <HowTo title="How the plan works">
             Actions of open cases, the earliest due first. An action without a date takes the date
-            of its case. Plan the work before the lower end of the time to limit.
+            of its case. Immediate, High and Medium: the limit may be reached within 1, 7 or 30
+            days.
           </HowTo>
         }
       />
@@ -101,7 +110,22 @@ export function ActionsPage() {
           ]}
         />
       )}
-      <Problems messages={finish.isError ? errorMessages(finish.error) : []} />
+      <Problems
+        messages={[finish, undo].flatMap((m) => (m.isError ? errorMessages(m.error) : []))}
+      />
+      {finish.isSuccess && !undo.isSuccess && (
+        <div className="notice ok" role="status">
+          Done: {finish.variables.description}{" "}
+          <button
+            className="btn btn-s btn-sm"
+            type="button"
+            disabled={undo.isPending}
+            onClick={() => undo.mutate(finish.variables)}
+          >
+            Undo
+          </button>
+        </div>
+      )}
       <Panel>
         <FilterBar
           onClear={

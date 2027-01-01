@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
+from pmp.content import prepare_content
 from pmp.core import (
     Actor,
     ApiKeyScope,
@@ -27,14 +28,11 @@ from pmp.core import (
 )
 from pmp.core.retention import PERIOD
 from pmp.core.timeseries import TimeSeriesStore
-from pmp.registry import AssetLevel, AssetSpec, upsert_asset
+from pmp.registry import AssetLevel, AssetSpec, sync_library, upsert_asset
 from pmp.scoring import RETAINED_TABLES
 from tests.integration.conftest import ADMIN_URL
-from tests.integration.test_retention import (  # noqa: F401  (fixtures)
-    _write,
-    deployed,
-    plant,
-)
+from tests.integration.test_retention import _write, plant  # noqa: F401  (a fixture)
+from tests.integration.test_scoring_cycle import deployed  # noqa: F401  (a fixture)
 
 pytestmark = [
     pytest.mark.integration,
@@ -102,6 +100,8 @@ def test_a_backup_restores_into_an_empty_database(
     now = datetime.now(UTC)
     ids = _write(plant, "kept", dict.fromkeys(PERIOD, timedelta(days=1)), now)
     with database.session() as s:
+        sync_library(s)
+        prepare_content(s)
         s.execute(text("INSERT INTO case_alert (case_id, alert_id) VALUES (:case, :alert)"), ids)
     artefacts = tmp_path / "artefacts"
     (artefacts / "models" / "7").mkdir(parents=True)

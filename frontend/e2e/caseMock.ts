@@ -20,7 +20,8 @@ function json(route: Route, body: unknown, status = 200) {
  * investigation, an action makes it Action required, the last action done Monitoring),
  * and the alert list shows each alert's open case.
  */
-export async function mockCases(page: Page, alerts: Alerts) {
+/** Cases that react to what is done. Signs in Ana, an analyst, unless `keepUser`. */
+export async function mockCases(page: Page, alerts: Alerts, { keepUser = false } = {}) {
   const cases: Record<string, unknown>[] = [];
   const caseOf = new Map<number, { id: number; number: string }>();
   const now = () => new Date().toISOString();
@@ -51,7 +52,7 @@ export async function mockCases(page: Page, alerts: Alerts) {
     const method = request.method();
     const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
 
-    if (path === "/auth/me") {
+    if (path === "/auth/me" && !keepUser) {
       return json(route, {
         user: {
           id: 1,

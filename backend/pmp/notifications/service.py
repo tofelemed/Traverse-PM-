@@ -173,6 +173,15 @@ def save_subscription(
         "enabled": spec.enabled,
         "delivery": spec.delivery,
     }
+    same = select(SubscriptionRow).where(
+        SubscriptionRow.user_id == user_id,
+        SubscriptionRow.scope_asset_id.is_not_distinct_from(spec.scope_asset_id),
+        SubscriptionRow.min_priority == spec.min_priority,
+        SubscriptionRow.delivery == spec.delivery,
+    )
+    twins = [r.id for r in session.scalars(same) if set(r.events) == set(spec.events)]
+    if twins and subscription_id not in twins:
+        raise NotificationError("You already have this subscription")
     if subscription_id is None:
         row = SubscriptionRow(user_id=user_id, channel="email", **content)
         session.add(row)
@@ -402,6 +411,12 @@ def _queue(
 # ------------------------------------------------------------------ content
 
 
+def _clock(session: Session, at: datetime) -> str:
+    """As every screen shows it: "1 Jan 2027 13:05 (Asia/Dubai)"."""
+    local = at.astimezone(plant_zone(session))
+    return f"{local.day} {local:%b %Y %H:%M} ({plant_time_zone(session)})"
+
+
 def _path_label(session: Session, asset: AssetView) -> str:
     names = []
     for part in asset.path.split("."):
@@ -451,7 +466,7 @@ def _alert_content(
         f"Health:    {health}",
         "Top contributors: "
         + contributors_text((names.get(o.tag_id, str(o.tag_id)), o.contribution) for o in outputs),
-        f"Time:      {event_time.isoformat()}",
+        f"Time:      {_clock(session, event_time)}",
         "",
         f"Open the alert: {public_url.rstrip('/')}/assets/{asset.id}?alert={alert.id}",
     ]
@@ -644,9 +659,9 @@ def collect_sources(session: Session, now: datetime, public_url: str) -> int:
                 "Models scoring its sensors will show Insufficient data.",
                 "",
                 "Last received:  "
-                + (source.last_received_at.isoformat() if source.last_received_at else "—"),
+                + (_clock(session, source.last_received_at) if source.last_received_at else "—"),
                 "Newest sample:  "
-                + (source.last_sample_ts.isoformat() if source.last_sample_ts else "—"),
+                + (_clock(session, source.last_sample_ts) if source.last_sample_ts else "—"),
                 *([f"Clock skew:     {skew}"] if source.refused_since is None else []),
                 "",
                 f"Live data: {public_url.rstrip('/')}/system/ingestion",

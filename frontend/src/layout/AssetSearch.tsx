@@ -2,17 +2,22 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
-import { nameBeside } from "../app/format";
-import { type Asset, fetchAllAssets } from "../api/assets";
-import { assetPath, matchAssets } from "../app/assetSearch";
+import { fetchAlert } from "../api/alerts";
+import { fetchAllAssets } from "../api/assets";
+import { fetchCases } from "../api/cases";
+import { fetchAllTags } from "../api/registry";
+import { type Hit, alertNumber, matchAssets, matchTags, searchHits } from "../app/assetSearch";
 import { timeRangeParams } from "../app/timeRange";
+import { useDebounced } from "../app/useDebounced";
+
+const MAX_CASES = 3;
 
 function typingInAField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
 }
 
-/** PDS §2.2 asset search; "/" focuses it from anywhere (PDS §6). A combobox (WAI-ARIA). */
+/** PDS §2.2 search of equipment, tags, cases and alerts; "/" focuses it from anywhere (PDS §6). A combobox (WAI-ARIA). */
 export function AssetSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -29,7 +34,39 @@ export function AssetSearch() {
     enabled: wanted,
     staleTime: 5 * 60_000,
   });
-  const results = useMemo(() => matchAssets(assets.data ?? [], text), [assets.data, text]);
+  const tags = useQuery({
+    queryKey: ["tags", "all"],
+    queryFn: ({ signal }) => fetchAllTags(signal),
+    enabled: wanted,
+    staleTime: 5 * 60_000,
+  });
+  const settled = useDebounced(text.trim(), 250);
+  const cases = useQuery({
+    queryKey: ["cases", "search", settled],
+    queryFn: ({ signal }) => fetchCases({ q: settled }, signal, null, MAX_CASES),
+    enabled: settled.length > 1,
+  });
+  const number = alertNumber(settled);
+  const alert = useQuery({
+    queryKey: ["alerts", "one", number],
+    queryFn: ({ signal }) => fetchAlert(number!, signal),
+    enabled: number !== null,
+    retry: false, // most likely there is none
+  });
+  const results = useMemo(
+    () =>
+      text.trim()
+        ? searchHits({
+            assets: matchAssets(assets.data ?? [], text),
+            tags: matchTags(tags.data ?? [], text),
+            cases: cases.data?.items ?? [],
+            alert: number === null ? undefined : alert.data,
+          })
+        : [],
+    [assets.data, tags.data, cases.data, alert.data, number, text],
+  );
+  const searching =
+    assets.isPending || tags.isPending || settled !== text.trim() || cases.isLoading;
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -44,9 +81,9 @@ export function AssetSearch() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  function go(asset: Asset) {
+  function go(hit: Hit) {
     const carried = timeRangeParams(new URLSearchParams(location.search)).toString();
-    void navigate(`${assetPath(asset)}${carried ? `?${carried}` : ""}`);
+    void navigate(carried ? `${hit.to}${hit.to.includes("?") ? "&" : "?"}${carried}` : hit.to);
     setText("");
     setOpen(false);
     inputRef.current?.blur();
@@ -87,7 +124,7 @@ export function AssetSearch() {
           id={`${listId}-input`}
           ref={inputRef}
           type="search"
-          placeholder="Search equipment, tags and records"
+          placeholder="Search equipment, tags, cases and alerts"
           autoComplete="off"
           role="combobox"
           aria-expanded={expanded}
@@ -107,15 +144,14 @@ export function AssetSearch() {
         <span className="kbd">Ctrl K</span>
       </label>
       {expanded && (
-        <div id={listId} role="listbox" aria-label="Matching equipment" className="pop search-pop">
-          {assets.isPending && <div className="sec s13">Loading…</div>}
+        <div id={listId} role="listbox" aria-label="Matches" className="pop search-pop">
           {assets.isError && <div className="sec s13">Equipment could not be loaded.</div>}
-          {assets.isSuccess && results.length === 0 && (
-            <div className="sec s13">Nothing matches.</div>
+          {results.length === 0 && !assets.isError && (
+            <div className="sec s13">{searching ? "Searching…" : "Nothing matches."}</div>
           )}
-          {results.map((asset, i) => (
+          {results.map((hit, i) => (
             <div
-              key={asset.id}
+              key={hit.key}
               id={optionId(i)}
               role="option"
               tabIndex={-1}
@@ -123,12 +159,12 @@ export function AssetSearch() {
               className={`sel-btn${i === active ? " on" : ""}`}
               onMouseDown={(event) => {
                 event.preventDefault();
-                go(asset);
+                go(hit);
               }}
               onMouseEnter={() => setActive(i)}
             >
-              <span className="mono">{asset.code}</span>
-              <span className="sec s13">{nameBeside(asset.code, asset.name)}</span>
+              <span className="mono">{hit.code}</span>
+              <span className="sec s13">{hit.text}</span>
             </div>
           ))}
         </div>

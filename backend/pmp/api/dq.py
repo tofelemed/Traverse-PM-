@@ -78,6 +78,7 @@ class PreviewOut(BaseModel):
     start: datetime
     end: datetime
     excluded_share: float
+    excluded_share_now: float = Field(description="the same with the rules as they are saved")
     warning: bool = Field(description="some tag would be excluded more than 20 % of the time")
     tags: list[TagPreviewOut]
 
@@ -120,6 +121,7 @@ def _preview_out(report: PreviewReport) -> PreviewOut:
         start=report.start,
         end=report.end,
         excluded_share=report.excluded_share,
+        excluded_share_now=report.excluded_share_now,
         warning=report.warning,
         tags=[
             TagPreviewOut(

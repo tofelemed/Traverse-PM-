@@ -107,6 +107,11 @@ def test_administrators_manage_users_over_the_api(api: Any) -> None:
     users = {u["username"]: u for u in client.get("/api/v1/users", headers=h["root"]).json()}
     assert client.get("/api/v1/users", headers=h["eng"]).status_code == 403
     vera = users["vera"]["id"]
+    details = {"display_name": "Vera Lind", "email": "vera@plant.example"}
+    changed = client.patch(f"/api/v1/users/{vera}", json=details, headers=h["root"]).json()
+    assert details.items() <= changed.items()
+    cleared = client.patch(f"/api/v1/users/{vera}", json={"email": ""}, headers=h["root"]).json()
+    assert (cleared["display_name"], cleared["email"]) == ("Vera Lind", None)
     off = client.patch(f"/api/v1/users/{vera}", json={"active": False}, headers=h["root"])
     assert off.json()["active"] is False
     assert client.get("/api/v1/auth/me", headers=h["vera"]).status_code == 401  # session ended

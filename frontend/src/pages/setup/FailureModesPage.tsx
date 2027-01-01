@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { fetchUsers } from "../../api/admin";
 import { errorMessages } from "../../api/client";
 import {
   type FailureMode,
@@ -22,7 +21,6 @@ import { LibraryImportDialog } from "./LibraryImport";
 import { useTypes } from "./setupModel";
 import { formatDateTime } from "../../app/format";
 import { unread } from "../../components/unread";
-import { useCan } from "../../app/permissions";
 
 const DIRECTION: Record<string, string> = { up: "Rise", down: "Fall", any: "Any" };
 const stamp = (iso: string) => formatDateTime(new Date(iso));
@@ -39,7 +37,6 @@ function evidenceText(m: FailureMode): string {
 }
 
 export function FailureModesPage() {
-  const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
   const me = useMe();
   const may = canEditLibrary(me.data);
@@ -49,12 +46,6 @@ export function FailureModesPage() {
   const all = useQuery({
     queryKey: ["library", "all", showRetired],
     queryFn: ({ signal }) => fetchLibrary(null, showRetired, signal),
-  });
-  const users = useQuery({
-    queryKey: ["users"],
-    queryFn: ({ signal }) => fetchUsers(signal),
-    enabled: seesUsers,
-    retry: false,
   });
   const [editing, setEditing] = useState<Editing>(null);
   const [retiring, setRetiring] = useState<FailureMode | null>(null);
@@ -82,8 +73,6 @@ export function FailureModesPage() {
     type?.roles.find((r) => r.code === code)?.name ?? code.replace(/_/g, " ");
   const count = (code: string) =>
     (all.data ?? []).filter((m) => m.asset_type === code && !m.retired_at).length;
-  const userName = (id: number | null) =>
-    users.data?.find((u) => u.id === id)?.display_name ?? (id ? `User ${id}` : "System");
   const set = (key: string, value: string | null) => {
     if (value) params.set(key, value);
     else params.delete(key);
@@ -253,7 +242,7 @@ export function FailureModesPage() {
                   <tr key={v.version}>
                     <td className="num">{v.version}</td>
                     <td className="wn">{v.comment || (v.version === 1 ? "Created" : "Changed")}</td>
-                    <td>{userName(v.updated_by)}</td>
+                    <td>{v.updated_by_name ?? "System"}</td>
                     <td>{stamp(v.updated_at)}</td>
                   </tr>
                 ))}

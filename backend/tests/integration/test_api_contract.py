@@ -104,6 +104,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/tags"): V,
     ("POST", "/api/v1/tags"): Permission.REGISTRY,
     ("PATCH", "/api/v1/tags/{tag_id}"): Permission.REGISTRY,
+    ("DELETE", "/api/v1/tags/{tag_id}"): Permission.REGISTRY,
     ("POST", "/api/v1/tags/import"): Permission.REGISTRY,
     ("GET", "/api/v1/asset-types"): V,
     ("GET", "/api/v1/roles"): V,
@@ -159,6 +160,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/actions"): V,
     ("PATCH", "/api/v1/cases/{case_id}/actions/{action_id}"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/actions/{action_id}/done"): Permission.WORK_ON_CASES,
+    ("POST", "/api/v1/cases/{case_id}/actions/{action_id}/reopen"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/attachments"): Permission.WORK_ON_CASES,
     ("GET", "/api/v1/cases/{case_id}/attachments/{attachment_id}"): V,
     ("POST", "/api/v1/cases/{case_id}/close"): Permission.WORK_ON_CASES,
@@ -271,6 +273,7 @@ NOT_AUDITED = {
             ("POST", "attachments"),
             ("POST", "tasks"),
             ("PATCH", "actions/{action_id}"),
+            ("POST", "actions/{action_id}/reopen"),
         )
     ),
     # data, recorded as jobs and samples
@@ -321,7 +324,7 @@ class Recorder:
 
     def _audit_entries(self) -> int:
         with self.db.session() as s:
-            return s.execute(text("SELECT coalesce(max(id), 0) FROM audit_log")).scalar_one()
+            return int(s.execute(text("SELECT coalesce(max(id), 0) FROM audit_log")).scalar_one())
 
     def _template(self, method: str, url: str) -> str:
         """The documented path that answers: literal segments win over parameters."""
@@ -732,6 +735,24 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     listed = call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"}).json()["items"]
     used = next(t for t in listed if t["source_name"] != "EQ1.T9")
     assert (used["has_history"], patched["has_history"]) == (True, False)
+    refused = call("DELETE", f"{v1}/tags/{used['id']}", 400)  # in a model, with history
+    assert "cannot be removed" in refused.json()["detail"]
+    wrong = call(
+        "POST",
+        f"{v1}/tags",
+        201,
+        json={
+            "source": "gw-1",
+            "source_name": "REGISTERED-BY-MISTAKE",
+            "asset": "EQ-1",
+            "unit": "bar",
+            "range_lo": 0,
+            "range_hi": 10,
+            "interval_s": 60,
+        },
+    ).json()
+    call("DELETE", f"{v1}/tags/{wrong['id']}", 204)
+    call("DELETE", f"{v1}/tags/{wrong['id']}", 404)
     refused = call("PATCH", f"{v1}/tags/{used['id']}", 400, json={"unit": "bar"})
     assert "has history stored in" in refused.json()["detail"]
     call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"})
@@ -1007,6 +1028,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     first, second = call("GET", f"{v1}/actions", 200, params={"mine": "true"}).json()
     assert (first["description"], first["due_of_case"]) == ("Check the strainer", False)
     assert (second["due"], second["due_of_case"]) == ("2026-12-01", True)  # the case's date
+    call("POST", f"{case_url}/actions/{strainer}/done", 200)
+    call("POST", f"{case_url}/actions/{strainer}/reopen", 200)
     call("POST", f"{case_url}/actions/{strainer}/done", 200)  # the rest of the flow
     assert call("GET", f"{v1}/alerts", 200, params={"has_case": "true"}).json()["items"]
     assert call("GET", f"{v1}/alerts", 200, params={"has_case": "false"}).json()["items"] == []

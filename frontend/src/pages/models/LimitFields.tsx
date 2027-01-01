@@ -1,3 +1,4 @@
+import { NumberInput } from "../../components/NumberInput";
 import { type BuilderDraft, DEFAULT_SENSOR } from "./builderModel";
 
 function NumberCell({
@@ -12,13 +13,12 @@ function NumberCell({
   step?: number;
 }) {
   return (
-    <input
+    <NumberInput
       className="in builder-number"
-      type="number"
       aria-label={label}
       step={step}
       value={value}
-      onChange={(e) => onChange(Number(e.target.value))}
+      onChange={onChange}
     />
   );
 }

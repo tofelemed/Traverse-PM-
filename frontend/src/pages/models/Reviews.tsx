@@ -4,6 +4,7 @@ import { useState } from "react";
 import { errorMessages } from "../../api/client";
 import { type ModelReview, fetchReviews, requestReview, resolveReview } from "../../api/models";
 import { formatDate } from "../../app/format";
+import { useAnnounce } from "../../app/liveContext";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { RowMenu } from "../../components/RowMenu";
@@ -64,10 +65,12 @@ function RequestDialog({
   const [action, setAction] = useState<"limits" | "retrain">("limits");
   const [tried, setTried] = useState(false);
   const invalidate = useInvalidate();
+  const announce = useAnnounce();
   const send = useMutation({
     mutationFn: () => requestReview(modelId, reason.trim(), action),
     onSuccess: async () => {
       await invalidate();
+      announce(`Review of the ${asset} model requested`);
       onClose();
     },
   });

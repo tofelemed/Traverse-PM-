@@ -20,7 +20,7 @@ from __future__ import annotations
 import hashlib
 import math
 import statistics
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath
@@ -73,6 +73,7 @@ from pmp.core import (
     audit_change,
     authorize,
     notify,
+    user_names,
 )
 from pmp.diagnostics import LibraryError, diagnose, mode_history
 from pmp.modelling import (
@@ -747,6 +748,34 @@ def link_alerts(
     return get_case(session, row.id)
 
 
+FIELDS = {
+    "title": "Title",
+    "priority": "Priority",
+    "assignee_id": "Assignee",
+    "due": "Due date",
+    "work_order": "Work order",
+}
+
+
+def _shown(value: object) -> str:
+    if isinstance(value, date):
+        return f"{value.day} {value:%b %Y}"
+    return "removed" if value is None else str(value)
+
+
+def _refuse_changed_since(session: Session, row: CaseRow, seen: Mapping[str, Any]) -> None:
+    for name, value in seen.items():
+        current = getattr(row, name)
+        if current == value:
+            continue
+        if name == "assignee_id":
+            current = user_names(session, [current]).get(current) if current is not None else None
+        raise CaseConflictError(
+            f"{FIELDS[name]} was changed meanwhile, to: {_shown(current)}. "
+            "Save again to replace it."
+        )
+
+
 def update_case(
     session: Session,
     actor: Actor,
@@ -757,14 +786,18 @@ def update_case(
     assignee_id: int | None = UNSET,
     due: date | None = UNSET,
     work_order: str | None = UNSET,
+    seen: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CaseDetail:
     """UC-12 step 2: title, priority (editable, UCS §6.9), assignee, due date and the work
-    order reference. Assigning
-    an Open case starts its investigation (PHI-001 §13.1)."""
+    order reference. Assigning an Open case starts its investigation (PHI-001 §13.1).
+
+    `seen` has the values the person saw when they began; a field that someone else has
+    changed since is not replaced without notice."""
     now = _now(now)
     row = _load(session, case_id, actor, Permission.MANAGE_CASES)
     _require_open(row)
+    _refuse_changed_since(session, row, seen or {})
     path = get_asset_by_id(session, row.asset_id).path
     before: dict[str, Any] = {}
     after: dict[str, Any] = {}
@@ -796,7 +829,7 @@ def update_case(
             actor,
             ActivityType.UPDATE,
             now,
-            "; ".join(f"{k}: {after[k] if after[k] is not None else 'none'}" for k in after),
+            "; ".join(f"{FIELDS[k]} {_shown(getattr(row, k))}" for k in after),
             {"before": before, "after": after},
         )
     if assignee_id is not UNSET and assignee_id != row.assignee_id:
@@ -928,16 +961,10 @@ def add_mode_tasks(
     return detail
 
 
-def complete_action(
-    session: Session,
-    actor: Actor,
-    case_id: int,
-    action_id: int,
-    now: datetime | None = None,
-) -> CaseDetail:
-    """Mark an action done; when the last one is done the case goes to Monitoring. The
-    action's owner may mark it done even when the case is assigned to someone else."""
-    now = _now(now)
+def _own_action(
+    session: Session, actor: Actor, case_id: int, action_id: int
+) -> tuple[CaseRow, ActivityRow]:
+    """An action of an open case, for those who work on the case and for its owner."""
 
     def owns(case: CaseRow) -> bool:
         found = session.get(ActivityRow, action_id)
@@ -953,6 +980,20 @@ def complete_action(
     action = session.get(ActivityRow, action_id)
     if action is None or action.case_id != row.id or action.type != ActivityType.ACTION.value:
         raise CaseError(f"Action {action_id} does not exist")
+    return row, action
+
+
+def complete_action(
+    session: Session,
+    actor: Actor,
+    case_id: int,
+    action_id: int,
+    now: datetime | None = None,
+) -> CaseDetail:
+    """Mark an action done; when the last one is done the case goes to Monitoring. The
+    action's owner may mark it done even when the case is assigned to someone else."""
+    now = _now(now)
+    row, action = _own_action(session, actor, case_id, action_id)
     if action.data.get("status") == ActionStatus.DONE.value:
         raise CaseConflictError("The action is already done")
     action.data = {
@@ -973,6 +1014,36 @@ def complete_action(
     session.flush()
     if row.status == CaseStatus.ACTION_REQUIRED.value and not _open_actions(session, row.id):
         _set_status(session, row, actor, CaseStatus.MONITORING, now, automatic=True)
+    _notify(session, row)
+    return get_case(session, row.id)
+
+
+def reopen_action(
+    session: Session,
+    actor: Actor,
+    case_id: int,
+    action_id: int,
+    now: datetime | None = None,
+) -> CaseDetail:
+    """Take back that an action is done. A case in Monitoring needs action again."""
+    now = _now(now)
+    row, action = _own_action(session, actor, case_id, action_id)
+    if action.data.get("status") != ActionStatus.DONE.value:
+        raise CaseConflictError("The action is not done")
+    kept = {k: v for k, v in action.data.items() if k not in ("done_at", "done_by")}
+    action.data = {**kept, "status": ActionStatus.OPEN.value}
+    _activity(
+        session,
+        row,
+        actor,
+        ActivityType.UPDATE,
+        now,
+        f"Action reopened: {action.data.get('description', '')}",
+        {"action_id": action.id, "status": ActionStatus.OPEN.value},
+    )
+    if row.status == CaseStatus.MONITORING.value:
+        _set_status(session, row, actor, CaseStatus.ACTION_REQUIRED, now, automatic=True)
+    session.flush()
     _notify(session, row)
     return get_case(session, row.id)
 

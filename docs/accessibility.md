@@ -1,19 +1,20 @@
 # Accessibility: WCAG 2.1 AA check (PDS §8, plan 9.2)
 
-How PMP's screens were checked against WCAG 2.1 level AA, as of 2 November 2026, and
+How PMP's screens were checked against WCAG 2.1 level AA, as of 1 January 2027, and
 what still needs a person.
 
 ## Automated checks (run in CI on every push)
 
 | Check | What it covers | Where |
 | ----- | -------------- | ----- |
-| axe-core in the browser, WCAG 2.0 and 2.1 A and AA rules, colour contrast included | 12 screens with realistic data, in the light and the dark theme: fleet overview, asset analysis, diagnostics, alert list, cases, model management, model builder, sensor health, failure-mode library, registry and import, users, my notifications | `frontend/e2e/a11y.spec.ts` (`make fe-e2e`) |
+| axe-core in the browser, WCAG 2.0 and 2.1 A and AA rules, colour contrast included | every page and tab of the menu, 40 in all, signed in as administrator and with records on each, in the light and the dark theme; the check fails when a page does not show its content | `frontend/e2e/a11y.spec.ts` (`make fe-e2e`) |
 | axe-core on the sign-in page and the app shell | landmarks, names, roles | `frontend/src/test/a11y.test.tsx` |
 | Keyboard only | skip link, then the navigation rail, then the top bar; the skip link moves focus to the content | `frontend/src/test/a11y.test.tsx` |
 | Colour tokens | every text colour 4.5:1 and every graphical colour 3:1 against the panel, both themes (1.4.3, 1.4.11) | `frontend/src/test/contrast.test.ts` |
 | Lint | `eslint-plugin-jsx-a11y` rules on every component | `make fe-lint` |
 
-Result: no violations. One was found and fixed in this check: the sensor table's
+Result: no violations. Two were found and fixed. The hatched bars of equipment without history
+(Historical data) had a name but no role (4.1.2). And the sensor table's
 "Chart" / "Charted" toggle on asset analysis was named "Remove …" for screen readers, so
 its spoken name did not contain its visible text (2.5.3 Label in Name). It is now
 "Charted …" with its pressed state.

@@ -83,7 +83,7 @@ markers = [
 ]
 
 # ---------------------------------------------------------------- coverage
-# The 80% gate (NFR-MAIN-01) applies to the analytics modules; see tools/coverage_gate.py.
+# Each module has its limit (NFR-MAIN-01); see tools/coverage_gate.py.
 [tool.coverage.run]
 source = ["pmp"]
 branch = true

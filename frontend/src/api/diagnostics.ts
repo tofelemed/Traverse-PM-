@@ -22,6 +22,7 @@ export interface FailureMode {
   comment: string;
   updated_at: string;
   updated_by: number | null;
+  updated_by_name?: string | null; // in the list of versions
   retired_at: string | null;
   // Evidence from closed cases (PHI-001 §13.2).
   confirmed_cases?: number;

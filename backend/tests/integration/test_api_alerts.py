@@ -180,6 +180,10 @@ def test_fleet_kpis(api: dict[str, Any]) -> None:
     assert kpis["models_by_status"] == {"Running": 1}
     assert len(kpis["stale_models"]) == 1  # the test's cycle is months before now
     assert kpis["last_cycle"] is not None  # the live indicator's "scored HH:MM"
+    site = call(api, "GET", "/api/v1/fleet/kpis", "vera", params={"asset": "SITE-A"}).json()
+    assert (site["warnings"], sum(site["assets_by_band"].values())) == (1, 1)
+    elsewhere = {"asset": "NOPE"}
+    assert call(api, "GET", "/api/v1/fleet/kpis", "vera", params=elsewhere).status_code == 404
     scoped = call(api, "GET", "/api/v1/fleet/kpis", "zed").json()
     assert (scoped["open_alerts"], scoped["warnings"]) == ({}, 0)
     assert scoped["stale_models"] == []

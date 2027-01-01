@@ -171,7 +171,12 @@ export function EquipmentPage() {
             end={
               <>
                 <Count shown={rows.length} of={all.length} what="equipment" />
-                <button className="btn btn-s" type="button" onClick={exportCsv}>
+                <button
+                  className="btn btn-s"
+                  type="button"
+                  disabled={!scope.read.data || !models.data || !sensors.data}
+                  onClick={exportCsv}
+                >
                   Export CSV
                 </button>
               </>

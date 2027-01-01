@@ -48,9 +48,11 @@ import {
   trainingTrend,
   validationReport,
   withProposedLimits,
+  withinHistory,
   withDefaultRules,
   withRules,
 } from "./builderModel";
+import { NumberInput } from "../../components/NumberInput";
 import { FalseAlertPanel } from "./FalseAlerts";
 import { LimitFields } from "./LimitFields";
 import { sameLimits } from "./modelsModel";
@@ -184,12 +186,12 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
   }
 
   return (
-    <Step title="Asset and sensors">
+    <Step title="Equipment and sensors">
       <div className="fline">
         {model ? null : (
           <>
             <label className="fld">
-              <span>Asset</span>
+              <span>Equipment</span>
               <select
                 className="in"
                 value={draft.asset}
@@ -239,7 +241,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                 disabled={!mapped}
                 onClick={() => setDraft(applyTemplate(draft, tags.data))}
               >
-                Apply asset-type template ({mapped} tags)
+                Apply equipment-type template ({mapped} tags)
               </button>
             </div>
             <table className="tb">
@@ -474,9 +476,20 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
   const to = spans.length ? Math.max(...spans.map((c) => Date.parse(c.last_ts))) : now;
   const cycles = (p: DraftPeriod) => {
     const ms = fromLocalInput(p.end).getTime() - fromLocalInput(p.start).getTime();
-    return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000 / Math.max(1, draft.cycleS)) : 0;
+    return ms > 0 && draft.cycleS >= 1 ? Math.floor(ms / 1000 / draft.cycleS) : 0;
   };
   const trainCycles = draft.training.reduce((a, p) => a + cycles(p), 0);
+  // A new model starts from the history there is, until a period is chosen.
+  const fitted = spans.length
+    ? withinHistory(
+        draft,
+        Math.max(...spans.map((c) => Date.parse(c.first_ts))),
+        Math.min(...spans.map((c) => Date.parse(c.last_ts))),
+      )
+    : draft;
+  useEffect(() => {
+    if (fitted !== draft) setDraft(fitted);
+  }, [fitted, draft, setDraft]);
   const day = (iso: string) => formatDay(new Date(iso));
   const covers = (c: { first_ts: string; last_ts: string } | undefined) => {
     if (!c) return false;
@@ -571,14 +584,12 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
                 </div>
                 <div className="fld" style={{ width: 120 }}>
                   <label htmlFor="tp-c">Scoring cycle (s)</label>
-                  <input
+                  <NumberInput
                     id="tp-c"
-                    className="in"
-                    type="number"
                     min={MIN_CYCLE_S}
                     step={1}
                     value={draft.cycleS}
-                    onChange={(e) => setDraft({ ...draft, cycleS: Number(e.target.value) })}
+                    onChange={(cycleS) => setDraft({ ...draft, cycleS })}
                   />
                 </div>
               </>
@@ -797,15 +808,14 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
           >
             Apply filters
           </button>
-          <label className="fld fld-inline">
+          <label className="fld fld-inline" htmlFor="settle-min">
             <span>Settling time after a start (min)</span>
-            <input
-              className="in"
-              type="number"
+            <NumberInput
+              id="settle-min"
               min={0}
               max={MAX_SETTLE_MIN}
               value={draft.settleMin ?? 0}
-              onChange={(e) => setDraft({ ...draft, settleMin: Number(e.target.value) })}
+              onChange={(settleMin) => setDraft({ ...draft, settleMin })}
             />
           </label>
         </div>
@@ -1406,6 +1416,13 @@ export function StepLimits({ draft, setDraft, model, go }: StepProps) {
         <Step title="Alert limits">
           <div className="pnlh">
             <span className="pt">Deviation Index</span>
+            {report && (
+              <span className="meta">
+                {di.warning === report.proposed.di_warning && di.alert === report.proposed.di_alert
+                  ? "As proposed"
+                  : "Changed from the proposal"}
+              </span>
+            )}
             <HowTo title="Proposed limits" label="About the proposed limits">
               {report
                 ? `Proposed from the validation period: warning ${report.proposed.di_warning} % (1.2 × P99), alert ${report.proposed.di_alert} % (1.5 × P99.9, at least 10 %), sensor |z| 3 and 5.`

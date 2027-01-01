@@ -157,21 +157,47 @@ jobs:
           echo "HTTP $code"
           test "$code" = 413
 
+      - name: The worker loads the history a gateway sends
+        run: |
+          pmp() { docker compose -f deploy/compose.yaml "$@"; }
+          pmp run --rm --no-deps --volume "$PWD/data/demo/registry:/registry:ro" web \
+            registry import /registry/registry.xlsx
+          key=$(pmp exec -T web pmp apikey create --name ci-history --scope ingest |
+            grep -oE '^pmp_[A-Za-z0-9_-]+$')
+          ask() { curl --fail --silent --show-error --insecure -H "Authorization: ApiKey $key" "$@"; }
+          api=https://localhost:8443/api/v1
+          printf 'ts,tag,value\n%s,K101.II1001.PV,210\n' "$(date -u -d '1 hour ago' +%FT%TZ)" > history.csv
+          job=$(ask -F file=@history.csv -F source=gw-site-a-01 "$api/ingest/backfill" | jq -e .job_id)
+          for _ in $(seq 30); do
+            status=$(ask "$api/jobs/$job" | jq -r .status)
+            [ "$status" = succeeded ] && exit 0
+            sleep 2
+          done
+          echo "The job is $status"; exit 1
+
       - name: A backup from the running stack
         run: docker compose -f deploy/compose.yaml run --rm --no-deps backup backup
 
       - name: That backup restores, by the procedure in deploy/README.md
         run: |
           pmp() { docker compose -f deploy/compose.yaml "$@"; }
+          rows() {
+            pmp exec -T db psql -U pmp -d pmp -At -c "SELECT (SELECT count(*) FROM asset),
+              (SELECT count(*) FROM tag), (SELECT count(*) FROM api_key),
+              (SELECT count(*) FROM failure_mode)"
+          }
           pmp stop web worker backup
+          rows | tee before.txt
           pmp exec -T db dropdb -U pmp pmp
           pmp exec -T db createdb -U pmp pmp
           pmp exec -T iotdb bash -c \
             'start-cli.sh -h 127.0.0.1 -u root -pw "$PMP_IOTDB_PASSWORD" -e "delete database root.pmp"'
           dump=$(pmp run --rm --no-deps --entrypoint sh backup -c 'ls /data/backups/pmp-*.dump')
           pmp run --rm --no-deps backup restore "$dump"
+          rows > after.txt
+          diff before.txt after.txt
           pmp up -d --wait
-          curl --fail --silent --show-error --insecure https://localhost:8443/healthz
+          curl --fail --silent --show-error --insecure https://localhost:8443/readyz
 
       # Its own two installations need the memory.
       - name: Stop the stack

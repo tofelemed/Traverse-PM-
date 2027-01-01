@@ -83,7 +83,7 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
       </div>
       <div className="field-row">
         <label className="fld fld-inline">
-          <span>Asset type</span>
+          <span>Equipment type</span>
           <select
             className="in"
             value={type}
@@ -190,7 +190,7 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
           <caption className="sr">{results ? "Results per asset" : "Preview per asset"}</caption>
           <thead>
             <tr>
-              <th scope="col">Asset</th>
+              <th scope="col">Equipment</th>
               <th scope="col">Outcome</th>
               <th scope="col">Sensors by role</th>
               <th scope="col">Gaps (left out)</th>

@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 
 from pmp.core import (
     Actor,
+    ApiKeyError,
     ApiKeyScope,
     AuditLog,
     Database,
@@ -63,6 +64,15 @@ def test_rotation_overlaps_until_the_old_key_is_revoked(clean_ingestion: Databas
     with clean_ingestion.session() as s:
         assert verify_api_key(s, old.key) is None
         assert verify_api_key(s, new.key) is not None
+
+
+def test_two_active_keys_cannot_share_a_name(clean_ingestion: Database) -> None:
+    with clean_ingestion.session() as s:
+        first = issue_api_key(s, ACTOR, name="Gateway", scope=ApiKeyScope.INGEST)
+        with pytest.raises(ApiKeyError, match="already named"):
+            issue_api_key(s, ACTOR, name=" gateway ", scope=ApiKeyScope.INGEST)
+        revoke_api_key(s, ACTOR, first.id)
+        issue_api_key(s, ACTOR, name="Gateway", scope=ApiKeyScope.INGEST)
 
 
 def test_key_administration_is_audited_without_the_secret(clean_ingestion: Database) -> None:

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { Tag } from "../../api/types";
-import { fakeApi } from "../../test/fakeApi";
+import { fakeApi, unitRoutes } from "../../test/fakeApi";
 import { EditTagDialog } from "./EditTagDialog";
 
 const TAG: Tag = {
@@ -26,20 +26,7 @@ const TAG: Tag = {
 function open(tag: Tag = TAG) {
   const { calls } = fakeApi({
     "PATCH /tags/7": (c) => ({ status: 200, body: { ...TAG, ...(c.body as object) } }),
-    "GET /units": () => ({
-      status: 200,
-      body: [
-        {
-          code: "temperature",
-          name: "Temperature",
-          units: [
-            { symbol: "°C", name: "degree Celsius" },
-            { symbol: "°F", name: "degree Fahrenheit" },
-          ],
-        },
-        { code: "current", name: "Electric current", units: [{ symbol: "A", name: "ampere" }] },
-      ],
-    }),
+    ...unitRoutes,
     "GET /roles": () => ({
       status: 200,
       body: [

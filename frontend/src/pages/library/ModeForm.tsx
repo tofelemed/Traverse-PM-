@@ -12,6 +12,7 @@ import { useAnnounce } from "../../app/liveContext";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { codeFrom } from "../diagnostics/diagnosticsModel";
 import { Field, Problems } from "../registry/common";
+import { toNumber } from "../../app/numbers";
 
 interface SymptomRow {
   role: string;
@@ -56,7 +57,7 @@ export function ModeForm({
     symptoms: symptoms.map((s) => ({
       role: s.role,
       direction: s.direction,
-      weight: Number(s.weight),
+      weight: toNumber(s.weight),
     })),
     tasks: tasks
       .split("\n")
@@ -79,7 +80,7 @@ export function ModeForm({
     ...(symptoms.length === 0 ? ["Give at least one symptom"] : []),
     ...(roles.size !== symptoms.length ? ["Each role may be used once"] : []),
     ...symptoms.flatMap((s, i) =>
-      Number(s.weight) > 0 ? [] : [`Symptom ${i + 1}: the weight must be above 0`],
+      toNumber(s.weight) > 0 ? [] : [`Symptom ${i + 1}: the weight must be above 0`],
     ),
   ];
   const dirty =

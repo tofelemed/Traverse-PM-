@@ -148,7 +148,7 @@ export function Count({ shown, of, what }: { shown: number | string; of?: number
   return (
     <span className="count num" role="status">
       {of === undefined || of === shown || typeof shown === "string" ? shown : `${shown} of ${of}`}{" "}
-      {what}
+      {shown === 1 && (of ?? 1) === 1 ? what.replace(/s$/, "") : what}
     </span>
   );
 }

@@ -22,6 +22,7 @@ import { Dialog, HowTo, PageHeader, Panel, Pill, Problems } from "../../componen
 import { isAdministrator } from "../admin/adminModel";
 import { eventsFor } from "../admin/notificationModel";
 import { unread } from "../../components/unread";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
 
 const PRIORITIES = ["P1", "P2", "P3", "P4"] as const;
@@ -69,13 +70,6 @@ function SubscriptionDialog({
       onClose();
     },
   });
-  const remove = useMutation({
-    mutationFn: () => deleteSubscription(existing!.id),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ["notifications"] });
-      onClose();
-    },
-  });
   const choices = eventsFor(events.data ?? [], me.data);
   const toggle = (e: EventName) => {
     const next = new Set(chosen);
@@ -90,17 +84,6 @@ function SubscriptionDialog({
       title={existing ? "Edit the subscription" : "Add a subscription"}
       footer={
         <>
-          {existing && (
-            <button
-              className="btn btn-g"
-              type="button"
-              style={{ marginRight: "auto" }}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate()}
-            >
-              Delete
-            </button>
-          )}
           <button className="btn btn-s" type="button" onClick={onClose}>
             Cancel
           </button>
@@ -175,15 +158,7 @@ function SubscriptionDialog({
           </select>
         </div>
       </div>
-      <Problems
-        messages={
-          save.isError
-            ? errorMessages(save.error)
-            : remove.isError
-              ? errorMessages(remove.error)
-              : []
-        }
-      />
+      <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
   );
 }
@@ -211,7 +186,17 @@ function MyNotifications({
     queryKey: ["notifications", "preferences"],
     queryFn: ({ signal }) => fetchPreferences(signal),
   });
+  const assets = useQuery({
+    queryKey: ["assets", "all"],
+    queryFn: ({ signal }) => fetchAllAssets(signal),
+  });
+  const place = (s: Subscription) => {
+    if (s.scope_asset_id === null) return "Everything I can see";
+    const a = assets.data?.find((x) => x.id === s.scope_asset_id);
+    return a && a.level !== "equipment" ? a.name : (s.scope_code ?? "—");
+  };
   const [editing, setEditing] = useState<Subscription | null>(null);
+  const [removing, setRemoving] = useState<Subscription | null>(null);
   const [testTo, setTestTo] = useState("");
   const pause = useMutation({
     mutationFn: (s: Subscription) =>
@@ -222,6 +207,10 @@ function MyNotifications({
         enabled: !s.enabled,
         delivery: s.delivery,
       }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+  const remove = useMutation({
+    mutationFn: (s: Subscription) => deleteSubscription(s.id),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["notifications"] }),
   });
   const quiet = useMutation({
@@ -276,7 +265,7 @@ function MyNotifications({
               <tbody>
                 {(subs.data ?? []).map((s) => (
                   <tr key={s.id}>
-                    <td>{s.scope_code ?? "Everything I can see"}</td>
+                    <td>{place(s)}</td>
                     <td>{s.min_priority}</td>
                     <td className="wn">{s.events.map((e) => labels.get(e) ?? e).join(", ")}</td>
                     <td>
@@ -289,13 +278,14 @@ function MyNotifications({
                     </td>
                     <td className="r">
                       <RowMenu
-                        of={`the subscription to ${s.scope_code ?? "everything"}`}
+                        of={`the subscription to ${place(s)}`}
                         actions={[
                           { label: "Edit", onSelect: () => setEditing(s) },
                           {
                             label: s.enabled ? "Pause" : "Resume",
                             onSelect: () => pause.mutate(s),
                           },
+                          { label: "Remove", danger: true, onSelect: () => setRemoving(s) },
                         ]}
                       />
                     </td>
@@ -361,6 +351,18 @@ function MyNotifications({
           ]}
         />
       </Panel>
+      {removing && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRemoving(null)}
+          title={`Remove the subscription to ${place(removing)}?`}
+          consequence="You get no more e-mail from it."
+          confirmLabel="Remove"
+          onConfirm={async () => {
+            await remove.mutateAsync(removing);
+          }}
+        />
+      )}
       {(adding || editing) && (
         <SubscriptionDialog
           existing={editing}

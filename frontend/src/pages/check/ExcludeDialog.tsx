@@ -68,7 +68,7 @@ export function ExcludeDialog({
     >
       <p className="sec s13">
         {kind === "exclude"
-          ? "Every model leaves the sensor out until the end time."
+          ? "Every model leaves the sensor out from its next cycle until the end time."
           : "Models keep using the sensor until the end time. Check the instrument first."}
       </p>
       <div className="fld">

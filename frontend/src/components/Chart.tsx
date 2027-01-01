@@ -219,11 +219,14 @@ export function Chart(props: ChartProps) {
     return d;
   };
   const gaps = props.series.map((s) => gapThreshold(s.points));
-  const noData = props.series.length
-    ? dataGaps(inWindow[0]!, gaps[0]!).filter(
-        ([a, b]) => x(Math.min(b, win.to)) - x(Math.max(a, win.from)) > 70,
-      )
-    : [];
+  const empty = props.series.length > 0 && props.series.every((s) => !s.points.length);
+  const noData: [number, number][] = empty
+    ? [[win.from, win.to]]
+    : props.series.length
+      ? dataGaps(inWindow[0]!, gaps[0]!).filter(
+          ([a, b]) => x(Math.min(b, win.to)) - x(Math.max(a, win.from)) > 70,
+        )
+      : [];
   const area = (pts: [number, number, number][]) => {
     const inside = visible(pts, win);
     if (inside.length < 2) return "";
@@ -488,7 +491,7 @@ export function Chart(props: ChartProps) {
         >
           <defs>
             <clipPath id={`${id}-c`}>
-              <rect x={L} y={T - 1} width={W - L - R} height={H - T - B + 2} />
+              <rect x={L} y={T - 1} width={Math.max(0, W - L - R)} height={H - T - B + 2} />
             </clipPath>
           </defs>
           {(props.zones ?? []).map((z, i) => {
@@ -501,7 +504,7 @@ export function Chart(props: ChartProps) {
                   className={`zone zone-${z.tone}`}
                   x={L}
                   y={top}
-                  width={W - L - R}
+                  width={Math.max(0, W - L - R)}
                   height={bottom - top}
                 />
                 {bottom - top > 10 && (

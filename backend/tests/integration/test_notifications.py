@@ -431,6 +431,8 @@ def test_subscriptions_are_ones_own(db: Database) -> None:
         mine = save_subscription(s, ana, SubscriptionSpec("P2", (EventKind.ALERT_RAISED,)))
         with pytest.raises(NotificationError, match="does not exist"):
             save_subscription(s, vic, SubscriptionSpec("P1", (EventKind.ALERT_RAISED,)), mine.id)
+        with pytest.raises(NotificationError, match="already have"):
+            save_subscription(s, ana, SubscriptionSpec("P2", (EventKind.ALERT_RAISED,)))
         assert list_subscriptions(s, vic) == []
         assert [x.id for x in list_subscriptions(s, ana)] == [mine.id]
 

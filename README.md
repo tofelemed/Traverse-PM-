@@ -605,7 +605,7 @@ write its software bill of materials and vulnerability report to `reports/`.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 lint, format check, type check, import contracts, unit and integration tests against
-PostgreSQL and IoTDB service containers, the 80% coverage gate on the analytics modules, a
+PostgreSQL and IoTDB service containers, a coverage limit for each module, a
 dependency audit (`make audit`), then builds the image, starts the stack and smoke-tests it
 through the proxy (`/healthz`, a deep link, the 5 MB batch limit, one backup and its restore), packs a
 release and tests installing, upgrading and going back with it (`make test-install`), writes the

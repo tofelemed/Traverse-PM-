@@ -14,11 +14,12 @@ import {
   completeAction,
   fetchCase,
   fetchCasePeople,
+  reopenAction,
   transitionCase,
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
-import { formatDateTime } from "../../app/format";
+import { formatDateTime, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
@@ -39,6 +40,7 @@ import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { CloseDialog } from "./CloseCase";
 import { WorkEffectPanels } from "./WorkEffect";
+import { dayText } from "./actionsModel";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
 /** "Investigating to Action required (automatic). Reason: duplicate". */
@@ -49,10 +51,6 @@ function statusChangeText(data: Record<string, unknown>, body: string): string {
   const how = data.automatic ? " (automatic)" : "";
   const reason = body.trim() ? `. Reason: ${body.trim()}` : "";
   return `${move}${how}${reason}` || body;
-}
-
-function day(d: string | null): string {
-  return d ? formatDateTime(new Date(`${d}T12:00:00`)).slice(0, 6) : "no date";
 }
 
 /** A change to the case; what it returns replaces the case on screen. */
@@ -103,6 +101,8 @@ function OneCase({ id }: { id: number }) {
   const act = useCaseChange(id);
   // Kept here until saved, so that a comment, or another person's change, does not undo them.
   const [fields, setFields] = useState<Partial<CaseFields>>({});
+  // What those fields held when the change was begun: another person may save one meanwhile.
+  const [seen, setSeen] = useState<Partial<CaseFields>>({});
   const [entry, setEntry] = useState(NO_ENTRY);
 
   const c = detail.data;
@@ -115,9 +115,24 @@ function OneCase({ id }: { id: number }) {
   const observes = open && may("observe", assigned);
   const created = c.activities.find((a) => a.type === "created");
   const step = c.status === "Cancelled" ? -1 : FLOW.indexOf(c.status);
+  const passed = new Set<unknown>([
+    "Open",
+    ...c.activities.filter((a) => a.type === "state_change").map((a) => a.data.to),
+  ]);
   const move = (to: Exclude<CaseStatus, "Open" | "Closed">) =>
     act.mutate(() => transitionCase(id, to));
   const changed = changesTo(c, fields);
+  const edit = (next: Partial<CaseFields>) => {
+    setFields({ ...fields, ...next });
+    const begun = (Object.keys(next) as (keyof CaseFields)[]).map((k) => [k, c[k]]);
+    setSeen({ ...(Object.fromEntries(begun) as Partial<CaseFields>), ...seen });
+  };
+  const saveFields = () =>
+    act.mutate(() => updateCase(id, { ...changed, seen: pick(seen, Object.keys(changed)) }), {
+      onSuccess: () => setFields({}),
+      onError: () => void client.invalidateQueries({ queryKey: ["cases", id] }),
+      onSettled: () => setSeen({}),
+    });
 
   return (
     <>
@@ -146,7 +161,7 @@ function OneCase({ id }: { id: number }) {
         actions={
           manages ? (
             <>
-              {c.status !== "Open" && (
+              {(c.status === "Open" || c.status === "Investigating") && (
                 <button className="btn btn-g" type="button" onClick={() => setCancelling(true)}>
                   Cancel case
                 </button>
@@ -176,9 +191,9 @@ function OneCase({ id }: { id: number }) {
                   className="btn btn-s"
                   type="button"
                   disabled={act.isPending}
-                  onClick={() => move("Investigating")}
+                  onClick={() => move("Action required")}
                 >
-                  Back to investigating
+                  Action required
                 </button>
               )}
               {c.status === "Monitoring" && (
@@ -200,10 +215,10 @@ function OneCase({ id }: { id: number }) {
           <div
             key={s}
             role="listitem"
-            className={`stp${i === step ? " on" : i < step ? " done" : ""}`}
+            className={`stp${i === step ? " on" : passed.has(s) ? " done" : ""}`}
             aria-current={i === step ? "step" : undefined}
           >
-            <span className="n">{i < step ? "✓" : i + 1}</span>
+            <span className="n">{i !== step && passed.has(s) ? "✓" : i + 1}</span>
             {s}
           </div>
         ))}
@@ -213,12 +228,8 @@ function OneCase({ id }: { id: number }) {
         people={people.data ?? []}
         editable={manages}
         draft={fields}
-        onChange={(next) => setFields({ ...fields, ...next })}
-        onSave={
-          Object.keys(changed).length > 0 && !act.isPending
-            ? () => act.mutate(() => updateCase(id, changed), { onSuccess: () => setFields({}) })
-            : undefined
-        }
+        onChange={edit}
+        onSave={Object.keys(changed).length > 0 && !act.isPending ? saveFields : undefined}
       />
       <Problems messages={act.isError ? errorMessages(act.error) : []} />
       {c.status === "Cancelled" && <div className="notice warn">Cancelled: {c.cancel_reason}</div>}
@@ -292,6 +303,9 @@ function Closed({ c }: { c: CaseDetail }) {
   ];
   return <div className="notice ok">{facts.filter(Boolean).join(". ")}.</div>;
 }
+
+const pick = <T extends object>(from: T, keys: readonly string[]): Partial<T> =>
+  Object.fromEntries(Object.entries(from).filter(([k]) => keys.includes(k))) as Partial<T>;
 
 /** The fields that differ from what is stored. */
 function changesTo(c: CaseDetail, draft: Partial<CaseFields>): Partial<CaseFields> {
@@ -388,6 +402,11 @@ function Fields({
           </button>
         )}
       </div>
+      {editable && c.status === "Open" && (
+        <p className="sec s13" style={{ marginTop: 8 }}>
+          Assign the case to start the investigation.
+        </p>
+      )}
     </section>
   );
 }
@@ -495,6 +514,7 @@ function ActivityPanel({
                 <input
                   className="in"
                   type="date"
+                  min={toZoneInput(new Date()).slice(0, 10)}
                   aria-label="Due"
                   value={due}
                   onChange={(e) => write({ due: e.target.value })}
@@ -569,7 +589,7 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
             {a.description}{" "}
             <span className="meta">
               {a.owner ?? "No owner"}
-              {a.status !== "done" && `, due ${day(a.due)}`}
+              {a.status !== "done" && `, due ${a.due ? dayText(a.due) : "no date"}`}
             </span>
           </span>
           {a.status === "done" ? (
@@ -577,7 +597,18 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
               <span className="d" />
               Done {a.done_at ? formatDateTime(new Date(a.done_at)).slice(0, 6) : ""}
             </span>
-          ) : open || owns(a) ? (
+          ) : null}
+          {!(open || owns(a)) ? null : a.status === "done" ? (
+            <button
+              className="btn btn-g btn-sm"
+              type="button"
+              aria-label={`Reopen: ${a.description}`}
+              disabled={act.isPending}
+              onClick={() => act.mutate(() => reopenAction(c.id, a.id))}
+            >
+              Reopen
+            </button>
+          ) : (
             <button
               className="btn btn-s btn-sm"
               type="button"
@@ -586,7 +617,7 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
             >
               Mark done
             </button>
-          ) : null}
+          )}
         </div>
       ))}
       {open && modes.length > 0 && (
@@ -694,7 +725,9 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
             <dt>Forecast</dt>
             <dd>
               {m.forecast.valid
-                ? `${m.forecast.urgency}, ${Math.round(m.forecast.lower_h ?? 0)} to ${m.forecast.upper_h === null ? "more" : Math.round(m.forecast.upper_h)} h`
+                ? m.forecast.upper_h === 0
+                  ? "Limit already passed"
+                  : `${m.forecast.urgency}, ${Math.round(m.forecast.lower_h ?? 0)} to ${m.forecast.upper_h === null ? "more" : Math.round(m.forecast.upper_h)} h`
                 : "No trend to the limit"}
             </dd>
           </>

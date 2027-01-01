@@ -129,7 +129,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-RUN-03 | Must R1 | Persist all outputs as time series for trends, reports and the API. | Met | plan 4.1, 5.4 |
 | FR-RUN-04 | Must R1 | Maintain a runtime status per model: Running, Not in operating mode, Insufficient data, Paused, Out of service… | Met | plan 4.1 |
 | FR-RUN-05 | Should R2 | Re-score a historical period on demand (for example after late data or a new version), without raising live no… | Met | plan 8.7 |
-| FR-HLT-01 | Must R1 | Show a Health Score (0–100) and band (Healthy, Watch, Alert, Unknown) per model, rolled up to asset, unit, are… | Met | plan 2.3, 4.3, 6.2. Worst band and lowest Health beneath; the weighted roll-up by criticality (UCS §6.5) is deferred (R1). |
+| FR-HLT-01 | Must R1 | Show a Health Score (0–100) and band (Healthy, Watch, Alert, Unknown) per model, rolled up to asset, unit, are… | Met | plan 2.3, 4.3, 6.2. Worst band and lowest Health beneath; equipment that is stopped is "Not running", which changes no band; the weighted roll-up by criticality (UCS §6.5) is deferred (R1). |
 | FR-ALM-01 | Must R1 | Configure alert rules on DI and on per-sensor z with warning and alert limits, persistence (n of m cycles), on… | Met | plan 3.1, 4.2 |
 | FR-ALM-02 | Must R1 | Manage the alert lifecycle per ANSI/ISA-18.2: Active-Unacknowledged, Active-Acknowledged, Returned-to-normal-U… | Met | plan 4.2, 6.4 |
 | FR-ALM-03 | Must R1 | Provide an alert list with filtering and sorting by hierarchy, state, priority, severity, age, persistence, li… | Gap, fixed | plan 5.2, 6.4; Fixed in 9.4: filters for linked case and forecast urgency; sorts by urgency, persistence and case (G1). |
@@ -209,7 +209,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | UC-19 Audit trail | Met (5.1, 6.6) | — | |
 
 Section 6: §6.1 data-quality rules (2.1), §6.2 outputs and §6.5 bands (2.3, AC-03 reference
-set to 1e-6), §6.3.1 AAKR (7.1), §6.3.2 PCA not built, §6.3.3 plug-in contract (2.2; the
+set to 1e-6), §6.3.1 AAKR (7.1), §6.3.2 PCA (FR-MOD-05), §6.3.3 plug-in contract (2.2; the
 reference plug-in is R3), §6.4 cleansing and limits (7.2, 7.3), §6.6 alert logic (4.2,
 reference sequences), §6.7.1–2 contributions and matching (2.3, 8.2), §6.7.3 R3,
 §6.8 prognostics (8.3), §6.9 cases (8.4), §6.10 notifications (8.5).
@@ -251,7 +251,7 @@ upgrade §10 (9.1). Met, with the deviations listed above.
 ## PMP-GAP-001: parity matrix
 
 Release 1–2 capabilities C-01 to C-08, C-11 to C-14, C-16 to C-25 (their R1–R2 parts),
-C-27 to C-31 and C-33: closed by the requirements above. C-04: AAKR built, PCA not.
+C-27 to C-31 and C-33: closed by the requirements above. C-04: AAKR and PCA built.
 C-09, C-10 and the R3 parts of C-18, C-21 to C-25, C-27: Release 3. C-15, C-26: Release 4.
 C-32 and C-34: not in a release.
 

@@ -367,6 +367,9 @@ def test_preview_warns_above_twenty_percent_and_saves_nothing(clean_dq: Database
         relaxed = preview_rules(s, RuleScope.tag(flow), {"flatline_used": "on"}, days=2, end=end)
         assert [t.source_name for t in relaxed.tags] == ["FLOW"]
         assert not relaxed.warning  # flatlined but still used
+        assert relaxed.excluded_share == 0
+        assert relaxed.excluded_share_now == by_name["FLOW"].excluded_share  # as saved
+        assert report.excluded_share_now == report.excluded_share
         assert get_rule_set(s, RuleScope.tag(flow)).version == 0
 
 

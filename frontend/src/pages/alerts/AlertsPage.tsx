@@ -142,7 +142,17 @@ export function AlertsPage() {
   const inScope = [...(list.data?.items ?? []), ...closed].filter(
     (a) => scope.ids === null || scope.ids.has(a.asset_id),
   );
-  const open = inScope.filter((a) => !a.closed_at);
+  // The cards count the whole list; the filters below them narrow only the table.
+  const { scope: equipment, severities } = filter;
+  const whole = { ...readFilter(new URLSearchParams()), scope: equipment, severities };
+  const all = useQuery({
+    queryKey: ["alerts", "list", filterQuery(whole)],
+    queryFn: ({ signal }) => fetchAllAlerts(toApiFilter(whole), signal),
+    placeholderData: keepPreviousData,
+  });
+  const open = (all.data?.items ?? []).filter(
+    (a) => !a.closed_at && (scope.ids === null || scope.ids.has(a.asset_id)),
+  );
   const quickRows = inScope.filter((a) => {
     switch (quick) {
       case "unack":
@@ -195,7 +205,7 @@ export function AlertsPage() {
     tone?: "warning" | "danger" | "neutral" | "info",
   ) => ({
     label,
-    value: known(list, n),
+    value: known(all, n),
     tone,
     pressed: quick === key,
     onClick: () => setParam("q", quick === key || key === "all" ? null : key),
@@ -665,6 +675,8 @@ function historyText(h: AlertDetail["history"][number]): string {
     return `Observation by ${h.user ?? "System"}: "${h.comment ?? ""}"`;
   const what = HISTORY[h.action] ?? h.action;
   const who = h.user ? ` by ${h.user}` : "";
+  if (h.user && h.action.startsWith("unshelve_"))
+    return `Unshelved by ${h.user}, ${h.action === "unshelve_active" ? "still active" : "closed"}`;
   if (h.action === "judge") return `${what}${who}: "${h.comment ?? ""}"`;
   return `${what}${who}, ${h.priority} ${h.severity.toLowerCase()}${h.comment ? `: "${h.comment}"` : ""}`;
 }

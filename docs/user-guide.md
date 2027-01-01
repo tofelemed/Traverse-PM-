@@ -40,7 +40,8 @@ open the new pages.
   says so and names who can open it.
 - On a tablet held upright the menu opens from the button at the top left.
 - **Plant scope** (top bar) limits every screen to one site, area or unit.
-- **Search** (top bar) finds equipment by code or name and opens its analysis.
+- **Search** (top bar) finds equipment by code or name, tags, cases by number (C-0006) or title and
+  alerts by number (A-49).
 - Where the figures need explaining, the **?** at the top right of the page or panel does so.
 - The **back arrow** beside a page's title returns to the page you came from, with its filters.
   Pages of the menu have none. The line under the title says where the equipment or unit is.
@@ -166,6 +167,8 @@ sensor puts it in Function check, out of every model, until the end you set.
    The case page shows this evidence beside the actions; the record of everything done is below.
 2. Assign it, set the priority and due date, and add the likely failure mode. The date offered
    follows the priority (3, 7 or 14 days), or the forecast if a limit may be reached before.
+   If someone else changed the case while you were editing it, the page says what changed and keeps
+   your entry; save again to apply it.
 3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
    record what was found and done; attach photos or reports; add the work order number.
    An action's owner can mark it done even when the case is assigned to someone else.
@@ -192,7 +195,7 @@ Maintenance users see and work on the cases assigned to them.
 the owner and the time to limit of the case's alerts. The figures at the top show those overdue,
 due in 7 days, without a date and without an owner; choose one to see only those. An action
 without a date of its own takes the date of its case. **Plan** sets the owner and the date;
-**Mark done** finishes the action.
+**Mark done** finishes the action; **Undo**, or **Reopen** on the case page, takes that back.
 
 **Performance** shows the indicators of PHI-001 from the case history, for the plant scope
 and a window you choose: false alerts per model-week (aim: at most one) with how many alerts were
@@ -210,7 +213,8 @@ once, a candidate for a root cause analysis.
 **My notifications** (user menu, or the bell in the top bar): choose which events e-mail you (alert raised,
 escalated to an alert, case assigned to you, case overdue), the minimum priority and a part of
 the plant. At most one e-mail per alert every 30 minutes and 20 an hour are sent; the rest
-come together in one summary. Shelved alerts are not e-mailed.
+come together in one summary. Shelved alerts are not e-mailed. While the mail server is away,
+e-mails about open alerts wait and are sent when it is back.
 
 ## 8. Setting up and models
 
@@ -230,7 +234,8 @@ come together in one summary. Shelved alerts are not e-mailed.
    modes** exports and imports the whole library as one file; an import is checked first
    and saved only when no mode is refused.
 3. **Tags**: the plant tags, imported or registered one at a time (**Register a tag** on
-   Tags and mapping), with their DCS alarm limits. A tag that models in service use cannot
+   Tags and mapping), with their DCS alarm limits. **⋯** on a tag removes one registered by mistake,
+   as long as it has no stored history and no model uses it. A tag that models in service use cannot
    move to other equipment; changing its unit needs confirming, and those models are asked
    to retrain. Once a tag has history its unit is fixed: a signal in another unit is
    registered as a new tag and mapped to the role.

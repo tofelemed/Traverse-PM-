@@ -92,7 +92,7 @@ describe("Apply template (UC-07)", () => {
 
     await user.click(await screen.findByRole("link", { name: "Apply template" }));
     const panel = screen.getByRole("region", { name: "Apply a template" });
-    await user.selectOptions(within(panel).getByLabelText("Asset type"), "centrifugal_pump");
+    await user.selectOptions(within(panel).getByLabelText("Equipment type"), "centrifugal_pump");
     expect(
       await within(panel).findByText(/Required roles: motor_current, de_bearing_temp/),
     ).toBeInTheDocument();

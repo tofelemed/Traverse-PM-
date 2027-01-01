@@ -79,6 +79,10 @@ export function changeTag(id: number, patch: TagPatch): Promise<Tag> {
   return api<Tag>(`/tags/${id}`, { method: "PATCH", body: patch });
 }
 
+export function removeTag(id: number): Promise<void> {
+  return api<void>(`/tags/${id}`, { method: "DELETE" });
+}
+
 export interface Role {
   code: string;
   name: string;
@@ -389,6 +393,7 @@ export interface ImportRun {
   job_id: number;
   filename: string | null;
   user_id: number | null;
+  user?: string | null; // null: sent by a gateway
   status: "queued" | "running" | "succeeded" | "failed";
   created_at: string;
   finished_at: string | null;

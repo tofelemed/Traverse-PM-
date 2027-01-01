@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { ASSETS } from "../test/fakeApi";
-import { assetPath, matchAssets } from "./assetSearch";
+import type { CaseSummary } from "../api/cases";
+import type { Alert, Tag } from "../api/types";
+import { alertNumber, assetPath, matchAssets, matchTags, searchHits } from "./assetSearch";
 import { safeNext } from "./navigation";
 import { movedTo } from "./legacy";
 import { findScreen } from "./useScreen";
@@ -93,6 +95,39 @@ describe("asset search", () => {
     expect(matchAssets(ASSETS, "pump").map((a) => a.code)).toEqual(["P-104A"]);
     expect(matchAssets(ASSETS, "a").map((a) => a.code)).toEqual(["P-104A", "SA-AMM", "K-101"]);
     expect(matchAssets(ASSETS, "  ")).toEqual([]);
+  });
+
+  it("finds a tag as it is written or typed, and by what it measures", () => {
+    const tag = (id: number, source_name: string, description: string) =>
+      ({ id, source_name, description, asset_id: 6, asset_code: "K-101" }) as Tag;
+    const tags = [
+      tag(1, "K101.TI1012.PV", "K-101 discharge temperature"),
+      tag(2, "K101.AI1013.PV", "CO₂ content"),
+    ];
+    const found = (text: string) => matchTags(tags, text).map((t) => t.id);
+    expect(found("TI-1012")).toEqual([1]);
+    expect(found("ti 1012")).toEqual([1]);
+    expect(found("co2")).toEqual([2]);
+    expect(found("t")).toEqual([]); // one letter matches nearly every tag
+    expect(matchAssets(ASSETS, "K101").map((a) => a.code)).toEqual(["K-101"]);
+  });
+
+  it("finds alerts and cases by their number, and opens each where it belongs", () => {
+    expect([alertNumber("A-49"), alertNumber("a49"), alertNumber("P-49")]).toEqual([49, 49, null]);
+    const hits = searchHits({
+      assets: [ASSETS[2]!],
+      tags: [
+        { id: 3, source_name: "K101.TI1012.PV", description: "", asset_id: 6 } as unknown as Tag,
+      ],
+      cases: [{ id: 8, number: "C-0008", title: "Worn bearing" } as CaseSummary],
+      alert: { id: 49, severity: "Alert", asset_code: "K-101" } as Alert,
+    });
+    expect(hits.map((h) => h.to)).toEqual([
+      "/assets/6",
+      "/alerts?alert=49",
+      "/cases/8",
+      "/assets/6?tab=sensors",
+    ]);
   });
 
   it("opens equipment on asset analysis and anything above on the unit view", () => {

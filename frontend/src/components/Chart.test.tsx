@@ -91,6 +91,15 @@ describe("interactive chart", () => {
     expect(document.querySelectorAll("svg .fault")).toHaveLength(1);
   });
 
+  it("says that there is no data instead of an empty frame", () => {
+    render(
+      <MemoryRouter>
+        <Chart from={from} to={to} label="Flow" series={[{ points: [], cls: "pv1" }]} />
+      </MemoryRouter>,
+    );
+    expect(screen.getAllByText("No data")).toHaveLength(1);
+  });
+
   it("zooms with the buttons and the keyboard, and resets", async () => {
     render(
       <MemoryRouter>

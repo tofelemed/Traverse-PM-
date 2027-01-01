@@ -5,6 +5,7 @@ import { Link, useLocation } from "react-router-dom";
 
 import { fetchFleetKpis } from "../api/fleet";
 import { menuFor } from "../app/screens";
+import { useScope } from "../app/scope";
 import { useMe } from "../app/session";
 import { findScreen } from "../app/useScreen";
 import { Icon } from "../components/ui";
@@ -25,9 +26,10 @@ function MenuLinks({
   const location = useLocation();
   const me = useMe().data;
   const active = findScreen(location.pathname)?.nav;
+  const place = useScope().node?.code; // the figures are those of the pages behind the links
   const kpis = useQuery({
-    queryKey: ["fleet", "kpis"],
-    queryFn: ({ signal }) => fetchFleetKpis(signal),
+    queryKey: ["fleet", "kpis", ...(place ? [place] : [])],
+    queryFn: ({ signal }) => fetchFleetKpis(signal, place),
   });
   const counts: Partial<Record<string, number>> = {
     al: sum(kpis.data?.open_alerts),

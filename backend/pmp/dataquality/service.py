@@ -304,10 +304,13 @@ def _exclusions(
     return exclusion_periods(session, tag_ids, start, end)
 
 
+type _Masks = tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]
+
+
 def _masks(
     cycle_ns: npt.NDArray[np.int64],
     found: Iterable[tuple[datetime, datetime, ExclusionKind]],
-) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
+) -> _Masks:
     """Cycles inside an exclusion, and cycles inside an override."""
     excluded = np.zeros(len(cycle_ns), dtype=bool)
     overridden = np.zeros(len(cycle_ns), dtype=bool)
@@ -562,6 +565,7 @@ class TagPreview:
     cycles: int
     by_rule: dict[Rule, int]
     excluded: int  # cycles in which the sensor would not be used for scoring
+    excluded_now: int  # the same with the rules as they are saved
 
     @property
     def excluded_share(self) -> float:
@@ -583,6 +587,11 @@ class PreviewReport:
     def excluded_share(self) -> float:
         cycles = self.cycles
         return sum(t.excluded for t in self.tags) / cycles if cycles else 0.0
+
+    @property
+    def excluded_share_now(self) -> float:
+        cycles = self.cycles
+        return sum(t.excluded_now for t in self.tags) / cycles if cycles else 0.0
 
     @property
     def over_limit(self) -> list[TagPreview]:
@@ -654,7 +663,8 @@ def preview_rules(
     _check_scope(session, scope)
     end = end or datetime.now(UTC)
     start = end - timedelta(days=days)
-    rows: dict[tuple[str, str], Any] = {k: v.params for k, v in _current_rows(session).items()}
+    saved: dict[tuple[str, str], Any] = {k: v.params for k, v in _current_rows(session).items()}
+    rows = dict(saved)
     if overrides is not None:
         rows[(scope.kind.value, scope.key)] = parse_overrides(overrides)
     tags = [t for t in list_tags(session) if scope.covers(t)]
@@ -663,18 +673,24 @@ def preview_rules(
     excl = _exclusions(session, (t.id for t in tags), start, end)
     refs = references or {}
 
+    def assess(
+        samples: Samples, config: SensorConfig, params: RuleParams, masks: _Masks
+    ) -> tuple[dict[Rule, int], int]:
+        codes = evaluate_rules(samples, config, params, cycle_ns, *masks)
+        counts = np.bincount(codes, minlength=len(RULE_ORDER))
+        by_rule = {rule: int(counts[i]) for i, rule in enumerate(RULE_ORDER)}
+        return by_rule, sum(n for r, n in by_rule.items() if not state_for(r, params).usable)
+
     previews = []
     for tag in tags:
-        params = _params_for(tag, rows)
-        samples = _samples_for(session, tag.id, start, end, params)
+        params, present = _params_for(tag, rows), _params_for(tag, saved)
+        needs_most = max(params, present, key=lambda p: p.samples_needed)
+        samples = _samples_for(session, tag.id, start, end, needs_most)
         # As the live cycle does: the flatline guard needs training statistics, so a tag
         # without a deployed model has none (plan 6.7; training itself uses the period's).
         config = _config(tag, refs.get(tag.id))
-        codes = evaluate_rules(
-            samples, config, params, cycle_ns, *_masks(cycle_ns, excl.get(tag.id, []))
-        )
-        counts = np.bincount(codes, minlength=len(RULE_ORDER))
-        by_rule = {rule: int(counts[i]) for i, rule in enumerate(RULE_ORDER)}
+        masks = _masks(cycle_ns, excl.get(tag.id, []))
+        by_rule, excluded = assess(samples, config, params, masks)
         previews.append(
             TagPreview(
                 tag_id=tag.id,
@@ -682,7 +698,10 @@ def preview_rules(
                 asset_code=tag.asset_code,
                 cycles=len(cycle_ns),
                 by_rule=by_rule,
-                excluded=sum(n for r, n in by_rule.items() if not state_for(r, params).usable),
+                excluded=excluded,
+                excluded_now=excluded
+                if present == params
+                else assess(samples, config, present, masks)[1],
             )
         )
     return PreviewReport(scope, start, end, previews)

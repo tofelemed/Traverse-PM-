@@ -485,3 +485,21 @@ export function sessionRoutes(signedIn = false): Record<string, Handler> {
     "GET /alerts": () => ({ status: 200, body: { items: ALERTS, next_cursor: null } }),
   };
 }
+
+/** The unit catalogue, for every form that asks for a unit. */
+export const unitRoutes: Record<string, Handler> = {
+  "GET /units": () => ({
+    status: 200,
+    body: [
+      {
+        code: "temperature",
+        name: "Temperature",
+        units: [
+          { symbol: "°C", name: "degree Celsius" },
+          { symbol: "°F", name: "degree Fahrenheit" },
+        ],
+      },
+      { code: "current", name: "Electric current", units: [{ symbol: "A", name: "ampere" }] },
+    ],
+  }),
+};

@@ -53,6 +53,7 @@ from pmp.cases import (
     link_alerts,
     list_actions,
     page_of_cases,
+    reopen_action,
     report_failure,
     update_action,
     update_case,
@@ -599,12 +600,28 @@ class FailureIn(BaseModel):
     title: str | None = Field(default=None, description="default: the equipment and failure")
 
 
-class CasePatch(BaseModel):
+class CaseValues(BaseModel):
     title: str | None = None
     priority: Literal["P1", "P2", "P3", "P4"] | None = None
     assignee_id: int | None = Field(default=None, description="null: unassign (Open only)")
     due: date | None = None
     work_order: str | None = Field(default=None, max_length=40)
+
+
+class CaseSeen(BaseModel):
+    """The values on the screen when the person began to change them."""
+
+    priority: str | None = None
+    assignee_id: int | None = None
+    due: date | None = None
+    work_order: str | None = None
+
+
+class CasePatch(CaseValues):
+    seen: CaseSeen | None = Field(
+        default=None,
+        description="refuse the change (409) if someone else has changed one of these since",
+    )
 
 
 class TransitionIn(BaseModel):
@@ -723,6 +740,7 @@ def patch_case(request: Request, user: User, case_id: int, body: CasePatch) -> C
             assignee_id=body.assignee_id if "assignee_id" in given else UNSET,
             due=body.due if "due" in given else UNSET,
             work_order=body.work_order if "work_order" in given else UNSET,
+            seen=body.seen.model_dump(exclude_unset=True) if body.seen else None,
         ),
     )
 
@@ -810,6 +828,15 @@ def patch_action(
 )
 def post_action_done(request: Request, user: User, case_id: int, action_id: int) -> CaseDetailOut:
     return _run(request, lambda s: complete_action(s, user.actor, case_id, action_id))
+
+
+@router.post(
+    "/cases/{case_id}/actions/{action_id}/reopen",
+    response_model=CaseDetailOut,
+    summary="Take back that an action is done",
+)
+def post_action_reopen(request: Request, user: User, case_id: int, action_id: int) -> CaseDetailOut:
+    return _run(request, lambda s: reopen_action(s, user.actor, case_id, action_id))
 
 
 @router.post(

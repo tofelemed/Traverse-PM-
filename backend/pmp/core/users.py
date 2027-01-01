@@ -336,6 +336,38 @@ def set_roles(
     return _view(session, user)
 
 
+def set_details(
+    session: Session,
+    actor: Actor,
+    username: str,
+    *,
+    display_name: str | None = None,
+    email: str | None = None,
+) -> UserView:
+    """Correct a user's name or e-mail address; None leaves it, a blank address removes it."""
+    authorize(actor, Permission.ADMINISTRATION, what="change users")
+    user = _require(session, username)
+    before = _snapshot(session, user)
+    if display_name is not None:
+        if not display_name.strip():
+            raise UserError("Enter the person's name")
+        user.display_name = display_name.strip()
+    if email is not None:
+        user.email = email.strip() or None
+    after = _snapshot(session, user)
+    if after != before:
+        audit_change(
+            session,
+            actor,
+            entity="user",
+            entity_id=user.id,
+            action="set_details",
+            before=before,
+            after=after,
+        )
+    return _view(session, user)
+
+
 def set_active(session: Session, actor: Actor, username: str, active: bool) -> UserView:
     """Deactivate (leaver) or reactivate a user. Deactivation ends their sessions."""
     authorize(actor, Permission.ADMINISTRATION, what="activate or deactivate users")

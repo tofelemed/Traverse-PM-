@@ -4,6 +4,7 @@ import {
   formatDateTime,
   formatDay,
   formatLimit,
+  momentAt,
   fromZoneInput,
   nameBeside,
   toZoneInput,
@@ -44,6 +45,26 @@ describe("times in the plant time zone", () => {
       expect(fromZoneInput(toZoneInput(moment, zone), zone).getTime()).toBe(moment.getTime());
     }
     expect(Number.isNaN(fromZoneInput("not a time").getTime())).toBe(true);
+  });
+});
+
+describe("momentAt", () => {
+  const at = (wall: string, zone: string) =>
+    new Date(momentAt(Date.parse(`${wall}Z`), zone)).toISOString().slice(0, 16);
+
+  it("takes the earlier moment of an hour that the clock shows twice", () => {
+    expect(at("2026-10-25T01:30", "Europe/London")).toBe("2026-10-25T00:30");
+    expect(at("2026-04-05T02:30", "Australia/Sydney")).toBe("2026-04-04T15:30");
+  });
+
+  it("moves a time that the clock skips past the change", () => {
+    expect(at("2026-03-29T01:30", "Europe/London")).toBe("2026-03-29T01:30");
+    expect(at("2026-10-04T02:30", "Australia/Sydney")).toBe("2026-10-03T16:30");
+  });
+
+  it("reads the hours beside a change with their own offset", () => {
+    expect(at("2026-10-25T00:30", "Europe/London")).toBe("2026-10-24T23:30");
+    expect(at("2026-10-25T02:30", "Europe/London")).toBe("2026-10-25T02:30");
   });
 });
 
