@@ -33,6 +33,20 @@ describe("sign-in", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in failed");
     expect(screen.getByLabelText("Password")).toHaveValue("");
   });
+
+  it("shows and hides the password with the eye in its field", async () => {
+    fakeApi(sessionRoutes(false));
+    renderApp("/sign-in");
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("Password");
+    const eye = screen.getByRole("button", { name: "Show password" });
+    expect(field).toHaveAttribute("type", "password");
+    await user.click(eye);
+    expect(field).toHaveAttribute("type", "text");
+    expect(eye).toHaveAttribute("aria-pressed", "true");
+    await user.click(eye);
+    expect(field).toHaveAttribute("type", "password");
+  });
 });
 
 describe("a password set by an administrator", () => {
