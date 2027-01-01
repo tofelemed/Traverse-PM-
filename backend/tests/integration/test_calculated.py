@@ -556,7 +556,10 @@ def test_the_change_is_in_the_audit_log_and_the_role_is_filled(pump: Database) -
     with pump.session() as s:
         assert get_tags(s, [tag])[0].role_code == "pump_efficiency"
         after = s.scalar(
-            text("SELECT before_after->'after' FROM audit_log WHERE entity = 'calculated_value'")
+            text(
+                "SELECT before_after->'after' FROM audit_log WHERE entity = 'calculated_value'"
+                " ORDER BY id DESC LIMIT 1"
+            )
         )
     assert after["formula"] == "pump_efficiency"
     assert after["inputs"]["flow"] == FLOW
