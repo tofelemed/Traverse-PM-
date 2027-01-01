@@ -42,6 +42,9 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
   const ofType = (assets.data ?? []).filter((a) => a.asset_type === type);
   const chosen = ofType.filter((a) => !unticked.has(a.code)).map((a) => a.code);
   const template = templates.data?.find((t) => t.id === templateId) ?? templates.data?.[0];
+  const roles = types.data?.find((t) => t.code === type)?.roles ?? [];
+  const roleName = (code: string) =>
+    roles.find((r) => r.code === code)?.name ?? code.replace(/_/g, " ");
   const ready = preview?.filter((r) => r.outcome === "ready").length ?? 0;
 
   function reset() {
@@ -132,8 +135,8 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
       {template && (
         <>
           <p className="sec s13">
-            Required roles: {template.required_roles.join(", ") || "none"}. Optional:{" "}
-            {template.optional_roles.join(", ") || "none"}.
+            Required roles: {template.required_roles.map(roleName).join(", ") || "none"}. Optional
+            roles: {template.optional_roles.length}.
           </p>
           <fieldset className="event-choices" disabled={busy || !!results}>
             <legend>
@@ -186,42 +189,44 @@ export function ApplyTemplate({ onClose }: { onClose: () => void }) {
       )}
       <Problems error={error} />
       {shown && (
-        <table className="tb">
-          <caption className="sr">{results ? "Results per asset" : "Preview per asset"}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Equipment</th>
-              <th scope="col">Outcome</th>
-              <th scope="col">Sensors by role</th>
-              <th scope="col">Gaps (left out)</th>
-              <th scope="col">Model</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r) => (
-              <tr key={r.asset}>
-                <td>{r.asset}</td>
-                <td className={r.outcome === "skipped" ? "overdue" : undefined}>
-                  {r.outcome === "ready" ? "will be created" : r.outcome}
-                  {r.reason ? `: ${r.reason}` : ""}
-                </td>
-                <td className="s13">
-                  {Object.entries(r.tags)
-                    .map(([role, tag]) => `${role}: ${tag}`)
-                    .join(", ") || "—"}
-                </td>
-                <td>{r.missing_optional.join(", ") || "—"}</td>
-                <td>
-                  {r.model_id ? (
-                    <Link to={`/models/${r.model_id}/versions/1`}>Training…</Link>
-                  ) : (
-                    "—"
-                  )}
-                </td>
+        <div className="tw">
+          <table className="tb">
+            <caption className="sr">{results ? "Results per asset" : "Preview per asset"}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Equipment</th>
+                <th scope="col">Outcome</th>
+                <th scope="col">Sensors by role</th>
+                <th scope="col">Gaps (left out)</th>
+                <th scope="col">Model</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.asset}>
+                  <td>{r.asset}</td>
+                  <td className={r.outcome === "skipped" ? "overdue wn" : undefined}>
+                    {r.outcome === "ready" ? "will be created" : r.outcome}
+                    {r.reason ? `: ${r.reason}` : ""}
+                  </td>
+                  <td className="s13 wn">
+                    {Object.entries(r.tags)
+                      .map(([role, tag]) => `${roleName(role)}: ${tag}`)
+                      .join(", ") || "—"}
+                  </td>
+                  <td className="s13 wn">{r.missing_optional.map(roleName).join(", ") || "—"}</td>
+                  <td>
+                    {r.model_id ? (
+                      <Link to={`/models/${r.model_id}/versions/1`}>Training…</Link>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

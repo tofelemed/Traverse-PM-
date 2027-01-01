@@ -44,7 +44,7 @@ ABBREVIATIONS = {
     "pmp": "pump",
 }
 # Words that make two otherwise equal names different measurements on purpose: the
-# non-drive end, the Y probe, the outlet, the mass flow.
+# non-drive end, the Y probe, the 2x component, the outlet, the mass flow.
 DISTINCT = frozenset(
     {
         "non",
@@ -58,6 +58,9 @@ DISTINCT = frozenset(
         "2",
         "3",
         "4",
+        "1x",
+        "2x",
+        "phase",
         "inlet",
         "outlet",
         "in",

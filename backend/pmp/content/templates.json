@@ -36,6 +36,48 @@
         },
         {
           "role": "nde_vibration"
+        },
+        {
+          "role": "de_vibration_1x"
+        },
+        {
+          "role": "de_vibration_2x"
+        },
+        {
+          "role": "nde_vibration_1x"
+        },
+        {
+          "role": "nde_vibration_2x"
+        },
+        {
+          "role": "de_axial_vibration"
+        },
+        {
+          "role": "de_bearing_band"
+        },
+        {
+          "role": "nde_bearing_band"
+        },
+        {
+          "role": "seal_pot_level"
+        },
+        {
+          "role": "seal_pot_pressure"
+        },
+        {
+          "role": "seal_flush_temp"
+        },
+        {
+          "role": "suction_strainer_dp"
+        },
+        {
+          "role": "motor_winding_temp"
+        },
+        {
+          "role": "motor_bearing_temp"
+        },
+        {
+          "role": "motor_vibration"
         }
       ],
       "training_periods": [
@@ -115,6 +157,42 @@
         },
         {
           "role": "seal_gas_dp"
+        },
+        {
+          "role": "de_vibration_1x"
+        },
+        {
+          "role": "de_vibration_2x"
+        },
+        {
+          "role": "nde_vibration_1x"
+        },
+        {
+          "role": "nde_vibration_2x"
+        },
+        {
+          "role": "de_shaft_position"
+        },
+        {
+          "role": "nde_shaft_position"
+        },
+        {
+          "role": "recycle_valve_position"
+        },
+        {
+          "role": "recycle_valve_outlet_temp"
+        },
+        {
+          "role": "surge_margin"
+        },
+        {
+          "role": "motor_winding_temp"
+        },
+        {
+          "role": "motor_bearing_temp"
+        },
+        {
+          "role": "motor_vibration"
         }
       ],
       "training_periods": [

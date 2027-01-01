@@ -2,6 +2,16 @@
 
 ## Unreleased: maintenance
 
+- **New: more failure modes, and vibration bands.** The standard content gains, for pumps and
+  compressors: imbalance of a pump, seal leak, blocked strainer, journal bearing wear, a leaking
+  recycle valve, and the winding and bearings of the motor; for the others: piston rings, rod and
+  plunger packing, boiler tube leak and water-side deposits. Roles for the 1x
+  and 2x amplitude, the bearing band, axial vibration, shaft position, seal pot, strainer, motor and
+  recycle valve are optional in the templates. A symptom can now say what it means when it is not
+  measured (`need`: `usual`, `key`, `extra`), so equipment without the bands is judged as before. An
+  upgrade offers all of this under **Standard content** and changes nothing by itself. The 1x phase
+  (new unit `deg`) is for trends only. `pmp testdata machines --monitored` simulates a machine for
+  each fault; the README has what the back-test found, on simulated data.
 - **New: vibration zones and start-up monitoring** (migration 0052). A tag that measures vibration
   or shaft displacement takes the limits between the zones A to D (Tags and mapping, the columns
   `zone_ab`, `zone_bc` and `zone_cd` of the workbook, or the API); no values are supplied. Zone C

@@ -72,6 +72,7 @@ from pmp.registry import (
     find_asset,
     get_asset_by_id,
     get_tags,
+    is_angle,
     list_tags,
 )
 
@@ -424,6 +425,13 @@ def _checked(
         check_definition(definition, resolved.keys(), enabled)
     except ModelError as error:
         problems = error.problems + problems
+    angles = [
+        s.tag for s in definition.sensors if s.tag in resolved and is_angle(resolved[s.tag].unit)
+    ]
+    if angles:
+        problems.append(
+            f"An angle cannot be a model input, because 359° is next to 1°: {', '.join(angles)}"
+        )
     if problems:
         raise ModelError(problems)
     return asset, resolved, definition

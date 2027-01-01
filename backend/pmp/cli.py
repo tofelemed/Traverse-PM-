@@ -133,6 +133,7 @@ from pmp.demo import (
     load_machines,
     load_rig,
     load_valves,
+    monitored_fleet,
     publish_loops,
     publish_machines,
     register_machines,
@@ -143,7 +144,7 @@ from pmp.demo import (
     write_events,
 )
 from pmp.demo_story import back_score, latest_sample_time, setup_models
-from pmp.diagnostics import diagnose, export_library, import_library, list_modes
+from pmp.diagnostics import Need, diagnose, export_library, import_library, list_modes
 from pmp.evaluation import EvaluationError, evaluate, format_report, read_events
 from pmp.ingestion import (
     BACKFILL_JOB,
@@ -650,11 +651,17 @@ def build_parser() -> argparse.ArgumentParser:
     loops.add_argument("--days", type=float, default=1.0, help="history length (1)")
     loops.add_argument("--seed", type=int, default=DEFAULT_SEED)
     machines = testdata_commands.add_parser(
-        "machines", help="simulate pumps and compressors with faults and load the history"
+        "machines", help="simulate pumps, compressors and a boiler with faults and load the history"
     )
     machines.add_argument("--days", type=float, default=90.0, help="history length (90)")
     machines.add_argument("--seed", type=int, default=DEFAULT_SEED)
-    machines.add_argument(
+    which = machines.add_mutually_exclusive_group()
+    which.add_argument(
+        "--monitored",
+        action="store_true",
+        help="other machines with more sensors, one for each fault; --seed also draws the faults",
+    )
+    which.add_argument(
         "--blind",
         type=int,
         metavar="SEED",
@@ -1935,7 +1942,9 @@ def _run_library(settings: Settings, args: argparse.Namespace) -> int:
             modes = list_modes(session, args.asset_type)
             for m in modes:
                 symptoms = ", ".join(
-                    f"{s.role} {s.direction.value} x{s.weight:g}" for s in m.spec.symptoms
+                    f"{s.role} {s.direction.value} x{s.weight:g}"
+                    + ("" if s.need is Need.USUAL else f" ({s.need.value})")
+                    for s in m.spec.symptoms
                 )
                 print(f"  {m.asset_type:<26} {m.spec.name:<32} v{m.version}  {symptoms}")
         return 0
@@ -2242,6 +2251,8 @@ def _run_testdata(settings: Settings, args: argparse.Namespace) -> int:
         print("Error: --blind needs --events: the faults are written nowhere else", file=sys.stderr)
         return 1
     fleet = FLEET if blind is None else blind_fleet(blind)
+    if getattr(args, "monitored", False):
+        fleet = monitored_fleet(args.seed)
     valve_fleet = VALVES if blind is None else blind_valves(blind)
     database = open_database(settings)
     end = datetime.now(UTC).replace(second=0, microsecond=0)

@@ -109,7 +109,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     name: "Seal leak",
     iso_code: "ELP",
     description: "",
-    symptoms: [{ role: ROLE.code, direction: "up", weight: 1 }],
+    symptoms: [{ role: ROLE.code, direction: "up", weight: 1, need: "usual" }],
     tasks: [
       {
         description: "Inspect the mechanical seal",
@@ -259,6 +259,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
         detection: "possible",
         measured: 0.4,
         not_measured: [{ role: "seal_leakage", name: "Seal leakage", source_name: null }],
+        extras: [],
         same_as: ["Bearing wear"],
       },
     ],

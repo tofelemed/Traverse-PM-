@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from pmp.diagnostics import (
@@ -10,7 +12,9 @@ from pmp.diagnostics import (
     Doer,
     LibraryError,
     MachineState,
+    ModeCoverage,
     ModeSpec,
+    Need,
     Reading,
     Symptom,
     SymptomResult,
@@ -214,6 +218,77 @@ def test_a_mode_needs_known_roles_and_positive_weights() -> None:
         "A task cannot be empty",
     ):
         assert part in message
+    only_extra = ModeSpec("m", "M", (Symptom("a", UP, 1, Need.EXTRA),))
+    with pytest.raises(LibraryError, match="not extra"):
+        check_mode(only_extra, ["a"])
+
+
+SHAFTS = ModeSpec(
+    "misalignment",
+    "Misalignment",
+    (
+        Symptom("vibration", UP, 2),
+        Symptom("bearing_temp", UP, 1),
+        Symptom("vibration_2x", UP, 2, Need.EXTRA),
+        Symptom("axial_vibration", UP, 1, Need.EXTRA),
+    ),
+)
+ROTOR = ModeSpec(
+    "imbalance",
+    "Imbalance",
+    (Symptom("vibration", UP, 2), Symptom("vibration_1x", UP, 3, Need.KEY)),
+)
+
+
+@pytest.mark.parametrize("vibration", [0.0, 1.0, 9.0])
+def test_an_extra_symptom_changes_nothing_until_it_is_measured(vibration: float) -> None:
+    before = ModeSpec("misalignment", "Misalignment", SHAFTS.symptoms[:2])
+    readings = {"vibration": Reading(vibration, True), "other": Reading(4.0, True)}
+    old, new = match_mode(before, readings), match_mode(SHAFTS, readings)
+    assert replace(new, spec=before) == old
+    assert new.not_measured == ("bearing_temp",)
+
+    lost = {**readings, "vibration_2x": Reading(None, False)}  # its sensor has no value now
+    assert replace(match_mode(SHAFTS, lost), spec=before) == match_mode(before, lost)
+    measured = match_mode(SHAFTS, {**readings, "vibration_2x": Reading(9.0, True)})
+    assert (measured.evaluated_weight, measured.total_weight) == (4, 5)
+
+
+def test_a_mode_is_not_judged_without_its_key_symptom() -> None:
+    shaking = {"vibration": Reading(9.0, True), "bearing_temp": Reading(9.0, True)}
+    match = match_mode(ROTOR, shaking)
+    assert (match.score, match.insufficient, match.supported) == (None, True, False)
+    first = likely_cause(rank([match_mode(m, shaking) for m in (ROTOR, SHAFTS)]), None)
+    assert first is not None
+    assert (first.match.spec.code, first.equal) == ("misalignment", ())
+
+
+@pytest.mark.parametrize(
+    ("once", "twice", "expected"), [(12.0, 1.0, "imbalance"), (6.0, 12.0, "misalignment")]
+)
+def test_the_bands_tell_imbalance_from_misalignment(
+    once: float, twice: float, expected: str
+) -> None:
+    z = {"vibration": 9.0, "bearing_temp": 2.0, "vibration_1x": once, "vibration_2x": twice}
+    readings = {role: Reading(value, True) for role, value in z.items()}
+    assert rank([match_mode(m, readings) for m in (ROTOR, SHAFTS)])[0].spec.code == expected
+
+
+def test_coverage_says_what_a_key_and_an_extra_sensor_would_add() -> None:
+    def covered(*roles: str) -> dict[str, ModeCoverage]:
+        return {c.spec.code: c for c in coverage([ROTOR, SHAFTS], set(roles))}
+
+    few = covered("vibration", "bearing_temp")
+    assert (few["imbalance"].detection, few["imbalance"].same_as) == (Detection.NONE, ())
+    assert few["imbalance"].not_measured == ("vibration_1x",)
+    assert (few["misalignment"].detection, few["misalignment"].measured) == (Detection.CONFIRMED, 1)
+    assert few["misalignment"].not_measured == ()
+    assert few["misalignment"].extras == ("vibration_2x", "axial_vibration")
+    assert covered()["imbalance"].not_measured == ("vibration_1x", "vibration")  # the key first
+
+    more = covered("vibration", "vibration_1x", "vibration_2x")
+    assert more["imbalance"].detection is Detection.CONFIRMED
+    assert more["misalignment"].extras == ("axial_vibration",)
 
 
 def test_a_task_is_read_as_a_text_or_with_details_and_written_with_them() -> None:

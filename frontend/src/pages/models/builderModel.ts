@@ -221,13 +221,16 @@ export function draftFromModel(model: ModelDetail, now = new Date()): BuilderDra
   };
 }
 
+/** A difference from an expected angle means nothing: 359° is next to 1°. */
+export const isAngleTag = (tag: Pick<Tag, "unit">) => tag.unit === "deg";
+
 /** Every role-mapped tag of the asset (the asset-type template), required kept as set. */
 export function applyTemplate(draft: BuilderDraft, tags: readonly Tag[]): BuilderDraft {
   const kept = new Map(draft.sensors.map((s) => [s.tag, s.required]));
   return withDefaultRules({
     ...draft,
     sensors: tags
-      .filter((t) => t.role !== null)
+      .filter((t) => t.role !== null && !isAngleTag(t))
       .map((t) => ({ tag: t.source_name, required: kept.get(t.source_name) ?? false })),
   });
 }

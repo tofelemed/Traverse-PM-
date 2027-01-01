@@ -108,6 +108,10 @@ export interface Role {
   quantity: string;
 }
 
+/** A model or a symptom compares a value with an expected one, which an angle does not allow:
+ *  359° is next to 1°. */
+export const isAngle = (role: Pick<Role, "quantity">) => role.quantity === "angle";
+
 export interface AssetType {
   id: number;
   code: string;

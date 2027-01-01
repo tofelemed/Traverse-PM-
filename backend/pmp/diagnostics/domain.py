@@ -18,6 +18,11 @@ with it reaches 100. Ranking therefore also asks what a mode leaves unexplained:
 
 and orders by score x explained. Deviations below half a warning limit are not counted.
 
+A symptom may say what its absence means (`Need`). A *key* symptom carries the mode: without
+any of them the mode is not judged, because the rest would fit other modes as well. An *extra*
+one counts only where it is measured, so a plant without that sensor is judged as if the mode
+did not name it: a 2x amplitude sharpens misalignment, and its absence does not weaken it.
+
 A mode is *supported* when at least one of its symptoms is past 3 sigma in the expected
 direction; only a supported mode is named as a likely cause (`likely_cause`). Otherwise the
 order would still name one when nothing matches. A supported mode with insufficient evidence
@@ -57,11 +62,20 @@ class SymptomResult(StrEnum):
     NOT_EVALUATED = "not evaluated"  # no usable sensor for the role
 
 
+class Need(StrEnum):
+    """What it means for the mode when the symptom is not measured."""
+
+    USUAL = "usual"  # the mode is less certain
+    KEY = "key"  # without any key symptom the mode is not judged
+    EXTRA = "extra"  # nothing: it counts only where it is measured
+
+
 @dataclass(frozen=True)
 class Symptom:
     role: str
     direction: Direction
     weight: float
+    need: Need = Need.USUAL
 
 
 class Doer(StrEnum):
@@ -175,6 +189,8 @@ def check_mode(spec: ModeSpec, roles: Sequence[str]) -> None:
         problems.append("The name is required")
     if not spec.symptoms:
         problems.append("Give at least one symptom")
+    elif all(s.need is Need.EXTRA for s in spec.symptoms):
+        problems.append("Give at least one symptom that is not extra")
     if len(spec.symptoms) > MAX_SYMPTOMS:
         problems.append(f"At most {MAX_SYMPTOMS} symptoms")
     seen: set[str] = set()
@@ -230,7 +246,7 @@ class ModeMatch:
     insufficient: bool  # less than half the total weight evaluated
     evaluated_weight: float
     total_weight: float
-    symptoms: tuple[SymptomMatch, ...]
+    symptoms: tuple[SymptomMatch, ...]  # without the extra ones that are not measured
     explained: float = 1.0  # share of the equipment's deviation the mode accounts for
 
     @property
@@ -259,13 +275,27 @@ def _explained(results: Sequence[SymptomMatch], readings: Mapping[str, Reading])
     return sum(deviating.get(role, 0.0) for role in agreeing) / sum(deviating.values())
 
 
+def _judged(spec: ModeSpec, measured: Collection[str]) -> bool:
+    """Whether a key symptom is measured, if the mode has any."""
+    keys = [s.role for s in spec.symptoms if s.need is Need.KEY]
+    return not keys or any(role in measured for role in keys)
+
+
+def _counted(spec: ModeSpec, measured: Collection[str]) -> list[Symptom]:
+    """The mode's symptoms without the extra ones that are not measured."""
+    return [s for s in spec.symptoms if s.need is not Need.EXTRA or s.role in measured]
+
+
 def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
     """Match(f) of UCS §6.7.2 over the role readings of one cycle."""
+    measured = {role for role, r in readings.items() if r.usable and r.z is not None}
+    judged = _judged(spec, measured)
+    symptoms = _counted(spec, measured)
     results = []
     weighted = evaluated = 0.0
-    for s in spec.symptoms:
+    for s in symptoms:
         reading = readings.get(s.role)
-        if reading is None or not reading.usable or reading.z is None:
+        if not judged or reading is None or not reading.usable or reading.z is None:
             results.append(SymptomMatch(s, reading, None, SymptomResult.NOT_EVALUATED))
             continue
         g = agreement(reading.z, s.direction, reading.z_ref)
@@ -279,7 +309,7 @@ def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
             else SymptomResult.NO_MATCH
         )
         results.append(SymptomMatch(s, reading, g, result))
-    total = sum(s.weight for s in spec.symptoms)
+    total = sum(s.weight for s in symptoms)
     score = 100.0 * weighted / evaluated if evaluated > 0 else None
     return ModeMatch(
         spec,
@@ -356,7 +386,7 @@ class Detection(StrEnum):
 
     CONFIRMED = "confirmed"  # half the symptoms' weight or more is measured
     POSSIBLE = "possible"  # less than half: named as unconfirmed at most
-    NONE = "none"  # no symptom is measured: the model cannot see this mode
+    NONE = "none"  # no symptom, or no key symptom, is measured: the model cannot see this mode
 
 
 @dataclass(frozen=True)
@@ -364,7 +394,8 @@ class ModeCoverage:
     spec: ModeSpec
     detection: Detection
     measured: float  # 0 to 1: share of the symptoms' weight with a sensor in the model
-    not_measured: tuple[str, ...]  # roles, heaviest first
+    not_measured: tuple[str, ...]  # roles: the key ones first, then the heaviest
+    extras: tuple[str, ...]  # extra symptoms without a sensor: they would sharpen the mode
     same_as: tuple[str, ...]  # names of modes with the same measured symptoms
 
 
@@ -372,26 +403,30 @@ def coverage(specs: Sequence[ModeSpec], roles: Collection[str]) -> list[ModeCove
     """Which failure modes a model with sensors in these roles can detect, by the rule that
     `match_mode` applies to every cycle; best covered first."""
     seen = {
-        s.code: frozenset((y.role, y.direction) for y in s.symptoms if y.role in roles)
+        s.code: frozenset(
+            (y.role, y.direction) for y in s.symptoms if y.role in roles and _judged(s, roles)
+        )
         for s in specs
     }
     result = []
     for spec in specs:
-        total = sum(s.weight for s in spec.symptoms)
+        total = sum(s.weight for s in _counted(spec, roles))
         measured = sum(s.weight for s in spec.symptoms if s.role in roles)
         missing = sorted(
-            (s for s in spec.symptoms if s.role not in roles), key=lambda s: (-s.weight, s.role)
+            (s for s in spec.symptoms if s.role not in roles),
+            key=lambda s: (s.need is not Need.KEY, -s.weight, s.role),
         )
         result.append(
             ModeCoverage(
                 spec,
                 Detection.NONE
-                if not measured
+                if not seen[spec.code]
                 else Detection.POSSIBLE
                 if measured < total / 2
                 else Detection.CONFIRMED,
                 measured / total,
-                tuple(s.role for s in missing),
+                tuple(s.role for s in missing if s.need is not Need.EXTRA),
+                tuple(s.role for s in missing if s.need is Need.EXTRA),
                 tuple(
                     other.name
                     for other in specs

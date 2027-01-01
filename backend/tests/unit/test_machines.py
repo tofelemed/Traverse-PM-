@@ -1,8 +1,9 @@
-"""Simulated pumps and compressors: plausible when healthy, telling when not."""
+"""Simulated machines: plausible when healthy, telling when not."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -13,7 +14,10 @@ import pytest
 from pmp.content import MODES_FILE
 from pmp.demo import write_events
 from pmp.demo.machines import (
+    FAILURE_MODE,
+    FAULTS_OF,
     FLEET,
+    MORE_SIGNALS,
     PUMP_ZONES,
     SHAFT_ZONES,
     SIGNALS,
@@ -26,6 +30,7 @@ from pmp.demo.machines import (
     MachineSimulator,
     blind_fleet,
     machine_events,
+    monitored_fleet,
 )
 from pmp.demo.testdata import MACHINE_SOURCE, _machine_ticks
 from pmp.evaluation import read_events
@@ -95,6 +100,87 @@ def test_each_fault_shows_where_it_should(kind: MachineFault, moves: dict[str, f
         value = _values(machine)[role]
         change = np.median(value[last]) / np.median(value[healthy]) - 1
         assert change / share > 1, (role, change)
+
+
+MONITORED = monitored_fleet(42)
+_F = MachineFault
+
+
+@pytest.mark.parametrize(
+    ("kind", "fault", "moves"),
+    [
+        (Kind.PUMP, _F.BEARING, {"de_bearing_band": 3.0, "de_vibration": 1.0}),
+        (Kind.PUMP, _F.IMBALANCE, {"de_vibration_1x": 2.0, "de_vibration": 1.0}),
+        (Kind.PUMP, _F.MISALIGNMENT, {"de_vibration_2x": 2.5, "de_axial_vibration": 1.0}),
+        (Kind.PUMP, _F.STRAINER, {"suction_strainer_dp": 9.0, "suction_pressure": -0.15}),
+        (Kind.PUMP, _F.MOTOR_WINDING, {"motor_winding_temp": 0.2}),
+        (Kind.PUMP, _F.MOTOR_BEARING, {"motor_vibration": 1.5, "motor_bearing_temp": 0.15}),
+        (Kind.COMPRESSOR, _F.JOURNAL, {"de_bearing_temp": 0.2, "de_shaft_position": 0.5}),
+        (Kind.COMPRESSOR, _F.RECYCLE_VALVE, {"recycle_valve_outlet_temp": 0.3}),
+        (Kind.RECIPROCATING, _F.COMPRESSOR_VALVE, {"valve_cover_temp_spread": 3.0}),
+        (Kind.RECIPROCATING, _F.PISTON_RINGS, {"discharge_temp": 0.04}),
+        (Kind.RECIPROCATING, _F.ROD_PACKING, {"packing_vent_flow": 3.0, "packing_temp": 0.15}),
+        (Kind.PLUNGER, _F.PUMP_VALVES, {"frame_vibration": 0.1}),
+        (Kind.PLUNGER, _F.PLUNGER_PACKING, {"packing_leak_flow": 3.0, "packing_temp": 0.15}),
+        (Kind.BOILER, _F.TUBE_FOULING, {"gas_outlet_temp": 0.04}),
+        (Kind.BOILER, _F.WATER_SIDE, {"tube_metal_temp": 0.1}),
+        (Kind.BOILER, _F.TUBE_LEAK, {"water_steam_difference": 0.5}),
+    ],
+)
+def test_each_monitored_fault_shows_where_it_should(
+    kind: Kind, fault: MachineFault, moves: dict[str, float]
+) -> None:
+    machine = next(
+        m for m in MONITORED if m.kind is kind and m.defect is not None and m.defect.kind is fault
+    )
+    healthy, last = _phases(machine)
+    for role, share in moves.items():
+        value = _values(machine)[role]
+        change = np.median(value[last]) / np.median(value[healthy]) - 1
+        assert change / share > 1, (role, change)
+
+
+def test_more_sensors_leave_the_others_as_they_are() -> None:
+    """Results on the simulated machines stay comparable with those of earlier releases."""
+    end = START + timedelta(days=3)
+    for machine in (FLEET[0], next(m for m in FLEET if m.kind is Kind.COMPRESSOR)):
+        few = MachineSimulator(machine, START, end, 42).frame()
+        more = MachineSimulator(replace(machine, monitored=True), START, end, 42).frame()
+        usual = more[more["tag"].isin(set(few["tag"]))].reset_index(drop=True)
+        assert usual.equals(few)
+        assert more["tag"].nunique() - few["tag"].nunique() == len(MORE_SIGNALS[machine.kind])
+
+
+def test_a_seal_leak_shows_in_the_level_or_in_the_pressure_of_its_pot() -> None:
+    """Which of them, and the direction, depends on the seal arrangement."""
+    shown = set()
+    for seed in range(12):
+        (pump,) = monitored_fleet(seed, {Kind.PUMP: (MachineFault.SEAL,)})
+        assert pump.defect is not None
+        pump = replace(pump, defect=replace(pump.defect, size=1.0))
+        sim = MachineSimulator(pump, START, START + timedelta(days=30), seed)
+        last = sim.severity > 0.9
+        before = (sim.severity == 0) & (np.arange(len(sim.t)) < int(np.argmax(last)))
+        values = sim.values()
+        for role, least in (("seal_pot_level", 9.0), ("seal_pot_pressure", 0.5)):
+            change = np.median(values[role][last]) - np.median(values[role][before])
+            if abs(change) > least:
+                shown.add((role, change > 0))
+    assert shown == {
+        ("seal_pot_level", True),
+        ("seal_pot_level", False),
+        ("seal_pot_pressure", True),
+    }
+
+
+def test_a_monitored_fleet_has_one_machine_for_each_fault() -> None:
+    assert MONITORED == monitored_fleet(42) != monitored_fleet(43)
+    faults = [(m.kind, m.defect.kind) for m in MONITORED if m.defect]
+    assert len(faults) == len(set(faults)) == len(MONITORED)
+    assert {fault for _, fault in faults} == set(MachineFault)
+    library = json.loads(MODES_FILE.read_text(encoding="utf-8"))
+    known = {(m["asset_type"], m["code"]) for m in library["modes"]}
+    assert {(kind.value, FAILURE_MODE[fault]) for kind, fault in faults} <= known
 
 
 def test_a_fault_of_full_size_reaches_the_danger_limit_and_trips_the_machine() -> None:
@@ -167,13 +253,13 @@ def test_a_blind_fleet_is_told_by_its_seed_alone() -> None:
     assert not {m.asset for m in fleet} & {m.asset for m in FLEET}
     many = [m for seed in range(40) for m in blind_fleet(seed)]
     defects: list[Defect | None] = [m.defect for m in many]
-    assert {d.kind for d in defects if d} == set(MachineFault)
+    assert {d.kind for d in defects if d} == {f for faults in FAULTS_OF.values() for f in faults}
     assert 0.2 < sum(d is None for d in defects) / len(defects) < 0.4
     assert all(0.55 <= d.start < d.trip < 1 for d in defects if d)
 
 
 def test_tag_names_are_unique() -> None:
-    names = [m.device(s) for m in (*FLEET, *blind_fleet(1)) for s in SIGNALS[m.kind]]
+    names = [m.device(s) for m in (*FLEET, *blind_fleet(1), *MONITORED) for s in m.signals]
     assert len(names) == len(set(names))
 
 

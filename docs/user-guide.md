@@ -312,8 +312,9 @@ e-mails about open alerts wait and are sent when it is back.
    Cleanse data, Train and validate, Alert limits, Deploy), or apply a template to many
    pieces of equipment of one type. A model needs at least 3 sensors. Below
    them, **Failure modes these sensors can detect** shows what the choice leaves out: a mode is
-   **Possible only** when less than half the weight of its symptoms is measured. Drafts save as you
-   go. Before training you confirm the equipment was healthy in the training periods:
+   **Possible only** when less than half the weight of its symptoms is measured, and an
+   **Optional** sensor would only make it sharper. Drafts save as you go. Before training you
+   confirm the equipment was healthy in the training periods:
    anything in training is learnt as normal. Training runs in the background and the
    validation report proposes limits. Every sensor gets an alert rule at |z| 3 and 5
    unless you change it; an alert is raised when 3 of the last 5 cycles are past its
@@ -400,7 +401,19 @@ close when rules covering that sensor are saved. **Re-score** computes a past pe
 symptoms and recommended tasks, and what closed cases have confirmed. A task can say who does it,
 whether the equipment must be running or stopped, and its hours and parts. **Parts and crew**, under **⋯**, sets the
 days a repair needs; the page compares them with the time from the first deviation to the failure
-in closed cases, and a new case of this failure mode starts with them.
+in closed cases, and a new case of this failure mode starts with them. **If not measured** says what
+a missing sensor means for the mode: *Less certain*; *Not judged* when none of the symptoms marked
+so is measured, because the others fit other modes as well; or *Left out*, where the mode is judged
+as if it did not name the sensor.
+
+**Vibration bands.** Imbalance and misalignment both raise the overall vibration. To tell them
+apart, register the trended amplitudes of your vibration monitoring system as ordinary tags and map
+them to the roles for 1x and 2x vibration, the bearing band and the axial vibration. Imbalance
+raises 1x and leaves 2x; misalignment raises 2x; a worn rolling bearing raises its band well before
+the overall value. Misalignment that is mostly at 1x still looks like imbalance, and looseness or a
+worn coupling like misalignment: these need a spectrum. The 1x phase can be trended beside them,
+but no model or failure mode takes it, because 359° is next to 1°. A trend over weeks averages its
+values, so read a phase near 0° over a short period.
 
 **Data-quality
 rules** (a tab of **Sensor health**) sets the checks run on every sample before any analytics. The stale, out-of-range

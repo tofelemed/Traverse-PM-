@@ -639,7 +639,10 @@ def test_every_operation_is_exercised_and_matches_its_schema(
             "code": "blockage",
             "name": "Blockage",
             "iso_code": "PLU",
-            "symptoms": [{"role": "flow", "direction": "down", "weight": 1}],
+            "symptoms": [
+                {"role": "flow", "direction": "down", "weight": 1},
+                {"role": "p_suc", "direction": "down", "weight": 1, "need": "extra"},
+            ],
             "tasks": [
                 {"description": "Check the strainer", "by": "Operator", "needs": "Running"},
                 "Clean the strainer",
@@ -650,6 +653,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert (checking["by"], checking["needs"], cleaning["by"]) == ("Operator", "Running", None)
     wrong = {**mode, "tasks": [{"description": "Check", "by": "Nobody"}]}
     call("PUT", f"{v1}/library", 400, json=wrong)
+    assert [s["need"] for s in mode["symptoms"]] == ["usual", "extra"]
+    unheard = [{"role": "flow", "direction": "down", "weight": 1, "need": "sometimes"}]
+    call("PUT", f"{v1}/library", 400, json={**mode, "symptoms": unheard})
     call("GET", f"{v1}/library", 200, params={"asset_type": "pump"})
     template = call(
         "PUT",

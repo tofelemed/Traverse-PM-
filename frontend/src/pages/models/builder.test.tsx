@@ -212,7 +212,9 @@ describe("builder rules (UC-05)", () => {
 
   it("applies the asset-type template: every role-mapped tag", () => {
     const draft = { ...newDraft("K-101", NOW), sensors: [{ tag: "K101.TI1.PV", required: true }] };
-    expect(applyTemplate(draft, TAGS).sensors).toEqual([{ tag: "K101.TI1.PV", required: true }]);
+    const phase = { ...tag(14, "K101.ZI1.PV", "de_vibration_phase"), unit: "deg" };
+    const sensors = applyTemplate(draft, [...TAGS, phase]).sensors;
+    expect(sensors).toEqual([{ tag: "K101.TI1.PV", required: true }]); // 359° is next to 1°
   });
 
   it("names the faults that would stop the scoring through a duty sensor", () => {
@@ -223,7 +225,7 @@ describe("builder rules (UC-05)", () => {
     ];
     const mode = (name: string, role: string) => ({
       name,
-      symptoms: [{ role, direction: "down" as const, weight: 1 }],
+      symptoms: [{ role, direction: "down" as const, weight: 1, need: "usual" as const }],
     });
     const library = [mode("Impeller wear", "flow"), mode("Seal wear", "seal_leakage")];
     const all = tags.map((t) => t.source_name);

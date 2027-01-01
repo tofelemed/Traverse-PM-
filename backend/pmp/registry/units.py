@@ -22,6 +22,9 @@ from pmp.registry.domain import RegistryError
 # The quantity of a role that means the same on every equipment but is measured in whatever
 # the process is: the process value of a control loop is a flow here and a pressure there.
 ANY_QUANTITY = "any"
+# An angle has no up and down: 359° is next to 1°. Nothing that takes a difference from an
+# expected value, such as a model or a symptom, may read one.
+ANGLE = "angle"
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("length", "Length: displacement, position, level"),
     Quantity("fraction", "Fraction"),
     Quantity("frequency", "Frequency"),
+    Quantity(ANGLE, "Angle"),
     Quantity("density", "Density"),
     Quantity("conductivity", "Conductivity"),
     Quantity("ph", "pH"),
@@ -122,6 +126,8 @@ UNITS: tuple[Unit, ...] = (
     # speed and frequency
     Unit("rpm", "rotational_speed", "revolution per minute", aliases=("RPM", "r/min")),
     Unit("Hz", "frequency", "hertz"),
+    # no alias: "degrees" alone is as often a temperature
+    Unit("deg", ANGLE, "degree of angle"),
     # vibration, base mm/s and m/s²; length (displacement, position, level), base µm
     Unit("mm/s", "vibration_velocity", "millimetre per second", aliases=("mm/sec",)),
     Unit("in/s", "vibration_velocity", "inch per second", 25.4, aliases=("ips", "in/sec")),
@@ -176,6 +182,11 @@ def require_quantity(code: str) -> str:
 def measures(unit: Unit, quantity: str) -> bool:
     """Whether a tag in this unit may have a role of this quantity."""
     return quantity in (ANY_QUANTITY, unit.quantity)
+
+
+def is_angle(unit: str) -> bool:
+    found = find_unit(unit)
+    return found is not None and found.quantity == ANGLE
 
 
 def takes_zones(unit: Unit) -> bool:

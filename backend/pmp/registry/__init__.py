@@ -109,17 +109,20 @@ from pmp.registry.service import (
     upsert_tag,
 )
 from pmp.registry.units import (
+    ANGLE,
     QUANTITIES,
     UNITS,
     Quantity,
     Unit,
     conversion,
     find_unit,
+    is_angle,
     takes_zones,
     units_of,
 )
 
 __all__ = [
+    "ANGLE",
     "LIBRARY_FILE",
     "MAX_IMPORT_BYTES",
     "MAX_OUTAGE",
@@ -181,6 +184,7 @@ __all__ = [
     "get_role",
     "get_tags",
     "import_files",
+    "is_angle",
     "iso_equipment_classes",
     "iso_failure_modes",
     "list_ancestors",

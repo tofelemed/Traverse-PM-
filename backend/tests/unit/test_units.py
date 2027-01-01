@@ -27,6 +27,7 @@ def test_every_unit_has_one_symbol_and_a_known_quantity() -> None:
         ("bar", "bar", "pressure_difference"),
         ("um", "µm", "length"),
         ("RPM", "rpm", "rotational_speed"),
+        ("deg", "deg", "angle"),
     ],
 )
 def test_spellings_resolve_to_one_canonical_unit(spelling: str, symbol: str, quantity: str) -> None:

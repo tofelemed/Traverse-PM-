@@ -14,7 +14,7 @@ from pmp.demo.events import write_events
 from pmp.demo.generator import DEFAULT_SEED, PlantSimulator, batches_for_minute, default_anchor
 from pmp.demo.history import demo_tags, export_history, load_history, write_history_files
 from pmp.demo.live import ReplayStats, post_json, replay
-from pmp.demo.machines import FLEET, blind_fleet
+from pmp.demo.machines import FLEET, blind_fleet, monitored_fleet
 from pmp.demo.model import DemoTag
 from pmp.demo.testdata import (
     DataSetError,
@@ -58,6 +58,7 @@ __all__ = [
     "load_machines",
     "load_rig",
     "load_valves",
+    "monitored_fleet",
     "post_json",
     "publish_loops",
     "publish_machines",
