@@ -1840,23 +1840,92 @@ button.idc {
   min-height: 100vh;
 }
 .cover {
+  container-type: size;
   position: relative;
   overflow: hidden;
   background: var(--traverse-surface-raised);
-  display: flex;
-  align-items: flex-end;
+}
+/* One square for the picture and the drawing over it. It fills the pane; what does not fit is
+   cut evenly from the sides, or more from the floor than from the sky. */
+.cover .stage {
+  position: absolute;
+  top: 35%;
+  left: 50%;
+  width: max(100cqw, 100cqh);
+  aspect-ratio: 1;
+  transform: translate(-50%, -35%);
+  background: url("../assets/plant-day.webp") center / cover;
+}
+[data-theme="night"] .cover .stage {
+  background-image: url("../assets/plant-night.webp");
 }
 .cover svg {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
+  fill: none;
 }
-.cover .cap2 {
-  position: relative;
-  padding: 32px 40px;
-  width: 100%;
-  background: linear-gradient(to top, var(--traverse-surface-page), transparent);
+.cv-card {
+  fill: var(--traverse-surface-panel);
+  fill-opacity: 0.86;
+  stroke: var(--traverse-border-subtle);
+}
+.cv-title {
+  fill: var(--traverse-text-primary);
+  font-size: 16px;
+  font-weight: 600;
+}
+.cv-grid {
+  stroke: var(--traverse-chart-grid);
+}
+.cv-measured,
+.cv-forecast {
+  stroke: var(--traverse-chart-series-1);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.cv-forecast {
+  stroke-dasharray: 8 5;
+}
+.cv-expected {
+  stroke: var(--traverse-chart-series-5);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+.cv-band {
+  fill: var(--traverse-chart-series-1);
+  opacity: 0.16;
+}
+.cv-limit {
+  stroke: var(--traverse-status-warning-fg);
+  stroke-width: 2;
+  stroke-dasharray: 10 6;
+}
+.cv-now {
+  fill: var(--traverse-chart-series-1);
+}
+.cv-alert {
+  fill: var(--traverse-surface-panel);
+  stroke: var(--traverse-status-warning-fg);
+  stroke-width: 3;
+}
+.cv-lead {
+  stroke: var(--traverse-action-primary);
+  stroke-width: 1.5;
+}
+.cv-lead.alert {
+  stroke: var(--traverse-status-warning-fg);
+}
+.cv-ring {
+  stroke: var(--traverse-chart-series-1);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.cv-ring.alert {
+  stroke: var(--traverse-status-warning-fg);
+}
+.cv-now.alert {
+  fill: var(--traverse-status-warning-fg);
 }
 .form {
   display: flex;
@@ -1882,6 +1951,31 @@ button.idc {
 }
 .login .in {
   height: 40px;
+}
+/* A password field with the eye that shows or hides it, inside its right end. */
+.reveal {
+  position: relative;
+}
+.reveal .in {
+  padding-right: 44px;
+}
+.reveal .in::-ms-reveal {
+  display: none; /* Edge draws an eye of its own */
+}
+.reveal button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--traverse-text-secondary);
+  cursor: pointer;
+}
+.reveal button:hover {
+  color: var(--traverse-text-primary);
 }
 
 /* ---------- drop zone ---------- */
