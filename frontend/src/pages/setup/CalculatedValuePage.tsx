@@ -560,7 +560,7 @@ function Save({
   const save = useMutation({
     mutationFn: () =>
       value
-        ? changeCalculated(value.tag.id, setup)
+        ? changeCalculated(value.tag.id, { inputs: setup.inputs, constants: setup.constants })
         : addCalculated({
             ...setup,
             name: name.trim(),

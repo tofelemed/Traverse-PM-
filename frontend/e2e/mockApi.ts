@@ -1,6 +1,8 @@
-import { type Page, type Route, expect } from "@playwright/test";
+import { type Page, expect } from "@playwright/test";
 
+import { alertRule } from "../src/test/answers";
 import { choicesOf, comparisonOf } from "../src/test/calculatedFake";
+import { json } from "./answer";
 import { loopChoices, loopsOf } from "./loopMock";
 import { maintenanceOf } from "./maintenanceMock";
 
@@ -108,10 +110,6 @@ const USER = {
   ),
 };
 
-function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-}
-
 /** Answers every /api/v1 call the screens make, signed in as an administrator. */
 export async function mockApi(
   page: Page,
@@ -208,6 +206,7 @@ export async function mockApi(
       return json(route, {
         assets_by_band: { Alert: 84, Watch: 83, Healthy: 250, Unknown: 83 },
         open_alerts: { P1: 10, P2: 40 },
+        warnings: 3,
         unacknowledged_alerts: { P1: 10 },
         sensors_by_status: { Good: 4900, Failure: 12 },
         models_by_status: { Running: 417, "Insufficient data": 83 },
@@ -235,6 +234,7 @@ export async function mockApi(
           case_number: null,
           lead_days: null,
           act_by: null,
+          held_until: null,
         },
       ]);
     const indicators = (n: number) => ({
@@ -317,6 +317,9 @@ export async function mockApi(
         model_id: first.id,
         asset_code: first.asset_code,
         model_name: first.name,
+        action: "retrain",
+        tag_id: null,
+        tag: null,
         source: "alert",
         case_id: null,
         alert_id: 1,
@@ -398,6 +401,9 @@ export async function mockApi(
         at: new Date(at).toISOString(),
         fit: { method: "linear", params: { a: 15, b: 2 }, r2: 0.9 },
         points: 24,
+        onset_at: null,
+        reference_basis: null,
+        reference_value: null,
         valid: true,
         reason: null,
         median_h: 120,
@@ -529,12 +535,15 @@ export async function mockApi(
                 sensors: [],
                 params: { cycle_s: 60 },
                 error: null,
+                training_periods: [],
+                validation_period: null,
+                mode_filters: [],
+                artefact_sha256: null,
                 metrics: { startup: { starts: 9, needed: 5 } },
               },
             ],
-            alert_rules: [
-              { id: 1, kind: "di", tag_id: null, warning: 15, alert: 25, state: "Normal" },
-            ],
+            approval_required: false,
+            alert_rules: [alertRule({ id: 1, kind: "di", tag_id: null, warning: 15, alert: 25 })],
           });
         case "/latest":
           return json(route, {

@@ -173,6 +173,15 @@ jobs:
           cd frontend && npx playwright install --with-deps chromium && cd ..
           make fe-e2e
 
+      - name: Keep what a failed or unstable journey saw
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: browser-journeys
+          path: frontend/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Dependency audit
         run: make fe-audit
 
@@ -180,7 +189,7 @@ jobs:
     name: Container image and smoke test
     runs-on: ubuntu-24.04
     needs: [backend, coverage]
-    timeout-minutes: 35
+    timeout-minutes: 40
     env:
       # Not 80 and 443: on GitHub's runners 443 is sometimes taken already ("address already
       # in use", 2 of 14 jobs on 30 December 2026).
@@ -234,6 +243,29 @@ jobs:
           done
           echo "The job is $status"; exit 1
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: A limit is crossed, and the alert is acknowledged in a browser
+        env:
+          PMP_LIVE_URL: https://localhost:8443
+        run: |
+          make fe-install
+          (cd frontend && npx playwright install --with-deps chromium)
+          make test-live
+
+      - name: Keep what the browser saw
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: live-journey
+          path: frontend/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: A backup from the running stack
         run: docker compose -f deploy/compose.yaml run --rm --no-deps backup backup
 
@@ -280,7 +312,7 @@ jobs:
       - name: Software bill of materials (CycloneDX)
         run: make sbom
 
-      - name: Vulnerability scan (fails on a critical one with a fix available)
+      - name: Vulnerability scan (fails on a critical or high one with a fix)
         run: make scan
 
       - name: Keep the SBOM and the scan report

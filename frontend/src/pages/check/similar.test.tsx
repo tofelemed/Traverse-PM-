@@ -2,7 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import type { AssetNode } from "../../api/types";
-import { ALERTS, TREE, fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { assetPage } from "../../test/answers";
+import { ALERTS, ASSETS, TREE, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
 const PAST = {
@@ -29,14 +30,10 @@ describe("similar past cases on the equipment page", () => {
     });
     routes["GET /assets/6"] = () => ({
       status: 200,
-      body: {
-        ...K101,
-        parent_id: 5,
-        criticality_basis: null,
-        description: "",
-        ancestors: [],
-        health: K101,
-      },
+      body: assetPage(
+        ASSETS.find((a) => a.id === 6)!,
+        K101,
+      ),
     });
     routes["GET /assets/6/loops"] = () => ({ status: 200, body: { loops: [], instruments: [] } });
     for (const quiet of ["/forecasts", "/models/1/status-periods"])

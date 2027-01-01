@@ -8,7 +8,7 @@ import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
 import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
-import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { ADMIN, ALERTS, fakeApi } from "../../test/fakeApi";
 import { NO_DETAILS } from "../../app/work";
 import { Conclusion } from "./Conclusion";
 
@@ -27,18 +27,43 @@ function show(
   permissions: User["permissions"] = { alert_actions: "yes", manage_cases: "yes", models: "yes" },
 ) {
   const { calls } = fakeApi({
-    "GET /auth/me": () => ({ status: 200, body: { user: { permissions }, csrf_token: "c" } }),
+    "GET /auth/me": () => ({
+      status: 200,
+      body: { user: { ...ADMIN, permissions }, csrf_token: "c" },
+    }),
     "GET /models/1/diagnostics": () => ({
       status: 200,
       body: {
         model_id: 1,
+        asset_code: "K-101",
+        asset_type: "centrifugal_compressor",
+        version_id: 1,
+        at: "2026-10-21T08:15:00Z",
         modes: [
           {
             mode: {
               id: 4,
+              asset_type: "centrifugal_compressor",
+              code: "bearing_wear",
               name: "Bearing wear",
+              version: 1,
+              iso_code: null,
+              description: "",
+              symptoms: [],
               tasks: [{ ...NO_DETAILS, description: "Inspect the bearing" }],
+              comment: "",
+              updated_at: "2026-10-01T00:00:00Z",
+              updated_by: null,
+              retired_at: null,
             },
+            score: 82,
+            supported: true,
+            insufficient_evidence: false,
+            explained: 1,
+            evaluated_weight: 1,
+            total_weight: 1,
+            symptoms: [],
+            trend: [],
           },
         ],
         ...diagnosis,

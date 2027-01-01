@@ -15,7 +15,8 @@ const TYPE = {
   name: "Pump",
   roles: [{ code: "flow", name: "Flow", unit: "m³/h", quantity: "flow" }],
 } as unknown as AssetType;
-const MODE = {
+const MODE: FailureMode = {
+  asset_type: "centrifugal_pump",
   id: 4,
   code: "wear",
   name: "Wear",
@@ -24,11 +25,18 @@ const MODE = {
   description: "",
   symptoms: [{ role: "flow", direction: "down", weight: 1, need: "usual" }],
   tasks: [{ ...NO_DETAILS, description: "Check the strainer", hours: 2 }],
-} as unknown as FailureMode;
+  comment: "",
+  updated_at: "2026-10-01T00:00:00Z",
+  updated_by: null,
+  retired_at: null,
+};
 
 it("keeps who does a task, the state of the equipment, the hours and the parts", async () => {
   const { calls } = fakeApi({
-    "GET /reference/iso14224": () => ({ status: 200, body: { failure_modes: [] } }),
+    "GET /reference/iso14224": () => ({
+      status: 200,
+      body: { failure_modes: [], equipment_classes: [] },
+    }),
     "PUT /library": () => ({ status: 200, body: { ...MODE, version: 2 } }),
   });
   let done = false;

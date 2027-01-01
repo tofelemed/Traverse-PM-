@@ -90,10 +90,13 @@ class Scheduler:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         poll_s: float = 1.0,
         retention_months: int | None = None,
+        alive: Callable[[], None] = lambda: None,
     ) -> None:
         """`retention_months`: apply data retention once a day (the worker passes
-        PMP_RETENTION_MONTHS as the default); None leaves retention off."""
+        PMP_RETENTION_MONTHS as the default); None leaves retention off. `alive` is called
+        after every tick that worked, and while another worker leads."""
         self.database = database
+        self.alive = alive
         self.retention_months = retention_months
         self.grace_s = grace_s
         self.bus = bus or EventBus()
@@ -348,6 +351,7 @@ class Scheduler:
     def _lead(self, stop: threading.Event) -> None:
         with self.database.engine.connect() as connection:
             while not stop.is_set() and not try_advisory_lock(connection, LockKey.SCHEDULER):
+                self.alive()
                 stop.wait(5.0)
             if stop.is_set():
                 return
@@ -359,6 +363,7 @@ class Scheduler:
                     return
                 try:
                     self.tick()
+                    self.alive()
                 except Exception:
                     logger.exception("Scoring tick failed; trying again next tick")
                 stop.wait(self._pause())

@@ -6,6 +6,8 @@ import type { IngestionHealth, Reject } from "../src/api/ingestion";
 import type { Delivery } from "../src/api/notifications";
 import type { AssetType, CatalogueRole, Coverage } from "../src/api/registry";
 import type { AuditEntry, Tag } from "../src/api/types";
+import { NO_BROKER } from "../src/test/answers";
+import { json } from "./answer";
 
 const AT = "2026-10-20T08:00:00Z";
 /** As the server's RuleParams. */
@@ -171,6 +173,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
       last_error: "Connection refused",
       updated_at: AT,
     },
+    results: NO_BROKER,
     topic_prefix: "pmp",
     accepted_24h: 60_480,
     rejected_24h: 3,
@@ -290,10 +293,6 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
   await page.route("**/api/v1/**", (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
     if (route.request().method() !== "GET" || !(path in answers)) return route.fallback();
-    return route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(answers[path]),
-    });
+    return json(route, answers[path]);
   });
 }

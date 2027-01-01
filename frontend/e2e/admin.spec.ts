@@ -1,10 +1,7 @@
-import { type Route, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
+import { json } from "./answer";
 import { mockApi } from "./mockApi";
-
-function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-}
 
 test.describe("SCR-14 administration", () => {
   test("journey: issue an API key, copy it once, then revoke it", async ({ page, context }) => {

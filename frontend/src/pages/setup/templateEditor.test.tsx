@@ -47,6 +47,15 @@ const DEFINITION = {
 };
 const NAMES = { name: "standard", model_name: "main", description: "" };
 
+const stored = (id: number, sent: unknown) => ({
+  id,
+  required_roles: ["motor_current"],
+  optional_roles: ["de_bearing_temp", "flow"],
+  updated_at: "2026-10-29T00:00:00Z",
+  updated_by: 1,
+  ...(sent as object),
+});
+
 function wrap(ui: React.ReactNode) {
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -85,7 +94,7 @@ describe("template form", () => {
 describe("template editor", () => {
   it("makes a new template from the type's roles", async () => {
     const { calls } = fakeApi({
-      "PUT /model-templates": (c) => ({ status: 200, body: { id: 3, ...(c.body as object) } }),
+      "PUT /model-templates": (c) => ({ status: 200, body: stored(3, c.body) }),
     });
     let closed = false;
     const user = wrap(
@@ -147,7 +156,7 @@ describe("template editor", () => {
       }),
       "GET /asset-types": () => ({ status: 200, body: [PUMP] }),
       "GET /model-templates": () => ({ status: 200, body: [] }),
-      "PUT /model-templates": (c) => ({ status: 200, body: { id: 4, ...(c.body as object) } }),
+      "PUT /model-templates": (c) => ({ status: 200, body: stored(4, c.body) }),
     });
     const user = wrap(<SaveAsTemplateButton versionId={9} />);
     await user.click(screen.getByRole("button", { name: "Save as template" }));

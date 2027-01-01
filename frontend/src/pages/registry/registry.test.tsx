@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { Asset } from "../../api/assets";
+import { tagOf } from "../../test/answers";
 import { asRole, ASSETS, type Call, fakeApi, sessionRoutes, unitRoutes } from "../../test/fakeApi";
 import { TREE as SCOPE_TREE } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
@@ -11,6 +12,9 @@ import { canEditRegistry } from "./registryModel";
 const assets = ASSETS as Asset[];
 const SITE = { ...assets[0]!, id: 3, code: "SITE-A", name: "Site A", level: "site", parent_id: 1 };
 const TREE = [...assets, SITE];
+
+const pick = (sent: unknown, ...fields: string[]) =>
+  Object.fromEntries(Object.entries(sent as object).filter(([key]) => fields.includes(key)));
 
 describe("registry rules", () => {
   it("lets Model Engineers and Administrators change the registry", () => {
@@ -35,7 +39,9 @@ function registryRoutes() {
         code: "centrifugal_pump",
         name: "Centrifugal pump",
         description: "",
-        roles: [{ code: "flow", name: "Flow", unit: "m³/h" }],
+        iso_class: "PU",
+        retired: false,
+        roles: [{ code: "flow", name: "Flow", unit: "m³/h", quantity: "volume_flow" }],
       },
     ],
   });
@@ -47,7 +53,7 @@ describe("SCR-13 registry and import", () => {
     const routes = registryRoutes();
     routes["PATCH /assets/7"] = (call) => ({
       status: 200,
-      body: { ...TREE.find((a) => a.id === 7), ...(call.body as object) },
+      body: { ...TREE.find((a) => a.id === 7), ...pick(call.body, "criticality", "asset_type") },
     });
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
@@ -150,7 +156,7 @@ describe("SCR-13 registry and import", () => {
     });
     routes["POST /unmapped-tags/promote"] = (call) => ({
       status: 201,
-      body: { id: 99, ...(call.body as object) },
+      body: tagOf(99, call.body),
     });
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();

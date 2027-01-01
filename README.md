@@ -627,7 +627,10 @@ Sign in with a user from `pmp user create`. In development, http://localhost:517
 shows every shared component with sample data. `make check` runs the front-end checks too
 (`make fe-check`: ESLint with accessibility rules, Prettier, Vitest, type check and build).
 Browser journeys run with `make fe-e2e` against the production build with the API mocked
-(once per machine first: `cd frontend && npx playwright install chromium`).
+(once per machine first: `cd frontend && npx playwright install chromium`). Every answer of a
+mocked API, here and in the Vitest tests, is checked against `docs/openapi.json`; run `make openapi`
+after a change to the API. `make test-live` runs one journey against an installation that runs,
+with nothing mocked ([deploy/README.md](deploy/README.md)).
 The container image builds the app and the web role serves it with the API, behind the
 reverse proxy (`make up`, then https://localhost).
 

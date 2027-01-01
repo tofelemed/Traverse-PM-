@@ -261,7 +261,18 @@ services:
       migrate:
         condition: service_completed_successfully
       web:
-        condition: service_healthy
+        condition: service_healthy   # the web role has finished migrations
+    healthcheck:
+      # The worker touches this file after every round of scoring that worked (pmp/cli.py).
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os, time; assert time.time() - os.stat('/tmp/pmp-worker-alive').st_mtime < 180"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     restart: always
 
   backup:

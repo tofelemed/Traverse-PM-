@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Outage } from "../../api/outages";
 import { extensionProblem, outageLine, outageProblems } from "../../app/outages";
+import { assetPage } from "../../test/answers";
 import { ASSETS, MODELS, asRole, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { type BuilderDraft, leftOutOf, timeLeft } from "../models/builderModel";
@@ -202,11 +203,20 @@ describe("planning an outage", () => {
     const { calls } = open("/assets/7", [OUTAGE], "operator", {
       "GET /assets/7": () => ({
         status: 200,
-        body: {
-          ...pump,
-          ancestors: [],
-          health: { ...pump, models: [{ model_id: 2, name: "main", band: "Not running" }] },
-        },
+        body: assetPage(pump, {
+          band: "Not running",
+          models: [
+            {
+              model_id: 2,
+              name: "main",
+              band: "Not running",
+              health: null,
+              status: "Not running",
+              reason: null,
+              last_cycle: null,
+            },
+          ],
+        }),
       }),
       "GET /models/2": () => ({
         status: 200,
@@ -214,6 +224,7 @@ describe("planning an outage", () => {
           ...model,
           versions: [],
           alert_rules: [],
+          approval_required: false,
           runtime: {
             ...model.runtime,
             status: "Not running",

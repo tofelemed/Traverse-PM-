@@ -14,12 +14,21 @@
   anything. `pmp demo replay` reads the key from `PMP_REPLAY_KEY` instead of `--key`.
 - **Faster scoring, and every model in time.** The sensors of up to 500 tags are read and judged
   together and their models are written in one transaction, instead of a question for each model and
-  sensor. With 100 models of 50 sensors (4 vCPU) a cycle takes 1.1 to 1.7 s instead of 6.0 s, and
-  1.4 to 1.6 s instead of 10.9 s when all models raise alerts at once. A new sample reaches the
-  browser after at most 64.5 s for every model (63.3 s for class A), within the target of one cycle
-  plus 5 s; it was 74.3 s. Tags that are new, or whose gateway has stopped, are no longer asked for
+  sensor. With 100 models of 50 sensors (4 vCPU) a cycle takes 1.0 to 1.4 s instead of 6.0 s, and
+  1.6 s instead of 10.9 s when all models raise alerts at once. A new sample reaches the
+  browser after at most 64.6 s for every model (63.4 s for class A), within the target of one cycle
+  plus 5 s; it was 74.3 s. The first cycle after a start takes about 3 s, because it loads the models. Tags that are new, or whose gateway has stopped, are no longer asked for
   one by one. A model that fails still stops no other. There is nothing to set.
   Equipment types, roles, equipment packs and the operational alerts ask the databases less as well.
+- **The worker has a health check.** `docker compose ps` shows the worker as unhealthy when no round
+  of scoring worked for three minutes, and `make up` and `pmpctl` wait for the first one.
+- **More is checked before a release.** The pipeline upgrades the data of an earlier release, and
+  drives the delivered stack from a sample over the limit to the acknowledged alert in a browser
+  (`make test-live` does the same on a test installation of yours). Dependencies and the image are
+  also scanned every week. [Traceability](traceability.md) names the proving test of each
+  requirement and physics rule.
+- **Corrected: the first values of a new installation.** IoTDB refuses values for a moment after its
+  database is created (error 305). `pmp migrate` now waits until it takes them.
 - **New: calculated values** (migration 0053). **Tags and mapping**, **Add a calculated value** makes
   a tag from other tags with a fixed library of formulas: head, hydraulic power and efficiency of a
   pump, exponent, head and efficiency of a compressor, duty and UA of an exchanger or boiler, flow

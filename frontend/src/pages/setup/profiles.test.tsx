@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import type { ImportProfile } from "../../api/profiles";
 import type { Tag } from "../../api/types";
-import { ADMIN, fakeApi } from "../../test/fakeApi";
+import { job, quietSource } from "../../test/answers";
+import { ADMIN, QUIET, fakeApi } from "../../test/fakeApi";
 import { UploadDialog } from "./HistoryPage";
 import { ProfileEditor } from "./ProfileEditor";
 import {
@@ -40,6 +41,7 @@ const tag = (id: number, name: string, unit: string): Tag => ({
   role: null,
 });
 const TAGS = [tag(1, "P-410.TI1.PV", "°C"), tag(2, "P-410.PI2.PV", "bar")];
+const STAMP = { updated_at: "2026-11-24T10:00:00Z", updated_by: 1 };
 const DCS: ImportProfile = {
   id: 5,
   name: "DCS export",
@@ -55,8 +57,7 @@ const DCS: ImportProfile = {
   },
   aliases: { P410_TI_01: "P-410.TI1.PV" },
   units: { "P-410.TI1.PV": { from_unit: "°f" } },
-  updated_at: "2026-11-24T10:00:00Z",
-  updated_by: 1,
+  ...STAMP,
 };
 
 function wrap(ui: React.ReactNode) {
@@ -113,7 +114,10 @@ describe("import profile editor", () => {
   it("saves a new profile with an alias and a unit conversion", async () => {
     const { calls } = fakeApi({
       "GET /import-profiles/units": () => ({ status: 200, body: ["°c", "°f", "bar", "psi"] }),
-      "POST /import-profiles": (c) => ({ status: 201, body: { id: 9, ...(c.body as object) } }),
+      "POST /import-profiles": (c) => ({
+        status: 201,
+        body: { id: 9, ...STAMP, ...(c.body as object) },
+      }),
     });
     let closed = false;
     const user = wrap(
@@ -176,7 +180,10 @@ describe("history upload with a profile", () => {
     let previews = 0;
     const { calls } = fakeApi({
       "GET /auth/me": () => ({ status: 200, body: { user: ADMIN, csrf_token: "c" } }),
-      "GET /ingest/health": () => ({ status: 200, body: { sources: [{ source: "gw-b" }] } }),
+      "GET /ingest/health": (c) => {
+        const none = QUIET["GET /ingest/health"]!(c) as { body: object };
+        return { status: 200, body: { ...none.body, sources: [quietSource("gw-b")] } };
+      },
       "GET /tags": () => ({ status: 200, body: { items: TAGS, next_cursor: null } }),
       "GET /import-profiles": () => ({ status: 200, body: [profile] }),
       "GET /import-profiles/units": () => ({ status: 200, body: ["°f"] }),
@@ -191,8 +198,7 @@ describe("history upload with a profile", () => {
       "GET /jobs/1": () => ({
         status: 200,
         body: {
-          id: 1,
-          status: "succeeded",
+          ...job(1, "ingest.backfill", "succeeded"),
           result: {
             layout: "long",
             preview: true,
@@ -211,7 +217,7 @@ describe("history upload with a profile", () => {
           },
         },
       }),
-      "GET /jobs/2": () => ({ status: 200, body: { id: 2, status: "running", result: null } }),
+      "GET /jobs/2": () => ({ status: 200, body: job(2, "ingest.backfill", "running") }),
     });
     const user = wrap(<UploadDialog onClose={() => {}} />);
     await screen.findByRole("option", { name: "DCS export" });

@@ -2,10 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import type { CaseSummary } from "../../api/cases";
+import { CASE } from "../../test/answers";
 import { fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
-const one = (id: number) => ({
+const one = (id: number): CaseSummary => ({
   id,
   number: `C-${String(id).padStart(4, "0")}`,
   title: `Case ${id}`,
@@ -14,11 +16,19 @@ const one = (id: number) => ({
   asset_id: 6,
   asset_code: "K-101",
   asset_path: "",
+  assignee_id: null,
   assignee: null,
   due: null,
   overdue: false,
   outcome: null,
   alert_ids: [],
+  review_requested: false,
+  created_at: "2026-10-20T08:00:00Z",
+  updated_at: "2026-10-20T08:00:00Z",
+  closed_at: null,
+  lead_days: null,
+  limit_at: null,
+  act_by: null,
 });
 
 function casesPage(path = "/cases") {
@@ -35,7 +45,7 @@ function casesPage(path = "/cases") {
     status: 200,
     body: { total: 240, open: 31, action_required: 12, overdue: 5, closed_30d: 9 },
   });
-  routes["POST /cases/failures"] = () => ({ status: 201, body: one(8) });
+  routes["POST /cases/failures"] = () => ({ status: 201, body: { ...CASE, ...one(8) } });
   routes["GET /cases/8"] = () => ({ status: 404, body: { status: 404, title: "Not found" } });
   routes["GET /cases/8/people"] = () => ({ status: 200, body: [] });
   const api = fakeApi(routes);

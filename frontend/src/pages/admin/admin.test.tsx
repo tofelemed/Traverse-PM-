@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import type { User } from "../../api/auth";
+import { NO_BROKER } from "../../test/answers";
 import { ADMIN, asRole, ASSETS, type Call, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { TREE as SCOPE_TREE } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
@@ -68,7 +70,11 @@ describe("SCR-14 administration", () => {
   it("adds a user with a role limited to part of the hierarchy", async () => {
     const routes = asUser(ADMIN);
     routes["GET /users"] = () => ({ status: 200, body: [] });
-    routes["POST /users"] = (call) => ({ status: 201, body: { id: 9, ...(call.body as object) } });
+    routes["POST /users"] = (call) => {
+      const { username, display_name, email, roles } = call.body as User;
+      const account = { active: true, last_login_at: null, locked_until: null };
+      return { status: 201, body: { id: 9, username, display_name, email, roles, ...account } };
+    };
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
     renderApp("/system/users");
@@ -210,31 +216,31 @@ describe("SCR-14 administration", () => {
         defaults: { spike: true, spike_pct: 25 },
       },
     });
-    routes["POST /dq/rules/preview"] = () => ({
-      status: 200,
-      body: {
-        scope: "global",
-        start: "",
-        end: "",
-        excluded_share: 0.05,
-        warning: true,
-        tags: [
-          {
-            tag_id: 1,
-            source_name: "K101.TI1012.PV",
-            asset_code: "K-101",
-            cycles: 100,
-            excluded: 30,
-            excluded_share: 0.3,
-            by_rule: { spike: 30 },
-          },
-        ],
-      },
-    });
-    routes["PUT /dq/rules"] = (call) => ({
-      status: 200,
-      body: { rules: { version: 1 }, preview: {}, sent: call.body },
-    });
+    const preview = {
+      scope: "global",
+      start: "2026-10-21T08:00:00Z",
+      end: "2026-10-22T08:00:00Z",
+      excluded_share: 0.05,
+      excluded_share_now: 0.01,
+      warning: true,
+      tags: [
+        {
+          tag_id: 1,
+          source_name: "K101.TI1012.PV",
+          asset_code: "K-101",
+          cycles: 100,
+          excluded: 30,
+          excluded_share: 0.3,
+          by_rule: { spike: 30 },
+        },
+      ],
+    };
+    routes["POST /dq/rules/preview"] = () => ({ status: 200, body: preview });
+    routes["PUT /dq/rules"] = (call) => {
+      const { scope, overrides } = call.body as { scope: string; overrides: object };
+      const made = { version: 1, comment: "", created_at: "2026-10-22T08:00:00Z", defaults: {} };
+      return { status: 200, body: { rules: { scope, overrides, ...made }, preview } };
+    };
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
     renderApp("/setup/data-quality");
@@ -434,6 +440,7 @@ describe("ingestion health (FR-ING-07)", () => {
           last_error: null,
           updated_at: "2026-10-29T11:59:00Z",
         },
+        results: NO_BROKER,
         topic_prefix: "pmp/v1",
         accepted_24h: 2385,
         rejected_24h: 2,

@@ -21,6 +21,7 @@ import threading
 import urllib.error
 from collections import Counter
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -1098,6 +1099,16 @@ def _run_restore_series(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+# The health check of the worker in deploy/compose.yaml looks at the age of this file.
+HEARTBEAT = Path("/tmp/pmp-worker-alive")
+
+
+def _heartbeat() -> None:
+    """Scoring goes on, also where the file cannot be written."""
+    with suppress(OSError):
+        HEARTBEAT.touch()
+
+
 def _run_worker(settings: Settings) -> None:
     database = open_database(settings)
     registry = JobRegistry()
@@ -1168,7 +1179,10 @@ def _run_worker(settings: Settings) -> None:
         )
     )
     scheduler = Scheduler(
-        database, grace_s=settings.scoring_grace_s, retention_months=settings.retention_months
+        database,
+        grace_s=settings.scoring_grace_s,
+        retention_months=settings.retention_months,
+        alive=_heartbeat,
     )
     scheduler_thread = threading.Thread(
         target=scheduler.run_forever, args=(stop,), name="scoring-scheduler", daemon=True

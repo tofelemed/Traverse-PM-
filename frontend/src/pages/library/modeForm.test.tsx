@@ -51,7 +51,10 @@ const MODE: FailureMode = {
 
 it("keeps what a missing sensor means, and offers no angle as a symptom", async () => {
   const { calls } = fakeApi({
-    "GET /reference/iso14224": () => ({ status: 200, body: { failure_modes: [] } }),
+    "GET /reference/iso14224": () => ({
+      status: 200,
+      body: { failure_modes: [], equipment_classes: [] },
+    }),
     "PUT /library": (c) => ({ status: 200, body: { ...MODE, ...(c.body as object), version: 2 } }),
   });
   const form = <ModeForm type={PUMP} mode={MODE} onDone={() => undefined} />;

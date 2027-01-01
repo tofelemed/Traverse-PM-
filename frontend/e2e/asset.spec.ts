@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { json } from "./answer";
 import { mockApi } from "./mockApi";
 
 test.describe("SCR-03 equipment analysis", () => {
@@ -57,7 +58,7 @@ test.describe("SCR-03 equipment analysis", () => {
     await page.route("**/api/v1/assets/*/loops", (route) => {
       if (route.request().method() !== "PUT") return route.fallback();
       sent = route.request().postDataJSON();
-      return route.fulfill({ json: { loops: [], instruments: [] } });
+      return json(route, { loops: [], instruments: [] });
     });
     await page.goto(`/assets/${leaves[0]!.id}`);
     // One finding on the loop and one instrument that needs maintenance.

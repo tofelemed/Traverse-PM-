@@ -10,7 +10,9 @@ const port = 4173;
 export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,
+  // The second attempt only tells an unstable journey from a broken one: both fail the pipeline.
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: `http://127.0.0.1:${port}`,

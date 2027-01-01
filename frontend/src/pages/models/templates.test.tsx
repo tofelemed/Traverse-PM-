@@ -13,6 +13,7 @@ const PUMP = (code: string, id: number) => ({
   level: "equipment",
   parent_id: 1,
   criticality: "B",
+  criticality_basis: null,
   asset_type: "centrifugal_pump",
   description: "",
 });
@@ -66,6 +67,8 @@ describe("Apply template (UC-07)", () => {
           code: "centrifugal_pump",
           name: "Centrifugal pump",
           description: "",
+          iso_class: "PU",
+          retired: false,
           roles: ROLES,
         },
       ],

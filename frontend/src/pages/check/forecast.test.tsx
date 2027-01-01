@@ -27,7 +27,9 @@ function signedIn(user = ADMIN) {
 }
 
 function renderTab(alert: Alert, sensors: SensorNow[] = [SENSOR, OTHER]) {
-  const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 422, body: {} }) });
+  const { calls } = fakeApi({
+    "POST /forecasts": () => ({ status: 422, body: { title: "Too few points" } }),
+  });
   render(
     <QueryClientProvider client={signedIn()}>
       <MemoryRouter>
@@ -170,6 +172,8 @@ describe("a forecast on screen is re-run each scoring cycle (PHI-001 §12.3)", (
       alert_id: null,
       created_at: "2026-10-21T10:00:00Z",
       created_by: null,
+      onset_at: null,
+      version_id: 1,
     };
     const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 201, body: forecast }) });
     render(

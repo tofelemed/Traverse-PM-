@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { tagOf } from "../../test/answers";
 import { fakeApi, unitRoutes } from "../../test/fakeApi";
 import type { EquipmentSetup } from "./setupModel";
 import { RegisterDialog } from "./TagMappingPage";
@@ -24,7 +25,7 @@ function open() {
       status: 200,
       body: [{ code: "gw-1", name: "Plant OPC", description: "", tags: 4 }],
     }),
-    "POST /tags": (c) => ({ status: 201, body: { id: 9, ...(c.body as object) } }),
+    "POST /tags": (c) => ({ status: 201, body: tagOf(9, c.body) }),
   });
   let closed = false;
   render(

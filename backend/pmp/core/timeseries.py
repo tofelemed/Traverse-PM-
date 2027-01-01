@@ -10,6 +10,7 @@ fails, the sender tries again and nothing is counted twice.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -25,6 +26,7 @@ from pmp.core.jsonhttp import JsonClient, RemoteError
 _KEY = "time_series"
 _OK = 200
 _EXISTS = 501
+_READY_WITHIN_S = 30
 _MAX_ROWS = 100_000_000  # the service cuts answers at 10,000 rows unless told otherwise
 _TICKS = {"ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -116,10 +118,23 @@ class TimeSeriesStore:
         )
 
     def prepare(self) -> None:
-        """Create PMP's database if the server does not have it yet."""
-        self._send(
+        """Create PMP's database if the server does not have it yet, and wait until it takes a
+        first value: for a moment after that the server has no place to keep one (error 305)."""
+        answer = self._send(
             "/rest/v2/nonQuery", {"sql": f"create database {self.database}"}, accept=(_OK, _EXISTS)
         )
+        if answer.get("code", _OK) == _EXISTS:
+            return
+        now = self.tick(datetime.now(UTC))
+        for waited in range(_READY_WITHIN_S + 1):
+            try:
+                self.insert([("v", "DOUBLE")], [f"{self.database}.first_value"], [now], [[0.0]])
+                break
+            except TimeSeriesError:
+                if waited == _READY_WITHIN_S:
+                    raise
+                time.sleep(1)
+        self.execute(f"delete timeseries {self.database}.first_value.**")
 
     def check(self) -> str:
         """One line on what was reached. Raises TimeSeriesError when it is not usable."""

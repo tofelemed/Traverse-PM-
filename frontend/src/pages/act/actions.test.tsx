@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlannedAction } from "../../api/cases";
 import { NO_DETAILS } from "../../app/work";
+import { CASE } from "../../test/answers";
 import { fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
@@ -34,6 +35,9 @@ const action = (id: number, description: string, over: Partial<PlannedAction>): 
   forecast_lower_h: null,
   forecast_upper_h: null,
   forecast_at: null,
+  lead_days: null,
+  limit_at: null,
+  act_by: null,
   ...over,
 });
 
@@ -52,7 +56,7 @@ function open() {
   const routes = sessionRoutes(true);
   routes["GET /actions"] = () => ({ status: 200, body: PLAN });
   routes["GET /cases/6/people"] = () => ({ status: 200, body: [] });
-  routes["PATCH /cases/6/actions/1"] = () => ({ status: 200, body: {} });
+  routes["PATCH /cases/6/actions/1"] = () => ({ status: 200, body: CASE });
   const { calls } = fakeApi(routes);
   renderApp("/actions");
   return { calls, user: userEvent.setup() };
