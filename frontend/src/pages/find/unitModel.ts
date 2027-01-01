@@ -1,6 +1,5 @@
 import type { AssetNode } from "../../api/types";
-
-const BANDS = ["Alert", "Watch", "Unknown", "Healthy"];
+import { BANDS } from "../../components/status";
 
 /** The units in the order they need attention: by band, then by the lowest health. A unit
  * without monitored equipment comes last. */

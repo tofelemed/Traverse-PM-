@@ -10,6 +10,7 @@ export interface ModelHealth {
   status: string | null;
   reason: string | null;
   last_cycle: string | null;
+  since?: string | null; // when this status began
 }
 
 export interface AssetNode {

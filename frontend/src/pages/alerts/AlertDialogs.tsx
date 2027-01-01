@@ -1,3 +1,4 @@
+import { causeName } from "../../app/words";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -229,7 +230,8 @@ export function CaseDialog({
   const [picked, setTasks] = useState<boolean | null>(null);
   const tasks = picked ?? !!cause?.confirmed;
   const shownTitle =
-    title || (cause ? `${assetLabel.split(" ")[0]} ${cause.name.toLowerCase()} suspected` : "");
+    title ||
+    (cause ? `${assetLabel.split(" ")[0]} ${causeName(cause).toLowerCase()} suspected` : "");
   const create = useMutation({
     mutationFn: () =>
       createCase({

@@ -234,6 +234,7 @@ export function AnalysisPage() {
             others={open.length - (shownAlert ? 1 : 0)}
             alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
             closedAlert={closedAlert}
+            stoppedAt={m?.runtime?.since}
             openCase={openCase}
             forecast={forecast}
             forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}

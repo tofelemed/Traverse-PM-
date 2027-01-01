@@ -270,6 +270,24 @@ def test_sensor_alerts_set_the_band(db: Database) -> None:
     assert results[0].band is Band.WATCH  # DI far below its limits; a sensor warning
 
 
+def test_an_alert_on_one_sensor_lowers_health(db: Database) -> None:
+    """Three sensors that are well must not hide the fourth, which is far beyond its limit."""
+    _rules(
+        db,
+        AlertRuleSpec(RuleKind.DI, 500, 900),
+        AlertRuleSpec(
+            RuleKind.SENSOR, 1e-7, 1e-6, tag_id=_t1(db), persistence_n=2, persistence_m=2
+        ),
+    )
+    scheduler = _scheduler(db)
+    scheduler.tick()  # no alert yet: Health is that of the DI
+    scheduler.clock.now += timedelta(minutes=1)  # type: ignore[attr-defined]
+    scheduler.tick()
+    before, after = stored_scores(db)[-2:]
+    assert (before.health or 0) > 90
+    assert (after.band, after.health) == (Band.ALERT.value, 0)
+
+
 def test_cycles_not_running_are_not_evaluated(db: Database) -> None:
     _rules(db, AlertRuleSpec(RuleKind.DI, 10, 200, persistence_n=2, persistence_m=2))
     _write(db, LIVE + timedelta(minutes=60), 10, **{"EQ1.MOTOR": lambda i: 50.0})

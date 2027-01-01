@@ -9,10 +9,9 @@ Over the last week of cycles in the operating mode, a model has drifted when
 - its median Deviation Index is above what only 5 % of its validation period reached: what is
   normal has moved since the training.
 
-The process sets the duty, but a fault can cause the other two. They count only when no alert
-was raised, since an alert is already being looked into, and the request asks to rule out a
-fault that develops slowly. Nothing is retrained by itself: a model trained on a developing
-fault would learn it as normal.
+A fault can cause all three, so every request asks to rule one out first. The last two count
+only when no alert was raised, since an alert is already being looked into. Nothing is
+retrained by itself: a model trained on a developing fault would learn it as normal.
 
 One request is open per model at a time, and none follows for 30 days after an engineer has
 closed one.
@@ -75,8 +74,9 @@ class Drift:
         if self.outside_duty >= UNFAMILIAR_SHARE:
             return (
                 f"In the last 7 days the equipment ran outside the trained duty for "
-                f"{self.outside_duty:.0%} of its running time, and was not scored then. Add a "
-                "healthy period at these conditions to the training data and retrain."
+                f"{self.outside_duty:.0%} of its running time, and was not scored then. First rule "
+                "out a fault that causes it. If the equipment is healthy, add a period at these "
+                "conditions to the training data and retrain."
             )
         if alerted:
             return None

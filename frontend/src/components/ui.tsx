@@ -50,14 +50,15 @@ export function BandPill({ band }: { band: Band | null | undefined }) {
   return <Pill tone={bandTone(band)}>{band ?? "Not monitored"}</Pill>;
 }
 
-/** Health bar with the number; hatched when there is no score. */
+/** Health bar with the number; hatched when there is no score, empty when not running. */
 export function HealthBar({ health, band }: { health: number | null; band?: Band | null }) {
   const fill =
     health === null ? "unknown" : band === "Alert" ? "danger" : band === "Watch" ? "warning" : "";
+  const width = band === "Not running" ? 0 : (health ?? 100);
   return (
     <span className="hb">
       <span className="tr">
-        <span className={`fl ${fill}`} style={{ width: `${health ?? 100}%` }} />
+        <span className={`fl ${fill}`} style={{ width: `${width}%` }} />
       </span>
       <span className="num" style={{ minWidth: 32, textAlign: "right" }}>
         {health === null ? "n/a" : Math.round(health)}

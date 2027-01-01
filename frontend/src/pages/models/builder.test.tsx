@@ -9,6 +9,7 @@ import {
   alertRules,
   applyTemplate,
   draftFromModel,
+  dutyMovedByFaults,
   furthestStep,
   newDraft,
   stepProblems,
@@ -183,6 +184,28 @@ describe("builder rules (UC-05)", () => {
   it("applies the asset-type template: every role-mapped tag", () => {
     const draft = { ...newDraft("K-101", NOW), sensors: [{ tag: "K101.TI1.PV", required: true }] };
     expect(applyTemplate(draft, TAGS).sensors).toEqual([{ tag: "K101.TI1.PV", required: true }]);
+  });
+
+  it("names the faults that would stop the scoring through a duty sensor", () => {
+    const tags = [
+      { source_name: "K101.FI1.PV", role: "flow" },
+      { source_name: "K101.SI1.PV", role: "speed" },
+      { source_name: "K101.XI1.PV", role: null },
+    ];
+    const mode = (name: string, role: string) => ({
+      name,
+      symptoms: [{ role, direction: "down" as const, weight: 1 }],
+    });
+    const library = [mode("Impeller wear", "flow"), mode("Seal wear", "seal_leakage")];
+    const all = tags.map((t) => t.source_name);
+    expect(dutyMovedByFaults(all, tags, library)).toEqual([
+      { tag: "K101.FI1.PV", modes: "impeller wear" },
+    ]);
+    const more = ["Cavitation", "Blocked strainer", "Recycle open"].map((n) => mode(n, "flow"));
+    expect(dutyMovedByFaults(all, tags, [...library, ...more])[0]!.modes).toBe(
+      "impeller wear, cavitation and 2 more",
+    );
+    expect(dutyMovedByFaults([], tags, library)).toEqual([]);
   });
 
   it("knows how far a saved model can go", () => {

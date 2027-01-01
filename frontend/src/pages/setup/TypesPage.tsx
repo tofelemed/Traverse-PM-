@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { setTypeRetired } from "../../api/registry";
+import { ANY_QUANTITY, setTypeRetired } from "../../api/registry";
 import { type ModelTemplate, deleteTemplate } from "../../api/templates";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -124,7 +124,9 @@ export function TypesPage() {
                     <tr key={r.code}>
                       <td title={r.code}>{r.name}</td>
                       <td className="sec">{r.unit}</td>
-                      <td className="sec wn">{sentence(r.quantity)}</td>
+                      <td className="sec wn">
+                        {r.quantity === ANY_QUANTITY ? "Any quantity" : sentence(r.quantity)}
+                      </td>
                       <td>{roleKind(r.code)}</td>
                       <td>{required.has(r.code) ? "Yes" : ""}</td>
                       <td className="num" style={{ textAlign: "right" }}>

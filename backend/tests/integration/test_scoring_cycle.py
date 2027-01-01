@@ -235,9 +235,11 @@ def test_late_data_does_not_change_a_past_score(deployed: Database) -> None:
 
 
 def test_statuses_follow_the_data(deployed: Database) -> None:
-    scheduler = Scheduler(deployed, clock=Clock(LIVE + timedelta(minutes=2, seconds=30)))
+    scheduler = Scheduler(deployed, clock=Clock(LIVE + timedelta(minutes=4, seconds=30)))
     _write(deployed, LIVE, 60, **{"EQ1.MOTOR": lambda i: 50.0 if i < 5 else 150.0})
     assert scheduler.tick()[0].status is RuntimeStatus.NOT_IN_OPERATING_MODE
+    last = stored_scores(deployed)[-1]
+    assert (last.band, last.health, last.di) == ("Not running", None, None)
 
     scheduler.clock = Clock(LIVE + timedelta(hours=3, seconds=30))  # data stopped at 1 h
     result = scheduler.tick()[0]

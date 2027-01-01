@@ -24,6 +24,7 @@ from pmp.scoring import (
 
 GOOD = state_for(Rule.NONE, DEFAULTS)
 STALE = state_for(Rule.STALE, DEFAULTS)
+FLAT = state_for(Rule.FLATLINE, DEFAULTS)
 UNCERTAIN = state_for(Rule.UNCERTAIN_QUALITY, DEFAULTS)
 LIMITS = Limits(15, 25, sensors={"T1": SensorLimits()})
 
@@ -110,21 +111,10 @@ def test_a_sensor_z_above_its_limit_raises_the_band() -> None:
                 "T2": (20.0, GOOD),
                 "T3": (100.0, GOOD),
                 "T4": (0.0, GOOD),
-                "MOTOR": (10.0, GOOD),
-            },
-            RuntimeStatus.NOT_IN_OPERATING_MODE,
-            "operating-mode",
-        ),
-        (
-            {
-                "T1": (51.0, GOOD),
-                "T2": (20.0, GOOD),
-                "T3": (100.0, GOOD),
-                "T4": (0.0, GOOD),
                 "MOTOR": (150.0, STALE),
             },
             RuntimeStatus.NOT_IN_OPERATING_MODE,
-            "operating-mode",
+            "Outside the operating-mode filter: no usable value",
         ),
         (
             {
@@ -151,6 +141,20 @@ def test_unknown_statuses(
     assert got is status
     assert reason in (why or "")
     assert (out.band, out.di, out.health) == (Band.UNKNOWN, None, None)
+
+
+def test_a_stopped_machine_is_not_running_whatever_its_sensors_do() -> None:
+    """The sensors and the motor current of a stopped machine do not move: that is no data
+    fault, and the filter that says so is named."""
+    still = {"T1": (51.0, FLAT), "T2": (20.0, FLAT), "T3": (100.0, FLAT), "T4": (0.0, FLAT)}
+    for motor in ((0.0, GOOD), (0.0, FLAT)):
+        status, reason, out = evaluate(_model(), readings(**still, MOTOR=motor), LIMITS)
+        assert status is RuntimeStatus.NOT_IN_OPERATING_MODE
+        assert reason == "Outside the operating-mode filter: MOTOR > 120"
+        assert (out.band, out.di, out.health) == (Band.NOT_RUNNING, None, None)
+    # a current that is stuck at a running value says nothing about the sensors
+    status, reason, out = evaluate(_model(), readings(**still, MOTOR=(150.0, FLAT)), LIMITS)
+    assert (status, out.band) == (RuntimeStatus.INSUFFICIENT_DATA, Band.UNKNOWN)
 
 
 def test_a_model_without_filters_is_always_in_mode() -> None:

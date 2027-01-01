@@ -1,7 +1,7 @@
 {
   "kind": "pmp.equipment-library",
   "format": 1,
-  "release": "2026.12-starter-2",
+  "release": "2027.1-starter-3",
   "note": "Equipment types and sensor roles PMP ships with; nobody can add to or change them in a running system (data governance G14). Starter set: the equipment types of the demonstration plant. Each type's ISO 14224 class is from the reference list; the type names are to be checked against ISO 14224:2016 Annex A before release.",
   "roles": [
     {
@@ -103,10 +103,24 @@
       "description": ""
     },
     {
+      "code": "downstream_pressure",
+      "name": "Downstream pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": "Pressure downstream of a control valve"
+    },
+    {
       "code": "drum_level",
       "name": "Steam drum level",
       "quantity": "fraction",
       "unit": "%",
+      "description": ""
+    },
+    {
+      "code": "fan_bearing_vibration",
+      "name": "Fan bearing vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
       "description": ""
     },
     {
@@ -208,6 +222,13 @@
       "description": "Highest autocorrelation of the control error after its first zero crossing: 100 for a steady cycle"
     },
     {
+      "code": "process_value",
+      "name": "Process value",
+      "quantity": "any",
+      "unit": "%",
+      "description": "What the controller holds at the set point, in the unit of its transmitter"
+    },
+    {
       "code": "rod_drop",
       "name": "Rod drop",
       "quantity": "length",
@@ -220,6 +241,13 @@
       "quantity": "pressure_difference",
       "unit": "bar",
       "description": ""
+    },
+    {
+      "code": "set_point",
+      "name": "Set point",
+      "quantity": "any",
+      "unit": "%",
+      "description": "The value the controller holds the process at"
     },
     {
       "code": "speed",
@@ -393,6 +421,7 @@
       "roles": [
         "motor_current",
         "gearbox_vibration",
+        "fan_bearing_vibration",
         "speed"
       ]
     },
@@ -402,6 +431,8 @@
       "description": "Control valve with actuator and positioner, and the loop it closes",
       "iso_class": "VA",
       "roles": [
+        "process_value",
+        "set_point",
         "controller_output",
         "valve_travel",
         "controller_mode",
@@ -410,7 +441,8 @@
         "demand_reversals",
         "oscillation_regularity",
         "supply_pressure",
-        "stiction_index"
+        "stiction_index",
+        "downstream_pressure"
       ]
     }
   ]

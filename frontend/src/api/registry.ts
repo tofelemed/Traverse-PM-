@@ -171,6 +171,9 @@ export interface Quantity {
   units: { symbol: string; name: string }[];
 }
 
+/** The quantity of a role whose tags may use any unit, such as a loop's process value. */
+export const ANY_QUANTITY = "any";
+
 export function fetchUnits(signal?: AbortSignal): Promise<Quantity[]> {
   return api<Quantity[]>("/units", { signal });
 }

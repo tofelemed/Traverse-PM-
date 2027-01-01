@@ -237,7 +237,7 @@ from pmp.scoring import (
     RESCORE_JOB,
     RETAINED_TABLES,
     SHADOW_JOB,
-    Band,
+    WORST_FIRST,
     CycleResult,
     NodeHealth,
     RescoreError,
@@ -1710,13 +1710,10 @@ def _alert_line(alert: AlertView, models: dict[int, str], tags: dict[int, str]) 
     )
 
 
-_BAND_ORDER = (Band.ALERT, Band.WATCH, Band.UNKNOWN, Band.HEALTHY)
-
-
 def _print_node(node: NodeHealth, depth: int = 0) -> None:
     band = node.band.value if node.band else "No model"
     health = f"{node.health:3.0f}" if node.health is not None else "  -"
-    counts = " · ".join(f"{b.value} {node.counts[b]}" for b in _BAND_ORDER if node.counts.get(b))
+    counts = " · ".join(f"{b.value} {node.counts[b]}" for b in WORST_FIRST if node.counts.get(b))
     label = f"{'  ' * depth}{node.code}"
     worst = f"  worst: {node.worst}" if node.children and node.worst else ""
     print(f"{label:<28} {band:<14} {health}  {counts}{worst}")
@@ -1965,7 +1962,8 @@ def _run_diagnose(settings: Settings, args: argparse.Namespace) -> int:
                 else f"{d.match.score:5.1f} %"
             )
             print(f"  {d.mode.spec.name:<34} {score}")
-        print(f"Likely cause: {result.cause.match.spec.name if result.cause else 'no clear match'}")
+        named = [result.cause.match, *result.cause.equal] if result.cause else []
+        print(f"Likely cause: {' or '.join(m.spec.name for m in named) or 'no clear match'}")
         return 0
     finally:
         database.dispose()

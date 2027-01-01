@@ -3,14 +3,17 @@
 An asset takes the worst band and the lowest Health of its models in service; every asset
 above it takes the worst band of its children (and of its own models, if any) and, as its
 Health figure, the lowest Health beneath it (PDS: the bar shows the minimum of the
-children). Band order, worst first: Alert, Watch, Unknown, Healthy. Unknown ranks above
-Healthy so an asset that cannot be assessed never makes its parent look healthy, and
-below Watch so it never hides a real deviation (decision 4.3).
+children). Band order, worst first: Alert, Watch, Unknown, Healthy, Not running. Unknown
+ranks above Healthy so an asset that cannot be assessed never makes its parent look healthy,
+and below Watch so it never hides a real deviation (decision 4.3). Not running ranks last: a
+stopped spare says nothing about the unit its sister keeps running.
 
-A model counts as Unknown, with its reason, while its status is Insufficient data, Not in
-operating mode, Paused, Error or not scored yet (UCS §6.5). A retired model (Out of
-service) counts as Unknown only while its asset has no other model in service, so a
-decommissioned model never greys out an asset that is monitored by another (decision 4.4).
+A model counts as Unknown, with its reason, while its status is Insufficient data, Paused,
+Error or not scored yet, and while it runs but cannot be judged: settling after a start, or at
+a duty it was not trained on (UCS §6.5). Outside its operating mode it is Not running. A
+retired model (Out of service) counts as Unknown only while its asset has no other model in
+service, so a decommissioned model never greys out an asset that is monitored by another
+(decision 4.4).
 Models never deployed count for nothing: an asset with no counting model has no band and
 no Health ("no model"), and so has a parent with only such assets beneath it.
 
@@ -29,10 +32,10 @@ from sqlalchemy.orm import Session
 
 from pmp.modelling import list_active_versions, model_assets
 from pmp.registry import AssetLevel, AssetView, Criticality, list_subtree
-from pmp.scoring.outputs import Band, RuntimeStatus
+from pmp.scoring.outputs import WORST_FIRST, Band, RuntimeStatus
 from pmp.scoring.runtime import get_runtime_statuses
 
-RANK = {Band.HEALTHY: 0, Band.UNKNOWN: 1, Band.WATCH: 2, Band.ALERT: 3}
+RANK = {b: i for i, b in enumerate(reversed(WORST_FIRST))}
 
 
 @dataclass(frozen=True)
@@ -47,11 +50,12 @@ class ModelHealth:
     status: RuntimeStatus | None = None
     reason: str | None = None  # why Unknown (UC-08 2a: shown on hover)
     last_cycle: datetime | None = None  # latest scored cycle (stale-data banner, PDS SCR-01)
+    since: datetime | None = None  # when the status began
 
     @property
     def why(self) -> str | None:
-        """The Unknown reason in words: the status, plus its detail if any."""
-        if self.band is not Band.UNKNOWN:
+        """Why there is no score, in words: the status, plus its detail if any."""
+        if self.band not in (Band.UNKNOWN, Band.NOT_RUNNING):
             return None
         status = self.status.value if self.status else "Not scored yet"
         return f"{status}: {self.reason}" if self.reason else status
@@ -186,6 +190,7 @@ def model_healths(session: Session) -> list[ModelHealth]:
                 status=status.status,
                 reason=status.reason,
                 last_cycle=status.last_cycle,
+                since=status.since,
             )
         )
     assets = model_assets(session)

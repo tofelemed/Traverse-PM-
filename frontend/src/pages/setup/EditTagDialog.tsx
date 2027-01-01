@@ -2,10 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorMessages } from "../../api/client";
-import { type TagPatch, changeTag, fetchRoles, fetchUnits } from "../../api/registry";
+import { type TagPatch, changeTag, fetchRoles } from "../../api/registry";
 import type { Tag } from "../../api/types";
 import { numberField } from "../../app/numbers";
 import { Dialog, Problems } from "../../components/ui";
+import { UnitSelect } from "./UnitSelect";
 
 const text = (v: number | null) => (v === null ? "" : String(v));
 
@@ -17,16 +18,9 @@ const text = (v: number | null) => (v === null ? "" : String(v));
  */
 export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void }) {
   const [unit, setUnit] = useState(tag.unit);
-  const units = useQuery({
-    queryKey: ["units"],
-    queryFn: ({ signal }) => fetchUnits(signal),
-    staleTime: Infinity,
-  });
   const roles = useQuery({ queryKey: ["roles"], queryFn: ({ signal }) => fetchRoles(signal) });
   // A tag with a role uses a unit of the role's quantity; one without may use any.
   const quantity = roles.data?.find((r) => r.code === tag.role)?.quantity;
-  const choices = (units.data ?? []).filter((q) => !quantity || q.code === quantity);
-  const listed = choices.some((q) => q.units.some((u) => u.symbol === tag.unit));
   const [lo, setLo] = useState(text(tag.range_lo));
   const [hi, setHi] = useState(text(tag.range_hi));
   const [alarmLo, setAlarmLo] = useState(text(tag.alarm_lo));
@@ -108,27 +102,14 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
       <div className="fg">
         <div className="fld">
           <label htmlFor="et-u">Unit</label>
-          <select
+          <UnitSelect
             id="et-u"
-            className="sl"
             value={unit}
+            quantity={quantity}
             disabled={tag.has_history}
-            aria-describedby={tag.has_history ? "et-u-fixed" : undefined}
-            onChange={(e) => setUnit(e.target.value)}
-          >
-            {!listed && (
-              <option value={tag.unit}>{tag.unit || "None"} (not in the units list)</option>
-            )}
-            {choices.map((q) => (
-              <optgroup key={q.code} label={q.name}>
-                {q.units.map((u) => (
-                  <option key={u.symbol} value={u.symbol}>
-                    {u.symbol} ({u.name})
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
+            describedBy={tag.has_history ? "et-u-fixed" : undefined}
+            onChange={setUnit}
+          />
           {tag.has_history && (
             <span id="et-u-fixed" className="meta">
               History is stored in {tag.unit || "this unit"}, so the unit is fixed. For another

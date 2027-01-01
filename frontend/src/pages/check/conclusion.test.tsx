@@ -62,6 +62,22 @@ describe("the likely cause (one rule for every page)", () => {
     expect(screen.getByText("No forecast to a plant limit")).toBeVisible();
   });
 
+  it("names every cause the readings fit equally well", async () => {
+    show({ cause: { ...CAUSE, equally_likely: ["Shaft misalignment"] }, largest: null });
+    expect(await screen.findByText("Bearing wear or shaft misalignment")).toBeVisible();
+  });
+
+  it("judges nothing while the equipment is stopped, and says since when", async () => {
+    const calls = show(
+      { cause: null, largest: null },
+      { band: "Not running", health: null, alert: undefined, stoppedAt: "2026-07-01T06:00:00Z" },
+    );
+    expect(await screen.findByText("Not running")).toBeVisible();
+    expect(screen.getByText(/^Since 01 Jul 06:00/)).toBeVisible();
+    expect(screen.getAllByText("Not assessed while stopped")).toHaveLength(2);
+    expect(calls).toHaveLength(0);
+  });
+
   it("names none without a clear symptom, and says what deviates most", async () => {
     show({ cause: null, largest: { tag_id: 9, source_name: "K101.TI1016.PV", z: 7 } });
     expect(await screen.findByText("No clear match")).toBeVisible();

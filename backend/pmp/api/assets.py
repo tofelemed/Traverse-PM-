@@ -59,8 +59,9 @@ class ModelHealthOut(BaseModel):
     band: str
     health: float | None
     status: str | None
-    reason: str | None
+    reason: str | None = Field(description="why there is no score; null with one")
     last_cycle: datetime | None
+    since: datetime | None = Field(default=None, description="when this status began")
 
 
 class AssetNodeOut(BaseModel):
@@ -113,6 +114,7 @@ def _model_out(m: ModelHealth) -> ModelHealthOut:
         status=m.status.value if m.status else None,
         reason=m.why,
         last_cycle=m.last_cycle,
+        since=m.since,
     )
 
 

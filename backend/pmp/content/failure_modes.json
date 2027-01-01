@@ -6,7 +6,7 @@
       "asset_type": "centrifugal_compressor",
       "code": "thrust_bearing_degradation",
       "name": "Thrust bearing degradation",
-      "iso_code": "BRD",
+      "iso_code": "STD",
       "description": "Wear of the thrust bearing pads: the rotor moves axially and the pads run hot.",
       "symptoms": [
         {
@@ -23,16 +23,12 @@
           "role": "de_bearing_temp",
           "direction": "up",
           "weight": 1
-        },
-        {
-          "role": "lube_oil_supply_temp",
-          "direction": "up",
-          "weight": 1
         }
       ],
       "tasks": [
         "Check thrust bearing pad temperatures against vendor limits",
         "Review axial position trend after last start-up",
+        "Check the balance line differential pressure",
         "Sample lube oil: particle count, water, viscosity",
         "Verify lube oil cooler outlet temperature and fouling"
       ]
@@ -81,7 +77,7 @@
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating.",
+      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can.",
       "symptoms": [
         {
           "role": "de_vibration_x",
@@ -119,18 +115,13 @@
       "asset_type": "centrifugal_compressor",
       "code": "seal_gas_system_fault",
       "name": "Seal gas system fault",
-      "iso_code": "ELU",
+      "iso_code": "PDE",
       "description": "Dry gas seal supply problem: seal gas differential pressure falls.",
       "symptoms": [
         {
           "role": "seal_gas_dp",
           "direction": "down",
           "weight": 3
-        },
-        {
-          "role": "discharge_temp",
-          "direction": "any",
-          "weight": 1
         }
       ],
       "tasks": [
@@ -211,8 +202,8 @@
       "asset_type": "reciprocating_compressor",
       "code": "rider_band_wear",
       "name": "Rider band wear",
-      "iso_code": "BRD",
-      "description": "Rider bands wear and the piston rod drops.",
+      "iso_code": "STD",
+      "description": "Rider bands wear and the piston rod drops. Rod drop is read as positive when the rod falls.",
       "symptoms": [
         {
           "role": "rod_drop",
@@ -221,11 +212,6 @@
         },
         {
           "role": "crosshead_vibration",
-          "direction": "any",
-          "weight": 1
-        },
-        {
-          "role": "discharge_temp",
           "direction": "up",
           "weight": 1
         }
@@ -263,7 +249,7 @@
       "asset_type": "reciprocating_compressor",
       "code": "main_bearing_wear",
       "name": "Main bearing wear",
-      "iso_code": "BRD",
+      "iso_code": "STD",
       "description": "Crankshaft main bearing wear.",
       "symptoms": [
         {
@@ -273,8 +259,8 @@
         },
         {
           "role": "crosshead_vibration",
-          "direction": "any",
-          "weight": 2
+          "direction": "up",
+          "weight": 1
         }
       ],
       "tasks": [
@@ -286,7 +272,7 @@
       "asset_type": "centrifugal_pump",
       "code": "de_bearing_wear",
       "name": "Drive-end bearing wear",
-      "iso_code": "BRD",
+      "iso_code": "STD",
       "description": "Rolling-element bearing wear at the drive end.",
       "symptoms": [
         {
@@ -308,6 +294,36 @@
       "tasks": [
         "Check bearing lubrication (grease quantity and condition)",
         "Take vibration spectra for bearing defect frequencies",
+        "Plan bearing replacement"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "nde_bearing_wear",
+      "name": "Non-drive-end bearing wear",
+      "iso_code": "STD",
+      "description": "Rolling-element bearing wear at the non-drive end.",
+      "symptoms": [
+        {
+          "role": "nde_vibration",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "nde_bearing_temp",
+          "direction": "up",
+          "weight": 2
+        },
+        {
+          "role": "de_vibration",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Check bearing lubrication (grease quantity and condition)",
+        "Take vibration spectra for bearing defect frequencies",
+        "Check the axial load, if this is the thrust bearing",
         "Plan bearing replacement"
       ]
     },
@@ -413,7 +429,7 @@
       "code": "pump_valve_wear",
       "name": "Pump valve wear",
       "iso_code": "INL",
-      "description": "Worn suction or discharge valves reduce delivered flow.",
+      "description": "Worn suction or discharge valves reduce delivered flow. Worn packing gives the same signs.",
       "symptoms": [
         {
           "role": "flow",
@@ -428,15 +444,16 @@
       ],
       "tasks": [
         "Inspect valve seats and springs",
-        "Check for flow pulsation"
+        "Check for flow pulsation",
+        "Check the packing for leakage"
       ]
     },
     {
       "asset_type": "plunger_pump",
       "code": "crankcase_overheating",
-      "name": "Crankcase overheating",
+      "name": "Crankcase lubrication or bearing problem",
       "iso_code": "OHE",
-      "description": "Crankcase oil running hot.",
+      "description": "Crankcase oil running hot: too little or poor oil, a fouled cooler, or a bearing that wears.",
       "symptoms": [
         {
           "role": "crankcase_temp",
@@ -445,20 +462,21 @@
         },
         {
           "role": "frame_vibration",
-          "direction": "any",
+          "direction": "up",
           "weight": 1
         }
       ],
       "tasks": [
         "Check crankcase oil level and condition",
-        "Check oil cooler"
+        "Check oil cooler",
+        "Sample the oil for wear metals"
       ]
     },
     {
       "asset_type": "waste_heat_boiler",
       "code": "tube_fouling",
       "name": "Gas-side tube fouling",
-      "iso_code": "PLU",
+      "iso_code": "IHT",
       "description": "Deposits on the tubes reduce heat transfer.",
       "symptoms": [
         {
@@ -488,11 +506,6 @@
           "role": "gearbox_vibration",
           "direction": "up",
           "weight": 3
-        },
-        {
-          "role": "motor_current",
-          "direction": "any",
-          "weight": 1
         }
       ],
       "tasks": [
@@ -509,13 +522,13 @@
       "description": "Imbalance from blade fouling or damage.",
       "symptoms": [
         {
-          "role": "gearbox_vibration",
-          "direction": "any",
-          "weight": 2
+          "role": "fan_bearing_vibration",
+          "direction": "up",
+          "weight": 3
         },
         {
-          "role": "speed",
-          "direction": "any",
+          "role": "gearbox_vibration",
+          "direction": "up",
           "weight": 1
         }
       ],
@@ -553,7 +566,7 @@
         }
       ],
       "tasks": [
-        "Confirm with the controller in manual: a valve that sticks stops the cycle",
+        "Put the controller in manual: the cycle stops when the valve sticks or the tuning is too tight; a disturbance from outside continues",
         "Check packing friction and gland tightness",
         "Check the actuator bench set and supply pressure",
         "Run a valve signature test"
@@ -591,9 +604,9 @@
     {
       "asset_type": "control_valve",
       "code": "positioner_deviation",
-      "name": "Positioner deviation",
+      "name": "Positioner deviation, valve too far closed",
       "iso_code": "PDE",
-      "description": "The stem stands at another position than demanded; the controller compensates.",
+      "description": "The stem stands further closed than demanded; the controller asks for more.",
       "symptoms": [
         {
           "role": "controller_output",
@@ -614,10 +627,34 @@
     },
     {
       "asset_type": "control_valve",
+      "code": "positioner_deviation_open",
+      "name": "Positioner deviation, valve too far open",
+      "iso_code": "PDE",
+      "description": "The stem stands further open than demanded; the controller asks for less.",
+      "symptoms": [
+        {
+          "role": "controller_output",
+          "direction": "down",
+          "weight": 3
+        },
+        {
+          "role": "valve_travel",
+          "direction": "up",
+          "weight": 3
+        }
+      ],
+      "tasks": [
+        "Compare demand and stem position at 0, 25, 50, 75 and 100 %",
+        "Check the feedback linkage",
+        "Recalibrate the positioner"
+      ]
+    },
+    {
+      "asset_type": "control_valve",
       "code": "trim_plugging",
       "name": "Plugged trim",
       "iso_code": "PLU",
-      "description": "Deposits reduce the capacity: the valve opens further for the same flow.",
+      "description": "Deposits reduce the capacity: the valve opens further for the same flow. Seen only when the process value and the set point are in the model.",
       "symptoms": [
         {
           "role": "controller_output",
@@ -640,8 +677,8 @@
       "asset_type": "control_valve",
       "code": "trim_erosion",
       "name": "Trim erosion",
-      "iso_code": "LCP",
-      "description": "Plug and seat wear raises the capacity: the valve closes further for the same flow.",
+      "iso_code": "STD",
+      "description": "Plug and seat wear raises the capacity: the valve closes further for the same flow. Seen only when the process value and the set point are in the model.",
       "symptoms": [
         {
           "role": "controller_output",

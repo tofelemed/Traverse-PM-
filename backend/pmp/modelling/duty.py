@@ -5,13 +5,14 @@ at the operating conditions they are compared with: at a load far below the trai
 every estimate is an extrapolation, and the deviation says nothing about the machine.
 
 params.duty_sensors of a model definition names the sensors that describe the duty, such as
-flow or speed. A cycle is not scored while one of them is outside its trained range, P1 to
+speed or a set point. A cycle is not scored while one of them is outside its trained range, P1 to
 P99 of the training data widened on each side by a tenth of the sensor's range. A duty
 sensor without a usable value does not stop scoring: the duty is unknown then, and a lost
 instrument should not hide the machine.
 
-Name only what the process sets. A sensor that a fault moves, such as a bearing temperature,
-would stop the scoring exactly when it is needed.
+Name only what the process sets, such as the speed or a set point. A sensor that a fault
+moves, such as a bearing temperature or the flow of a worn pump, would stop the scoring exactly
+when it is needed; the model builder warns of one that is a symptom in the failure-mode library.
 """
 
 from __future__ import annotations

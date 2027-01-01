@@ -53,20 +53,22 @@ def _reasons(records: list[ScoreRecord]) -> dict[int, str | None]:
 def test_live_and_past_cycles_soon_after_a_start_are_not_scored(plant: Database) -> None:
     clock = Clock(LIVE)
     scheduler = Scheduler(plant, clock=clock)
-    minutes = (4, 7, 13, SETTLED - 1, SETTLED, SETTLED + 1)
+    minutes = (4, 7, 9, 13, SETTLED - 1, SETTLED, SETTLED + 1)
     for minute in minutes:
         clock.now = _at(minute) + timedelta(seconds=30)
         scheduler.tick()
     live = stored_scores(plant)
     assert _reasons(live) == {
         4: None,
-        7: "Outside the operating-mode filter",
+        7: "Outside the operating-mode filter: no usable value",  # the step may be a spike
+        9: "Outside the operating-mode filter: EQ1.MOTOR > 120",
         13: REASON,  # before that the new level is still taken for a spike
         SETTLED - 1: REASON,
         SETTLED: None,
         SETTLED + 1: None,
     }
-    assert [r.di is None for r in live] == [False, True, True, True, False, False]
+    assert [r.di is None for r in live] == [False, *[True] * 4, False, False]
+    assert [r.band for r in live[1:5]] == ["Unknown", "Not running", "Unknown", "Unknown"]
 
     # The re-score starts within the settling time and must still know of the stop.
     version = live[0].version_id

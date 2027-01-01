@@ -165,6 +165,7 @@ def expected(case: dict[str, Any]) -> dict[str, Any]:
     for r in used:
         if r["tag"] in sensor_limits:
             w, a = sensor_limits[r["tag"]]
+            health = min(health, 100 * max(D(0), 1 - abs(r["z"]) / (2 * a)))
             if abs(r["z"]) >= a:
                 severities.add("Alert")
             elif abs(r["z"]) >= w:

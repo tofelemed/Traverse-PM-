@@ -117,6 +117,19 @@ def test_a_cause_is_named_only_with_a_clear_symptom() -> None:
     assert _cause(readings, fouling) == ("fouling", True, False)
 
 
+def test_modes_the_readings_cannot_tell_apart_are_both_named() -> None:
+    def named(*modes: ModeSpec, **z: float) -> tuple[str, list[str]]:
+        readings = {role: Reading(value, True) for role, value in z.items()}
+        cause = likely_cause(rank([match_mode(m, readings) for m in modes]), None)
+        assert cause is not None
+        return cause.match.spec.name, [m.spec.name for m in cause.equal]
+
+    wear = ModeSpec("wear", "Wear", (Symptom("flow", DOWN, 1), Symptom("vibration", UP, 1)))
+    blocked = ModeSpec("blocked", "Blockage", (Symptom("flow", DOWN, 1), Symptom("dp", UP, 1)))
+    assert named(wear, blocked, flow=-6.0, vibration=0.0, dp=0.0) == ("Blockage", ["Wear"])
+    assert named(wear, blocked, flow=-6.0, vibration=4.0, dp=0.0) == ("Wear", [])
+
+
 def test_a_possible_cause_comes_before_one_that_explains_less() -> None:
     """A bearing fault on a machine without vibration sensors must not read "misalignment"."""
     bearing = ModeSpec(

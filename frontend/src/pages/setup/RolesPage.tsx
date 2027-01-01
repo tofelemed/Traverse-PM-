@@ -7,6 +7,7 @@ import {
   fetchRoles,
   fetchUnits,
   setRoleRetired,
+  ANY_QUANTITY,
 } from "../../api/registry";
 import { useMe } from "../../app/session";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -51,7 +52,8 @@ export function RolesPage() {
   const [action, setAction] = useState<Action | null>(null);
   const waiting = unread([roles]);
   if (waiting) return waiting;
-  const quantityName = (c: string) => units.data?.find((q) => q.code === c)?.name ?? c;
+  const quantityName = (c: string) =>
+    c === ANY_QUANTITY ? "Any quantity" : (units.data?.find((q) => q.code === c)?.name ?? c);
   const all = roles.data ?? [];
   const types = [...new Set(all.flatMap((r) => r.types))].sort();
   const needle = q.trim().toLowerCase();

@@ -8,10 +8,7 @@
       "algorithm": "aakr",
       "params": {
         "cycle_s": 600,
-        "settle_s": 14400,
-        "duty_sensors": [
-          "flow"
-        ]
+        "settle_s": 14400
       },
       "sensors": [
         {
@@ -60,10 +57,7 @@
       "algorithm": "aakr",
       "params": {
         "cycle_s": 600,
-        "settle_s": 14400,
-        "duty_sensors": [
-          "suction_flow"
-        ]
+        "settle_s": 14400
       },
       "sensors": [
         {
@@ -138,16 +132,23 @@
       "asset_type": "control_valve",
       "name": "PMP standard",
       "model_name": "main",
-      "description": "Control valve in automatic: position, supply and the hourly loop results. Before use, set the training period to a time the equipment was healthy, and check that a controller mode below 1.5 means automatic.",
+      "description": "Control valve in automatic: the loop, the position, the supply and the hourly loop results. Without the process value and the set point a plugged or eroded trim looks like a change of load. Before use, set the training period to a time the equipment was healthy, and check that a controller mode below 1.5 means automatic.",
       "algorithm": "pca",
       "params": {
         "cycle_s": 600,
         "settle_s": 7200,
         "duty_sensors": [
+          "set_point",
           "supply_pressure"
         ]
       },
       "sensors": [
+        {
+          "role": "process_value"
+        },
+        {
+          "role": "set_point"
+        },
         {
           "role": "controller_output",
           "required": true

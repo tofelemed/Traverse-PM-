@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { fetchAllAssets, fetchAssetTags } from "../../api/assets";
+import { fetchLibrary } from "../../api/diagnostics";
 import { fetchCoverage, fetchTagTrend } from "../../api/registry";
 import { ApiError } from "../../api/client";
 import {
@@ -35,6 +36,7 @@ import {
   alertRules,
   applyTemplate,
   clusterSummary,
+  dutyMovedByFaults,
   dutySensors,
   fromLocalInput,
   inService,
@@ -672,6 +674,16 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
     queryKey: ["tags", draft.asset],
     queryFn: ({ signal }) => fetchAssetTags(draft.asset, signal),
   });
+  const assets = useQuery({
+    queryKey: ["assets", "all"],
+    queryFn: ({ signal }) => fetchAllAssets(signal),
+  });
+  const type = assets.data?.find((a) => a.code === draft.asset)?.asset_type;
+  const library = useQuery({
+    queryKey: ["library", type],
+    queryFn: ({ signal }) => fetchLibrary(type!, false, signal),
+    enabled: !!type,
+  });
   const definition = useMemo(() => toDefinition({ ...draft, ...applied }, false), [draft, applied]);
   const preview = useQuery({
     queryKey: ["training-data", JSON.stringify(definition)],
@@ -698,6 +710,7 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
   const clusters = clusterSummary(data?.clusters ?? []);
   const exclusions = draft.exclusions ?? [];
   const duty = dutySensors(draft);
+  const movedByFaults = dutyMovedByFaults(duty, tags.data ?? [], library.data ?? []);
   function setExclusions(next: DraftPeriod[]) {
     setDraft({ ...draft, exclusions: next });
   }
@@ -824,6 +837,11 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
             </label>
           ))}
         </div>
+        {movedByFaults.map((d) => (
+          <p key={d.tag} className="form-warning" role="status">
+            {d.tag} is a symptom of {d.modes}. Scoring would stop as that fault grows.
+          </p>
+        ))}
       </fieldset>
 
       {preview.isPending ? (

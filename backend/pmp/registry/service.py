@@ -40,7 +40,7 @@ from pmp.registry.models import (
     TypeRole,
 )
 from pmp.registry.reference import require_iso_class
-from pmp.registry.units import find_unit, require_quantity, require_unit
+from pmp.registry.units import find_unit, measures, require_quantity, require_unit
 
 
 class Change(StrEnum):
@@ -464,7 +464,7 @@ def create_role(
     name = check_name(name, "Role name")
     quantity = require_quantity(quantity)
     found = require_unit(unit, "Default unit")
-    if found.quantity != quantity:
+    if not measures(found, quantity):
         raise RegistryError(f"{found.symbol} does not measure {quantity.replace('_', ' ')}")
     if _find_role(session, code) is not None:
         raise RegistryError(f"Role {code!r} is already in the catalogue")
@@ -491,7 +491,7 @@ def _catalogue_role(session: Session, actor: Actor, spec: RoleSpec) -> Role:
     existing = _find_role(session, code)
     unit = find_unit(spec.unit) if spec.unit.strip() else None
     if existing is not None:
-        if unit is not None and unit.quantity != existing.quantity:
+        if unit is not None and not measures(unit, existing.quantity):
             raise RegistryError(
                 f"Role {code!r} measures {existing.quantity.replace('_', ' ')} "
                 f"({existing.unit}); {unit.symbol} is "
@@ -518,7 +518,7 @@ def _update_catalogue_role(session: Session, actor: Actor, role: Role, spec: Rol
     The code and the quantity never change here. Returns whether anything changed."""
     name = spec.name.strip() or role.name
     unit = find_unit(spec.unit) if spec.unit.strip() else None
-    symbol = unit.symbol if unit is not None and unit.quantity == role.quantity else role.unit
+    symbol = unit.symbol if unit is not None and measures(unit, role.quantity) else role.unit
     if (name, symbol) == (role.name, role.unit):
         return False
     before = {"name": role.name, "unit": role.unit}
@@ -968,7 +968,7 @@ def _with_unit(session: Session, spec: TagSpec, role: TypeRole | None) -> TagSpe
     unit = require_unit(spec.unit, f"Unit of tag {spec.source_name!r}")
     if role is not None:
         catalogue = session.get_one(Role, role.role_id)
-        if unit.quantity != catalogue.quantity:
+        if not measures(unit, catalogue.quantity):
             raise RegistryError(
                 f"Tag {spec.source_name!r} is in {unit.symbol} "
                 f"({unit.quantity.replace('_', ' ')}), but role {catalogue.code!r} measures "
@@ -1121,7 +1121,7 @@ def update_role(
             raise RegistryError("A new quantity needs a default unit of that quantity")
     if unit is not None:
         found = require_unit(unit, "Default unit")
-        if found.quantity != role.quantity:
+        if not measures(found, role.quantity):
             raise RegistryError(
                 f"{found.symbol} does not measure {role.quantity.replace('_', ' ')}"
             )

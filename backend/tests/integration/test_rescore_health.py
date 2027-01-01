@@ -106,6 +106,19 @@ def test_a_rescore_replaces_the_versions_outputs_and_nothing_else(plant: Databas
     assert (again.cycles, again.replaced) == (60, 60)  # repeatable: a retried job is safe
 
 
+def test_a_rescored_cycle_takes_no_band_from_a_single_reading(plant: Database) -> None:
+    with plant.session() as s:
+        t1 = s.execute(text("SELECT id FROM tag WHERE source_name = 'EQ1.T1'")).scalar_one()
+    _rules(
+        plant,
+        AlertRuleSpec(RuleKind.DI, 500, 900),
+        AlertRuleSpec(RuleKind.SENSOR, 1e-7, 1e-6, tag_id=t1),
+    )
+    _run(_scheduler(plant), 1)
+    rescore_period(plant, RescoreRequest(_version(plant), LIVE - timedelta(minutes=10), LIVE))
+    assert {r.band for r in stored_scores(plant) if r.ts < LIVE} == {"Healthy"}
+
+
 def test_a_rescore_is_queued_as_a_job_by_model_engineers(plant: Database) -> None:
     version = _version(plant)
     with plant.session() as s:

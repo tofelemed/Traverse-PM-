@@ -1,3 +1,4 @@
+import type { FailureMode } from "../../api/diagnostics";
 import type {
   AlertRulesIn,
   ModelDefinitionIn,
@@ -283,6 +284,24 @@ export function withRules(draft: BuilderDraft, rules: AlertRulesIn): BuilderDraf
 export function dutySensors(draft: BuilderDraft): string[] {
   const chosen = new Set(draft.sensors.map((s) => s.tag));
   return (draft.dutySensors ?? []).filter((t) => chosen.has(t));
+}
+
+/** The duty sensors that a failure mode of the equipment type moves, with those modes. */
+export function dutyMovedByFaults(
+  duty: readonly string[],
+  tags: readonly { source_name: string; role: string | null }[],
+  library: readonly Pick<FailureMode, "name" | "symptoms">[],
+): { tag: string; modes: string }[] {
+  return duty.flatMap((tag) => {
+    const role = tags.find((t) => t.source_name === tag)?.role;
+    const names = library
+      .filter((m) => m.symptoms.some((s) => s.role === role))
+      .map((m) => m.name.toLowerCase());
+    if (!role || !names.length) return [];
+    const more = names.length - 2;
+    const modes = names.slice(0, 2).join(more > 0 ? ", " : " and ");
+    return [{ tag, modes: more > 0 ? `${modes} and ${more} more` : modes }];
+  });
 }
 
 /** The definition the server takes; alert rules only when they may be saved now. */

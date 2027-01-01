@@ -71,6 +71,7 @@ export interface LikelyCause {
   confirmed: boolean; // false: under half of its symptoms are measured
   not_measured: string[]; // roles
   explains_largest: boolean; // false: the largest deviation has another cause
+  equally_likely?: string[]; // other modes the same readings support just as well
 }
 
 export interface Diagnosis {

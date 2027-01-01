@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { errorMessages } from "../../api/client";
-import { CRITICALITIES, type Role, addEquipment } from "../../api/registry";
+import { ANY_QUANTITY, CRITICALITIES, type Role, addEquipment } from "../../api/registry";
 import type { AssetNode } from "../../api/types";
 import { useScope } from "../../app/scope";
 import {
@@ -19,6 +19,7 @@ import {
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { defaultRange, rangeOf, roleKind, useTypes, useUnmapped } from "./setupModel";
+import { UnitSelect } from "./UnitSelect";
 
 const CRIT_LABEL: Record<string, string> = { A: "A, critical", B: "B, important", C: "C, other" };
 
@@ -83,7 +84,9 @@ export function AddEquipmentPage() {
   });
   const [map, setMap] = useState<Record<string, string>>({});
   const [ranges, setRanges] = useState<Record<string, [string, string]>>({});
+  const [ownUnits, setOwnUnits] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState(false);
+  const unitOf = (role: Role) => ownUnits[role.code] ?? role.unit;
 
   const units = useMemo(() => {
     const out: { node: AssetNode; path: string }[] = [];
@@ -108,7 +111,7 @@ export function AddEquipmentPage() {
   );
 
   const rangeFor = (role: Role, problems: string[]) =>
-    rangeOf(ranges[role.code] ?? defaultRange(role.unit).map(String), problems);
+    rangeOf(ranges[role.code] ?? defaultRange(unitOf(role)).map(String), problems);
   const rangeProblems = roles.flatMap((role) => {
     const problems: string[] = [];
     if (map[role.code]) rangeFor(role, problems);
@@ -129,7 +132,7 @@ export function AddEquipmentPage() {
             source,
             source_name: tag,
             asset: code,
-            unit: role.unit,
+            unit: unitOf(role),
             range_lo,
             range_hi,
             interval_s: 60,
@@ -348,12 +351,21 @@ export function AddEquipmentPage() {
                         .filter(([k]) => k !== r.code)
                         .map(([, v]) => v),
                     );
-                    const d = defaultRange(r.unit);
+                    const d = defaultRange(unitOf(r));
                     const range: [string, string] = ranges[r.code] ?? [String(d[0]), String(d[1])];
                     return (
                       <tr key={r.code}>
                         <td>
-                          <b>{r.name}</b> <span className="sec s13">{r.unit}</span>
+                          <b>{r.name}</b>{" "}
+                          {r.quantity === ANY_QUANTITY && value ? (
+                            <UnitSelect
+                              label={`Unit of ${r.name}`}
+                              value={unitOf(r)}
+                              onChange={(u) => setOwnUnits({ ...ownUnits, [r.code]: u })}
+                            />
+                          ) : (
+                            <span className="sec s13">{r.unit}</span>
+                          )}
                         </td>
                         <td>
                           <Badge>{roleKind(r.code)}</Badge>

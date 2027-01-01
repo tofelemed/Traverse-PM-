@@ -7,7 +7,7 @@ import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail } from "../../api/types";
 import { formatDateTime } from "../../app/format";
-import { alertState, shortTag } from "../../app/words";
+import { alertState, causeName, shortTag } from "../../app/words";
 import type { Band } from "../../components/status";
 import { Pill } from "../../components/ui";
 import { bandTone } from "../../components/tones";
@@ -32,6 +32,8 @@ function Answer({
   );
 }
 
+const NOT_ASSESSED = { blind: "Cannot be assessed", stopped: "Not assessed while stopped" };
+
 /** Keeps a number on the same line as its unit. */
 const together = (text: string) => text.replace(/(\d) (d|h)\b/g, "$1\u00a0$2");
 
@@ -48,6 +50,7 @@ export function Conclusion({
   others,
   alertsUrl,
   closedAlert,
+  stoppedAt,
   openCase,
   forecast,
   forecastUnit,
@@ -66,6 +69,8 @@ export function Conclusion({
   alertsUrl: string;
   /** The alert a link named, when it is no longer open. */
   closedAlert?: Alert;
+  /** When the equipment stopped, if it is not running. */
+  stoppedAt?: string | null;
   openCase: CaseSummary | undefined;
   forecast: Forecast | undefined;
   forecastUnit?: string | null;
@@ -75,6 +80,7 @@ export function Conclusion({
   // Without a score nothing may be said about cause or time (NE 107: no false "good").
   const blind = !model?.in_service || band === "Unknown" || band === null;
   const deviates = !!alert || band === "Alert" || band === "Watch";
+  const stopped = band === "Not running" && !alert;
   // Of an alert that returned to normal, the cause is in the readings of its own moment.
   const returned = !!alert && !alert.condition_active;
   const at = returned ? alert.raised_at : null;
@@ -97,7 +103,9 @@ export function Conclusion({
             <span
               style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0 12px" }}
             >
-              <span className="bigh">{health === null ? "n/a" : Math.round(health)}</span>
+              {band !== "Not running" && (
+                <span className="bigh">{health === null ? "n/a" : Math.round(health)}</span>
+              )}
               <Pill tone={bandTone(band)}>{band ?? "Not monitored"}</Pill>
             </span>
           }
@@ -127,6 +135,9 @@ export function Conclusion({
               )}
             </p>
           )}
+          {band === "Not running" && stoppedAt && (
+            <p className="s13">Since {formatDateTime(new Date(stoppedAt))}</p>
+          )}
           {closedAlert?.closed_at && (
             <p className="s13">
               Alert A-{closedAlert.id} closed {formatDateTime(new Date(closedAlert.closed_at))}
@@ -139,9 +150,11 @@ export function Conclusion({
             waiting
               ? "Loading…"
               : cause
-                ? `${cause.confirmed ? "" : "Possibly "}${cause.confirmed ? cause.name : cause.name.toLowerCase()}`
-                : blind
-                  ? "Cannot be assessed"
+                ? cause.confirmed
+                  ? causeName(cause)
+                  : `Possibly ${causeName(cause).toLowerCase()}`
+                : blind || stopped
+                  ? NOT_ASSESSED[stopped ? "stopped" : "blind"]
                   : deviates
                     ? known(diagnosis, "No clear match")
                     : "None"
@@ -167,8 +180,8 @@ export function Conclusion({
               ? together(forecastLine(forecast, forecastUnit))
               : loading
                 ? "Loading…"
-                : blind
-                  ? "Cannot be assessed"
+                : blind || stopped
+                  ? NOT_ASSESSED[stopped ? "stopped" : "blind"]
                   : deviates
                     ? "No forecast to a plant limit"
                     : "No limit ahead"

@@ -185,7 +185,7 @@ def rescore_period(
                 session, wanted, tag_ids, references=references
             ):
                 status, reason, output = evaluate(
-                    model, readings, limits, settling=cycle in settling
+                    model, readings, limits, settling=cycle in settling, sensor_alerts={}
                 )
                 result = CycleResult(
                     model.model_id, model.version_id, cycle, status, reason, output, False
