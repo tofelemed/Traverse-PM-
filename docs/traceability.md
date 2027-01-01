@@ -166,7 +166,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-SEC-03 | Should R3 | Single sign-on through OpenID Connect. | Out of scope (R3/R4) | plan 0.3, 6.1, 9.1, 9.2; On the stretch list |
 | FR-AUD-01 | Must R1 | Record an audit trail of configuration changes, model lifecycle, alert and case actions, and user administrati… | Met | plan 0.2, 5.1, 6.6 |
 | NFR-PERF-01 |   | Design target on the reference host (8 vCPU, 32 GB RAM, SSD): 100 deployed models and 5,000 tags at a 60 s cyc… | Met | plan 4.1, 9.2 |
-| NFR-PERF-02 |   | Latency from sample acceptance to updated health in the browser is no more than one cycle plus 5 s. | Partly met | plan 5.3, 9.2; met for critical equipment at the design size, every model after one cycle plus 14 s on 4 vCPU ([acceptance](acceptance.md)) |
+| NFR-PERF-02 |   | Latency from sample acceptance to updated health in the browser is no more than one cycle plus 5 s. | Met | plan 5.3, 9.2; 64.5 s for every model at the design size on 4 vCPU (`make perf-latency`, [acceptance](acceptance.md)); `test_a_cycle_asks_no_more_for_five_models_than_for_two` and `test_the_last_samples_of_silent_and_new_tags_are_read_together` keep the cost from growing with the plant |
 | NFR-PERF-03 |   | A 30-day trend of 20 sensors renders in under 3 s using server-side downsampling (min/max per pixel bucket). | Met | plan 5.2, 9.2 |
 | NFR-PERF-04 |   | Ingestion sustains 10,000 samples/s through the REST batch endpoint. | Met | plan 1.2, 9.2 |
 | NFR-REL-01 |   | Accepted samples are durable once 202 is returned. Jobs survive process restart. The scheduler resumes without… | Met | plan 0.2, 4.1 |

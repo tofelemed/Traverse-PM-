@@ -13,7 +13,8 @@ normally, and a **Health** score from 100 down to 0; 50 means that the DI or a s
 its alert limit. The **band** sums it up: **Healthy**, **Watch** (past a warning limit),
 **Alert** (past an alert limit), **Unknown** (the model cannot judge, for example because data
 is missing) or **Not running** (the machine is stopped, so there is nothing to judge). A band
-always has a word and a shape as well as a colour.
+always has a word and a shape as well as a colour. With the usual cycle of one minute a new
+measurement shows in the figures after little more than a minute, without loading the page again.
 
 ## 2. Finding your way
 

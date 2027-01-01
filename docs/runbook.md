@@ -33,9 +33,9 @@ The worker runs scoring, jobs (training, imports, re-scores, retention) and e-ma
 one worker leads scoring, sends e-mails and subscribes to MQTT at a time, so a second worker
 is safe but does not score more; it takes over when the first one stops.
 One process scores all models, and there is nothing to set: on 4 vCPU a cycle of 100 models with
-50 sensors each takes about 2 s, 500 models with 10 sensors each about 2 s, and up to 4 s when all
-of them raise alerts at once. Only the first cycle after a start, which loads the models, takes
-longer (4 s for 100 models, 10 s for 500).
+50 sensors each, or of 500 models with 10, takes about 2 s, and up to 4 s when all of them raise
+alerts at once. The first cycle after a start loads the models and takes longer (4 s for 100
+models, 10 s for 500).
 Logs are JSON, one line per event, with the request ID, user and model.
 
 ## 3. Operational alerts and what to do
