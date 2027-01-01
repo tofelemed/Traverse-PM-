@@ -5,12 +5,11 @@ own connection, and if it dies PostgreSQL releases the lock so another worker ta
 
 Each model's cycle times are whole multiples of its cycle (default 60 s, minimum 10 s).
 Cycle T is scored once T + grace has passed, so late gateway samples are still included.
-The grace is 3 s by default (PMP_SCORING_GRACE_S), which leaves 2 s for the 1 s poll,
-scoring and delivery. That is enough for the critical equipment, which is scored first, to
-reach the screens within one cycle plus 5 s (NFR-PERF-02, AC-05); with many models the last
-ones take longer (`make perf-latency`). A source that sends late
-can have its own (`pmp ingest grace`), and a model waits for the longest grace among its
-sensors' sources.
+The grace is 3 s by default (PMP_SCORING_GRACE_S), which leaves 2 s for scoring and delivery
+if a score is to be on the screens within one cycle plus 5 s (NFR-PERF-02, AC-05; `make
+perf-latency`). So the scheduler wakes at the moment a cycle is due, and leaves what can
+wait to the quiet time between two cycles. A source that sends late can have its own grace
+(`pmp ingest grace`), and a model waits for the longest grace among its sensors' sources.
 Only the latest due cycle is scored (ARC §5.1). Cycles missed during an outage are added
 by a background job (pmp.scoring.recovery), without alerts for a time that is over.
 """
@@ -45,7 +44,7 @@ from pmp.core import (
 from pmp.dataquality import read_sensors
 from pmp.ingestion import SAMPLES, source_graces
 from pmp.modelling import ActiveVersion, LoadedModel, ModelCache, ModelError, list_active_versions
-from pmp.registry import get_tags, list_tags
+from pmp.registry import list_tags, tag_sources
 from pmp.scoring.drift import queue_drift_check
 from pmp.scoring.recovery import clock_was_ahead, forget_last_cycle
 from pmp.scoring.runtime import (
@@ -68,6 +67,9 @@ SCORE_TABLES = (
 )
 RETAINED_TABLES = (SAMPLES, *SCORE_TABLES)
 OVERRUN_SHARE = 0.5  # ARC §10.3: a cycle overruns past half its length
+KEEP_EVERY = timedelta(seconds=10)  # alerts follow rules and models that changed
+KEEP_LATEST = timedelta(seconds=60)  # also when every look at the clock finds a cycle due
+WAKE_S = 0.002  # after the moment a cycle is due: clocks are not read at the same instant
 STATUS_CYCLE_S = 60  # sensors no deployed model scores are checked on this cycle
 
 
@@ -99,6 +101,9 @@ class Scheduler:
         self.poll_s = poll_s
         self.cache = ModelCache(self.bus)
         self._last: dict[int, datetime] | None = None
+        self._deployed: list[int] = []
+        self._kept: datetime | None = None
+        self._rhythm: set[tuple[int, int]] = set()  # cycle and grace of the active versions
         self._swept: datetime | None = None
         self._retention_queued: datetime | None = None
         self._shadow_queued: datetime | None = None
@@ -112,17 +117,29 @@ class Scheduler:
             if self._last is None:
                 self._last = last_cycles(session)
         last = self._last
+        # With any grace at all: whether it is worth asking for the graces.
+        may_be_due = any(
+            (previous := last.get(v.version_id)) is None
+            or latest_due_cycle(now, v.cycle_s, 0) != previous
+            for v in active
+        )
         mark_out_of_service(self.database, (v.model_id for v in active))
-        self._alert_housekeeping(now, active)
+        self._alert_housekeeping(now, active, may_be_due)
         self._retention(now)
         self._shadow(now)
         self._drift(now)
         self._calculate(now)  # first: the models read these values at the same cycle
 
-        graces = self._graces(active)
+        graces = self._graces(active) if may_be_due else {}
+        if may_be_due:
+            self._rhythm = {
+                (v.cycle_s, graces.get(v.version_id, self.grace_s))
+                for v in active
+                if v.status.value == "Deployed"
+            }
         due: dict[datetime, list[ActiveVersion]] = defaultdict(list)
         ahead: list[int] = []
-        for version in active:
+        for version in active if may_be_due else ():
             grace = graces.get(version.version_id, self.grace_s)
             cycle = latest_due_cycle(now, version.cycle_s, grace)
             previous = last.get(version.version_id)
@@ -176,18 +193,25 @@ class Scheduler:
                 if not per_source:
                     return {}
                 waits = calculated_graces(session)
-                graces = {}
+                tags_of: dict[int, list[int]] = {}
                 for version in active:
                     try:
                         model = self.cache.get(session, version.version_id)
                     except ModelError:
                         continue
-                    tags = get_tags(session, model.tag_ids.values())
-                    graces[version.version_id] = max(
-                        (waits.get(t.id, per_source.get(t.source, self.grace_s)) for t in tags),
+                    tags_of[version.version_id] = list(model.tag_ids.values())
+                sources = tag_sources(session, {t for ids in tags_of.values() for t in ids})
+                return {
+                    version_id: max(
+                        (
+                            waits.get(t, per_source.get(sources[t], self.grace_s))
+                            for t in ids
+                            if t in sources
+                        ),
                         default=self.grace_s,
                     )
-                return graces
+                    for version_id, ids in tags_of.items()
+                }
         except Exception:
             logger.exception("Reading the sources' grace failed; using the default")
             return {}
@@ -271,17 +295,42 @@ class Scheduler:
         except Exception:
             logger.exception("Queuing the drift check failed; trying again next hour")
 
-    def _alert_housekeeping(self, now: datetime, active: list[ActiveVersion]) -> None:
+    def _alert_housekeeping(
+        self, now: datetime, active: list[ActiveVersion], scoring: bool
+    ) -> None:
         """Shelving that has run out ends, and alerts follow their model in and out of
-        service (paused or retired models; UC-10)."""
+        service (paused or retired models; UC-10). The latter at once when a model changed;
+        otherwise, for what nobody announces, now and then between two cycles."""
         deployed = [v.model_id for v in active if v.status.value == "Deployed"]
         with self.database.session() as session:
             changes = expire_shelves(session, now)
-        with self.database.session() as session:  # its own locks, in the order of the alerts
-            changes += sync_out_of_service(session, deployed, now)
-            changes += close_ruleless_alerts(session, now)
         for change in changes:
             self.bus.publish(change)
+        since = now - self._kept if self._kept is not None else None
+        if (
+            since is not None
+            and deployed == self._deployed
+            and timedelta() <= since < (KEEP_LATEST if scoring else KEEP_EVERY)
+        ):
+            return
+        with self.database.session() as session:  # its own locks, in the order of the alerts
+            changes = sync_out_of_service(session, deployed, now)
+            changes += close_ruleless_alerts(session, now)
+        self._kept, self._deployed = now, deployed
+        for change in changes:
+            self.bus.publish(change)
+
+    def _pause(self) -> float:
+        """Seconds to the next poll, or to the next cycle if one is due before it."""
+        now = self.clock()
+        due = [
+            (latest_due_cycle(now, cycle_s, grace) - now).total_seconds()
+            + max(MIN_CYCLE_S, cycle_s)
+            + grace
+            + WAKE_S
+            for cycle_s, grace in self._rhythm
+        ]
+        return max(WAKE_S, min([self.poll_s, *due]))
 
     def run_forever(self, stop: threading.Event) -> None:
         """Lead while holding the lock, ticking until stopped. If the lock connection
@@ -312,7 +361,7 @@ class Scheduler:
                     self.tick()
                 except Exception:
                     logger.exception("Scoring tick failed; trying again next tick")
-                stop.wait(self.poll_s)
+                stop.wait(self._pause())
 
 
 def make_retention_handler(

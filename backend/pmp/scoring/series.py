@@ -90,13 +90,7 @@ class SeriesScores:
 
     def is_new(self, model_id: int, version_id: int, ts: datetime) -> bool:
         """Whether the live cycle at `ts` has not been completed yet."""
-        row = self.session.get(RuntimeStatusRow, model_id)
-        return (
-            row is None
-            or row.version_id != version_id
-            or row.last_cycle is None
-            or row.last_cycle < ts
-        )
+        return is_new(self.session.get(RuntimeStatusRow, model_id), version_id, ts)
 
     def left_over(self, ts: datetime) -> Set[int]:
         """The versions with a score at `ts`. Before a cycle is scored, there are some only
@@ -109,23 +103,27 @@ class SeriesScores:
             )
         }
 
-    def add(self, record: ScoreRecord, left_over: Set[int] | None = None) -> bool:
-        """Store a live cycle, once. False if it was completed before."""
-        if not self.is_new(record.model_id, record.version_id, record.ts):
-            return False
-        device = self._score(record.model_id, record.version_id)
-        at = f"time = {self.series.tick(record.ts)}"
-        # The score goes first and the outputs after it, so a score that is not there says
-        # that nothing of this cycle is.
-        there = (
-            record.version_id in left_over
-            if left_over is not None
-            else bool(self.series.query(f"select status from {device} where {at}").times)
-        )
-        if there:
-            self._delete(record.model_id, record.version_id, at)
-        self._insert([record])
-        return True
+    def add(
+        self, records: ScoreRecord | Sequence[ScoreRecord], left_over: Set[int] | None = None
+    ) -> bool:
+        """Store the live cycle of one version or of several, each once. False if all were
+        completed before."""
+        given = [records] if isinstance(records, ScoreRecord) else records
+        new = [r for r in given if self.is_new(r.model_id, r.version_id, r.ts)]
+        for r in new:
+            at = f"time = {self.series.tick(r.ts)}"
+            # The score goes first and the outputs after it, so a score that is not there says
+            # that nothing of this cycle is.
+            device = self._score(r.model_id, r.version_id)
+            there = (
+                r.version_id in left_over
+                if left_over is not None
+                else bool(self.series.query(f"select status from {device} where {at}").times)
+            )
+            if there:
+                self._delete(r.model_id, r.version_id, at)
+        self._insert(new)
+        return bool(new)
 
     def replace(
         self,
@@ -691,6 +689,13 @@ def refresh_scores(
             start += _SPAN
         if catch_up:
             store.count_older_hours()
+
+
+def is_new(row: RuntimeStatusRow | None, version_id: int, ts: datetime) -> bool:
+    """Whether the cycle at `ts` is not completed, by the model's status row."""
+    return (
+        row is None or row.version_id != version_id or row.last_cycle is None or row.last_cycle < ts
+    )
 
 
 def _state(record: ScoreRecord) -> str:

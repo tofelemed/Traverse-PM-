@@ -110,6 +110,7 @@ from pmp.ingestion.service import (
     promote_unmapped_tag,
     read_last_samples,
     read_last_samples_many,
+    read_last_samples_side_by_side,
     read_samples,
     read_samples_many,
     replace_samples,
@@ -125,7 +126,7 @@ from pmp.ingestion.service import (
     tag_trend,
     write_samples,
 )
-from pmp.ingestion.store import SAMPLES, SampleRow, TagCoverage, series_name
+from pmp.ingestion.store import SAMPLES, LatestSamples, SampleRow, TagCoverage, series_name
 from pmp.ingestion.units import UnitError, conversion, known_units, normalise_unit
 
 __all__ = [
@@ -157,6 +158,7 @@ __all__ = [
     "IngestionHealth",
     "KafkaConfig",
     "KafkaReader",
+    "LatestSamples",
     "Layout",
     "MessageFormat",
     "OverlapMode",
@@ -214,6 +216,7 @@ __all__ = [
     "promote_unmapped_tag",
     "read_last_samples",
     "read_last_samples_many",
+    "read_last_samples_side_by_side",
     "read_samples",
     "read_samples_many",
     "refusal_text",

@@ -61,10 +61,11 @@ from pmp.scoring import (
     band_counts,
     get_runtime_statuses,
     health_tree,
+    runtime,
     score_models,
 )
 from pmp.scoring.series import SeriesScores
-from tests.integration.conftest import clear_samples, clear_scores
+from tests.integration.conftest import clear_samples, clear_scores, statements
 from tests.integration.stored import stored_scores
 
 pytestmark = pytest.mark.integration
@@ -477,6 +478,67 @@ def test_critical_equipment_is_scored_first(
         (first.version_id, RuntimeStatus.RUNNING),
     ]
     assert asked == [len(TAGS), 0]
+
+
+def test_a_cycle_asks_no_more_for_five_models_than_for_two(
+    deployed: Database, tmp_path: Path
+) -> None:
+    """NFR-PERF-02: what a cycle costs must not grow with a question for each model."""
+    _deploy(deployed, tmp_path, "m2")
+    clock = Clock(LIVE + timedelta(minutes=5, seconds=30))
+    scheduler = Scheduler(deployed, clock=clock)
+
+    def asked() -> list[str]:
+        scheduler.tick()  # loads the models that are new
+        clock.now += timedelta(minutes=1)
+        with statements(deployed) as sent:
+            results = scheduler.tick()
+        assert {r.status for r in results} == {RuntimeStatus.RUNNING}
+        assert all(r.written for r in results)
+        clock.now += timedelta(minutes=1)
+        return sorted(statement.split("(")[0] for statement in sent)
+
+    of_two = asked()
+    for name in ("m3", "m4", "m5"):
+        _deploy(deployed, tmp_path, name)
+    assert asked() == of_two
+
+
+@pytest.mark.parametrize("step", ["evaluate", "_set_runtime_status"])
+def test_a_model_that_fails_stops_no_other_of_its_group(
+    deployed: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """In the evaluation, and when the results of the group have been sent to be stored."""
+    for name in ("m2", "m3"):
+        _deploy(deployed, tmp_path, name)
+    with deployed.session() as s:
+        broken = get_model(s, "EQ-1", "m2").id
+    done = getattr(runtime, step)
+
+    def failing(*args: Any, **more: Any) -> Any:
+        if step == "evaluate":
+            fails = args[0].model_id == broken
+        else:
+            fails = args[1] == broken and args[3] is RuntimeStatus.RUNNING
+        if fails:
+            raise ValueError("no such thing")
+        return done(*args, **more)
+
+    monkeypatch.setattr(runtime, step, failing)
+    clock = Clock(LIVE + timedelta(minutes=5, seconds=30))
+    results = Scheduler(deployed, clock=clock).tick()
+    assert all(r.written for r in results)
+    statuses = {r.model_id: r.status for r in results}
+    assert statuses.pop(broken) is RuntimeStatus.ERROR
+    assert list(statuses.values()) == [RuntimeStatus.RUNNING] * 2
+    stored = {r.model_id: (r.status, len(r.outputs)) for r in stored_scores(deployed)}
+    assert stored.pop(broken)[0] == "Error"
+    assert stored == dict.fromkeys(statuses, ("Running", len(TAGS)))
+    with deployed.session() as s:
+        assert {v.model_id: v.status for v in get_runtime_statuses(s)} == {
+            broken: RuntimeStatus.ERROR,
+            **statuses,
+        }
 
 
 def test_a_model_waits_for_the_longest_grace_of_its_sources(deployed: Database) -> None:

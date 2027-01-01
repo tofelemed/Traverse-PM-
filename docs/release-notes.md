@@ -12,6 +12,14 @@
   one. `./pmpctl upgrade` needs no new setting. `PMP_SECRET_KEY` is no longer used. A password variable in
   `history.toml` must have one of the names in `.env.example`; the upgrade says so before it changes
   anything. `pmp demo replay` reads the key from `PMP_REPLAY_KEY` instead of `--key`.
+- **Faster scoring, and every model in time.** The sensors of up to 500 tags are read and judged
+  together and their models are written in one transaction, instead of a question for each model and
+  sensor. With 100 models of 50 sensors (4 vCPU) a cycle takes 1.1 to 1.7 s instead of 6.0 s, and
+  1.4 to 1.6 s instead of 10.9 s when all models raise alerts at once. A new sample reaches the
+  browser after at most 64.5 s for every model (63.3 s for class A), within the target of one cycle
+  plus 5 s; it was 74.3 s. Tags that are new, or whose gateway has stopped, are no longer asked for
+  one by one. A model that fails still stops no other. There is nothing to set.
+  Equipment types, roles, equipment packs and the operational alerts ask the databases less as well.
 - **New: calculated values** (migration 0053). **Tags and mapping**, **Add a calculated value** makes
   a tag from other tags with a fixed library of formulas: head, hydraulic power and efficiency of a
   pump, exponent, head and efficiency of a compressor, duty and UA of an exchanger or boiler, flow
@@ -164,10 +172,9 @@
   scoring cycle 12.0 s instead of 14.2 s. The latest band, Deviation Index and health are kept with
   the model's state, and how much history each tag has is counted once an hour and after an import.
   The API keeps its connection to IoTDB open.
-- **Critical equipment is scored first** in each cycle, a few models at a time. With 100 models of 50
-  sensors (4 vCPU) a new sample of class A equipment is on the screen after at most 64.9 s, within
-  the target of one cycle plus 5 s; the last of all models follows after at most 74.3 s.
-  `make perf-latency` now measures this size; it used to measure one model of four sensors.
+- **Critical equipment is scored first** in each cycle, a few models at a time, so its result does not
+  wait for the sensors of the whole plant. `make perf-latency` now measures 100 models of 50 sensors
+  (the figures are above); it used to measure one model of four sensors.
 - **Security and access** (migration 0044), after a review against OWASP ASVS and IEC 62443:
   - Users limited to part of the plant can have e-mail notifications, which were refused to them.
     Everything outside their part answers as if it did not exist, also in lists, jobs, template

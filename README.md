@@ -220,8 +220,9 @@ uv run pmp score status                       # each model's status, band, DI an
 uv run pmp score once K-101 main              # score the latest cycle by hand
 ```
 
-`make perf-scoring` runs the NFR-PERF-01 check (100 AAKR models, 5,000 tags, within 30 s;
-`median` as an argument for the baseline) in a separate `pmp_perf` database.
+`make perf-scoring` runs the NFR-PERF-01 check (100 AAKR models, 5,000 tags, within 30 s) in a
+separate `pmp_perf` database; `uv run python tools/perf_scoring.py --help` names the options for
+another size. It prints the CPU time and the number of statements beside the seconds.
 `make perf-ingest` checks NFR-PERF-04 (10,000 samples/s through the REST endpoint, about a
 minute) and `make perf-latency` NFR-PERF-02 and AC-05 (sample to browser within one cycle
 plus 5 s, 100 models of 50 sensors, on the wall clock, about 8 minutes); each uses its own database.
