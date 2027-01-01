@@ -24,7 +24,15 @@ from pmp.content import (
     take_over,
 )
 from pmp.core import AccessDeniedError, Actor, AuditLog, Database, Principal, Role, RoleAssignment
-from pmp.diagnostics import list_modes, retire_mode, save_mode
+from pmp.diagnostics import (
+    Doer,
+    MachineState,
+    Task,
+    WorkDetails,
+    list_modes,
+    retire_mode,
+    save_mode,
+)
 from pmp.modelling import delete_template, list_templates, save_template
 
 pytestmark = pytest.mark.integration
@@ -114,6 +122,37 @@ def test_an_installation_from_before_keeps_what_it_has(db: Database) -> None:
     assert waiting[VALVE] is State.NEW
     with db.session() as s:
         assert [t.description for t in list_templates(s)] == ["Ours"]
+
+
+def test_task_details_are_offered_to_a_plant_that_has_its_tasks_as_texts(db: Database) -> None:
+    """An installation from before tasks had details: its rows hold plain texts."""
+    with db.session() as s:
+        prepare_content(s)
+        for table, column in (("failure_mode_version", "tasks"), ("standard_content", "content")):
+            tasks = f"{column} -> 'tasks'" if column == "content" else column
+            texts = f"(SELECT jsonb_agg(t -> 'description') FROM jsonb_array_elements({tasks}) t)"
+            new = f"jsonb_set(content, '{{tasks}}', {texts})" if column == "content" else texts
+            only = "WHERE kind = 'failure_mode'" if column == "content" else ""
+            s.execute(text(f"UPDATE {table} SET {column} = {new} {only}"))
+    with db.session() as s:
+        modes = {m.spec.code: m for m in list_modes(s, "centrifugal_pump")}
+        before = modes[WEAR.code].spec
+        assert before.tasks[0] == Task("Check bearing lubrication (grease quantity and condition)")
+        same = save_mode(s, SYSTEM, "centrifugal_pump", before)
+        assert same.version == 1  # the same tasks in the other form are no change
+        own = replace(before, tasks=(*before.tasks, Task("Call the vendor")))
+        save_mode(s, SYSTEM, "centrifugal_pump", own)
+    with db.session() as s:
+        waiting = {i.key: i.state for i in prepare_content(s)}
+        assert {k.kind for k in waiting} == {Kind.FAILURE_MODE}
+        assert waiting.pop(WEAR) is State.CHANGED
+        assert set(waiting.values()) == {State.UPDATE}
+        take_over(s, SYSTEM, [CAVITATION])
+    with db.session() as s:
+        modes = {m.spec.code: m for m in list_modes(s, "centrifugal_pump")}
+        assert modes[WEAR.code].spec.tasks == own.tasks
+        taken = modes["cavitation"].spec.tasks[0]
+        assert taken.details == WorkDetails(Doer.OPERATOR, MachineState.RUNNING)
 
 
 def test_what_the_plant_took_out_does_not_come_back(db: Database) -> None:

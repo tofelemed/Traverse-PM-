@@ -38,10 +38,11 @@ Phase 1"). Status values:
 
 ## Not built and out of scope
 
-- Release 3: FR-MOD-09, -11, ALM-05, DIA-04, -05, PRG-03, ADV-02, CAS-04, NOT-02, -03,
-  VIS-04, -05, SEC-03, and the screen parts that depend on them (SCR-04 similar cases and
-  scheduled re-forecast, SCR-05 and SCR-12 library proposals, SCR-15 reports, UC-13 step 3
-  proposal, UC-16 1a, UC-17 1a SSO). Release 4: FR-MOD-10, FR-CAS-05, C-15, C-26.
+- Release 3: FR-MOD-09, -11, ALM-05, DIA-04, PRG-03, ADV-02, NOT-02, -03, VIS-04, -05,
+  SEC-03, what remains of DIA-05 and CAS-04 (below), and the screen parts that depend on
+  them (SCR-04 scheduled re-forecast, SCR-05 and SCR-12 library proposals, SCR-15 reports,
+  UC-13 step 3 proposal, UC-16 1a, UC-17 1a SSO). Release 4: FR-MOD-10, FR-CAS-05, C-15,
+  C-26.
 
 ## Deviations (built differently, for a logged reason)
 
@@ -139,7 +140,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-DIA-02 | Must R2 | Maintain a failure-mode library per asset type with symptom signatures (role, expected direction, weight), cod… | Met | plan 8.2 |
 | FR-DIA-03 | Must R2 | Compute a signature match score per failure mode for the current state and as a trend. | Met | plan 8.2 |
 | FR-DIA-04 | Should R3 | Show a fault-tree view (asset type › failure modes › symptoms) with current match status. | Out of scope (R3/R4) | On the stretch list |
-| FR-DIA-05 | Should R3 | Retrieve similar past cases by signature similarity. | Out of scope (R3/R4) | On the stretch list |
+| FR-DIA-05 | Should R3 | Retrieve similar past cases by signature similarity. | Partly met | Closed cases of the same failure mode, on the case and the equipment page, this equipment first (`tests/integration/test_similar_cases.py`); they are matched by failure mode, not by comparing signatures |
 | FR-PRG-01 | Must R2 | Forecast time to threshold for a selected sensor or DI by trend regression (linear and exponential) with an 80… | Met | plan 8.3; since the maintenance release from the detected change, over several growth curves (ISO 13381-1) |
 | FR-PRG-02 | Must R2 | Classify urgency from time to threshold using configurable bands (Immediate, High, Medium, Low, None). | Met | plan 8.3 |
 | FR-PRG-03 | Should R3 | Re-run forecasts on a schedule for models in Alert. | Out of scope (R3/R4) | On the stretch list |
@@ -148,7 +149,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-CAS-01 | Must R2 | Create a case from one or more alerts and attach a snapshot of trends, contributions, diagnostics and forecast… | Met | plan 8.4 |
 | FR-CAS-02 | Must R2 | Run the case workflow Open › Investigating › Action required › Monitoring › Closed (or Cancelled), with assign… | Met | plan 8.4 |
 | FR-CAS-03 | Must R2 | Keep an activity log (comments, attachments, actions; who and when). Require closure with an outcome (true fin… | Met | plan 8.4 |
-| FR-CAS-04 | Should R3 | Search the case library by asset, mode, outcome and text. | Out of scope (R3/R4) | On the stretch list |
+| FR-CAS-04 | Should R3 | Search the case library by asset, mode, outcome and text. | Partly met | By equipment and failure mode through similar past cases (`tests/integration/test_similar_cases.py`), by outcome and by title, number or equipment in the case list; the text of findings and lessons is not searched |
 | FR-CAS-05 | Could R4 | Export a case as a CMMS work-request payload (JSON or CSV). | Out of scope (R3/R4) | Release 4 |
 | FR-NOT-01 | Must R2 | Send e-mail notifications on alert raise, escalation and case assignment, filtered by subscription (scope, pri… | Met | plan 8.5 |
 | FR-NOT-02 | Should R3 | Send webhook notifications (signed JSON) for integration with collaboration tools. | Out of scope (R3/R4) | On the stretch list |
@@ -221,7 +222,7 @@ reference sequences), §6.7.1–2 contributions and matching (2.3, 8.2), §6.7.3
 | SCR-01 Fleet overview | Met (6.2) | KPI strip, hierarchy sort by band or health, live highlight, stale banner |
 | SCR-02 Alert list | Met (6.4, 9.4) | Columns, filters (incl. has case and urgency since 9.4), bulk actions, saved filter, default sort |
 | SCR-03 Asset analysis | Met (6.3) | |
-| SCR-04 Diagnostics and forecast | Met (8.2, 8.3) | Similar cases and scheduled re-forecast are R3 |
+| SCR-04 Diagnostics and forecast | Met (8.2, 8.3) | Similar past cases are on the equipment page; scheduled re-forecast is R3 |
 | SCR-05 Case detail | Met (8.4) | Library proposal is R3 |
 | SCR-06 Model builder | Met (6.5, 7.x) | |
 | SCR-07 Sensor health | Met (8.1) | |

@@ -8,10 +8,13 @@ what this file exports, never the module's internal files.
 
 from pmp.registry.domain import (
     AssetLevel,
+    Consequence,
     Criticality,
+    CriticalityBasis,
     InUseError,
     RegistryError,
     TagSpec,
+    proposed_criticality,
 )
 from pmp.registry.importer import (
     MAX_IMPORT_BYTES,
@@ -109,7 +112,9 @@ __all__ = [
     "AssetTypeView",
     "AssetView",
     "Change",
+    "Consequence",
     "Criticality",
+    "CriticalityBasis",
     "ImportFailedError",
     "ImportReport",
     "InUseError",
@@ -159,6 +164,7 @@ __all__ = [
     "move_asset",
     "outside_library",
     "parse_library",
+    "proposed_criticality",
     "register_source",
     "remove_tag",
     "require_iso_class",

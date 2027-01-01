@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
@@ -105,6 +106,12 @@ class Asset(Base):
     __table_args__ = (
         CheckConstraint("level BETWEEN 1 AND 5", name="level_valid"),
         CheckConstraint("criticality IN ('A', 'B', 'C')", name="criticality_valid"),
+        CheckConstraint(
+            "safety IN ('High', 'Medium', 'Low') AND environment IN ('High', 'Medium', 'Low')"
+            " AND production IN ('High', 'Medium', 'Low')"
+            " AND repair_cost IN ('High', 'Medium', 'Low')",
+            name="consequence_valid",
+        ),
         Index("ix_asset_path_gist", "path", postgresql_using="gist"),
         Index("ix_asset_parent_id", "parent_id"),
     )
@@ -117,6 +124,13 @@ class Asset(Base):
     path: Mapped[str] = mapped_column(Ltree, unique=True)
     asset_type_id: Mapped[int | None] = mapped_column(ForeignKey("asset_type.id"))
     criticality: Mapped[str | None] = mapped_column(String(1))
+    # The reason for the class: what a failure would do, and whether a spare is installed.
+    safety: Mapped[str | None] = mapped_column(String(6))
+    environment: Mapped[str | None] = mapped_column(String(6))
+    production: Mapped[str | None] = mapped_column(String(6))
+    repair_cost: Mapped[str | None] = mapped_column(String(6))
+    spare_installed: Mapped[bool | None] = mapped_column(Boolean)
+    criticality_reason: Mapped[str | None] = mapped_column(Text)  # for another class
     description: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

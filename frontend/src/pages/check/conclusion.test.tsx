@@ -8,6 +8,7 @@ import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
 import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
 import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { NO_DETAILS } from "../../app/work";
 import { Conclusion } from "./Conclusion";
 
 const ALERT = ALERTS[0] as unknown as Alert;
@@ -30,7 +31,15 @@ function show(
       status: 200,
       body: {
         model_id: 1,
-        modes: [{ mode: { id: 4, name: "Bearing wear", tasks: ["Inspect the bearing"] } }],
+        modes: [
+          {
+            mode: {
+              id: 4,
+              name: "Bearing wear",
+              tasks: [{ ...NO_DETAILS, description: "Inspect the bearing" }],
+            },
+          },
+        ],
         ...diagnosis,
       },
     }),

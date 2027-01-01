@@ -24,7 +24,8 @@ from sqlalchemy.orm import Session
 from pmp.api.deps import SignedIn
 from pmp.api.problems import ProblemError
 from pmp.core import Permission
-from pmp.registry import AssetView, find_asset, get_asset_by_id
+from pmp.diagnostics import WorkDetails
+from pmp.registry import AssetView, RegistryError, find_asset, get_asset_by_id
 
 ItemT = TypeVar("ItemT")
 MAX_LIMIT = 1000
@@ -100,6 +101,17 @@ def visible_scopes(user: SignedIn) -> list[int] | None:
     return user.session.principal.visible_scopes()
 
 
+def visible_asset(session: Session, user: SignedIn, asset_id: int) -> AssetView:
+    """The asset of a request; one outside the user's part of the plant does not exist."""
+    try:
+        asset = get_asset_by_id(session, asset_id)
+    except RegistryError:
+        raise not_found("Asset") from None
+    if not can_see(user, asset.path):
+        raise not_found("Asset")
+    return asset
+
+
 def asset_for(session: Session, user: SignedIn | None, code: str) -> AssetView:
     """The asset a list is narrowed to (no user: an API key, for the whole plant).
 
@@ -153,3 +165,23 @@ def trimmed(lines: list[str]) -> list[str]:
     if len(lines) <= MAX_CHANGES:
         return lines
     return [*lines[: MAX_CHANGES - 1], f"and {len(lines) - MAX_CHANGES + 1} more"]
+
+
+class WorkDetailsBody(BaseModel):
+    """Who does a task, and what it takes; null where it is not known."""
+
+    by: str | None = Field(default=None, description="Operator, Maintenance or Engineering")
+    needs: str | None = Field(
+        default=None, description="what the equipment must be: Running, Stopped or Either"
+    )
+    parts: str | None = Field(default=None, description="parts needed, in a few words")
+    hours: float | None = Field(default=None, description="working hours, above 0")
+
+
+def details_body(details: WorkDetails) -> dict[str, Any]:
+    return {
+        "by": details.by,
+        "needs": details.needs,
+        "parts": details.parts or None,
+        "hours": details.hours,
+    }

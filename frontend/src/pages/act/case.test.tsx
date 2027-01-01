@@ -148,6 +148,43 @@ describe("one case", () => {
     );
   });
 
+  it("says what an action takes, and shows the past cases three at a time", async () => {
+    const { change, routes, user } = casePage();
+    const similar = [9, 8, 7, 5].map((id) => ({
+      id,
+      number: `C-000${id}`,
+      asset_id: 6,
+      asset_code: "K-101",
+      closed_at: "2026-09-01T08:00:00Z",
+      found: "Bearing wear",
+      lessons: `Lesson ${id}`,
+    }));
+    routes["GET /cases/similar"] = () => ({ status: 200, body: similar });
+    change({
+      actions: [
+        {
+          id: 1,
+          description: "Replace the bearing",
+          owner_id: null,
+          owner: null,
+          due: null,
+          status: "open",
+          by: "Maintenance",
+          needs: "Stopped",
+          parts: "Bearings",
+          hours: 6,
+        },
+      ],
+    });
+    const actions = await screen.findByRole("region", { name: "Actions" });
+    expect(actions).toHaveTextContent("Maintenance, stopped, 6 h. Parts: bearings");
+    const panel = await screen.findByRole("region", { name: "Similar past cases" });
+    expect(within(panel).getByRole("link", { name: "C-0009" })).toHaveAttribute("href", "/cases/9");
+    expect(within(panel).queryByText("Lesson 5")).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Show more" }));
+    expect(within(panel).getByText("Lesson 5")).toBeVisible();
+  });
+
   it("shows whether the work helped, and warns before closing too early", async () => {
     const done = { id: 1, description: "Clean the cooler", owner_id: null, owner: null, due: null };
     const { change, routes, user, calls } = casePage();
@@ -193,6 +230,7 @@ describe("one case", () => {
     change({ alert_ids: [], functional_failure_at: "2026-10-20T07:30:12Z" });
     routes["POST /cases/6/close"] = () => ({ status: 200, body: { ...CASE, status: "Closed" } });
     expect(await screen.findByText("No alert announced this failure.")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Similar past cases" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Close case" }));
     const dialog = await screen.findByRole("dialog", { name: "Close case C-0006" });
     expect(within(dialog).getByLabelText(/Outcome/)).toBeDisabled();

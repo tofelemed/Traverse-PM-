@@ -106,7 +106,15 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     iso_code: "ELP",
     description: "",
     symptoms: [{ role: ROLE.code, direction: "up", weight: 1 }],
-    tasks: ["Inspect the mechanical seal"],
+    tasks: [
+      {
+        description: "Inspect the mechanical seal",
+        by: "Maintenance",
+        needs: "Stopped",
+        parts: null,
+        hours: null,
+      },
+    ],
     comment: "",
     updated_at: AT,
     updated_by: null,

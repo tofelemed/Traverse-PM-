@@ -24,6 +24,12 @@ export function planOf(actions: readonly PlannedAction[], now: number): Record<P
   };
 }
 
+/** The working hours of the actions, and how many of them have none estimated. */
+export function hoursOf(actions: readonly PlannedAction[]): { sum: number; open: number } {
+  const known = actions.flatMap((a) => (a.hours === null ? [] : [a.hours]));
+  return { sum: known.reduce((a, b) => a + b, 0), open: actions.length - known.length };
+}
+
 /** The soonest limit of the case's alerts, as the forecast gave it. */
 export function limitText(a: PlannedAction): string {
   if (a.forecast_urgency === null || a.forecast_lower_h === null) return "No limit forecast";
