@@ -33,12 +33,8 @@ def upgrade() -> None:
     )
     op.create_index("planned_outage_asset", "planned_outage", ["asset_id", "start_at"])
     op.create_index("planned_outage_end", "planned_outage", ["end_at"])
-    # The rule's alert was active before a planned outage and has not been seen above its
-    # limits since.
-    op.add_column(
-        "alert_rule_state",
-        sa.Column("after_outage", sa.Boolean(), nullable=False, server_default=sa.false()),
-    )
+    # When the value was last at or above a limit: tells an alert that ended with an outage.
+    op.add_column("alert_rule_state", sa.Column("last_above", sa.DateTime(timezone=True)))
     op.drop_constraint("kind_valid", "training_period", type_="check")
     op.create_check_constraint(
         "kind_valid",

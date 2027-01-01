@@ -264,16 +264,13 @@ def evaluate_cycle(
             continue
         if stored is not None and stored.out_of_service:
             continue  # the model's return to service is handled by sync_out_of_service
-        memory, after_outage = RuleMemory(), False
-        if stored is not None and outage_ended and stored.last_cycle < outage_ended:
-            after_outage = True
-        elif stored is not None:
+        memory = RuleMemory()
+        if stored is not None and not (outage_ended and stored.last_cycle < outage_ended):
             memory = RuleMemory(tuple(stored.levels), stored.clear_count, stored.condition_since)
-            after_outage = stored.after_outage
         active = Severity(alert.severity) if alert is not None and alert.condition_active else None
         result = step(spec, memory, value, ts, active)
-        after_outage = after_outage and active is not None and result.level == 0
-        _save_memory(session, rule.id, stored, result.memory, ts, after_outage)
+        last_above = ts if result.level else stored.last_above if stored is not None else None
+        _save_memory(session, rule.id, stored, result.memory, ts, last_above)
 
         if result.raise_to is not None:
             changes += _raise(session, rule, alert, result.raise_to, value, ts, version_id, trace)
@@ -281,7 +278,8 @@ def evaluate_cycle(
             alert.condition_active = False
             if alert.state in (AlertState.ACTIVE_UNACK, AlertState.ACTIVE_ACK):
                 changes.append(_apply(session, alert, clearing(alert.severity), ts, system))
-            if after_outage and alert.severity == Severity.ALERT.value and not alert.judgement:
+            gone = outage_ended and last_above and last_above < outage_ended
+            if gone and alert.severity == Severity.ALERT.value and not alert.judgement:
                 note = "Ended with the planned outage"
                 changes.append(_judge(session, alert, system, Judgement.OUTAGE, ts, note))
     return changes
@@ -293,7 +291,7 @@ def _save_memory(
     stored: AlertRuleState | None,
     memory: RuleMemory,
     ts: datetime,
-    after_outage: bool,
+    last_above: datetime | None,
 ) -> None:
     if stored is None:
         session.add(
@@ -303,6 +301,7 @@ def _save_memory(
                 clear_count=memory.clear_count,
                 condition_since=memory.condition_since,
                 last_cycle=ts,
+                last_above=last_above,
             )
         )
         return
@@ -310,7 +309,7 @@ def _save_memory(
     stored.clear_count = memory.clear_count
     stored.condition_since = memory.condition_since
     stored.last_cycle = ts
-    stored.after_outage = after_outage
+    stored.last_above = last_above
 
 
 def _raise(
