@@ -107,7 +107,13 @@
     unit.
   - 27 failure modes: bearing wear at the non-drive end and a valve that stays too far open are
     new; the ISO codes of seven modes, and several symptoms and tasks, are corrected.
-@@FIGURES@@- **Long lists are read in parts.** Cases are filtered and counted on the server, so an old open case
+  - Measured with `pmp library backtest`. On the simulated machines with known faults, the right
+    mode comes first in 82 % of the cycles and among the first two in 99 %; an imbalanced
+    compressor rotor is mostly named misalignment first (12 %, but always among the first two).
+    On ten new valves with blind faults and the standard template (`pca`), it comes first in 72 %
+    and among the first two in 86 %. The weak point is an actuator air leak, which is often named
+    stiction (first in 0 to 37 %). These figures replace those given with the earlier library.
+- **Long lists are read in parts.** Cases are filtered and counted on the server, so an old open case
   is no longer left out once there are more than 200 (`GET /cases` answers a page with `items`,
   `next_cursor` and `total`; new: `GET /cases/totals`). Closed alerts come 200 at a time under **Show
   more** instead of stopping at 10,000 without saying so; sensors and tags show 200 rows at a time.

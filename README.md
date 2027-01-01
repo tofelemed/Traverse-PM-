@@ -522,7 +522,9 @@ showed for valves, on ten known and ten blind ones:
   valves: it alone stays within one false alert per model-week on both sets (0.4 and 0.7),
   and its Deviation Index alone finds 15. `aakr` raises about three a week, nearly all from the
   two loops that cycle for another reason, but names the failure mode more reliably (first in
-  90 and 85 % of the cycles, `pca` 64 and 80 %).
+  90 and 85 % of the cycles, `pca` 64 and 80 %). With the standard template and failure modes of
+  2027, on ten further blind valves: `pca` first in 72 % and among the first two in 86 %, `aakr`
+  in 79 and 97 %, but without an alert for one of the ten faults.
 - Set these for a valve model with loop results: `params.settle_s` of two hours, as the first
   results after manual operation still cover it; the set point and supply pressure as
   `duty_sensors`; and a high `spike_pct` on the loop results (`pmp dq set`), because a
