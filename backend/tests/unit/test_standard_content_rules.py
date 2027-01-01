@@ -103,7 +103,6 @@ def test_modes_that_need_a_new_sensor_stay_out_of_the_ranking_without_it(kind: s
         ("centrifugal_pump", "motor_winding_overheating", "motor_winding_temp"),
         ("centrifugal_pump", "motor_bearing_wear", "motor_vibration"),
         ("centrifugal_compressor", "recycle_valve_leak", "recycle_valve_outlet_temp"),
-        ("centrifugal_compressor", "near_surge", "surge_margin"),
         ("centrifugal_compressor", "motor_winding_overheating", "motor_winding_temp"),
         ("centrifugal_compressor", "motor_bearing_wear", "motor_vibration"),
         ("reciprocating_compressor", "rod_packing_leak", "packing_vent_flow"),

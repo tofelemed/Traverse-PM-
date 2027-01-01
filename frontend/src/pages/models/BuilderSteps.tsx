@@ -42,6 +42,7 @@ import {
   clusterSummary,
   dutyMovedByFaults,
   dutySensors,
+  isAngleTag,
   fromLocalInput,
   inService,
   leftOutOf,
@@ -174,7 +175,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
     ? models.data?.find((m) => m.asset_code === draft.asset && m.name === draft.name.trim())
     : undefined;
   const chosen = new Map(draft.sensors.map((s) => [s.tag, s]));
-  const mapped = (tags.data ?? []).filter((t) => t.role !== null).length;
+  const mapped = (tags.data ?? []).filter((t) => t.role !== null && !isAngleTag(t)).length;
 
   function toggle(tag: string, on: boolean) {
     const sensors = on
@@ -272,11 +273,12 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                     const pick = chosen.get(t.source_name);
                     return (
                       <tr key={t.id}>
-                        <td>
+                        <td title={isAngleTag(t) ? "An angle cannot be a model input" : undefined}>
                           <input
                             type="checkbox"
                             aria-label={`Use ${t.source_name}`}
                             checked={!!pick}
+                            disabled={isAngleTag(t) && !pick}
                             onChange={(e) => toggle(t.source_name, e.target.checked)}
                           />
                         </td>
@@ -285,13 +287,17 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                         <td>{t.unit}</td>
                         <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
                         <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`${t.source_name} required`}
-                            checked={!!pick?.required}
-                            disabled={!pick}
-                            onChange={(e) => require(t.source_name, e.target.checked)}
-                          />
+                          {isAngleTag(t) && !pick ? (
+                            <span className="meta">Trends only</span>
+                          ) : (
+                            <input
+                              type="checkbox"
+                              aria-label={`${t.source_name} required`}
+                              checked={!!pick?.required}
+                              disabled={!pick}
+                              onChange={(e) => require(t.source_name, e.target.checked)}
+                            />
+                          )}
                         </td>
                       </tr>
                     );

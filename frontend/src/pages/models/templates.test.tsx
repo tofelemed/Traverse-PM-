@@ -17,6 +17,8 @@ const PUMP = (code: string, id: number) => ({
   description: "",
 });
 
+const ROLES = [{ code: "motor_current", name: "Motor current", unit: "A", quantity: "current" }];
+
 const TEMPLATE = {
   id: 4,
   asset_type: "centrifugal_pump",
@@ -59,7 +61,13 @@ describe("Apply template (UC-07)", () => {
     r["GET /asset-types"] = () => ({
       status: 200,
       body: [
-        { id: 1, code: "centrifugal_pump", name: "Centrifugal pump", description: "", roles: [] },
+        {
+          id: 1,
+          code: "centrifugal_pump",
+          name: "Centrifugal pump",
+          description: "",
+          roles: ROLES,
+        },
       ],
     });
     r["GET /assets"] = (call) =>
@@ -94,14 +102,16 @@ describe("Apply template (UC-07)", () => {
     const panel = screen.getByRole("region", { name: "Apply a template" });
     await user.selectOptions(within(panel).getByLabelText("Equipment type"), "centrifugal_pump");
     expect(
-      await within(panel).findByText(/Required roles: motor_current, de_bearing_temp/),
+      await within(panel).findByText(
+        /Required roles: Motor current, de bearing temp. Optional roles: 2/,
+      ),
     ).toBeInTheDocument();
     await user.click(within(panel).getByLabelText("P-104B"));
     expect(within(panel).getByRole("button", { name: /Create/ })).toBeDisabled(); // preview first
     await user.click(within(panel).getByRole("button", { name: "Preview" }));
     const preview = await within(panel).findByRole("table", { name: "Preview per asset" });
     expect(within(preview).getAllByText("will be created")).toHaveLength(2);
-    expect(within(preview).getByText("de_vibration")).toBeInTheDocument();
+    expect(within(preview).getByText("de vibration")).toBeInTheDocument();
     expect(within(panel).getByRole("button", { name: "Create 2 models" })).toBeDisabled();
     await user.click(
       within(panel).getByRole("checkbox", { name: /healthy in the training periods/ }),

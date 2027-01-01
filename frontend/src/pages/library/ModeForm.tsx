@@ -5,12 +5,13 @@ import {
   type Direction,
   type FailureMode,
   type FailureModeIn,
+  type Need,
   saveMode,
 } from "../../api/diagnostics";
-import { type AssetType, fetchIsoReference } from "../../api/registry";
+import { type AssetType, fetchIsoReference, isAngle } from "../../api/registry";
 import { useAnnounce } from "../../app/liveContext";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
-import { codeFrom } from "../diagnostics/diagnosticsModel";
+import { codeFrom, NEED } from "../diagnostics/diagnosticsModel";
 import { Field, Problems } from "../registry/common";
 import { toNumber } from "../../app/numbers";
 
@@ -18,6 +19,7 @@ interface SymptomRow {
   role: string;
   direction: Direction;
   weight: string;
+  need: Need;
 }
 
 export function ModeForm({
@@ -31,6 +33,7 @@ export function ModeForm({
 }) {
   const client = useQueryClient();
   const announce = useAnnounce();
+  const choices = type.roles.filter((r) => !isAngle(r));
   const [name, setName] = useState(mode?.name ?? "");
   const [iso, setIso] = useState(mode?.iso_code ?? "");
   const reference = useQuery({
@@ -41,7 +44,7 @@ export function ModeForm({
   const [description, setDescription] = useState(mode?.description ?? "");
   const [symptoms, setSymptoms] = useState<SymptomRow[]>(
     mode?.symptoms.map((s) => ({ ...s, weight: String(s.weight) })) ?? [
-      { role: type.roles[0]?.code ?? "", direction: "up", weight: "1" },
+      { role: choices[0]?.code ?? "", direction: "up", weight: "1", need: "usual" },
     ],
   );
   const [tasks, setTasks] = useState(mode?.tasks.join("\n") ?? "");
@@ -58,6 +61,7 @@ export function ModeForm({
       role: s.role,
       direction: s.direction,
       weight: toNumber(s.weight),
+      need: s.need,
     })),
     tasks: tasks
       .split("\n")
@@ -73,11 +77,16 @@ export function ModeForm({
       onDone();
     },
   });
+  const change = (i: number, patch: Partial<SymptomRow>) =>
+    setSymptoms(symptoms.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const roles = new Set(symptoms.map((s) => s.role));
   const problems = [
     ...(!name.trim() ? ["The name is required"] : []),
     ...(!mode && !codeFrom(name) ? ["The name needs letters or digits"] : []),
     ...(symptoms.length === 0 ? ["Give at least one symptom"] : []),
+    ...(symptoms.length > 0 && symptoms.every((s) => s.need === "extra")
+      ? ["Give at least one symptom that is not left out when it is not measured"]
+      : []),
     ...(roles.size !== symptoms.length ? ["Each role may be used once"] : []),
     ...symptoms.flatMap((s, i) =>
       toNumber(s.weight) > 0 ? [] : [`Symptom ${i + 1}: the weight must be above 0`],
@@ -124,68 +133,84 @@ export function ModeForm({
         </Field>
         <fieldset className="builder-wide builder-filters">
           <legend>Symptoms</legend>
-          {symptoms.map((s, i) => (
-            <div key={i} className="builder-row">
-              <label className="fld fld-inline">
-                <span>Role {i + 1}</span>
-                <select
-                  className="in"
-                  value={s.role}
-                  onChange={(e) =>
-                    setSymptoms(
-                      symptoms.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)),
-                    )
-                  }
-                >
-                  {type.roles.map((r) => (
-                    <option key={r.code} value={r.code}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="fld fld-inline">
-                <span>Expected</span>
-                <select
-                  className="in"
-                  aria-label={`Expected direction of symptom ${i + 1}`}
-                  value={s.direction}
-                  onChange={(e) =>
-                    setSymptoms(
-                      symptoms.map((x, j) =>
-                        j === i ? { ...x, direction: e.target.value as Direction } : x,
-                      ),
-                    )
-                  }
-                >
-                  <option value="up">Rise</option>
-                  <option value="down">Fall</option>
-                  <option value="any">Any</option>
-                </select>
-              </label>
-              <label className="fld fld-inline">
-                <span>Weight</span>
-                <input
-                  className="in control-narrow"
-                  aria-label={`Weight of symptom ${i + 1}`}
-                  inputMode="decimal"
-                  value={s.weight}
-                  onChange={(e) =>
-                    setSymptoms(
-                      symptoms.map((x, j) => (j === i ? { ...x, weight: e.target.value } : x)),
-                    )
-                  }
-                />
-              </label>
-              <button
-                type="button"
-                className="btn btn-s btn-sm"
-                onClick={() => setSymptoms(symptoms.filter((_, j) => j !== i))}
-              >
-                Remove symptom {i + 1}
-              </button>
-            </div>
-          ))}
+          <div className="tw">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Expected</th>
+                  <th className="num">Weight</th>
+                  <th>If not measured</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {symptoms.map((s, i) => (
+                  <tr key={i}>
+                    <td>
+                      <select
+                        className="sl"
+                        aria-label={`Role ${i + 1}`}
+                        value={s.role}
+                        onChange={(e) => change(i, { role: e.target.value })}
+                      >
+                        {choices.map((r) => (
+                          <option key={r.code} value={r.code}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td>
+                      <select
+                        className="sl"
+                        aria-label={`Expected direction of symptom ${i + 1}`}
+                        value={s.direction}
+                        onChange={(e) => change(i, { direction: e.target.value as Direction })}
+                      >
+                        <option value="up">Rise</option>
+                        <option value="down">Fall</option>
+                        <option value="any">Any</option>
+                      </select>
+                    </td>
+                    <td className="num">
+                      <input
+                        className="in num control-narrow"
+                        aria-label={`Weight of symptom ${i + 1}`}
+                        inputMode="decimal"
+                        value={s.weight}
+                        onChange={(e) => change(i, { weight: e.target.value })}
+                      />
+                    </td>
+                    <td>
+                      <select
+                        className="sl"
+                        aria-label={`If symptom ${i + 1} is not measured`}
+                        value={s.need}
+                        onChange={(e) => change(i, { need: e.target.value as Need })}
+                      >
+                        {Object.entries(NEED).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="r">
+                      <button
+                        type="button"
+                        className="btn btn-s btn-sm"
+                        aria-label={`Remove symptom ${i + 1}`}
+                        onClick={() => setSymptoms(symptoms.filter((_, j) => j !== i))}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <button
             type="button"
             className="btn btn-s btn-sm"
@@ -193,9 +218,10 @@ export function ModeForm({
               setSymptoms([
                 ...symptoms,
                 {
-                  role: type.roles.find((r) => !roles.has(r.code))?.code ?? type.roles[0]!.code,
+                  role: choices.find((r) => !roles.has(r.code))?.code ?? choices[0]!.code,
                   direction: "up",
                   weight: "1",
+                  need: "usual",
                 },
               ])
             }

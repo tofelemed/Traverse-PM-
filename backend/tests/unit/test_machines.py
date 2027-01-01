@@ -117,7 +117,6 @@ _F = MachineFault
         (Kind.PUMP, _F.MOTOR_BEARING, {"motor_vibration": 1.5, "motor_bearing_temp": 0.15}),
         (Kind.COMPRESSOR, _F.JOURNAL, {"de_bearing_temp": 0.2, "de_shaft_position": 0.5}),
         (Kind.COMPRESSOR, _F.RECYCLE_VALVE, {"recycle_valve_outlet_temp": 0.3}),
-        (Kind.COMPRESSOR, _F.NEAR_SURGE, {"surge_margin": -0.5, "suction_flow": -0.2}),
         (Kind.RECIPROCATING, _F.COMPRESSOR_VALVE, {"valve_cover_temp_spread": 3.0}),
         (Kind.RECIPROCATING, _F.PISTON_RINGS, {"discharge_temp": 0.04}),
         (Kind.RECIPROCATING, _F.ROD_PACKING, {"packing_vent_flow": 3.0, "packing_temp": 0.15}),

@@ -1,11 +1,15 @@
 import { api, apiUrl } from "./client";
 
 export type Direction = "up" | "down" | "any";
+/** What it means for the mode when the symptom is not measured: less certain, not judged, or
+ *  nothing. */
+export type Need = "usual" | "key" | "extra";
 
 export interface SymptomDef {
   role: string;
   direction: Direction;
   weight: number;
+  need: Need;
 }
 
 /** One version of a failure mode (UC-16, SCR-12). */
@@ -110,6 +114,12 @@ export function fetchLibrary(
   });
 }
 
+interface NotMeasured {
+  role: string;
+  name: string;
+  source_name: string | null;
+}
+
 /** What a choice of an equipment's sensors can detect, per failure mode of its type. */
 export interface Coverage {
   asset_type: string | null;
@@ -118,7 +128,8 @@ export interface Coverage {
     name: string;
     detection: "confirmed" | "possible" | "none";
     measured: number; // 0 to 1: share of the symptoms' weight
-    not_measured: { role: string; name: string; source_name: string | null }[];
+    not_measured: NotMeasured[];
+    extras: NotMeasured[]; // without these it is as certain; with them it is sharper
     same_as: string[];
   }[];
 }

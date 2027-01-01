@@ -133,8 +133,8 @@ def test_new_modes_and_the_bands_are_offered_and_an_own_version_is_left_alone(
     monkeypatch.setattr(service, "standard_content", _release_before)
     with db.session() as s:
         prepare_content(s)
-        shafts = next(m for m in list_modes(s) if m.spec.code == "misalignment")
-        assert shafts.asset_type == "centrifugal_pump"
+        modes = list_modes(s, "centrifugal_pump")
+        shafts = next(m for m in modes if m.spec.code == "misalignment")
         own = replace(shafts.spec, symptoms=shafts.spec.symptoms[:2])
         save_mode(s, SYSTEM, "centrifugal_pump", own, "ours")
     monkeypatch.undo()

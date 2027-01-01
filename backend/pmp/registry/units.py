@@ -126,7 +126,8 @@ UNITS: tuple[Unit, ...] = (
     # speed and frequency
     Unit("rpm", "rotational_speed", "revolution per minute", aliases=("RPM", "r/min")),
     Unit("Hz", "frequency", "hertz"),
-    Unit("deg", ANGLE, "degree of angle", aliases=("°", "degree", "degrees")),
+    # no alias: "degrees" alone is as often a temperature
+    Unit("deg", ANGLE, "degree of angle"),
     # vibration, base mm/s and m/s²; length (displacement, position, level), base µm
     Unit("mm/s", "vibration_velocity", "millimetre per second", aliases=("mm/sec",)),
     Unit("in/s", "vibration_velocity", "inch per second", 25.4, aliases=("ips", "in/sec")),

@@ -43,15 +43,15 @@ DAYS = 45
 def test_imbalance_is_named_with_the_vibration_bands_and_not_claimed_without(
     clean_ingestion: Database,
 ) -> None:
-    db, days = clean_ingestion, 30
+    db = clean_ingestion
     (pump,) = monitored_fleet(1, {Kind.PUMP: (MachineFault.IMBALANCE,)})
     with db.session() as s:
         sync_library(s)
     with db.session() as s:
         register_machines(s, Actor.system(), [pump])
         import_library(s, Actor.system(), json.loads(MODES_FILE.read_text(encoding="utf-8")))
-        draft_machine_models(s, Actor.system(), [pump], END, days)
-    loaded = load_machines(db, [pump], END, days, seed=1)
+        draft_machine_models(s, Actor.system(), [pump], END, DAYS)
+    loaded = load_machines(db, [pump], END, DAYS, seed=1)
     events = [Event(**asdict(e)) for e in loaded.events]
     first = {}
     for name in ("main", "basic"):

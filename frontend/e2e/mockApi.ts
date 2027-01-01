@@ -540,7 +540,7 @@ export async function mockApi(
             name: "Seal leak",
             iso_code: "ELP",
             description: "",
-            symptoms: [{ role: "temp", direction: "up", weight: 1 }],
+            symptoms: [{ role: "temp", direction: "up", weight: 1, need: "usual" }],
             tasks: ["Inspect the mechanical seal"],
             comment: "",
             updated_at: new Date(now).toISOString(),

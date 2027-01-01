@@ -241,6 +241,12 @@
           "role": "motor_current",
           "direction": "any",
           "weight": 1
+        },
+        {
+          "role": "surge_margin",
+          "direction": "down",
+          "weight": 1,
+          "need": "extra"
         }
       ],
       "tasks": [
@@ -272,47 +278,6 @@
         "Compare the valve position with its demand",
         "Check the closed valve for noise (ultrasonic) and a warm outlet",
         "Plan an inspection of plug and seat"
-      ]
-    },
-    {
-      "asset_type": "centrifugal_compressor",
-      "code": "near_surge",
-      "name": "Operation near surge",
-      "iso_code": "ERO",
-      "description": "The operating point has moved towards the surge line: too much resistance, too little flow or lighter gas. The anti-surge valve opens to hold the flow.",
-      "symptoms": [
-        {
-          "role": "surge_margin",
-          "direction": "down",
-          "weight": 3,
-          "need": "key"
-        },
-        {
-          "role": "recycle_valve_position",
-          "direction": "up",
-          "weight": 1
-        },
-        {
-          "role": "suction_flow",
-          "direction": "down",
-          "weight": 1
-        },
-        {
-          "role": "discharge_pressure",
-          "direction": "up",
-          "weight": 1
-        },
-        {
-          "role": "discharge_temp",
-          "direction": "up",
-          "weight": 1
-        }
-      ],
-      "tasks": [
-        "Check the discharge side: cooler, check valve and block valves",
-        "Check the flow and pressure transmitters of the anti-surge controller",
-        "Compare the gas composition with the design",
-        "Stroke the recycle valve at the next opportunity"
       ]
     },
     {

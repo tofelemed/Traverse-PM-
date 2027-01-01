@@ -425,6 +425,7 @@ uv run pmp testdata loops --days 1 --events loop-events.csv   # nine simulated l
 uv run pmp testdata publish --url mqtt://localhost:1883       # the same loops, live
 uv run pmp testdata machines --events machine-events.csv         # ten machines, 90 days, a value a minute
 uv run pmp testdata machines --blind 7313 --events sealed.csv    # ten others, with unknown faults
+uv run pmp testdata machines --monitored --events more.csv       # 26 with more sensors, one fault each
 uv run pmp testdata valves --events valve-events.csv             # ten control valves, 90 days
 uv run pmp testdata publish --what machines --url mqtt://localhost:1883
 ```
@@ -451,6 +452,11 @@ uv run pmp testdata publish --what machines --url mqtt://localhost:1883
   signal; the event file marks these as not detectable, because data quality is to find them
   and a machine model should not raise an alert. All machines are healthy for the first half of
   the period, for training.
+- **Monitored machines (simulated):** `--monitored` makes a pump, compressor, reciprocating
+  compressor, plunger pump or boiler for each failure mode of the standard content, with the
+  optional sensors: 1x and 2x amplitude, bearing band, axial vibration, seal pot, strainer, motor.
+  Each has two draft models: `main` with all of them, and `basic` with the sensors most plants
+  have. `--seed` also draws the time, speed and size of the faults.
 - **Valves (simulated):** ten control valves with their loops over 90 days, seven of them with a
   growing fault: stiction, positioner drift, actuator air leak, plugged or eroded trim. Two
   loops cycle for reasons outside the valve, a controller tuned too tightly and an external
@@ -529,6 +535,63 @@ showed for valves, on ten known and ten blind ones:
   results after manual operation still cover it; the set point and supply pressure as
   `duty_sensors`; and a high `spike_pct` on the loop results (`pmp dq set`), because a
   result that jumps is a finding and not a faulty instrument.
+
+The monitored machines show what the optional sensors add to the **diagnosis**. The table gives the
+share of the cycles, from the first alert to the end of the fault, in which the right failure mode
+came first: the mean of the machines that raised an alert, and the lowest of them in brackets. Each
+mode has six machines over 90 days, from seeds that were not used while the library was written
+(11 to 16, compressors 31 to 36), with `aakr` and the standard templates. **Simulated data proves
+that the software does what it should, not that it finds these faults on a real machine.**
+
+```
+uv run pmp testdata machines --monitored --seed 11 --events more.csv
+uv run pmp compare more.csv --candidate aakr                 # all sensors; --model basic without
+```
+
+| Equipment | Failure mode | All sensors | Alert | Usual sensors | Alert |
+| --- | --- | --- | --- | --- | --- |
+| Pump | Imbalance | 99 % (97) | 6/6 | not judged | 6/6 |
+| Pump | Misalignment | 94 % (88) | 6/6 | 49 % (17) | 6/6 |
+| Pump | Drive-end bearing wear | 90 % (82) | 6/6 | 74 % (62) | 6/6 |
+| Pump | Cavitation | 79 % (40) | 6/6 | 90 % (67) | 6/6 |
+| Pump | Impeller wear | 94 % (79) | 6/6 | 99 % (94) | 6/6 |
+| Pump | Mechanical seal leak | 93 % (75) | 6/6 | not judged | 3/6 |
+| Pump | Blocked strainer | 100 % | 6/6 | not judged | 6/6 |
+| Pump | Motor winding overheating | 96 % (90) | 6/6 | not judged | 5/6 |
+| Pump | Motor bearing wear | 95 % (85) | 6/6 | not judged | 4/6 |
+| Centrifugal compressor | Imbalance | 98 % (91) | 6/6 | 1 % (0) | 6/6 |
+| Centrifugal compressor | Misalignment | 84 % (10) | 6/6 | 90 % (79) | 6/6 |
+| Centrifugal compressor | Journal bearing wear | 96 % (83) | 6/6 | 73 % (32) | 6/6 |
+| Centrifugal compressor | Thrust bearing wear | 100 % (99) | 6/6 | 99 % (98) | 6/6 |
+| Centrifugal compressor | Gas path fouling | 91 % (72) | 4/6 | 93 % (79) | 4/6 |
+| Centrifugal compressor | Oil cooler fouling | 100 % (99) | 6/6 | 99 % (96) | 6/6 |
+| Centrifugal compressor | Recycle valve leak | 99 % (94) | 6/6 | not judged | 4/6 |
+| Centrifugal compressor | Motor winding overheating | 87 % (62) | 5/6 | not judged | 1/6 |
+| Centrifugal compressor | Motor bearing wear | 89 % (76) | 6/6 | not judged | 2/6 |
+| Reciprocating compressor | Valve failure | 97 % (89) | 6/6 | 96 % (88) | 6/6 |
+| Reciprocating compressor | Piston ring wear | 90 % (82) | 6/6 | 0 %, valve failure first | 6/6 |
+| Reciprocating compressor | Rod packing leak | 100 % | 6/6 | not judged | 1/6 |
+| Plunger pump | Pump valve wear | 61 % (31) | 6/6 | 51 % (1) | 6/6 |
+| Plunger pump | Packing leak | 100 % | 6/6 | not judged | 3/6 |
+| Boiler | Tube fouling | 95 % (88) | 6/6 | 100 % | 6/6 |
+| Boiler | Water-side deposits | 98 % (92) | 6/6 | not judged | 4/6 |
+| Boiler | Tube leak | 100 % | 6/6 | 0 %, tube fouling first | 5/6 |
+
+Where it fails:
+
+- **Misalignment that is mostly at 1x** is taken for imbalance: the 10 % of the one compressor. A
+  worn coupling or a loose foot looks like misalignment. These need the spectrum and the phase.
+- **Without the bands**, imbalance cannot be recognised: a compressor's is named misalignment, a
+  pump's cavitation, bearing wear or misalignment. Misalignment of a pump and wear of its drive-end
+  bearing have the same signs.
+- **Not judged** is not silent: where an alert is raised, another mode comes first, such as
+  cavitation for a blocked strainer. Coverage names the sensor that is missing.
+- **Worn valves of a plunger pump** are often taken for a crankcase problem: no symptom of theirs
+  is a vibration.
+- **More sensors are not always better:** cavitation comes first less often with them (it is taken
+  for a seal leak or a hot motor), and a model with more sensors can alert later.
+- **Near surge** was tried and left out: it came first in 29 to 45 % of the cycles. A model of normal
+  behaviour reads it as low load. Use an alarm limit on the surge margin.
 
 ### Detect › Diagnose › Act › Close (AC-06 rehearsal)
 

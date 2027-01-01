@@ -89,7 +89,6 @@ class MachineFault(StrEnum):
     MOTOR_BEARING = "motor_bearing"
     JOURNAL = "journal"
     RECYCLE_VALVE = "recycle_valve"
-    NEAR_SURGE = "near_surge"
     COMPRESSOR_VALVE = "compressor_valve"
     PISTON_RINGS = "piston_rings"
     ROD_PACKING = "rod_packing"
@@ -136,7 +135,6 @@ MONITORED_FAULTS = {  # one machine each in a monitored fleet
         _F.MISALIGNMENT,
         _F.JOURNAL,
         _F.RECYCLE_VALVE,
-        _F.NEAR_SURGE,
         _F.MOTOR_WINDING,
         _F.MOTOR_BEARING,
     ),
@@ -159,7 +157,6 @@ CAUSE = {
     MachineFault.MOTOR_BEARING: "Motor bearing wear: motor vibration, then temperature rise",
     MachineFault.JOURNAL: "Drive-end journal bearing wear: bearing heats, shaft sinks",
     MachineFault.RECYCLE_VALVE: "Recycle valve leaks while closed: warm gas returns to suction",
-    MachineFault.NEAR_SURGE: "Restricted discharge: the operating point moves towards surge",
     MachineFault.COMPRESSOR_VALVE: "Leaking compressor valve: hot gas returns, one cover heats",
     MachineFault.PISTON_RINGS: "Piston ring wear: hot gas passes the piston",
     MachineFault.ROD_PACKING: "Rod packing wear: more gas to the vent",
@@ -184,7 +181,6 @@ FAILURE_MODE = {  # codes of pmp/content/failure_modes.json
     MachineFault.MOTOR_BEARING: "motor_bearing_wear",
     MachineFault.JOURNAL: "de_journal_bearing_wear",
     MachineFault.RECYCLE_VALVE: "recycle_valve_leak",
-    MachineFault.NEAR_SURGE: "near_surge",
     MachineFault.COMPRESSOR_VALVE: "valve_failure",
     MachineFault.PISTON_RINGS: "piston_ring_wear",
     MachineFault.ROD_PACKING: "rod_packing_leak",
@@ -667,13 +663,9 @@ class MachineSimulator:
     def _compressor(self) -> dict[str, FloatArray]:
         on, u = self.load > 0, self._unit
         fouling = self._severity(MachineFault.FOULING)
-        # A resistance downstream takes flow away until the anti-surge valve makes up for it;
-        # a leak of that valve adds flow that goes round.
-        resistance = self._severity(MachineFault.NEAR_SURGE)
+        # What leaks through the anti-surge valve goes round on top of the net flow.
         leak = self._severity(MachineFault.RECYCLE_VALVE)
-        net = self.load * (1 - 0.45 * resistance)
-        held = np.maximum(net, np.minimum(self.load, CONTROL_LINE))
-        q = held + np.where(on, 0.08 * leak, 0.0)
+        q = self.load + np.where(on, 0.08 * leak, 0.0)
         suction = 5.0 + self._slow("suction", 0.06, 10)
         suction_temp = 32 + 0.35 * (self.ambient - 15) + self._slow("gas", 0.5, 8)
         returned = 70 + 25 * u["recycle"]  # °C: taken before or after the cooler
@@ -725,7 +717,6 @@ class MachineSimulator:
         }
         # The flow at the inlet against the surge line, which fouling moves towards it.
         margin = 100 * (q * (1 - 0.12 * fouling) / (SURGE_LINE * (1 + 0.05 * fouling)) - 1)
-        rumble = np.where(resistance > 0, 14 * np.clip(1 - margin / 18, 0, 1), 0.0)
         for role, share, grows, bends, loosens in (
             ("de_vibration_x", 1.0, 112.0, 80.0, 24.0),
             ("de_vibration_y", 0.92, 98.0, 71.0, 21.0),
@@ -733,7 +724,7 @@ class MachineSimulator:
             ("nde_vibration_y", 0.80, 40.0, 30.0, 3.0),
         ):
             shaken = share * base + grows * rotor + 12 * thrust
-            shaken = shaken + bends * shafts + loosens * worn**2 + rumble
+            shaken = shaken + bends * shafts + loosens * worn**2
             roles[role] = np.where(on, shaken, 2.0)
         if not self.machine.monitored:
             return roles
@@ -749,7 +740,7 @@ class MachineSimulator:
             # Warmer, thinner oil carries the shaft lower; stopped, it lies in the bearing.
             running = 70 + 0.8 * (oil - 45) + 5 * (1 - q) + self._slow(role, 1.5, 12)
             roles[role] = np.where(on, running, 130.0) + sinks * worn
-        opening = np.where(on, 100 * np.clip(1 - net / CONTROL_LINE, 0, 1), 100.0)
+        opening = np.where(on, 100 * np.clip(1 - self.load / CONTROL_LINE, 0, 1), 100.0)
         passing = 1 - np.exp(-7 * leak - opening / 4)
         roles["recycle_valve_position"] = opening
         roles["recycle_valve_outlet_temp"] = _lag(

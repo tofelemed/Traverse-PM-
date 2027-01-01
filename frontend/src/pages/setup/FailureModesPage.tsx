@@ -26,7 +26,7 @@ import {
   Panel,
   Problems,
 } from "../../components/ui";
-import { canEditLibrary } from "../diagnostics/diagnosticsModel";
+import { canEditLibrary, NEED } from "../diagnostics/diagnosticsModel";
 import { ModeForm } from "../library/ModeForm";
 import { LibraryImportDialog } from "./LibraryImport";
 import { useTypes } from "./setupModel";
@@ -81,6 +81,7 @@ export function FailureModesPage() {
   if (waiting) return waiting;
 
   const type = (types.data ?? []).find((t) => t.code === typeCode);
+  const needs = !!selected?.symptoms.some((s) => s.need !== "usual");
   const roleName = (code: string) =>
     type?.roles.find((r) => r.code === code)?.name ?? code.replace(/_/g, " ");
   const count = (code: string) =>
@@ -213,6 +214,7 @@ export function FailureModesPage() {
                   <th>Symptom (role)</th>
                   <th>Direction</th>
                   <th className="num">Weight</th>
+                  {needs && <th>If not measured</th>}
                 </tr>
               </thead>
               <tbody>
@@ -221,6 +223,7 @@ export function FailureModesPage() {
                     <td className="wn">{roleName(s.role)}</td>
                     <td>{DIRECTION[s.direction] ?? s.direction}</td>
                     <td className="num">{s.weight}</td>
+                    {needs && <td>{NEED[s.need]}</td>}
                   </tr>
                 ))}
               </tbody>

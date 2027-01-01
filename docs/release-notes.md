@@ -2,6 +2,16 @@
 
 ## Unreleased: maintenance
 
+- **New: more failure modes, and vibration bands.** The standard content gains, for pumps and
+  compressors: imbalance of a pump, seal leak, blocked strainer, journal bearing wear, a leaking
+  recycle valve, and the winding and bearings of the motor; for the others: piston rings, rod and
+  plunger packing, boiler tube leak and water-side deposits. Roles for the 1x
+  and 2x amplitude, the bearing band, axial vibration, shaft position, seal pot, strainer, motor and
+  recycle valve are optional in the templates. A symptom can now say what it means when it is not
+  measured (`need`: `usual`, `key`, `extra`), so equipment without the bands is judged as before. An
+  upgrade offers all of this under **Standard content** and changes nothing by itself. The 1x phase
+  (new unit `deg`) is for trends only. `pmp testdata machines --monitored` simulates a machine for
+  each fault; the README has what the back-test found, on simulated data.
 - **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
   events, the failures announced and the open risks. **Open risk** lists the equipment with an
   active alert by criticality and by how soon a limit may be reached, with the latest date to act
