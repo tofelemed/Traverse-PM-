@@ -35,8 +35,7 @@ set_setting() {
         text+="$line"$'\n'
     done <.env
     [[ -n $done ]] || text+="$1=$2"$'\n'
-    printf '%s' "$text" >.env.new
-    chmod 600 .env.new
+    (umask 077 && printf '%s' "$text" >.env.new)
     mv .env.new .env
 }
 
@@ -86,6 +85,8 @@ check() {
     for file in $(setting PMP_TLS); do
         [[ $file != /certs/* || -f certs/${file#/certs/} ]] || fail "no certs/${file#/certs/}"
     done
+    # The containers read these without root's right to open every file.
+    chmod a+r Caddyfile iotdb-start.sh
     compose config --quiet
     say "The settings are complete"
 }
@@ -220,6 +221,7 @@ entered since the upgrade is set aside; time series stay. To do it: ./pmpctl rol
     say "Going back to release $to"
     compose stop web worker backup
     # The upgrade may have stopped before the databases of the newer release ran.
+    # shellcheck disable=SC2046  # nothing where the installation has no IoTDB of its own
     compose up -d --wait db $(compose config --services | grep -x iotdb)
     if [[ -n $(psql_admin "SELECT 1 FROM pg_database WHERE datname = 'pmp'") ]]; then
         kept=pmp_before_rollback_$(date -u +%Y%m%d%H%M%S)
@@ -247,6 +249,7 @@ main() {
     (($# == 0)) || shift
     [[ $command != upgrade || -z ${1:-} ]] || set -- "$(readlink -m "$1")" "${@:2}"
     cd "$(dirname "$(readlink -f "$0")")"
+    umask 022
     # Only .env counts, not what the shell happens to have set.
     unset "${!PMP_@}" "${!COMPOSE_@}" POSTGRES_PASSWORD
     [[ -f VERSION ]] || fail "no VERSION here: from the source, use \`make up\` (deploy/README.md)"

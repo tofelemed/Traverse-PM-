@@ -24,6 +24,11 @@ series() {
     stack "$1" exec -T iotdb bash -c \
         'start-cli.sh -h 127.0.0.1 -u root -pw "$PMP_IOTDB_PASSWORD" -e "$1"' _ "$2"
 }
+kept_series() {
+    local found
+    found=$(series test-one "SELECT v FROM root.kept.d") || true
+    [[ $found == *42.5* ]] || fail "the series are gone: $found"
+}
 # A release must be refused, and say why.
 refused() {
     local said
@@ -152,7 +157,7 @@ refused "99.0.0 does not run" "$work/release/pmp-99.0.0.tar" --unsigned-own-buil
 refused "did not finish" "$work/release/pmp-99.0.1.tar"
 at test-one ./pmpctl rollback --yes
 ! grep -q "$old_iotdb" "$work/test-one/compose.yaml" || fail "the old IoTDB is back"
-series test-one "SELECT v FROM root.kept.d" | grep -q "42.5" || fail "the series are gone"
+kept_series
 expect "release" "$(pmp test-one --version | cut -d' ' -f2)" "$from"
 expect "keys" "$(sql test-one 'SELECT count(*) FROM api_key')" 1
 
@@ -165,7 +170,7 @@ at test-one ./pmpctl rollback --yes
 expect "release" "$(pmp test-one --version | cut -d' ' -f2)" "$from"
 expect "keys" "$(sql test-one 'SELECT count(*) FROM api_key')" 1
 expect "the new table" "$(sql test-one "SELECT to_regclass('upgrade_probe')")" ""
-series test-one "SELECT v FROM root.kept.d" | grep -q "42.5" || fail "the series are gone"
+kept_series
 expect "the second customer" "$(<"$work/test-two/VERSION")" "$from"
 
 say "Passed"
