@@ -40,6 +40,7 @@ from pmp.api.common import asset_for, can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, audit_change, user_names
+from pmp.dataquality import read_sensors
 from pmp.modelling import (
     MAX_FALSE_PER_WEEK,
     MIN_SENSORS,
@@ -64,7 +65,7 @@ from pmp.modelling import (
     save_draft,
     start_training,
 )
-from pmp.registry import find_asset, get_tags, list_subtree
+from pmp.registry import find_asset, get_tags, list_subtree, list_tags
 from pmp.scoring import (
     MAX_PX,
     SHADOW_DAYS,
@@ -100,6 +101,9 @@ class RuntimeOut(BaseModel):
     band: str
     di: float | None
     health: float | None
+    settling_until: datetime | None = Field(
+        default=None, description="after a start: when it is scored again; else null"
+    )
 
 
 class VersionSummary(BaseModel):
@@ -251,6 +255,7 @@ def _runtime(r: RuntimeStatusView | None) -> RuntimeOut | None:
         band=r.band.value,
         di=r.di,
         health=r.health,
+        settling_until=r.settling_until,
     )
 
 
@@ -732,6 +737,24 @@ class SensorNowOut(BaseModel):
     alarm_hi: float | None = Field(default=None, description="the tag's DCS alarm high")
     trip_lo: float | None = Field(default=None, description="the tag's trip low")
     trip_hi: float | None = Field(default=None, description="the tag's trip high")
+    zone_ab: float | None = Field(default=None, description="its vibration zone boundary A/B")
+    zone_bc: float | None = Field(default=None, description="zone boundary B/C")
+    zone_cd: float | None = Field(default=None, description="zone boundary C/D")
+    zone: str | None = Field(default=None, description='zone of the actual value, e.g. "C"')
+
+
+class ZonedOut(BaseModel):
+    """A tag with zone limits that the model does not use."""
+
+    tag_id: int
+    source_name: str
+    description: str
+    unit: str
+    actual: float | None
+    zone_ab: float | None
+    zone_bc: float | None
+    zone_cd: float | None
+    zone: str | None
 
 
 class LatestOut(BaseModel):
@@ -739,6 +762,9 @@ class LatestOut(BaseModel):
     version: int
     ts: datetime | None = Field(description="the cycle; null if the version was never scored")
     sensors: list[SensorNowOut]
+    zoned: list[ZonedOut] = Field(
+        default=[], description="other tags of the equipment with vibration zone limits"
+    )
 
 
 def _model_cache(request: Request) -> ModelCache:
@@ -793,6 +819,10 @@ def get_latest(
                 sigmas = {name: scale.sigma for name, scale in loaded.scales.items()}
             except ModelError:
                 logger.warning("Cannot load version %s for its scales", chosen)
+        others = [t for t in list_tags(session, model.asset_code) if t.zones and t.id not in tags]
+        read = (
+            read_sensors(session, ts, [t.id for t in others], store=False) if ts and others else {}
+        )
     out = []
     for sensor in view.sensors:
         row = rows.get(sensor.tag_id)
@@ -820,9 +850,32 @@ def get_latest(
                 alarm_hi=tag.alarm_hi if tag else None,
                 trip_lo=tag.trip_lo if tag else None,
                 trip_hi=tag.trip_hi if tag else None,
+                zone_ab=tag.zones.ab if tag else None,
+                zone_bc=tag.zones.bc if tag else None,
+                zone_cd=tag.zones.cd if tag else None,
+                zone=tag.zones.zone(row.actual)
+                if tag and row and row.used and row.actual is not None
+                else None,
             )
         )
-    return LatestOut(version_id=chosen, version=view.version, ts=ts, sensors=out)
+    zoned = []
+    for tag in others:
+        reading = read.get(tag.id)
+        value = reading.value if reading is not None and reading.state.usable else None
+        zoned.append(
+            ZonedOut(
+                tag_id=tag.id,
+                source_name=tag.source_name,
+                description=tag.description,
+                unit=tag.unit,
+                actual=value,
+                zone_ab=tag.zones.ab,
+                zone_bc=tag.zones.bc,
+                zone_cd=tag.zones.cd,
+                zone=tag.zones.zone(value) if value is not None else None,
+            )
+        )
+    return LatestOut(version_id=chosen, version=view.version, ts=ts, sensors=out, zoned=zoned)
 
 
 # ------------------------------------------------------------------ changes (UC-05, UC-06)

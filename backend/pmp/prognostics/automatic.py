@@ -31,12 +31,14 @@ from pmp.alerting import (
     AlertView,
     RuleKind,
     Severity,
+    Source,
     held_alerts,
     list_alerts,
 )
 from pmp.core import Actor, Database
 from pmp.prognostics.domain import ForecastError, UrgencyBands
 from pmp.prognostics.service import (
+    PLANT_LIMITS,
     ForecastRequest,
     ForecastView,
     Reference,
@@ -67,11 +69,7 @@ def _sensor_request(
             continue
         direction = 1 if z > 0 else -1
         kind = next(
-            (
-                k
-                for k in (ThresholdKind.ALARM, ThresholdKind.TRIP)
-                if plant_limits(tag, k)[direction] is not None
-            ),
+            (k for k in PLANT_LIMITS if plant_limits(tag, k)[direction] is not None),
             None,
         )
         if kind is None:
@@ -101,6 +99,9 @@ def request_for(session: Session, alert: AlertView) -> ForecastRequest | None:
     ]
     if alert.kind is RuleKind.SENSOR:
         moved = [(tag_id, z) for tag_id, z in moved if tag_id == alert.tag_id]
+        zoned = any(c.source is Source.ZONE for c in alert.conditions)
+        if alert.tag_id is not None and zoned:  # raised for its magnitude: upwards
+            moved = [(alert.tag_id, 1.0)]
     return _sensor_request(session, alert, moved)
 
 

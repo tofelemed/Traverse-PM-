@@ -16,6 +16,7 @@ import {
 import { Link } from "react-router-dom";
 
 import { BackLink } from "./BackLink";
+import { settlingText } from "../app/words";
 import { Icon } from "./icon";
 import { ICONS } from "./icons";
 
@@ -54,8 +55,21 @@ export function Badge({ tone, children }: { tone?: ToneName | "ai" | null; child
   return <span className={`bdg${tone && tone !== "neutral" ? ` b-${tone}` : ""}`}>{children}</span>;
 }
 
-export function BandPill({ band }: { band: Band | null | undefined }) {
-  return <Pill tone={bandTone(band)}>{band ?? "Not monitored"}</Pill>;
+/** `settlingUntil`: of a machine that is not scored because it was just started. */
+export function BandPill({
+  band,
+  settlingUntil,
+}: {
+  band: Band | null | undefined;
+  settlingUntil?: string | null;
+}) {
+  return (
+    <Pill tone={bandTone(band)}>
+      {band === "Unknown" && settlingUntil
+        ? settlingText(settlingUntil)
+        : (band ?? "Not monitored")}
+    </Pill>
+  );
 }
 
 /** Health bar with the number; hatched when there is no score, empty when not running. */

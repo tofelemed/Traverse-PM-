@@ -83,6 +83,7 @@ export interface CaseSnapshot {
     tag: string | null;
     state: string;
     severity: string;
+    limit?: string; // "Zone D, above 7.1 mm/s" when not the model raised it
     priority: string | null;
     raised_at: string;
   }[];

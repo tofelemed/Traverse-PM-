@@ -46,9 +46,10 @@ class ForecastIn(BaseModel):
         "(PHI-001 §12.2)",
     )
     tag_id: int | None = Field(default=None, description="the sensor, for the sensor targets")
-    threshold_kind: Literal["warning", "alert", "alarm", "trip", "custom"] = Field(
+    threshold_kind: Literal["warning", "alert", "alarm", "zone", "trip", "custom"] = Field(
         default="alert",
-        description="the model's DI warning or alert limit, the tag's alarm or trip limit "
+        description="the model's DI warning or alert limit, the tag's alarm limit, the limit of "
+        "its vibration zone D or its trip limit "
         "(sensor value or load-corrected value) or a custom value",
     )
     threshold: float | None = Field(default=None, description="custom: in the target's units")

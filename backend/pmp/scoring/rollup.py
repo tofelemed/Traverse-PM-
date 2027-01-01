@@ -52,11 +52,14 @@ class ModelHealth:
     reason: str | None = None  # why Unknown (UC-08 2a: shown on hover)
     last_cycle: datetime | None = None  # latest scored cycle (stale-data banner, PDS SCR-01)
     since: datetime | None = None  # when the status began
+    settling_until: datetime | None = None  # when it is scored again after a start
 
     @property
     def why(self) -> str | None:
-        """Why there is no score, in words: the status, plus its detail if any."""
-        if self.band not in (Band.UNKNOWN, Band.NOT_RUNNING):
+        """Why there is no score, in words: the status, plus its detail if any. A limit beside
+        the model can set the band of a cycle without a score."""
+        judged = self.band not in (Band.UNKNOWN, Band.NOT_RUNNING)
+        if judged and self.status in (None, RuntimeStatus.RUNNING):
             return None
         if self.reason and self.reason.startswith(PLANNED_OUTAGE):
             return self.reason  # says it all
@@ -216,6 +219,7 @@ def _latest_healths(session: Session) -> list[ModelHealth]:
                 reason=status.reason,
                 last_cycle=status.last_cycle,
                 since=status.since,
+                settling_until=status.settling_until,
             )
         )
     assets = model_assets(session)

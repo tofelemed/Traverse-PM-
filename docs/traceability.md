@@ -264,7 +264,7 @@ Checked against the build on 29 November 2026 after the PHI-001 compliance work 
 | Item | Rule (PHI-001) | Status | Built |
 | ---- | -------------- | ------ | ----- |
 | G1 | §13.1 Creating a case from an alert acknowledges it | Gap, fixed | Creating or linking acknowledges the alerts; a returned-to-normal one closes |
-| G2 | §5.3, §12.2 Tag alarm limit as the forecast threshold | Gap, fixed | Tag alarm low and high (screen, API, workbook); sensor forecasts default to alarm high for a rising value, alarm low for a falling one; trip limits beyond them (migration 0047) |
+| G2 | §5.3, §12.2 Tag alarm limit as the forecast threshold | Gap, fixed | Tag alarm low and high (screen, API, workbook); sensor forecasts default to alarm high for a rising value, alarm low for a falling one; vibration zone D without an alarm limit (migration 0052); trip limits beyond them (migration 0047) |
 | G3 | §12 The forecast trends the most important sensor | Gap, fixed | Opens on a sensor alert's own sensor, else the top contributor, else the DI |
 | G4 | §12.2 Horizon 30 days | Gap, fixed | "Not reached within 30 d" beyond the horizon; urgency stays from the lower bound |
 | G5 | §8.4 Healthy is never green | Gap, fixed | The Healthy chart zone and its label are neutral |

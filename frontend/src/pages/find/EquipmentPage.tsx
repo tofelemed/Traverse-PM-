@@ -7,6 +7,7 @@ import { useModels, useSensorHealth } from "../../app/data";
 import { locations } from "../../app/places";
 import { useScope } from "../../app/scope";
 import { UNCLASSIFIED } from "../../app/words";
+import { settlingOf } from "../asset/assetModel";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
 import { Criticality } from "../../components/Criticality";
@@ -233,7 +234,7 @@ export function EquipmentPage() {
                         <Criticality of={n} />
                       </td>
                       <td>
-                        <BandPill band={n.band} />
+                        <BandPill band={n.band} settlingUntil={settlingOf(n)} />
                       </td>
                       <td>
                         <HealthBar health={n.health} band={n.band} />

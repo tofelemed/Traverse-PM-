@@ -197,6 +197,35 @@ def check_criticality_reason(
 
 
 @dataclass(frozen=True)
+class VibrationZones:
+    """The boundaries between the evaluation zones A to D of a vibration reading, in the tag's
+    unit (ISO 20816: the magnitude is judged beside the change). Each may be missing."""
+
+    ab: float | None = None
+    bc: float | None = None
+    cd: float | None = None
+
+    def __bool__(self) -> bool:
+        return (self.ab, self.bc, self.cd) != (None, None, None)
+
+    def zone(self, value: float) -> str | None:
+        """The zone of a value: "C", or "A/B" where the boundary between them is not given.
+        None without any boundary."""
+        if not self:
+            return None
+        limits = (self.ab, self.bc, self.cd)
+        known = [i for i, limit in enumerate(limits) if limit is not None]
+        below = [i for i in known if value >= (limits[i] or 0.0)]
+        first = below[-1] + 1 if below else 0
+        above = [i for i in known if i >= first]
+        last = above[0] if above else 3
+        return "/".join("ABCD"[first : last + 1])
+
+
+NO_ZONES = VibrationZones()
+
+
+@dataclass(frozen=True)
 class TagSpec:
     """The editable fields of a tag (FR-REG-02)."""
 
@@ -212,6 +241,9 @@ class TagSpec:
     alarm_hi: float | None = None
     trip_lo: float | None = None  # where the plant stops the equipment, beyond the alarm
     trip_hi: float | None = None
+    zone_ab: float | None = None  # vibration zone boundaries (see VibrationZones)
+    zone_bc: float | None = None
+    zone_cd: float | None = None
 
     def validated(self) -> TagSpec:
         source = self.source.strip()
@@ -240,8 +272,14 @@ class TagSpec:
             ("alarm high", self.alarm_hi),
             ("trip high", self.trip_hi),
         ]
+        zones = [
+            ("zone limit A/B", self.zone_ab),
+            ("zone limit B/C", self.zone_bc),
+            ("zone limit C/D", self.zone_cd),
+        ]
         limits = [(name, value) for name, value in in_order if value is not None]
-        for name, limit in limits:
+        boundaries = [(name, value) for name, value in zones if value is not None]
+        for name, limit in (*limits, *boundaries):
             if not math.isfinite(limit):
                 raise RegistryError(f"Tag {name} must be a finite number")
             if not self.range_lo <= limit <= self.range_hi:
@@ -249,7 +287,9 @@ class TagSpec:
                     f"Tag {name} ({limit:g}) is outside the instrument range "
                     f"{self.range_lo:g} to {self.range_hi:g}"
                 )
-        for (name, limit), (next_name, next_limit) in pairwise(limits):
+        if boundaries and boundaries[0][1] <= 0:
+            raise RegistryError(f"Tag {boundaries[0][0]} must be above zero")
+        for (name, limit), (next_name, next_limit) in (*pairwise(limits), *pairwise(boundaries)):
             if limit >= next_limit:
                 raise RegistryError(
                     f"Tag {name} ({limit:g}) must be below {next_name} ({next_limit:g})"
@@ -267,6 +307,9 @@ class TagSpec:
             alarm_hi=self.alarm_hi,
             trip_lo=self.trip_lo,
             trip_hi=self.trip_hi,
+            zone_ab=self.zone_ab,
+            zone_bc=self.zone_bc,
+            zone_cd=self.zone_cd,
         )
 
 

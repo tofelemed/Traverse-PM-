@@ -35,9 +35,13 @@ test.describe("SCR-03 equipment analysis", () => {
     await tabs.getByRole("tab", { name: "Time to limit" }).click();
     await expect(page.getByText(/Reaches 25 in .* \(median 5\.0 d\)/)).toBeVisible();
 
+    await tabs.getByRole("tab", { name: "Start-up" }).click();
+    await expect(page.getByRole("img", { name: /since the start of 20 Oct/ })).toBeVisible();
+
     await tabs.getByRole("tab", { name: /Sensors/ }).click();
     const sensors = page.getByRole("row", { name: /^TI-1 sensor 1 / });
     await expect(sensors).toContainText("Good");
+    await expect(page.getByRole("row", { name: /^VI-4 casing vibration/ })).toContainText("C");
     await sensors.getByRole("link", { name: "Chart" }).click();
     await expect(tabs.getByRole("tab", { name: "Trends" })).toHaveAttribute(
       "aria-selected",

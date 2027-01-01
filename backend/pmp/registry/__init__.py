@@ -14,6 +14,7 @@ from pmp.registry.domain import (
     InUseError,
     RegistryError,
     TagSpec,
+    VibrationZones,
     proposed_criticality,
 )
 from pmp.registry.importer import (
@@ -66,6 +67,7 @@ from pmp.registry.service import (
     RoleView,
     SourceView,
     TagGuard,
+    TagLimits,
     TagView,
     asset_codes,
     asset_criticalities,
@@ -97,6 +99,7 @@ from pmp.registry.service import (
     set_role_retired,
     set_tag_guard,
     set_type_retired,
+    tag_limits,
     tags_within,
     update_role,
     update_source,
@@ -112,6 +115,7 @@ from pmp.registry.units import (
     Unit,
     conversion,
     find_unit,
+    takes_zones,
     units_of,
 )
 
@@ -148,9 +152,11 @@ __all__ = [
     "SourceView",
     "SyncReport",
     "TagGuard",
+    "TagLimits",
     "TagSpec",
     "TagView",
     "Unit",
+    "VibrationZones",
     "asset_codes",
     "asset_criticalities",
     "asset_places",
@@ -202,7 +208,9 @@ __all__ = [
     "set_type_retired",
     "sources_in_outage",
     "sync_library",
+    "tag_limits",
     "tags_within",
+    "takes_zones",
     "units_of",
     "update_role",
     "update_source",

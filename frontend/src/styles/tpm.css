@@ -893,7 +893,7 @@ a.kpi:hover {
   background: var(--traverse-surface-panel);
   border: 1px solid var(--traverse-border-strong);
   border-radius: 6px;
-  z-index: 20;
+  z-index: 60; /* also over a dialog */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -991,6 +991,12 @@ a.kpi:hover {
 .fld > .lb {
   font-size: 12px;
   color: var(--traverse-text-secondary);
+}
+.lbhelp {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -6px 0;
 }
 .in,
 .sl,
@@ -1502,6 +1508,14 @@ button.idc {
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
 }
+.chart path.lw {
+  fill: none;
+}
+.chart .lz {
+  stroke: var(--traverse-border-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
 .chart .la {
   stroke: var(--traverse-status-danger-fg);
   stroke-width: 1.5;
@@ -1563,6 +1577,9 @@ button.idc {
 }
 .lg i.ds {
   border-top-style: dashed;
+}
+.lg i.z {
+  border-top: 2px dashed var(--traverse-border-strong);
 }
 .lg i.w {
   border-top: 2px dashed var(--traverse-status-warning-fg);

@@ -28,6 +28,7 @@ from pmp.alerting import (
     Judgement,
     RuleKind,
     Severity,
+    Source,
     acknowledge,
     alert_counts,
     alert_history,
@@ -121,6 +122,15 @@ def visible_models(session: Session, user: SignedIn | None) -> dict[int, _Model]
     return out
 
 
+class ConditionOut(BaseModel):
+    source: Source = Field(
+        description="model; zone: a vibration zone limit; alarm: a DCS alarm limit during a "
+        "start; startup: unlike the earlier starts"
+    )
+    severity: str
+    text: str = Field(description='e.g. "Zone D, above 8 mm/s"; empty for the model')
+
+
 class AlertOut(BaseModel):
     id: int
     model_id: int
@@ -135,6 +145,10 @@ class AlertOut(BaseModel):
     priority: str | None = Field(description="null while out of service")
     raised_at: datetime
     condition_active: bool
+    conditions: list[ConditionOut] = Field(
+        default=[],
+        description="what holds it, or last held it, the worst first; empty: the model alone",
+    )
     ack_at: datetime | None
     shelved_until: datetime | None
     shelve_reason: str | None
@@ -209,6 +223,10 @@ def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -
             priority=v.priority,
             raised_at=v.raised_at,
             condition_active=v.condition_active,
+            conditions=[
+                ConditionOut(source=c.source, severity=c.severity, text=c.text)
+                for c in v.conditions
+            ],
             ack_at=v.ack_at,
             shelved_until=v.shelved_until,
             shelve_reason=v.shelve_reason,

@@ -21,6 +21,7 @@ from pmp.core import Actor, Permission, audit_change, authorize
 from pmp.registry.domain import (
     CONSEQUENCES,
     NO_BASIS,
+    NO_ZONES,
     AssetLevel,
     Consequence,
     Criticality,
@@ -28,6 +29,7 @@ from pmp.registry.domain import (
     InUseError,
     RegistryError,
     TagSpec,
+    VibrationZones,
     check_code,
     check_criticality,
     check_criticality_reason,
@@ -46,7 +48,13 @@ from pmp.registry.models import (
     TypeRole,
 )
 from pmp.registry.reference import require_iso_class
-from pmp.registry.units import find_unit, measures, require_quantity, require_unit
+from pmp.registry.units import (
+    find_unit,
+    measures,
+    require_quantity,
+    require_unit,
+    takes_zones,
+)
 
 
 class Change(StrEnum):
@@ -182,6 +190,13 @@ class TagView:
     alarm_hi: float | None = None
     trip_lo: float | None = None
     trip_hi: float | None = None
+    zones: VibrationZones = NO_ZONES
+
+    @property
+    def takes_zones(self) -> bool:
+        """Whether zone limits make sense: its role measures vibration or displacement."""
+        unit = find_unit(self.unit)
+        return self.role_code is not None and unit is not None and takes_zones(unit)
 
 
 @dataclass(frozen=True)
@@ -228,6 +243,9 @@ def _tag_snapshot(tag: Tag, asset_code: str, role_code: str | None) -> dict[str,
         "alarm_hi": tag.alarm_hi,
         "trip_lo": tag.trip_lo,
         "trip_hi": tag.trip_hi,
+        "zone_ab": tag.zone_ab,
+        "zone_bc": tag.zone_bc,
+        "zone_cd": tag.zone_cd,
         "role": role_code,
     }
 
@@ -359,6 +377,7 @@ def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
                 alarm_hi=tag.alarm_hi,
                 trip_lo=tag.trip_lo,
                 trip_hi=tag.trip_hi,
+                zones=VibrationZones(tag.zone_ab, tag.zone_bc, tag.zone_cd),
             )
         )
     return views
@@ -383,6 +402,7 @@ def _tag_view(session: Session, tag: Tag) -> TagView:
         alarm_hi=tag.alarm_hi,
         trip_lo=tag.trip_lo,
         trip_hi=tag.trip_hi,
+        zones=VibrationZones(tag.zone_ab, tag.zone_bc, tag.zone_cd),
     )
 
 
@@ -901,9 +921,9 @@ def upsert_tag(
     a sensor that is no longer on its asset. A tag with stored history keeps its unit: the
     history was recorded in it, so a new unit is a new tag. Without history its unit can
     change, with `confirm_unit_change` when models in service use it; those models are then
-    asked to retrain, and alarm and trip limits not given anew are
-    cleared, since they were written
-    in the old unit."""
+    asked to retrain, and alarm, trip and zone limits not given anew are cleared, since they
+    were written in the old unit. Zone limits are for a role that measures vibration; a tag
+    that gets another role loses them."""
     spec = spec.validated()
     asset = _require_asset(session, spec.asset_code)
     authorize(actor, Permission.REGISTRY, asset.path, what=f"tags of {asset.code}")
@@ -916,6 +936,7 @@ def upsert_tag(
     tag = _find_tag_row(session, spec.source, spec.source_name)
     if tag is not None:
         _same_spelling("Tag", spec.source_name, tag.source_name)
+    spec = _with_zones(spec, role, tag)
     if tag is None:
         tag = Tag(
             source=spec.source,
@@ -930,6 +951,9 @@ def upsert_tag(
             alarm_hi=spec.alarm_hi,
             trip_lo=spec.trip_lo,
             trip_hi=spec.trip_hi,
+            zone_ab=spec.zone_ab,
+            zone_bc=spec.zone_bc,
+            zone_cd=spec.zone_cd,
         )
         session.add(tag)
         session.flush()
@@ -981,6 +1005,9 @@ def upsert_tag(
     tag.alarm_hi = None if unit_changes and spec.alarm_hi == tag.alarm_hi else spec.alarm_hi
     tag.trip_lo = None if unit_changes and spec.trip_lo == tag.trip_lo else spec.trip_lo
     tag.trip_hi = None if unit_changes and spec.trip_hi == tag.trip_hi else spec.trip_hi
+    tag.zone_ab = None if unit_changes and spec.zone_ab == tag.zone_ab else spec.zone_ab
+    tag.zone_bc = None if unit_changes and spec.zone_bc == tag.zone_bc else spec.zone_bc
+    tag.zone_cd = None if unit_changes and spec.zone_cd == tag.zone_cd else spec.zone_cd
     session.flush()
     if unit_changes and _tag_guard is not None:
         _tag_guard.unit_changed(session, actor, tag.id, old_unit, spec.unit)
@@ -996,6 +1023,59 @@ def upsert_tag(
 
 def _code_of(session: Session, role: TypeRole | None) -> str | None:
     return session.get_one(Role, role.role_id).code if role is not None else None
+
+
+def _with_zones(spec: TagSpec, role: TypeRole | None, stored: Tag | None) -> TagSpec:
+    """The spec, its zone limits checked against what the tag measures. Limits the tag already
+    had go with a role they no longer fit, instead of standing in the way of it."""
+    given = (spec.zone_ab, spec.zone_bc, spec.zone_cd)
+    if given == (None, None, None) or (role is not None and takes_zones(require_unit(spec.unit))):
+        return spec
+    if stored is not None and given == (stored.zone_ab, stored.zone_bc, stored.zone_cd):
+        return replace(spec, zone_ab=None, zone_bc=None, zone_cd=None)
+    raise RegistryError(
+        f"Tag {spec.source_name!r} takes no zone limits: they are for a tag with a role that "
+        "measures vibration or shaft displacement"
+    )
+
+
+@dataclass(frozen=True)
+class TagLimits:
+    """The limits of a tag that are checked every scoring cycle."""
+
+    tag_id: int
+    asset_id: int
+    unit: str
+    span: float  # of the instrument range
+    alarm_lo: float | None
+    alarm_hi: float | None
+    zones: VibrationZones
+
+
+def tag_limits(session: Session, asset_ids: Collection[int]) -> list[TagLimits]:
+    """The tags of these assets with an alarm limit or a limit of zone C or D."""
+    rows = session.execute(
+        select(
+            Tag.id,
+            Tag.asset_id,
+            Tag.unit,
+            Tag.range_hi - Tag.range_lo,
+            Tag.alarm_lo,
+            Tag.alarm_hi,
+            Tag.zone_ab,
+            Tag.zone_bc,
+            Tag.zone_cd,
+        )
+        .where(
+            Tag.asset_id.in_(asset_ids),
+            func.num_nonnulls(Tag.alarm_lo, Tag.alarm_hi, Tag.zone_bc, Tag.zone_cd) > 0,
+        )
+        .order_by(Tag.id)
+    ).all()
+    return [
+        TagLimits(tag_id, asset_id, unit, float(span), lo, hi, VibrationZones(ab, bc, cd))
+        for tag_id, asset_id, unit, span, lo, hi, ab, bc, cd in rows
+    ]
 
 
 def _with_unit(session: Session, spec: TagSpec, role: TypeRole | None) -> TagSpec:

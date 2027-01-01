@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from pmp import cli
-from pmp.alerting import AlertView, Severity, get_alert
+from pmp.alerting import AlertView, Condition, RuleKind, Severity, Source, get_alert
 from pmp.core import Database, Role, RoleAssignment, create_user, get_settings
 from pmp.modelling import get_model, load_version
 from pmp.prognostics import (
@@ -116,7 +116,7 @@ def test_what_a_forecast_refuses(deployed: Database) -> None:  # noqa: F811
         tag_id = get_model(s, "EQ-1", "main").latest.sensors[0].tag_id
         with pytest.raises(ForecastError, match="24 h"):
             run_forecast(s, ACTOR, ForecastRequest(model_id, threshold_kind=ThresholdKind.WARNING))
-        with pytest.raises(ForecastError, match="alarm or trip limit, or a custom"):
+        with pytest.raises(ForecastError, match="alarm, zone or trip limit, or a custom"):
             run_forecast(s, ACTOR, ForecastRequest(model_id, Target.ACTUAL, tag_id))
         with pytest.raises(ForecastError, match="sensor of the model"):
             run_forecast(s, ACTOR, ForecastRequest(model_id, Target.ACTUAL, 999_999))
@@ -326,6 +326,29 @@ def test_once_past_the_alarm_the_trip_limit_is_what_counts(
     assert ask(now - 1, None, kind=alarm, then=True).median_h == 0
     with pytest.raises(ForecastError, match="no trip high limit"):
         ask(now - 1, None, kind=ThresholdKind.TRIP, then=False)
+
+
+def test_zone_d_is_the_limit_ahead_of_a_tag_without_an_alarm_limit(
+    deployed: Database,  # noqa: F811
+) -> None:
+    alert_id = _raise_one(deployed)
+    _, _, tag_id, _ = _seed_sensor(deployed)
+    zoned = (Condition(Source.ZONE, "Warning", "Zone C, above 50 count"),)
+    with deployed.session() as s:
+        alert = replace(
+            get_alert(s, alert_id), kind=RuleKind.SENSOR, tag_id=tag_id, conditions=zoned
+        )
+        for limit, column, kind in (
+            (95, "trip_hi", "trip"),
+            (92, "zone_cd", "zone"),
+            (90, "alarm_hi", "alarm"),
+        ):
+            s.execute(text(f"UPDATE tag SET {column} = {limit} WHERE id = :t"), {"t": tag_id})
+            s.expire_all()
+            request = request_for(s, alert)
+            assert request is not None
+            assert (request.threshold_kind, request.direction) == (kind, 1)
+            assert run_forecast(s, ACTOR, replace(request, then_trip=False)).threshold == limit
 
 
 def test_an_upper_limit_already_exceeded_is_immediate(deployed: Database) -> None:  # noqa: F811

@@ -577,6 +577,7 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
                 "tag": tags[a.tag_id].source_name if a.tag_id in tags else None,
                 "state": a.state.value,
                 "severity": a.severity.value,
+                "limit": a.limit_text,
                 "priority": a.priority,
                 "raised_at": a.raised_at.isoformat(),
             }

@@ -26,6 +26,7 @@ import { LifecycleActions } from "./LifecycleActions";
 import { canRescore } from "./modelsModel";
 import { RescorePanel } from "./RescorePanel";
 import { ShadowPanel } from "./Shadow";
+import { startsLearnt } from "../check/startupModel";
 import { validationReport } from "./builderModel";
 import { ValidationReportTable } from "./ValidationReport";
 import { ModeCoverage } from "../../components/ModeCoverage";
@@ -322,11 +323,22 @@ function cyclesKept(version: VersionDetail): [string, string][] {
   const floored = Array.isArray(metrics.floored_sensors)
     ? (metrics.floored_sensors as string[])
     : [];
+  const starts = startsLearnt(metrics);
   return [
     ["Training cycles kept", `${value("training_retained")} of ${value("training_cycles")}`],
     ["Validation cycles kept", `${value("validation_retained")} of ${value("validation_cycles")}`],
     ...(floored.length
       ? ([["Sensors at their scale floor", floored.join(", ")]] as [string, string][])
+      : []),
+    ...(starts
+      ? ([
+          [
+            "Start-up range",
+            starts.starts >= starts.needed
+              ? `From ${starts.starts} starts`
+              : `None, ${starts.starts} of the ${starts.needed} starts it needs`,
+          ],
+        ] as [string, string][])
       : []),
   ];
 }

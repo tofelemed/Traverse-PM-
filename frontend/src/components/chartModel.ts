@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 
-import { formatDateTime, formatTime, momentAt, wallTime } from "../app/format";
+import { formatDateTime, formatDuration, formatTime, momentAt, wallTime } from "../app/format";
 import { displayTimeZone } from "../app/timeRange";
 
 /** A time window in epoch milliseconds. */
@@ -120,6 +120,10 @@ export function tickText(t: number): string {
   return time === "00:00" ? formatDateTime(date).slice(0, 6) : time;
 }
 
+/** Marks and cursor text of a chart whose axis counts the time since a start ("1 h 30 min"). */
+export const elapsedTicks = (w: Win, count: number) => timeTicks(w, count, "UTC");
+export const elapsedText = (t: number) => (t ? formatDuration(t) : "Start");
+
 /** The value of a series at `t`: the nearest point within `tolerance` ms, else null. */
 export function valueAt(
   points: readonly [number, number | null][],
@@ -191,6 +195,54 @@ export function healthZones(warning: number, alert: number): Zone[] {
     { lo: 50, hi: atWarning, tone: "warning", label: "Watch" },
     { lo: 0, hi: 50, tone: "danger", label: "Alert" },
   ];
+}
+
+/** The boundaries between the vibration zones A to D; null where none is given. */
+export interface ZoneBounds {
+  zone_ab?: number | null;
+  zone_bc?: number | null;
+  zone_cd?: number | null;
+}
+
+const bounds = (s: ZoneBounds) => [s.zone_ab ?? null, s.zone_bc ?? null, s.zone_cd ?? null];
+
+export const hasZones = (s: ZoneBounds) => bounds(s).some((v) => v !== null);
+
+/** The boundaries as limit lines: above B/C is a warning, above C/D an alert. Of those above
+ * `highest`, the highest reading shown, only the next: the axis then keeps the detail of the
+ * readings. */
+export function zoneLimits(s: ZoneBounds, highest = Number.POSITIVE_INFINITY) {
+  const next = bounds(s).find((v) => v !== null && v > highest) ?? Number.POSITIVE_INFINITY;
+  return bounds(s).flatMap((value, i) =>
+    value === null || value > next
+      ? []
+      : {
+          value,
+          cls: (["lz", "lw", "la"] as const)[i]!,
+          label: `Zone limit ${["A/B", "B/C", "C/D"][i]}`,
+        },
+  );
+}
+
+/** The ranges between the boundaries, named "Zone B", or "A/B" without the one between. */
+export function zoneRanges(s: ZoneBounds): Zone[] {
+  const out: Zone[] = [];
+  let first = 0;
+  let lo = Number.NEGATIVE_INFINITY;
+  const add = (last: number, hi: number) => {
+    const letters = [..."ABCD"].slice(first, last + 1);
+    out.push({
+      lo,
+      hi,
+      tone: first === 3 ? "danger" : first === 2 ? "warning" : "neutral",
+      label: letters.length > 1 ? letters.join("/") : `Zone ${letters[0]}`,
+    });
+    first = last + 1;
+    lo = hi;
+  };
+  bounds(s).forEach((value, i) => value !== null && add(i, value));
+  if (out.length) add(3, Number.POSITIVE_INFINITY);
+  return out;
 }
 
 /** Points further apart than this many typical steps are not joined: the line breaks

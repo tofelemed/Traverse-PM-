@@ -8,12 +8,14 @@ import { numberField } from "../../app/numbers";
 import { Dialog, Problems } from "../../components/ui";
 import { PairField } from "./PairField";
 import { UnitSelect } from "./UnitSelect";
+import { ZoneField } from "./ZoneField";
+import { type ZoneTexts, readZones, useTakesZones } from "./zoneModel";
 
 const text = (v: number | null) => (v === null ? "" : String(v));
 const pair = (lo: number | null, hi: number | null): [string, string] => [text(lo), text(hi)];
 
 /**
- * Change a tag's unit, instrument range, DCS alarm and trip limits and description. A
+ * Change a tag's unit, instrument range, limits and description. A
  * unit change on a tag that models in service use needs confirming: those models are then
  * asked to retrain, and limits not given anew are cleared. Once history is stored the
  * unit is fixed: a signal in another unit is a new tag.
@@ -26,6 +28,12 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
   const [range, setRange] = useState(pair(tag.range_lo, tag.range_hi));
   const [alarm, setAlarm] = useState(pair(tag.alarm_lo, tag.alarm_hi));
   const [trip, setTrip] = useState(pair(tag.trip_lo, tag.trip_hi));
+  const [zones, setZones] = useState<ZoneTexts>([
+    text(tag.zone_ab),
+    text(tag.zone_bc),
+    text(tag.zone_cd),
+  ]);
+  const takesZones = useTakesZones(tag.role, unit.trim()) || (tag.takes_zones && unit === tag.unit);
   const [description, setDescription] = useState(tag.description);
   const [confirm, setConfirm] = useState(false);
   const [tried, setTried] = useState(false);
@@ -42,6 +50,7 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
     alarm_hi: numberField(alarm[1], "alarm high", problems, true),
     trip_lo: numberField(trip[0], "trip low", problems, true),
     trip_hi: numberField(trip[1], "trip high", problems, true),
+    ...readZones(takesZones ? zones : ["", "", ""], problems),
     description: description.trim(),
     confirm_unit_change: unitChanges && confirm,
   };
@@ -132,14 +141,18 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
           onChange={setTrip}
           placeholder="None"
         />
+        {takesZones && <ZoneField id="et-z" unit={unit.trim()} value={zones} onChange={setZones} />}
       </div>
-      <p className="meta">Forecasts give the time to the alarm limit, then to the trip limit.</p>
+      <p className="meta">
+        Forecasts give the time to the alarm limit{takesZones && ", or else to zone D"}, then to the
+        trip limit.
+      </p>
       {unitChanges && (
         <label className="chk">
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />
           <span>
             Change the unit from {tag.unit} to {unit.trim() || "none"}. Models that use this tag
-            need a retrain; alarm and trip limits not given again are cleared.
+            need a retrain; limits not given again are cleared.
           </span>
         </label>
       )}

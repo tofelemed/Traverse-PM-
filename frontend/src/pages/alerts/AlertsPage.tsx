@@ -22,9 +22,10 @@ import { formatDateTime, formatDuration } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
-import { JUDGEMENT_LABEL, alertState } from "../../app/words";
+import { JUDGEMENT_LABEL, alertState, shortTag } from "../../app/words";
 import { Reads } from "../../components/Reads";
 import { ShowMore } from "../../components/ShowMore";
+import { valueText } from "../../components/chartModel";
 import { known } from "../../components/readState";
 import {
   Badge,
@@ -655,6 +656,7 @@ interface Trace {
   health?: number;
   value?: number;
   rule?: { kind?: string; warning?: number; alert?: number };
+  limit?: { source: string; text: string }; // when a limit beside the model raised it
   inputs?: Record<
     string,
     { dq?: string; value?: number | null; usable?: boolean; z?: number | null }
@@ -749,6 +751,10 @@ export function AlertInspector({
   const trace = (a?.trace ?? {}) as Trace;
   const ins = Object.entries(trace.inputs ?? {});
   const can = a ? applicable([a]) : null;
+  // What holds it besides what raised it: a zone passed later, or the model as well.
+  const also = (a?.conditions ?? [])
+    .filter((c) => (trace.limit ? c.text !== trace.limit.text : c.source !== "model"))
+    .map((c) => c.text || "The residual is above the model's limit too");
   const st = a ? alertState(a.state) : null;
   return (
     <aside className="pnl" aria-labelledby="dt-h">
@@ -844,10 +850,21 @@ export function AlertInspector({
           </div>
           <span className="cap">Based on</span>
           <p className="s13" style={{ margin: "4px 0 8px" }}>
-            {trace.rule?.kind === "di" ? "Deviation Index" : `|z| of ${a.tag ?? "the sensor"}`}{" "}
-            {typeof trace.value === "number" ? trace.value.toFixed(1) : "—"} at{" "}
-            {trace.cycle ? formatDateTime(new Date(trace.cycle)) : "—"}. Limits: warning{" "}
-            {trace.rule?.warning ?? "—"}, alert {trace.rule?.alert ?? "—"}.
+            {trace.limit
+              ? shortTag(a.tag ?? "")
+              : trace.rule?.kind === "di"
+                ? "Deviation Index"
+                : `|z| of ${a.tag ?? "the sensor"}`}{" "}
+            {typeof trace.value !== "number"
+              ? "—"
+              : trace.limit
+                ? valueText(trace.value)
+                : trace.value.toFixed(1)}{" "}
+            at {trace.cycle ? formatDateTime(new Date(trace.cycle)) : "—"}.{" "}
+            {trace.limit
+              ? `${trace.limit.text}.`
+              : `Limits: warning ${trace.rule?.warning ?? "—"}, alert ${trace.rule?.alert ?? "—"}.`}
+            {also.map((text) => ` ${text}.`)}
           </p>
           {ins.length > 0 && (
             <button
