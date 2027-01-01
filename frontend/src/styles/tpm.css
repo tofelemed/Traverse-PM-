@@ -1757,23 +1757,89 @@ button.idc {
   min-height: 100vh;
 }
 .cover {
-  position: relative;
+  container-type: size;
   overflow: hidden;
   background: var(--traverse-surface-raised);
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  place-items: center;
+}
+/* The plant behind, the charts and sensor marks over it, in one square that always fits. */
+.cover .stage {
+  width: min(96cqw, 96cqh);
+  aspect-ratio: 1;
+  background: url("../assets/plant-day.webp") center / contain no-repeat;
+}
+[data-theme="night"] .cover .stage {
+  background-image: url("../assets/plant-night.webp");
 }
 .cover svg {
-  position: absolute;
-  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
+  fill: none;
 }
-.cover .cap2 {
-  position: relative;
-  padding: 32px 40px;
-  width: 100%;
-  background: linear-gradient(to top, var(--traverse-surface-page), transparent);
+.cv-card {
+  fill: var(--traverse-surface-panel);
+  stroke: var(--traverse-border-subtle);
+}
+.cv-title {
+  fill: var(--traverse-text-primary);
+  font-size: 17px;
+  font-weight: 600;
+}
+.cv-grid {
+  stroke: var(--traverse-chart-grid);
+}
+.cv-measured,
+.cv-forecast {
+  stroke: var(--traverse-chart-series-1);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.cv-forecast {
+  stroke-dasharray: 8 5;
+}
+.cv-expected {
+  stroke: var(--traverse-chart-series-5);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+}
+.cv-band {
+  fill: var(--traverse-chart-series-1);
+  opacity: 0.16;
+}
+.cv-limit {
+  stroke: var(--traverse-status-warning-fg);
+  stroke-width: 2;
+  stroke-dasharray: 10 6;
+}
+.cv-now {
+  fill: var(--traverse-chart-series-1);
+}
+.cv-alert {
+  fill: var(--traverse-surface-panel);
+  stroke: var(--traverse-status-warning-fg);
+  stroke-width: 3;
+}
+.cv-lead {
+  stroke: var(--traverse-action-primary);
+  stroke-width: 1.5;
+}
+.cv-lead.alert {
+  stroke: var(--traverse-status-warning-fg);
+}
+.cv-mark .halo {
+  fill: var(--traverse-action-primary);
+  opacity: 0.25;
+}
+.cv-mark .dot {
+  fill: var(--traverse-action-primary);
+  stroke: var(--traverse-surface-panel);
+  stroke-width: 2;
+}
+.cv-mark.alert .halo,
+.cv-mark.alert .dot {
+  fill: var(--traverse-status-warning-fg);
 }
 .form {
   display: flex;
