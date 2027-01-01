@@ -47,6 +47,8 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     interval_s: 60,
     alarm_lo: null,
     alarm_hi: 95,
+    trip_lo: null,
+    trip_hi: null,
     role: ROLE.code,
     has_history: true,
   };

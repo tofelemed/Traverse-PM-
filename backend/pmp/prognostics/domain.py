@@ -122,6 +122,11 @@ class Forecast:
     upper_h: float | None  # None: beyond the reach of over 10 % of the curves
     urgency: Urgency
 
+    @property
+    def passed(self) -> bool:
+        """The value is at or beyond the threshold already."""
+        return self.valid and self.fit is None
+
 
 @dataclass(frozen=True)
 class _Curves:
@@ -179,6 +184,11 @@ def _quantile(values: NDArray[np.float64], q: float) -> float | None:
     return None if not np.isfinite(found) else found
 
 
+def level_now(values: NDArray[np.float64]) -> float:
+    """The value now, before any trend: the median of the last hour."""
+    return float(np.median(values[-RECENT_POINTS:]))
+
+
 def forecast(
     t_days: NDArray[np.float64] | list[float],
     y: NDArray[np.float64] | list[float],
@@ -202,7 +212,7 @@ def forecast(
             f"A forecast needs at least 24 h of valid data ({MIN_POINTS} 15-minute means); "
             f"the window has {n}"
         )
-    recent = float(np.median(values[-RECENT_POINTS:]))
+    recent = level_now(values)
     if direction is None:
         direction = 1 if threshold >= recent else -1
     if direction not in (1, -1):

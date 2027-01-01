@@ -21,6 +21,7 @@ from pmp.modelling import get_model, load_version
 from pmp.prognostics import (
     ForecastError,
     ForecastRequest,
+    ForecastView,
     Reference,
     ReferenceBasis,
     Target,
@@ -115,7 +116,7 @@ def test_what_a_forecast_refuses(deployed: Database) -> None:  # noqa: F811
         tag_id = get_model(s, "EQ-1", "main").latest.sensors[0].tag_id
         with pytest.raises(ForecastError, match="24 h"):
             run_forecast(s, ACTOR, ForecastRequest(model_id, threshold_kind=ThresholdKind.WARNING))
-        with pytest.raises(ForecastError, match="alarm limit or a custom threshold"):
+        with pytest.raises(ForecastError, match="alarm or trip limit, or a custom"):
             run_forecast(s, ACTOR, ForecastRequest(model_id, Target.ACTUAL, tag_id))
         with pytest.raises(ForecastError, match="sensor of the model"):
             run_forecast(s, ACTOR, ForecastRequest(model_id, Target.ACTUAL, 999_999))
@@ -279,6 +280,54 @@ def test_a_sensor_forecast_takes_the_tag_alarm_limit(deployed: Database) -> None
             )
 
 
+def test_once_past_the_alarm_the_trip_limit_is_what_counts(
+    deployed: Database,  # noqa: F811
+) -> None:
+    """ISO 13381-1: the prognosis ends at the failure criterion. It read "limit passed"."""
+    alert_id = _raise_one(deployed)
+    model_id, _, tag_id, _ = _seed_sensor(deployed)
+    with deployed.session() as s:
+        now = run_forecast(
+            s, ACTOR, ForecastRequest(model_id, Target.CORRECTED, tag_id, ThresholdKind.CUSTOM, 1e4)
+        ).series[-1][1]
+
+    def ask(alarm: float, trip: float | None, *, kind: ThresholdKind, then: bool) -> ForecastView:
+        with deployed.session() as s:
+            s.execute(
+                text("UPDATE tag SET alarm_hi = :a, trip_hi = :h WHERE id = :t"),
+                {"a": alarm, "h": trip, "t": tag_id},
+            )
+            request = ForecastRequest(
+                model_id,
+                Target.CORRECTED,
+                tag_id,
+                kind,
+                direction=1,
+                alert_id=alert_id,
+                then_trip=then,
+            )
+            return run_forecast(s, ACTOR, request)
+
+    alarm = ThresholdKind.ALARM
+    ahead = ask(now + 1, now + 2, kind=alarm, then=True)
+    assert ahead.threshold_kind is alarm
+    past = ask(now - 1, now + 2, kind=alarm, then=True)
+    assert past.threshold_kind is ThresholdKind.TRIP
+    assert past.threshold == now + 2
+    assert past.median_h is not None
+    assert past.median_h > (ahead.median_h or 0) > 0
+    # asked for by name, each limit is the one forecast
+    assert ask(now - 1, now + 2, kind=alarm, then=False).median_h == 0
+    trial = ask(now + 1, now + 2, kind=ThresholdKind.TRIP, then=False)
+    assert (trial.threshold, trial.alert_id) == (now + 2, None)  # the alarm is still ahead
+    own = ask(now - 1, now + 3, kind=ThresholdKind.TRIP, then=False)
+    assert (own.threshold, own.alert_id) == (now + 3, alert_id)
+    # no trip limit: the alarm stays, passed
+    assert ask(now - 1, None, kind=alarm, then=True).median_h == 0
+    with pytest.raises(ForecastError, match="no trip high limit"):
+        ask(now - 1, None, kind=ThresholdKind.TRIP, then=False)
+
+
 def test_an_upper_limit_already_exceeded_is_immediate(deployed: Database) -> None:  # noqa: F811
     model_id = seed_di_ramp(deployed)  # rising, ending at DI 20
     with deployed.session() as s:
@@ -428,3 +477,8 @@ def test_an_alert_past_its_limit_is_forecast_on_the_sensor_nearing_an_alarm(
             alert_id,
         )
         assert request_for(s, of(-4.0)) is None  # it falls, and there is no low alarm limit
+        s.execute(text("UPDATE tag SET trip_lo = 5 WHERE id = :t"), {"t": tag_id})
+    with deployed.session() as s:
+        down = request_for(s, of(-4.0))
+        assert down is not None
+        assert (down.threshold_kind, down.direction) == (ThresholdKind.TRIP, -1)

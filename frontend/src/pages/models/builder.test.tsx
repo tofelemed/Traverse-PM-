@@ -55,6 +55,8 @@ function tag(id: number, name: string, role: string | null): Tag {
     interval_s: 60,
     alarm_lo: null,
     alarm_hi: null,
+    trip_lo: null,
+    trip_hi: null,
     role,
   };
 }

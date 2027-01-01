@@ -11,6 +11,7 @@ import math
 import re
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
+from itertools import pairwise
 
 
 class RegistryError(Exception):
@@ -133,6 +134,8 @@ class TagSpec:
     description: str = ""
     alarm_lo: float | None = None  # DCS alarm limits in the tag's unit (PHI-001 §5.3)
     alarm_hi: float | None = None
+    trip_lo: float | None = None  # where the plant stops the equipment, beyond the alarm
+    trip_hi: float | None = None
 
     def validated(self) -> TagSpec:
         source = self.source.strip()
@@ -155,24 +158,26 @@ class TagSpec:
             )
         if self.interval_s <= 0:
             raise RegistryError("Tag sampling interval must be a positive number of seconds")
-        for name, alarm in (("alarm low", self.alarm_lo), ("alarm high", self.alarm_hi)):
-            if alarm is None:
-                continue
-            if not math.isfinite(alarm):
+        in_order = [
+            ("trip low", self.trip_lo),
+            ("alarm low", self.alarm_lo),
+            ("alarm high", self.alarm_hi),
+            ("trip high", self.trip_hi),
+        ]
+        limits = [(name, value) for name, value in in_order if value is not None]
+        for name, limit in limits:
+            if not math.isfinite(limit):
                 raise RegistryError(f"Tag {name} must be a finite number")
-            if not self.range_lo <= alarm <= self.range_hi:
+            if not self.range_lo <= limit <= self.range_hi:
                 raise RegistryError(
-                    f"Tag {name} ({alarm:g}) is outside the instrument range "
+                    f"Tag {name} ({limit:g}) is outside the instrument range "
                     f"{self.range_lo:g} to {self.range_hi:g}"
                 )
-        if (
-            self.alarm_lo is not None
-            and self.alarm_hi is not None
-            and self.alarm_lo >= self.alarm_hi
-        ):
-            raise RegistryError(
-                f"Tag alarm low ({self.alarm_lo:g}) must be below alarm high ({self.alarm_hi:g})"
-            )
+        for (name, limit), (next_name, next_limit) in pairwise(limits):
+            if limit >= next_limit:
+                raise RegistryError(
+                    f"Tag {name} ({limit:g}) must be below {next_name} ({next_limit:g})"
+                )
         return TagSpec(
             source=source,
             source_name=source_name,
@@ -184,6 +189,8 @@ class TagSpec:
             description=self.description.strip(),
             alarm_lo=self.alarm_lo,
             alarm_hi=self.alarm_hi,
+            trip_lo=self.trip_lo,
+            trip_hi=self.trip_hi,
         )
 
 

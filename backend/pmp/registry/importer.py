@@ -11,7 +11,7 @@ Sheets (Excel) or files (CSV, named after the sheet):
     sources      code, name, description
     assets       code, name, level, parent, criticality, asset_type, description
     tags         source, source_name, asset, description, unit, range_lo, range_hi,
-                 interval_s, alarm_lo, alarm_hi, role
+                 interval_s, alarm_lo, alarm_hi, trip_lo, trip_hi, role
 
 Equipment types and roles come from the equipment library (G14): an asset names a library
 type and a tag a role of it. A file with an asset_types, roles or role_catalogue sheet is
@@ -71,7 +71,7 @@ SHEETS: dict[str, tuple[set[str], set[str]]] = {
     "assets": ({"code", "name", "level"}, {"parent", "criticality", "asset_type", "description"}),
     "tags": (
         {"source", "source_name", "asset", "unit", "range_lo", "range_hi", "interval_s"},
-        {"description", "alarm_lo", "alarm_hi", "role"},
+        {"description", "alarm_lo", "alarm_hi", "trip_lo", "trip_hi", "role"},
     ),
 }
 # Equipment types and roles come from the equipment library (G14); a file cannot add them.
@@ -620,6 +620,8 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
             "interval_s": interval_s,
             "alarm_lo": alarm_lo,
             "alarm_hi": alarm_hi,
+            "trip_lo": trip_lo,
+            "trip_hi": trip_hi,
             "role": role_code or "",
         }
         for (
@@ -633,6 +635,8 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
             interval_s,
             alarm_lo,
             alarm_hi,
+            trip_lo,
+            trip_hi,
             role_code,
         ) in session.execute(
             select(
@@ -646,6 +650,8 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                 Tag.interval_s,
                 Tag.alarm_lo,
                 Tag.alarm_hi,
+                Tag.trip_lo,
+                Tag.trip_hi,
                 Role.code,
             )
             .join(Asset, Asset.id == Tag.asset_id)
@@ -707,6 +713,8 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
         interval = _integer(row, "interval_s", problems)
         alarm_lo = _optional_number(row, "alarm_lo", _float_or_none(kept.get("alarm_lo")), problems)
         alarm_hi = _optional_number(row, "alarm_hi", _float_or_none(kept.get("alarm_hi")), problems)
+        trip_lo = _optional_number(row, "trip_lo", _float_or_none(kept.get("trip_lo")), problems)
+        trip_hi = _optional_number(row, "trip_hi", _float_or_none(kept.get("trip_hi")), problems)
         description = _optional(row, "description", str(kept.get("description", "")))
         role = _optional(row, "role", str(kept.get("role", ""))) or None
         if role:
@@ -778,6 +786,8 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                 description=description,
                 alarm_lo=alarm_lo,
                 alarm_hi=alarm_hi,
+                trip_lo=trip_lo,
+                trip_hi=trip_hi,
             ).validated,
         )
         if spec is not None:
@@ -796,6 +806,8 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     "interval_s": spec.interval_s,
                     "alarm_lo": spec.alarm_lo,
                     "alarm_hi": spec.alarm_hi,
+                    "trip_lo": spec.trip_lo,
+                    "trip_hi": spec.trip_hi,
                     "role": role or "",
                 },
             )

@@ -31,6 +31,8 @@ const tag = (id: number, name: string, unit: string): Tag => ({
   interval_s: 60,
   alarm_lo: null,
   alarm_hi: null,
+  trip_lo: null,
+  trip_hi: null,
   role: null,
 });
 const TAGS = [tag(1, "P-410.TI1.PV", "°C"), tag(2, "P-410.PI2.PV", "bar")];

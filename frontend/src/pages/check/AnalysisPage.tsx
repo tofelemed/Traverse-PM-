@@ -954,16 +954,22 @@ const REFERENCE_TEXT = {
   sensor_median: "the sensor's training median",
 } as const;
 
-/** The alarm limit a sensor forecast defaults to: high for an upper limit, low for a lower. */
-function alarmFor(sensor: SensorNow | undefined, direction: "up" | "down"): number | null {
-  return (direction === "up" ? sensor?.alarm_hi : sensor?.alarm_lo) ?? null;
+/** The plant's limits on a sensor: high for an upper limit, low for a lower one. */
+function plantLimits(sensor: SensorNow | undefined, direction: "up" | "down") {
+  const up = direction === "up";
+  return {
+    alarm: (up ? sensor?.alarm_hi : sensor?.alarm_lo) ?? null,
+    trip: (up ? sensor?.trip_hi : sensor?.trip_lo) ?? null,
+  };
 }
 
 const targetOf = (f: { target?: string; tag_id?: number | null }) =>
   f.target === "di" ? "di" : String(f.tag_id);
 
-const openingDirection = (sensor: SensorNow | undefined): "up" | "down" =>
-  sensor?.alarm_hi == null && sensor?.alarm_lo != null ? "down" : "up";
+const openingDirection = (sensor: SensorNow | undefined): "up" | "down" => {
+  const of = (direction: "up" | "down") => Object.values(plantLimits(sensor, direction));
+  return of("up").every((v) => v === null) && of("down").some((v) => v !== null) ? "down" : "up";
+};
 
 export function ForecastTab({
   model,
@@ -1001,11 +1007,18 @@ export function ForecastTab({
   const [windowDays, setWindowDays] = useState<number>(
     WINDOW_CHOICES.find((w) => w === last?.window_days) ?? 7,
   );
-  const alarm = alarmFor(sensor, direction);
-  // A tag alarm limit is in the sensor's units: it applies to the measured and the
-  // load-corrected value, not to the residual.
-  const [custom, setCustom] = useState(ownLimit);
-  const useAlarm = series !== "residual" && alarm !== null && !custom;
+  const plant = plantLimits(sensor, direction);
+  // A plant limit is in the sensor's units: it applies to the measured and the load-corrected
+  // value, not to the residual. Without a choice it is the alarm, or the trip if there is none.
+  const offered = (["alarm", "trip"] as const).filter(
+    (k) => series !== "residual" && plant[k] !== null,
+  );
+  const [against, setAgainst] = useState<"alarm" | "trip" | "custom" | null>(
+    ownLimit ? "custom" : last?.threshold_kind === "trip" ? "trip" : null,
+  );
+  const sensorLimit =
+    against === "custom" ? against : (offered.find((k) => k === against) ?? offered[0] ?? "custom");
+  const typed = sensorLimit === "custom";
   const [openId, setOpenId] = useState(last?.id);
   const drawn = useQuery({
     queryKey: ["forecasts", "one", openId],
@@ -1017,8 +1030,8 @@ export function ForecastTab({
     model_id: model.id,
     target: onSensor ? series : "di",
     tag_id: onSensor ? Number(target) : null,
-    threshold_kind: onSensor ? (useAlarm ? "alarm" : "custom") : kind,
-    threshold: onSensor && !useAlarm ? readNumber(limit) : null,
+    threshold_kind: onSensor ? sensorLimit : kind,
+    threshold: onSensor && typed ? readNumber(limit) : null,
     direction: onSensor ? direction : null,
     window_days: windowDays,
     // Only the alert's own forecast sets its urgency; an exploratory one does not.
@@ -1052,7 +1065,7 @@ export function ForecastTab({
     setTarget(value);
     setViewing(null);
     setDirection(openingDirection(sensors.find((s) => String(s.tag_id) === value)));
-    setCustom(false);
+    setAgainst(null);
     setLimit("");
     setOpenId(stored.find((x) => targetOf(x) === value)?.id);
   };
@@ -1083,7 +1096,7 @@ export function ForecastTab({
               disabled={
                 run.isPending ||
                 !model.in_service ||
-                (onSensor && !useAlarm && readNumber(limit) === null)
+                (onSensor && typed && readNumber(limit) === null)
               }
               onClick={() => run.mutate(settings())}
             >
@@ -1146,28 +1159,37 @@ export function ForecastTab({
                 <option value="down">Lower</option>
               </select>
             </div>
-            {series !== "residual" && alarm !== null && (
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={!custom}
-                  onChange={(e) => setCustom(!e.target.checked)}
-                />
-                <span>
-                  Alarm {direction === "up" ? "high" : "low"} of the tag: {alarm}
-                  {sensor?.unit ? ` ${sensor.unit}` : ""}
-                </span>
-              </label>
-            )}
-            {!useAlarm && (
+            {offered.length > 0 && (
               <div className="fld">
-                <label htmlFor="fc-l">Limit{sensor?.unit ? ` (${sensor.unit})` : ""}</label>
+                <label htmlFor="fc-k">Limit</label>
+                <select
+                  id="fc-k"
+                  className="sl"
+                  value={sensorLimit}
+                  onChange={(e) => setAgainst(e.target.value as typeof sensorLimit)}
+                >
+                  {offered.map((k) => (
+                    <option key={k} value={k}>
+                      {k === "alarm" ? "Alarm" : "Trip"} {plant[k]}
+                      {sensor?.unit ? ` ${sensor.unit}` : ""}
+                    </option>
+                  ))}
+                  <option value="custom">Other value</option>
+                </select>
+              </div>
+            )}
+            {typed && (
+              <div className="fld">
+                <label htmlFor="fc-l">
+                  {offered.length ? "Value" : "Limit"}
+                  {sensor?.unit ? ` (${sensor.unit})` : ""}
+                </label>
                 <input
                   id="fc-l"
                   className="in num"
                   inputMode="decimal"
                   placeholder={
-                    series === "residual" ? "Residual limit" : "No alarm limit on the tag"
+                    series === "residual" ? "Residual limit" : "No plant limit on the tag"
                   }
                   value={limit}
                   onChange={(e) => setLimit(e.target.value)}

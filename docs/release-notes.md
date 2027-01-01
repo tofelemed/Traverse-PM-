@@ -2,6 +2,13 @@
 
 ## Unreleased: maintenance
 
+- **New: trip limits** (migration 0047). A tag takes the limits at which the plant stops the
+  equipment beside its DCS alarm limits (Tags and mapping, or the columns `trip_lo` and `trip_hi`
+  of the workbook). Once the value is past the alarm limit, an alert's forecast gives the time to
+  the trip limit ("38-60 h to trip 110 °C") instead of "already passed"; **Time to limit** offers
+  both (`threshold_kind: trip`).
+- **Fixed:** the limit an engineer chose for an alert's forecast was kept for one repeat only, then
+  replaced by the usual one.
 - **New: failure modes a model can detect.** The first step of the model builder and the page of a
   model version list the failure modes of the equipment type: those the chosen sensors can confirm,
   those that are possible only, and those they cannot detect, with the symptoms that are not
@@ -22,8 +29,6 @@
 - **Time to limit names its limit** ("4-9 d to alarm 95 °C"). Once an alert is past the model's own
   limit, the forecast moves on to the plant's alarm limit instead of reading "Immediate, limit
   passed" for good, and somebody's trial forecast is no longer shown as the equipment's.
-- **Fixed:** the limit an engineer chose for an alert's forecast was kept for one repeat only, then
-  replaced by the usual one.
 - **Fixed:** with several training periods, samples between them no longer enter a sensor's
   reference range and scatter.
 - **Alert list:** the most urgent alert stands for its equipment, a closed group is selected as a

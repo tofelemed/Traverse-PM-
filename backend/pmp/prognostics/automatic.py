@@ -5,9 +5,11 @@ An alert is forecast once when it is raised and again every 6 hours while it is 
 target is the limit still ahead:
 
 - a Warning on the DI: the DI against its alert limit;
-- an Alert on the DI: its most important sensor that has an alarm limit on the side it is
-  moving to, load-corrected, against that limit;
+- an Alert on the DI: its most important sensor that has an alarm or trip limit on the side
+  it is moving to, load-corrected, against that limit;
 - a sensor's alert: that sensor against its alarm limit.
+
+Once the value is past the alarm limit, the limit ahead is the trip limit, if the tag has one.
 
 The target is chosen afresh at every repeat, so an alert that grew from a warning moves on
 from the DI limit it passed to the plant's own alarm. An alert without such a limit gets no
@@ -35,6 +37,7 @@ from pmp.prognostics.service import (
     Target,
     ThresholdKind,
     latest_for_alerts,
+    plant_limits,
     run_forecast,
 )
 from pmp.registry import get_tags
@@ -48,7 +51,7 @@ LOOK_EVERY_S = 60.0
 def _sensor_request(
     session: Session, alert: AlertView, moved: Iterable[tuple[int, float]]
 ) -> ForecastRequest | None:
-    """The first of these sensors (tag, z) with an alarm limit on the side it moves to."""
+    """The first of these sensors (tag, z) with a plant limit on the side it moves to."""
     candidates = list(moved)
     tags = {t.id: t for t in get_tags(session, [tag_id for tag_id, _ in candidates])}
     for tag_id, z in candidates:
@@ -56,15 +59,24 @@ def _sensor_request(
         if tag is None or not z:
             continue
         direction = 1 if z > 0 else -1
-        if (tag.alarm_hi if direction == 1 else tag.alarm_lo) is None:
+        kind = next(
+            (
+                k
+                for k in (ThresholdKind.ALARM, ThresholdKind.TRIP)
+                if plant_limits(tag, k)[direction] is not None
+            ),
+            None,
+        )
+        if kind is None:
             continue
         return ForecastRequest(
             alert.model_id,
             Target.CORRECTED,
             tag_id=tag_id,
-            threshold_kind=ThresholdKind.ALARM,
+            threshold_kind=kind,
             direction=direction,
             alert_id=alert.id,
+            then_trip=True,
         )
     return None
 
@@ -100,6 +112,7 @@ def repeat_of(last: ForecastView) -> ForecastRequest:
         reference=Reference.P90
         if last.reference_basis is ReferenceBasis.ESTIMATE_P90
         else Reference.MEDIAN,
+        then_trip=True,
     )
 
 

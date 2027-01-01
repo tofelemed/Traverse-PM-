@@ -2,8 +2,8 @@
 
 A forecast is fitted to 15-minute means of a model's valid values over the fit window that
 ends at the model's newest scored cycle: its DI, or a sensor's actual or residual. The
-threshold is the model's DI warning or alert limit, or a custom value in the target's units
-(tags carry no alarm or trip limits: decision 8.3). The result is stored with the alert it
+threshold is the model's DI warning or alert limit, the tag's alarm or trip limit, or a custom
+value in the target's units. The result is stored with the alert it
 was run for, or else with the model's open alert on the same target, so the alert list can
 show its urgency.
 """
@@ -39,9 +39,9 @@ from pmp.modelling import (
     get_model_by_id,
     load_version,
 )
-from pmp.prognostics.domain import Forecast, ForecastError, UrgencyBands, forecast
+from pmp.prognostics.domain import Forecast, ForecastError, UrgencyBands, forecast, level_now
 from pmp.prognostics.models import ForecastRow
-from pmp.registry import get_tags
+from pmp.registry import TagView, get_tags
 from pmp.scoring import latest_cycle, quarter_hour_means
 
 DEFAULT_WINDOW_DAYS = 7.0
@@ -80,6 +80,7 @@ class ThresholdKind(StrEnum):
     WARNING = "warning"  # the model's DI warning limit
     ALERT = "alert"  # the model's DI alert limit
     ALARM = "alarm"  # the tag's DCS alarm limit: high for an upper limit, low for a lower one
+    TRIP = "trip"  # the tag's trip limit, where the plant stops the equipment
     CUSTOM = "custom"
 
 
@@ -94,6 +95,7 @@ class ForecastRequest:
     window_days: float = DEFAULT_WINDOW_DAYS
     alert_id: int | None = None
     reference: Reference = Reference.MEDIAN  # for the load-corrected value
+    then_trip: bool = False  # alarm: once it is passed, forecast the trip limit instead
 
 
 @dataclass(frozen=True)
@@ -179,6 +181,13 @@ def _view(row: ForecastRow, *, light: bool = False, source_name: str | None = No
     )
 
 
+def plant_limits(tag: TagView, kind: ThresholdKind) -> dict[int, float | None]:
+    """The tag's high (+1) and low (-1) limit of this kind."""
+    if kind is ThresholdKind.TRIP:
+        return {1: tag.trip_hi, -1: tag.trip_lo}
+    return {1: tag.alarm_hi, -1: tag.alarm_lo}
+
+
 def _scored_version(session: Session, model: ModelView) -> tuple[int, datetime]:
     """The version that scored the model's newest cycle, preferring the one in service."""
     in_service = [
@@ -194,35 +203,38 @@ def _scored_version(session: Session, model: ModelView) -> tuple[int, datetime]:
     return best
 
 
-def _alarm(session: Session, request: ForecastRequest) -> tuple[float, int]:
-    """The tag's alarm limit (PHI-001 §12.2): high for an upper limit, low for a lower one."""
+def _plant_limit(
+    session: Session, request: ForecastRequest, kind: ThresholdKind
+) -> tuple[float, int]:
+    """The tag's alarm or trip limit (PHI-001 §12.2): high for an upper limit, low for a
+    lower one."""
     if request.target not in (Target.ACTUAL, Target.CORRECTED):
         raise ForecastError(
-            "An alarm limit is in the sensor's units: forecast the sensor value or the "
+            f"A tag's {kind} limit is in the sensor's units: forecast the sensor value or the "
             "load-corrected value against it"
         )
     tag = next(iter(get_tags(session, [request.tag_id or 0])), None)
     if tag is None:
         raise ForecastError("Choose a sensor of the model for a sensor target")
-    limits = {1: tag.alarm_hi, -1: tag.alarm_lo}
+    limits = plant_limits(tag, kind)
     direction = request.direction
     if direction is None:
         available = [d for d, v in limits.items() if v is not None]
         if not available:
             raise ForecastError(
-                f"{tag.source_name} has no alarm limit; set one on the tag or give a custom "
+                f"{tag.source_name} has no {kind} limit; set one on the tag or give a custom "
                 "threshold"
             )
         if len(available) > 1:
             raise ForecastError(
-                f"{tag.source_name} has both alarm limits; choose whether the limit is an "
+                f"{tag.source_name} has both {kind} limits; choose whether the limit is an "
                 "upper or a lower one"
             )
         direction = available[0]
     limit = limits[direction]
     if limit is None:
         raise ForecastError(
-            f"{tag.source_name} has no alarm {'high' if direction == 1 else 'low'} limit; "
+            f"{tag.source_name} has no {kind} {'high' if direction == 1 else 'low'} limit; "
             "set it on the tag or give a custom threshold"
         )
     return float(limit), direction
@@ -233,11 +245,11 @@ def _threshold(session: Session, request: ForecastRequest) -> tuple[float, int |
         if request.threshold is None or not np.isfinite(request.threshold):
             raise ForecastError("Give the custom threshold")
         return float(request.threshold), request.direction
-    if request.threshold_kind is ThresholdKind.ALARM:
-        return _alarm(session, request)
+    if request.threshold_kind in (ThresholdKind.ALARM, ThresholdKind.TRIP):
+        return _plant_limit(session, request, request.threshold_kind)
     if request.target is not Target.DI:
         raise ForecastError(
-            "A sensor target takes the tag's alarm limit or a custom threshold in the "
+            "A sensor target takes the tag's alarm or trip limit, or a custom threshold in the "
             "sensor's units"
         )
     rules = [r for r in list_alert_rules(session, request.model_id) if r.spec.kind is RuleKind.DI]
@@ -318,7 +330,21 @@ def run_forecast(
     times = [ts + BIN / 2 for ts, _ in means]  # a mean stands for its quarter hour's middle
     t_days = np.array([(ts - at).total_seconds() / 86_400 for ts in times])
     values = np.array([v for _, v in means])
+    kind = request.threshold_kind
     result: Forecast = forecast(t_days, values, threshold, direction=direction, bands=bands)
+    if request.then_trip and result.passed and kind is ThresholdKind.ALARM:
+        (tag,) = get_tags(session, [request.tag_id or 0])
+        trip = plant_limits(tag, ThresholdKind.TRIP)[result.direction]
+        if trip is not None:
+            kind, threshold = ThresholdKind.TRIP, trip
+            result = forecast(t_days, values, trip, direction=result.direction, bands=bands)
+    elif kind is ThresholdKind.TRIP:
+        # With the alarm still ahead, the time to the trip is a question beside it: stored
+        # with the alert, it would make the alert look less urgent than it is.
+        (tag,) = get_tags(session, [request.tag_id or 0])
+        alarm = plant_limits(tag, ThresholdKind.ALARM)[result.direction]
+        if alarm is not None and (level_now(values) - alarm) * result.direction < 0:
+            alert_id = None
 
     # PHI-001 §12.3: a forecast is re-run every cycle it is viewed. Asked again before a new
     # cycle is scored, it is the same forecast: the stored one is returned.
@@ -331,7 +357,7 @@ def run_forecast(
             ForecastRow.tag_id.is_(None)
             if request.target is Target.DI
             else ForecastRow.tag_id == request.tag_id,
-            ForecastRow.threshold_kind == request.threshold_kind.value,
+            ForecastRow.threshold_kind == kind.value,
             ForecastRow.threshold == threshold,
             ForecastRow.direction == result.direction,
             ForecastRow.window_days == request.window_days,
@@ -354,7 +380,7 @@ def run_forecast(
         alert_id=alert_id,
         target=request.target.value,
         tag_id=request.tag_id if request.target is not Target.DI else None,
-        threshold_kind=request.threshold_kind.value,
+        threshold_kind=kind.value,
         threshold=threshold,
         direction=result.direction,
         window_days=request.window_days,

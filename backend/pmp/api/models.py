@@ -716,6 +716,8 @@ class SensorNowOut(BaseModel):
     alert: float
     alarm_lo: float | None = Field(default=None, description="the tag's DCS alarm low")
     alarm_hi: float | None = Field(default=None, description="the tag's DCS alarm high")
+    trip_lo: float | None = Field(default=None, description="the tag's trip low")
+    trip_hi: float | None = Field(default=None, description="the tag's trip high")
 
 
 class LatestOut(BaseModel):
@@ -802,6 +804,8 @@ def get_latest(
                 alert=alert,
                 alarm_lo=tag.alarm_lo if tag else None,
                 alarm_hi=tag.alarm_hi if tag else None,
+                trip_lo=tag.trip_lo if tag else None,
+                trip_hi=tag.trip_hi if tag else None,
             )
         )
     return LatestOut(version_id=chosen, version=view.version, ts=ts, sensors=out)

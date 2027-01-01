@@ -243,6 +243,8 @@ class TagOut(BaseModel):
     interval_s: int
     alarm_lo: float | None = Field(description="DCS alarm low, in the tag's unit")
     alarm_hi: float | None = Field(description="DCS alarm high, in the tag's unit")
+    trip_lo: float | None = Field(description="trip low, in the tag's unit")
+    trip_hi: float | None = Field(description="trip high, in the tag's unit")
     role: str | None
     has_history: bool = Field(
         default=False, description="samples are stored, so the unit can no longer change"
@@ -288,6 +290,8 @@ def tag_out(t: TagView, has_history: bool = False) -> TagOut:
         interval_s=t.interval_s,
         alarm_lo=t.alarm_lo,
         alarm_hi=t.alarm_hi,
+        trip_lo=t.trip_lo,
+        trip_hi=t.trip_hi,
         role=t.role_code,
         has_history=has_history,
     )
