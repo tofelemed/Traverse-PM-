@@ -69,6 +69,7 @@ export interface ApiKey {
   created_at: string;
   revoked_at: string | null;
   last_used_at: string | null;
+  sources: string[] | null; // gateway sources an ingest key may send for; null: all
 }
 
 export interface IssuedKey {
@@ -81,8 +82,16 @@ export function fetchApiKeys(signal?: AbortSignal): Promise<ApiKey[]> {
   return api<ApiKey[]>("/api-keys", { signal });
 }
 
-export function issueApiKey(name: string, scope: KeyScope): Promise<IssuedKey> {
-  return api<IssuedKey>("/api-keys", { method: "POST", body: { name, scope } });
+export function issueApiKey(key: {
+  name: string;
+  scope: KeyScope;
+  sources: string[] | null;
+}): Promise<IssuedKey> {
+  return api<IssuedKey>("/api-keys", { method: "POST", body: key });
+}
+
+export function setKeySources(id: number, sources: string[] | null): Promise<ApiKey> {
+  return api<ApiKey>(`/api-keys/${id}`, { method: "PATCH", body: { sources } });
 }
 
 export function revokeApiKey(id: number): Promise<void> {

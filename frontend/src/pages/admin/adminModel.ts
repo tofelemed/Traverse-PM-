@@ -121,3 +121,10 @@ export function changedFields(entry: AuditEntry): string[] {
     (k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]),
   );
 }
+
+/** The gateway sources an ingest key may send for; null: all. */
+export type KeySources = string[] | null;
+
+export function sourcesText(sources: KeySources): string {
+  return sources === null ? "All sources" : sources.join(", ");
+}

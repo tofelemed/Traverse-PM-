@@ -112,6 +112,7 @@ describe("SCR-14 administration", () => {
           created_at: "2026-10-22T08:00:00Z",
           revoked_at: null,
           last_used_at: null,
+          sources: null,
         },
       ];
       return { status: 201, body: { id: 1, key: "pmp_abc123_secret", prefix: "abc123" } };
@@ -130,6 +131,70 @@ describe("SCR-14 administration", () => {
     const table = await screen.findByRole("table", { name: "API keys" });
     expect(within(table).getByText("abc123…")).toBeInTheDocument();
     expect(within(table).queryByText(/secret/)).not.toBeInTheDocument();
+  });
+
+  describe("gateway sources of an API key", () => {
+    const key = {
+      id: 7,
+      prefix: "abc123",
+      name: "gateway A",
+      scope: "ingest",
+      created_at: "2026-10-22T08:00:00Z",
+      revoked_at: null,
+      last_used_at: null,
+      sources: null,
+    };
+    function keysPage() {
+      const routes = asUser(ADMIN);
+      const reader = { ...key, id: 8, name: "DCS", scope: "results-read" };
+      routes["GET /api-keys"] = () => ({ status: 200, body: [key, reader] });
+      routes["GET /gateway-sources"] = () => ({
+        status: 200,
+        body: ["gw-1", "gw-2"].map((code) => ({ code, name: code, description: "", tags: 1 })),
+      });
+      routes["POST /api-keys"] = () => ({
+        status: 201,
+        body: { id: 9, key: "pmp_x_y", prefix: "x" },
+      });
+      routes["PATCH /api-keys/7"] = (call) => ({
+        status: 200,
+        body: { ...key, ...(call.body as object) },
+      });
+      const { calls } = fakeApi(routes);
+      renderApp("/system/users?tab=keys");
+      return calls;
+    }
+    const sent = (calls: Call[], method: string) => calls.find((c) => c.method === method)?.body;
+
+    it("are chosen when it is issued", async () => {
+      const calls = keysPage();
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "Issue a key" }));
+      const issue = await screen.findByRole("dialog", { name: "Issue an API key" });
+      await user.type(within(issue).getByLabelText("Name"), "B");
+      await user.click(within(issue).getByRole("button", { name: /Gateway sources/ }));
+      await user.click(await screen.findByRole("checkbox", { name: "All sources" }));
+      expect(within(issue).getByText("Issue key")).toBeDisabled();
+      await user.click(screen.getByRole("checkbox", { name: "gw-2" }));
+      await user.click(within(issue).getByText("Issue key"));
+      await screen.findByRole("dialog", { name: "Key shown once" });
+      expect(sent(calls, "POST")).toEqual({ name: "B", scope: "ingest", sources: ["gw-2"] });
+    });
+
+    it("are shown in the list and can be changed", async () => {
+      const calls = keysPage();
+      const user = userEvent.setup();
+      const row = await screen.findByRole("row", { name: /gateway A/ });
+      expect(row).toHaveTextContent("All sources");
+      expect(screen.getByRole("row", { name: /DCS/ })).not.toHaveTextContent("All sources");
+      await user.click(screen.getByRole("button", { name: "Actions for gateway A" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Change sources" }));
+      const change = await screen.findByRole("dialog", { name: "Sources of gateway A" });
+      await user.click(within(change).getByRole("button", { name: /Gateway sources/ }));
+      await user.click(await screen.findByRole("checkbox", { name: "gw-1" }));
+      await user.click(within(change).getByText("Save"));
+      await waitFor(() => expect(sent(calls, "PATCH")).toEqual({ sources: ["gw-1"] }));
+    });
   });
 
   it("previews a data-quality change and asks to confirm when a tag would lose over 20 %", async () => {
