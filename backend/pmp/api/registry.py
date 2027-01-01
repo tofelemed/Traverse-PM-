@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from pmp.api.assets import (
     AssetOut,
     AssetTypeOut,
+    BasisFields,
     TagOut,
     asset_out,
     get_asset_types,
@@ -40,6 +41,7 @@ from pmp.registry import (
     AssetLevel,
     AssetSpec,
     Criticality,
+    CriticalityBasis,
     InUseError,
     IsoCode,
     RegistryError,
@@ -56,11 +58,13 @@ from pmp.registry import (
     iso_failure_modes,
     list_roles,
     list_sources,
+    proposed_criticality,
     register_source,
     remove_tag,
     set_role_retired,
     set_type_retired,
     tags_within,
+    takes_zones,
     units_of,
     update_source,
     upsert_asset,
@@ -88,6 +92,12 @@ class AssetIn(BaseModel):
     level: str = Field(description="enterprise, site, area, unit or equipment")
     parent: str | None = Field(default=None, description="parent asset code")
     criticality: Criticality | None = None
+    criticality_basis: BasisFields | None = Field(
+        default=None, description="what a failure would do: the reason for the class"
+    )
+    criticality_reason: str | None = Field(
+        default=None, description="needed for another class than the basis leads to"
+    )
     asset_type: str | None = Field(default=None, description="asset type code")
     description: str = ""
 
@@ -96,8 +106,29 @@ class AssetPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     parent: str | None = Field(default=None, description="move under this asset code")
     criticality: Criticality | None = None
+    criticality_basis: BasisFields | None = Field(
+        default=None, description="replaces every answer; null clears them"
+    )
+    criticality_reason: str | None = None
     asset_type: str | None = None
     description: str | None = None
+
+
+def _basis(body: BasisFields | None) -> CriticalityBasis:
+    return CriticalityBasis(**body.model_dump()) if body else CriticalityBasis()
+
+
+class ProposalOut(BaseModel):
+    criticality: Criticality | None = Field(description="null until a consequence is given")
+
+
+@router.get(
+    "/criticality/proposal",
+    response_model=ProposalOut,
+    summary="The criticality class that the consequences of a failure lead to",
+)
+def get_proposal(user: User, basis: Annotated[BasisFields, Query()]) -> ProposalOut:
+    return ProposalOut(criticality=proposed_criticality(_basis(basis)))
 
 
 def _level(label: str) -> AssetLevel:
@@ -125,6 +156,8 @@ def _create_asset(session: Session, user: SignedIn, body: AssetIn) -> None:
             body.criticality,
             body.asset_type,
             body.description,
+            _basis(body.criticality_basis),
+            body.criticality_reason,
         ),
     )
 
@@ -155,6 +188,9 @@ def patch_asset(request: Request, user: User, asset_id: int, body: AssetPatch) -
                 get_asset_by_id(session, asset.parent_id).code if asset.parent_id else None
             )
             fields = body.model_fields_set
+            criticality = body.criticality if "criticality" in fields else asset.criticality
+            # A reason belongs to the class it was given for: another class needs its own.
+            reason = asset.criticality_reason if criticality == asset.criticality else None
             upsert_asset(
                 session,
                 user.actor,
@@ -163,9 +199,13 @@ def patch_asset(request: Request, user: User, asset_id: int, body: AssetPatch) -
                     body.name if body.name is not None else asset.name,
                     asset.level,
                     body.parent if "parent" in fields else parent_code,
-                    body.criticality if "criticality" in fields else asset.criticality,
+                    criticality,
                     body.asset_type if "asset_type" in fields else asset.asset_type_code,
                     body.description if body.description is not None else asset.description,
+                    _basis(body.criticality_basis)
+                    if "criticality_basis" in fields
+                    else asset.basis,
+                    body.criticality_reason if "criticality_reason" in fields else reason,
                 ),
             )
             return asset_out(get_asset_by_id(session, asset_id))
@@ -187,7 +227,34 @@ class TagIn(BaseModel):
     description: str = ""
     alarm_lo: float | None = Field(default=None, description="DCS alarm low, in `unit`")
     alarm_hi: float | None = Field(default=None, description="DCS alarm high, in `unit`")
+    trip_lo: float | None = Field(default=None, description="trip low, below the alarm")
+    trip_hi: float | None = Field(default=None, description="trip high, above the alarm")
+    zone_ab: float | None = Field(
+        default=None, description="vibration zone boundary A/B, for a role that measures vibration"
+    )
+    zone_bc: float | None = Field(default=None, description="zone boundary B/C, above A/B")
+    zone_cd: float | None = Field(default=None, description="zone boundary C/D, above B/C")
     role: str | None = Field(default=None, description="role code of the asset's type")
+
+
+def _spec(body: TagIn) -> TagSpec:
+    return TagSpec(
+        source=body.source,
+        source_name=body.source_name,
+        asset_code=body.asset,
+        unit=body.unit,
+        range_lo=body.range_lo,
+        range_hi=body.range_hi,
+        interval_s=body.interval_s,
+        description=body.description,
+        alarm_lo=body.alarm_lo,
+        alarm_hi=body.alarm_hi,
+        trip_lo=body.trip_lo,
+        trip_hi=body.trip_hi,
+        zone_ab=body.zone_ab,
+        zone_bc=body.zone_bc,
+        zone_cd=body.zone_cd,
+    )
 
 
 def _tag_by_id(session: Session, tag_id: int) -> TagOut:
@@ -203,18 +270,7 @@ def post_tag(request: Request, user: User, body: TagIn) -> TagOut:
             authorize(user.actor, Permission.REGISTRY, target.path if target else None)
             if find_tag(session, body.source, body.source_name) is not None:
                 raise ProblemError(409, "exists", "Tag exists", f"{body.source_name} exists.")
-            spec = TagSpec(
-                body.source,
-                body.source_name,
-                body.asset,
-                body.unit,
-                body.range_lo,
-                body.range_hi,
-                body.interval_s,
-                body.description,
-                body.alarm_lo,
-                body.alarm_hi,
-            )
+            spec = _spec(body)
             upsert_tag(session, user.actor, spec, role_code=body.role)
             tag = find_tag(session, body.source, body.source_name)
             assert tag is not None
@@ -232,6 +288,11 @@ class TagPatch(BaseModel):
     description: str | None = None
     alarm_lo: float | None = Field(default=None, description="null clears it")
     alarm_hi: float | None = Field(default=None, description="null clears it")
+    trip_lo: float | None = Field(default=None, description="null clears it")
+    trip_hi: float | None = Field(default=None, description="null clears it")
+    zone_ab: float | None = Field(default=None, description="null clears it")
+    zone_bc: float | None = Field(default=None, description="null clears it")
+    zone_cd: float | None = Field(default=None, description="null clears it")
     role: str | None = None
     confirm_unit_change: bool = Field(
         default=False,
@@ -261,6 +322,11 @@ def patch_tag(request: Request, user: User, tag_id: int, body: TagPatch) -> TagO
                 body.description if body.description is not None else t.description,
                 body.alarm_lo if "alarm_lo" in body.model_fields_set else t.alarm_lo,
                 body.alarm_hi if "alarm_hi" in body.model_fields_set else t.alarm_hi,
+                body.trip_lo if "trip_lo" in body.model_fields_set else t.trip_lo,
+                body.trip_hi if "trip_hi" in body.model_fields_set else t.trip_hi,
+                body.zone_ab if "zone_ab" in body.model_fields_set else t.zones.ab,
+                body.zone_bc if "zone_bc" in body.model_fields_set else t.zones.bc,
+                body.zone_cd if "zone_cd" in body.model_fields_set else t.zones.cd,
             )
             role = body.role if "role" in body.model_fields_set else t.role_code
             upsert_tag(
@@ -388,18 +454,7 @@ def post_equipment(request: Request, user: User, body: EquipmentIn) -> Equipment
                         "Tag on other equipment",
                         f"{t.source_name} names {t.asset}, not {body.asset.code}.",
                     )
-                spec = TagSpec(
-                    t.source,
-                    t.source_name,
-                    t.asset,
-                    t.unit,
-                    t.range_lo,
-                    t.range_hi,
-                    t.interval_s,
-                    t.description,
-                    t.alarm_lo,
-                    t.alarm_hi,
-                )
+                spec = _spec(t)
                 promote_unmapped_tag(session, user.actor, spec, role_code=t.role)
                 tag = find_tag(session, t.source, t.source_name)
                 assert tag is not None
@@ -429,6 +484,9 @@ class CatalogueRoleOut(BaseModel):
 class UnitOut(BaseModel):
     symbol: str
     name: str
+    takes_zones: bool = Field(
+        description="Whether a tag in this unit can carry vibration zone boundaries"
+    )
 
 
 class QuantityOut(BaseModel):
@@ -528,7 +586,10 @@ def get_units(user: User) -> list[QuantityOut]:
         QuantityOut(
             code=q.code,
             name=q.name,
-            units=[UnitOut(symbol=u.symbol, name=u.name) for u in units_of(q.code)],
+            units=[
+                UnitOut(symbol=u.symbol, name=u.name, takes_zones=takes_zones(u))
+                for u in units_of(q.code)
+            ],
         )
         for q in QUANTITIES
     ]
@@ -656,18 +717,7 @@ def get_tag_trend(
 def post_promote(request: Request, user: User, body: TagIn) -> TagOut:
     try:
         with database_of(request).session() as session:
-            spec = TagSpec(
-                body.source,
-                body.source_name,
-                body.asset,
-                body.unit,
-                body.range_lo,
-                body.range_hi,
-                body.interval_s,
-                body.description,
-                body.alarm_lo,
-                body.alarm_hi,
-            )
+            spec = _spec(body)
             promote_unmapped_tag(session, user.actor, spec, role_code=body.role)
             tag = find_tag(session, body.source, body.source_name)
             assert tag is not None

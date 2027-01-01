@@ -55,6 +55,12 @@ function tag(id: number, name: string, role: string | null): Tag {
     interval_s: 60,
     alarm_lo: null,
     alarm_hi: null,
+    trip_lo: null,
+    trip_hi: null,
+    takes_zones: false,
+    zone_ab: null,
+    zone_bc: null,
+    zone_cd: null,
     role,
   };
 }
@@ -265,6 +271,13 @@ const PREVIEW: TrainingData = {
   retained: 7_800,
   mode_removed: 2_000,
   quality_removed: 150,
+  outages: [
+    {
+      start: "2026-09-03T06:00:00Z",
+      end: "2026-09-05T06:00:00Z",
+      reason: "Cooling-water shutdown",
+    },
+  ],
   excluded_removed: 0,
   outlier_removed: 40,
   multivariate_removed: 10,
@@ -414,6 +427,9 @@ describe("SCR-06 model builder", () => {
     const rules = screen.getByRole("table", { name: "Cleansing rules applied" });
     expect(within(rules).getByText("20.0 % removed")).toBeInTheDocument();
     expect(within(rules).getByText("0.4 % removed")).toBeInTheDocument(); // outliers
+    expect(within(rules).getByRole("row", { name: /^Planned outage/ })).toHaveTextContent(
+      "Cooling-water shutdown, 03 Sep 06:00 to 05 Sep 06:00",
+    );
     expect(within(summary).getByText(/3 operating clusters: 64 %, 32 %, 4 %/)).toBeInTheDocument();
     expect(within(summary).getByText(/Cluster 3 holds under 5 %/)).toBeInTheDocument();
 

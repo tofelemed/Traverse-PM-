@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import type { Alert } from "../../api/types";
 import { asRole, ALERTS, fakeApi } from "../../test/fakeApi";
 import { ShelveDialog } from "../alerts/AlertDialogs";
-import { RequestReviewMenu, ReviewsPanel } from "./Reviews";
+import { AssetMenu } from "../asset/AssetMenu";
+import { ReviewsPanel } from "./Reviews";
+
+const K101 = { id: 6, code: "K-101", name: "Syngas compressor K-101", level: "equipment" };
 
 const OPEN = {
   id: 4,
@@ -87,7 +90,7 @@ describe("model review requests", () => {
       "GET /auth/me": me("analyst"),
       "POST /models/1/reviews": () => ({ status: 201, body: { ...OPEN, source: "user" } }),
     });
-    const user = wrap(<RequestReviewMenu modelId={1} asset="K-101" />);
+    const user = wrap(<AssetMenu modelId={1} place={K101} />);
     await user.click(await screen.findByRole("button", { name: "Actions for K-101" }));
     await user.click(await screen.findByRole("menuitem", { name: "Request a model review" }));
     await user.selectOptions(screen.getByLabelText("What to do"), "retrain");
@@ -101,7 +104,7 @@ describe("model review requests", () => {
 
   it("is not offered to viewers", async () => {
     fakeApi({ "GET /auth/me": me("viewer") });
-    wrap(<RequestReviewMenu modelId={1} asset="K-101" />);
+    wrap(<AssetMenu modelId={1} place={K101} />);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole("button", { name: "Actions for K-101" })).not.toBeInTheDocument();
   });

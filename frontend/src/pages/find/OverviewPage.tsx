@@ -1,4 +1,4 @@
-import { worstModel } from "../asset/assetModel";
+import { settlingOf, worstModel } from "../asset/assetModel";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import { fetchModel, fetchScores } from "../../api/models";
 import { fetchAllAlerts } from "../../api/alerts";
 import type { AssetNode, ModelDetail } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
+import { useMaintenance } from "../../app/maintenance";
 import { useCasesOf, useOpenAlerts, WINDOWS, windowMs, type WindowKey } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
 import { ReadError, Reads } from "../../components/Reads";
@@ -78,12 +79,15 @@ export function OverviewPage() {
   const current: AssetNode | undefined =
     attention.find((n) => n.id === picked) ?? attention[0] ?? monitored[0];
 
+  // Without a health the band comes from a fixed limit: the model has nothing to say on it.
+  const diagnosed = (n: AssetNode) =>
+    (n.band === "Alert" || n.band === "Watch") && (worstModel(n.models)?.health ?? null) !== null;
   const causes = useQueries({
     queries: attention.slice(0, 8).map((n) => ({
       queryKey: ["models", worstModel(n.models)?.model_id, "diagnosis", "now"],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         fetchDiagnosis(worstModel(n.models)!.model_id, null, signal),
-      enabled: !!worstModel(n.models) && (n.band === "Alert" || n.band === "Watch"),
+      enabled: diagnosed(n),
       staleTime: 60_000,
     })),
   });
@@ -175,12 +179,16 @@ export function OverviewPage() {
                   const diag = causes[i]?.data;
                   const cause =
                     n.band === "Unknown"
-                      ? plainReason(worstModel(n.models)?.reason)
+                      ? settlingOf(n)
+                        ? "After a start"
+                        : plainReason(worstModel(n.models)?.reason)
                       : n.band === "Not running"
                         ? "Stopped with an open alert"
-                        : diag?.cause
-                          ? `${causeName(diag.cause)}${diag.cause.confirmed ? "" : ", not confirmed"}`
-                          : known(causes[i]!, "No clear match");
+                        : !diagnosed(n)
+                          ? "Cannot be assessed"
+                          : diag?.cause
+                            ? `${causeName(diag.cause)}${diag.cause.confirmed ? "" : ", not confirmed"}`
+                            : known(causes[i]!, "No clear match");
                   return (
                     <tr
                       key={n.id}
@@ -190,7 +198,7 @@ export function OverviewPage() {
                       onKeyDown={(e) => e.key === "Enter" && setPicked(n.id)}
                     >
                       <td>
-                        <BandPill band={n.band} />
+                        <BandPill band={n.band} settlingUntil={settlingOf(n)} />
                       </td>
                       <td>
                         <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
@@ -279,9 +287,11 @@ function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: numbe
       (await fetchAllAlerts({ asset: node.code, includeClosed: true }, signal, 2000)).items,
   });
   const cases = useCasesOf(node);
+  const maintenance = useMaintenance(node.id);
   const events = chartEvents({
     alerts: history.data,
     cases: cases.data ?? [],
+    maintenance: maintenance.data,
     model: model.data,
     now: to,
   });

@@ -9,12 +9,23 @@ import {
   fetchModeVersions,
   libraryFileUrl,
   retireMode,
+  saveLeadTime,
 } from "../../api/diagnostics";
 import { useMe } from "../../app/session";
 import { medianText } from "../diagnostics/forecastModel";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
+import { NumberInput } from "../../components/NumberInput";
 import { RowMenu } from "../../components/RowMenu";
-import { Badge, Dialog, Empty, HowTo, PageHeader, Panel, Problems } from "../../components/ui";
+import {
+  Badge,
+  Dialog,
+  Empty,
+  HowTo,
+  KeyValues,
+  PageHeader,
+  Panel,
+  Problems,
+} from "../../components/ui";
 import { canEditLibrary } from "../diagnostics/diagnosticsModel";
 import { ModeForm } from "../library/ModeForm";
 import { LibraryImportDialog } from "./LibraryImport";
@@ -49,6 +60,7 @@ export function FailureModesPage() {
   });
   const [editing, setEditing] = useState<Editing>(null);
   const [retiring, setRetiring] = useState<FailureMode | null>(null);
+  const [planning, setPlanning] = useState<FailureMode | null>(null);
   const [importing, setImporting] = useState(false);
   const typeCode = params.get("type") ?? types.data?.[0]?.code ?? null;
   const modes = (all.data ?? []).filter((m) => m.asset_type === typeCode);
@@ -176,6 +188,7 @@ export function FailureModesPage() {
                             of={m.name}
                             actions={[
                               { label: "Edit", onSelect: () => setEditing({ mode: m }) },
+                              { label: "Parts and crew", onSelect: () => setPlanning(m) },
                               { label: "Retire", danger: true, onSelect: () => setRetiring(m) },
                             ]}
                           />
@@ -192,6 +205,7 @@ export function FailureModesPage() {
       {selected && (
         <Panel title={selected.name}>
           {selected.description && <p className="s13">{selected.description}</p>}
+          {(selected.lead_days != null || !!selected.pf_cases) && <Timing mode={selected} />}
           <div className="half">
             <table className="tb" aria-label={`Symptoms of ${selected.name}`}>
               <thead>
@@ -215,12 +229,21 @@ export function FailureModesPage() {
               <thead>
                 <tr>
                   <th>Check</th>
+                  <th>By</th>
+                  <th>Needs</th>
+                  <th className="num">Hours</th>
                 </tr>
               </thead>
               <tbody>
                 {selected.tasks.map((t, i) => (
                   <tr key={i}>
-                    <td className="wn">{t}</td>
+                    <td className="wn">
+                      {t.description}{" "}
+                      <span className="meta whole">{t.parts && `Parts: ${t.parts}`}</span>
+                    </td>
+                    <td>{t.by ?? "—"}</td>
+                    <td>{t.needs ?? "—"}</td>
+                    <td className="num">{t.hours ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -288,7 +311,76 @@ export function FailureModesPage() {
           <Problems messages={retire.isError ? errorMessages(retire.error) : []} />
         </Dialog>
       )}
+      {planning && <LeadTimeDialog mode={planning} onClose={() => setPlanning(null)} />}
       {importing && <LibraryImportDialog onClose={() => setImporting(false)} />}
     </>
+  );
+}
+
+/** The time the repair needs beside the time the fault has left before (the P-F interval). */
+function Timing({ mode }: { mode: FailureMode }) {
+  const { lead_days: lead, pf_cases: seen, pf_shortest_h: shortest, pf_median_h: median } = mode;
+  const late = lead != null && shortest != null && lead * 24 > shortest;
+  return (
+    <>
+      <KeyValues
+        rows={[
+          ["Parts and crew", lead == null ? "Not set" : `${lead} day${lead === 1 ? "" : "s"}`],
+          [
+            "First deviation to failure",
+            seen && median != null && shortest != null
+              ? `${medianText(median)} median, ${medianText(shortest)} shortest (${seen} case${seen === 1 ? "" : "s"})`
+              : "No failure seen yet",
+          ],
+        ]}
+      />
+      {late && (
+        <p className="form-warning">
+          Parts and crew take longer than the shortest warning seen. Consider a spare in stock.
+        </p>
+      )}
+    </>
+  );
+}
+
+function LeadTimeDialog({ mode, onClose }: { mode: FailureMode; onClose: () => void }) {
+  const client = useQueryClient();
+  const [days, setDays] = useState(mode.lead_days ?? NaN);
+  const save = useMutation({
+    mutationFn: () => saveLeadTime(mode.id, Number.isFinite(days) ? days : null),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ["library"] });
+      void client.invalidateQueries({ queryKey: ["models"] }); // the diagnoses name it
+      onClose();
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={`Parts and crew: ${mode.name}`}
+      footer={
+        <>
+          <button className="btn btn-s" type="button" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn btn-p"
+            type="button"
+            disabled={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="fld">
+        <label htmlFor="lt-d">Days to have the parts and crew ready</label>
+        <NumberInput id="lt-d" min={0} max={365} step={1} value={days} onChange={setDays} />
+        <span className="meta">Cases of this failure mode start with it</span>
+      </div>
+      <Problems messages={save.isError ? errorMessages(save.error) : []} />
+    </Dialog>
   );
 }

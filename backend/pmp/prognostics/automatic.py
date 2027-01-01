@@ -5,14 +5,16 @@ An alert is forecast once when it is raised and again every 6 hours while it is 
 target is the limit still ahead:
 
 - a Warning on the DI: the DI against its alert limit;
-- an Alert on the DI: its most important sensor that has an alarm limit on the side it is
-  moving to, load-corrected, against that limit;
+- an Alert on the DI: its most important sensor that has an alarm or trip limit on the side
+  it is moving to, load-corrected, against that limit;
 - a sensor's alert: that sensor against its alarm limit.
+
+Once the value is past the alarm limit, the limit ahead is the trip limit, if the tag has one.
 
 The target is chosen afresh at every repeat, so an alert that grew from a warning moves on
 from the DI limit it passed to the plant's own alarm. An alert without such a limit gets no
 forecast. An engineer can still run one against a limit of their own; the repeats then keep
-those settings.
+those settings. During a planned outage of the equipment nothing is forecast.
 """
 
 from __future__ import annotations
@@ -24,10 +26,19 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from pmp.alerting import AlertState, AlertView, RuleKind, Severity, list_alerts
+from pmp.alerting import (
+    AlertState,
+    AlertView,
+    RuleKind,
+    Severity,
+    Source,
+    held_alerts,
+    list_alerts,
+)
 from pmp.core import Actor, Database
 from pmp.prognostics.domain import ForecastError, UrgencyBands
 from pmp.prognostics.service import (
+    PLANT_LIMITS,
     ForecastRequest,
     ForecastView,
     Reference,
@@ -35,6 +46,7 @@ from pmp.prognostics.service import (
     Target,
     ThresholdKind,
     latest_for_alerts,
+    plant_limits,
     run_forecast,
 )
 from pmp.registry import get_tags
@@ -48,7 +60,7 @@ LOOK_EVERY_S = 60.0
 def _sensor_request(
     session: Session, alert: AlertView, moved: Iterable[tuple[int, float]]
 ) -> ForecastRequest | None:
-    """The first of these sensors (tag, z) with an alarm limit on the side it moves to."""
+    """The first of these sensors (tag, z) with a plant limit on the side it moves to."""
     candidates = list(moved)
     tags = {t.id: t for t in get_tags(session, [tag_id for tag_id, _ in candidates])}
     for tag_id, z in candidates:
@@ -56,15 +68,20 @@ def _sensor_request(
         if tag is None or not z:
             continue
         direction = 1 if z > 0 else -1
-        if (tag.alarm_hi if direction == 1 else tag.alarm_lo) is None:
+        kind = next(
+            (k for k in PLANT_LIMITS if plant_limits(tag, k)[direction] is not None),
+            None,
+        )
+        if kind is None:
             continue
         return ForecastRequest(
             alert.model_id,
             Target.CORRECTED,
             tag_id=tag_id,
-            threshold_kind=ThresholdKind.ALARM,
+            threshold_kind=kind,
             direction=direction,
             alert_id=alert.id,
+            then_trip=True,
         )
     return None
 
@@ -82,6 +99,9 @@ def request_for(session: Session, alert: AlertView) -> ForecastRequest | None:
     ]
     if alert.kind is RuleKind.SENSOR:
         moved = [(tag_id, z) for tag_id, z in moved if tag_id == alert.tag_id]
+        zoned = any(c.source is Source.ZONE for c in alert.conditions)
+        if alert.tag_id is not None and zoned:  # raised for its magnitude: upwards
+            moved = [(alert.tag_id, 1.0)]
     return _sensor_request(session, alert, moved)
 
 
@@ -100,6 +120,7 @@ def repeat_of(last: ForecastView) -> ForecastRequest:
         reference=Reference.P90
         if last.reference_basis is ReferenceBasis.ESTIMATE_P90
         else Reference.MEDIAN,
+        then_trip=True,
     )
 
 
@@ -120,6 +141,8 @@ def forecast_alerts(
             if a.state is not AlertState.OUT_OF_SERVICE
             and (a.id not in tried or now - tried[a.id] >= REPEAT_EVERY)
         ]
+        held = held_alerts(session, alerts, now)
+        alerts = [a for a in alerts if a.id not in held]
         latest = latest_for_alerts(session, [a.id for a in alerts])
     out: dict[int, bool] = {}
     for alert in alerts:

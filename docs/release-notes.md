@@ -2,6 +2,75 @@
 
 ## Unreleased: maintenance
 
+- **New: vibration zones and start-up monitoring** (migration 0052). A tag that measures vibration
+  or shaft displacement takes the limits between the zones A to D (Tags and mapping, the columns
+  `zone_ab`, `zone_bc` and `zone_cd` of the workbook, or the API); no values are supplied. Zone C
+  raises a warning and zone D an alert, whatever the model says, also while a model cannot score
+  and for a tag that is not in it. Without an alarm limit, a forecast goes to zone D
+  (`threshold_kind: zone`). After a start the state says until when the machine settles. In that
+  time a sensor past its DCS alarm limit raises an alert. A version that learnt from at least 5
+  starts also warns when a sensor leaves its usual start-up range, and shows each start beside it
+  on the **Start-up** tab (`GET /models/{id}/starts`, `/starts/curve`). Versions trained before
+  this release get that range when they are trained again.
+- **New: planned outages** (migration 0051). Operators, analysts and model engineers plan the outage
+  of an area, a unit or an equipment ahead (**⋯**, **Plan an outage**; at most 90 days), and extend,
+  end or cancel it under **Units**. While it lasts everything below the place reads "Not running",
+  raises no alert, sends no alert e-mail and gives no date to act by; an alert that was active is
+  held and evaluated again afterwards, once the settling time has passed, and one that ends with the
+  outage is judged "Stop, start or maintenance" by the system. Training leaves the time out
+  (`outage_periods`). API: `GET /outages`, `POST /assets/{id}/outages`, `PATCH` and `DELETE
+  /outages/{id}`, `POST /outages/{id}/end`; alerts carry `held_until`. New permission: `plan_outage`.
+- **New: alert quality.** Performance lists the sources that raise the most alerts, those that come
+  and go (back 3 times or more within 24 hours) and those active for more than 7 days, each with the
+  way to its alert limits (`GET /reports/alert-quality`; ISA-18.2 monitoring).
+- **New: criticality with a reason, task details and similar past cases** (migration 0050).
+  Equipment can record the consequence of a failure for safety, environment, production and repair
+  cost, and whether a spare is installed. PMP proposes the class from the answers; another class
+  needs a reason. The class shows its reason on hover and focus. The registry workbook takes the
+  optional columns `safety`, `environment`, `production`, `repair_cost`, `spare` and
+  `criticality_reason`. Classes given before stay as they are.
+  A recommended task and a case's action say who does it, whether the equipment must be running or
+  stopped, the parts and the hours; the action plan filters on the first two and adds up the hours.
+  The tasks PMP ships with carry these details, offered under **Standard content** as an update.
+  A failure mode's `tasks` are now objects in the API and in the library and pack files (file
+  format 2); tasks written as plain texts are still read, but an earlier release does not read the
+  new files.
+  A case, and equipment with an active alert, list closed cases of the same failure mode with what
+  was learnt (`GET /cases/similar`).
+- **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
+  events, the failures announced and the open risks. **Open risk** lists the equipment with an
+  active alert by criticality and by how soon a limit may be reached, with the latest date to act
+  and its case, and marks a limit ahead that has no case (`GET /reports/open-risk`; risk matrix,
+  ISO 31010).
+- **New: the latest date to act** (migration 0049). The action plan, the case and the equipment page
+  give the day by which the work must start: the earliest end of the forecast, less the days for
+  parts and crew. A case has its own number of days, or takes that of its failure mode (Failure
+  modes, **Parts and crew**; `PUT /library/{id}/lead-time`). The plan lists the most pressing action
+  first and marks a due date that lies after this day; a new case is offered a due date before it.
+  A failure mode shows the time from the first deviation to the failure in closed cases (the P-F
+  interval), and warns when the parts take longer. The plan no longer counts the forecast of an
+  alert that has returned to normal.
+- **New: maintenance of the equipment** (migration 0048). The equipment page records overhauls,
+  repairs, replaced parts, realignments and sensor changes (**Maintenance** tab,
+  `/assets/{id}/maintenance`), and every trend marks them. Training leaves out the time from the
+  fault to the end of the work, and everything before work that changed what is normal; the version
+  keeps what was left out (`maintenance_periods`). Such work asks for a retrain of the model in
+  service. Closing a case as a true finding records the repair, and the migration does so for the
+  cases already closed. New permission: `record_maintenance`.
+- **Fixed:** with several training periods, samples between them no longer enter a sensor's
+  reference range and scatter.
+- **New: trip limits** (migration 0047). A tag takes the limits at which the plant stops the
+  equipment beside its DCS alarm limits (Tags and mapping, or the columns `trip_lo` and `trip_hi`
+  of the workbook). Once the value is past the alarm limit, an alert's forecast gives the time to
+  the trip limit ("38-60 h to trip 110 °C") instead of "already passed"; **Time to limit** offers
+  both (`threshold_kind: trip`).
+- **Fixed:** the limit an engineer chose for an alert's forecast was kept for one repeat only, then
+  replaced by the usual one.
+- **New: failure modes a model can detect.** The first step of the model builder and the page of a
+  model version list the failure modes of the equipment type: those the chosen sensors can confirm,
+  those that are possible only, and those they cannot detect, with the symptoms that are not
+  measured, a tag of the equipment that would measure one, and the modes that look alike
+  (`GET /library/coverage?asset=&tag_id=`; ISO 13379-1).
 - **Fixed: alert states.** An unacknowledged alert that returns at warning level stays an alert; it
   used to move to the watch list and close with nobody having seen it. An acknowledgement at the
   moment the scoring cycle clears the same alert no longer leaves it open for good, silencing the
@@ -17,10 +86,6 @@
 - **Time to limit names its limit** ("4-9 d to alarm 95 °C"). Once an alert is past the model's own
   limit, the forecast moves on to the plant's alarm limit instead of reading "Immediate, limit
   passed" for good, and somebody's trial forecast is no longer shown as the equipment's.
-- **Fixed:** the limit an engineer chose for an alert's forecast was kept for one repeat only, then
-  replaced by the usual one.
-- **Fixed:** with several training periods, samples between them no longer enter a sensor's
-  reference range and scatter.
 - **Alert list:** the most urgent alert stands for its equipment, a closed group is selected as a
   whole, and each action applies to the selected alerts that take it. A link to an alert opens the
   equipment on that alert. A case is due by priority, or before the forecast limit if earlier.

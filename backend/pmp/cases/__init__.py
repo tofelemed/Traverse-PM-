@@ -36,6 +36,7 @@ from pmp.cases.service import (
     CaseQuery,
     CaseSummary,
     ClosedCase,
+    Deadline,
     ModeEvidence,
     ModelEffect,
     PlannedAction,
@@ -54,6 +55,7 @@ from pmp.cases.service import (
     complete_action,
     count_cases,
     create_case,
+    deadlines,
     get_case,
     last_case_event_id,
     link_alerts,
@@ -71,6 +73,7 @@ from pmp.cases.service import (
     update_case,
     work_effect,
 )
+from pmp.cases.similar import SimilarCase, similar_to_case, similar_to_equipment
 from pmp.core import RetainedRecords
 
 # Closed and cancelled cases past their period, with their activity and attachments.
@@ -98,10 +101,12 @@ __all__ = [
     "CaseStatus",
     "CaseSummary",
     "ClosedCase",
+    "Deadline",
     "ModeEvidence",
     "ModelEffect",
     "Outcome",
     "PlannedAction",
+    "SimilarCase",
     "WorkEffect",
     "add_action",
     "add_attachment",
@@ -122,6 +127,7 @@ __all__ = [
     "complete_action",
     "count_cases",
     "create_case",
+    "deadlines",
     "get_case",
     "highest_priority",
     "last_case_event_id",
@@ -135,6 +141,8 @@ __all__ = [
     "reopen_action",
     "report_failure",
     "safe_filename",
+    "similar_to_case",
+    "similar_to_equipment",
     "take_snapshot",
     "update_action",
     "update_case",

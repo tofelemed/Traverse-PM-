@@ -3,7 +3,7 @@ UC-08, FR-HLT-01, FR-REG-01, FR-DQ-02)."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -38,6 +38,9 @@ from pmp.ingestion import tags_with_history
 from pmp.modelling import model_assets, models_using
 from pmp.registry import (
     AssetView,
+    Consequence,
+    Criticality,
+    CriticalityBasis,
     RegistryError,
     TagView,
     get_asset_by_id,
@@ -45,6 +48,7 @@ from pmp.registry import (
     list_ancestors,
     list_asset_types,
     list_subtree,
+    proposed_criticality,
     tags_within,
 )
 from pmp.scoring import ModelHealth, NodeHealth, health_tree
@@ -62,6 +66,26 @@ class ModelHealthOut(BaseModel):
     reason: str | None = Field(description="why there is no score; null with one")
     last_cycle: datetime | None
     since: datetime | None = Field(default=None, description="when this status began")
+    settling_until: datetime | None = Field(
+        default=None, description="after a start: when it is scored again; else null"
+    )
+
+
+class BasisFields(BaseModel):
+    """What a failure of the equipment would do; null: not answered."""
+
+    safety: Consequence | None = None
+    environment: Consequence | None = None
+    production: Consequence | None = None
+    repair_cost: Consequence | None = None
+    spare_installed: bool | None = None
+
+
+class BasisOut(BasisFields):
+    proposed: Criticality | None = Field(
+        description="the class these answers lead to; null without a consequence"
+    )
+    reason: str | None = Field(description="why the equipment has another class than proposed")
 
 
 class AssetNodeOut(BaseModel):
@@ -70,6 +94,9 @@ class AssetNodeOut(BaseModel):
     name: str
     level: str
     criticality: str | None
+    criticality_basis: BasisOut | None = Field(
+        default=None, description="the reason for the class; null: none recorded"
+    )
     asset_type: str | None = Field(default=None, description="asset type code")
     asset_type_name: str | None = None
     open_alerts: int = Field(
@@ -90,6 +117,7 @@ class AssetOut(BaseModel):
     level: str
     parent_id: int | None
     criticality: str | None
+    criticality_basis: BasisOut | None = Field(description="the reason; null: none recorded")
     asset_type: str | None
     description: str
 
@@ -115,15 +143,17 @@ def _model_out(m: ModelHealth) -> ModelHealthOut:
         reason=m.why,
         last_cycle=m.last_cycle,
         since=m.since,
+        settling_until=m.settling_until,
     )
 
 
 @dataclass(frozen=True)
 class _Extras:
-    """Per-asset facts the roll-up does not carry: type and open alerts."""
+    """Per-asset facts the roll-up does not carry: type, criticality and open alerts."""
 
     types: dict[int, tuple[str, str]]  # asset ID: (type code, type name)
     alerts: dict[int, int]  # asset ID: open alerts on its own models
+    bases: dict[int, BasisOut]
 
 
 def _extras(session: Session, assets: list[AssetView]) -> _Extras:
@@ -137,7 +167,8 @@ def _extras(session: Session, assets: list[AssetView]) -> _Extras:
     alerts: dict[int, int] = {}
     for model_id, (asset_id, _name) in model_assets(session).items():
         alerts[asset_id] = alerts.get(asset_id, 0) + per_model.get(model_id, 0)
-    return _Extras(types, alerts)
+    bases = {a.id: basis for a in assets if (basis := basis_out(a))}
+    return _Extras(types, alerts, bases)
 
 
 def _node_out(n: NodeHealth, extras: _Extras | None = None) -> AssetNodeOut:
@@ -150,6 +181,7 @@ def _node_out(n: NodeHealth, extras: _Extras | None = None) -> AssetNodeOut:
         name=n.name,
         level=n.level.label,
         criticality=n.criticality.value if n.criticality else None,
+        criticality_basis=extras.bases.get(n.asset_id) if extras else None,
         asset_type=kind[0] if kind else None,
         asset_type_name=kind[1] if kind else None,
         open_alerts=own + sum(c.open_alerts for c in children),
@@ -162,6 +194,14 @@ def _node_out(n: NodeHealth, extras: _Extras | None = None) -> AssetNodeOut:
     )
 
 
+def basis_out(a: AssetView) -> BasisOut | None:
+    if a.basis == CriticalityBasis():
+        return None
+    return BasisOut(
+        **asdict(a.basis), proposed=proposed_criticality(a.basis), reason=a.criticality_reason
+    )
+
+
 def asset_out(a: AssetView) -> AssetOut:
     return AssetOut(
         id=a.id,
@@ -170,6 +210,7 @@ def asset_out(a: AssetView) -> AssetOut:
         level=a.level.label,
         parent_id=a.parent_id,
         criticality=a.criticality.value if a.criticality else None,
+        criticality_basis=basis_out(a),
         asset_type=a.asset_type_code,
         description=a.description,
     )
@@ -243,6 +284,14 @@ class TagOut(BaseModel):
     interval_s: int
     alarm_lo: float | None = Field(description="DCS alarm low, in the tag's unit")
     alarm_hi: float | None = Field(description="DCS alarm high, in the tag's unit")
+    trip_lo: float | None = Field(description="trip low, in the tag's unit")
+    trip_hi: float | None = Field(description="trip high, in the tag's unit")
+    zone_ab: float | None = Field(description="vibration zone boundary A/B, in the tag's unit")
+    zone_bc: float | None = Field(description="zone boundary B/C: above it a warning is raised")
+    zone_cd: float | None = Field(description="zone boundary C/D: above it an alert is raised")
+    takes_zones: bool = Field(
+        description="its role measures vibration or shaft displacement, so it may have zones"
+    )
     role: str | None
     has_history: bool = Field(
         default=False, description="samples are stored, so the unit can no longer change"
@@ -288,6 +337,12 @@ def tag_out(t: TagView, has_history: bool = False) -> TagOut:
         interval_s=t.interval_s,
         alarm_lo=t.alarm_lo,
         alarm_hi=t.alarm_hi,
+        trip_lo=t.trip_lo,
+        trip_hi=t.trip_hi,
+        zone_ab=t.zones.ab,
+        zone_bc=t.zones.bc,
+        zone_cd=t.zones.cd,
+        takes_zones=t.takes_zones,
         role=t.role_code,
         has_history=has_history,
     )

@@ -19,13 +19,20 @@ from sqlalchemy.orm import Session, aliased
 
 from pmp.core import Actor, Permission, audit_change, authorize
 from pmp.registry.domain import (
+    CONSEQUENCES,
+    NO_BASIS,
+    NO_ZONES,
     AssetLevel,
+    Consequence,
     Criticality,
+    CriticalityBasis,
     InUseError,
     RegistryError,
     TagSpec,
+    VibrationZones,
     check_code,
     check_criticality,
+    check_criticality_reason,
     check_name,
     check_parent_level,
     check_role_code,
@@ -41,7 +48,13 @@ from pmp.registry.models import (
     TypeRole,
 )
 from pmp.registry.reference import require_iso_class
-from pmp.registry.units import find_unit, measures, require_quantity, require_unit
+from pmp.registry.units import (
+    find_unit,
+    measures,
+    require_quantity,
+    require_unit,
+    takes_zones,
+)
 
 
 class Change(StrEnum):
@@ -104,6 +117,8 @@ class AssetSpec:
     criticality: Criticality | None = None
     asset_type_code: str | None = None
     description: str = ""
+    basis: CriticalityBasis = NO_BASIS
+    criticality_reason: str | None = None  # needed for another class than the basis proposes
 
 
 @dataclass(frozen=True)
@@ -149,6 +164,8 @@ class AssetView:
     criticality: Criticality | None
     asset_type_code: str | None
     description: str
+    basis: CriticalityBasis = NO_BASIS
+    criticality_reason: str | None = None
 
     @property
     def depth(self) -> int:
@@ -171,6 +188,15 @@ class TagView:
     asset_type_code: str | None = None
     alarm_lo: float | None = None
     alarm_hi: float | None = None
+    trip_lo: float | None = None
+    trip_hi: float | None = None
+    zones: VibrationZones = NO_ZONES
+
+    @property
+    def takes_zones(self) -> bool:
+        """Whether zone limits make sense: its role measures vibration or displacement."""
+        unit = find_unit(self.unit)
+        return self.role_code is not None and unit is not None and takes_zones(unit)
 
 
 @dataclass(frozen=True)
@@ -195,6 +221,9 @@ def _asset_snapshot(asset: Asset, type_code: str | None) -> dict[str, Any]:
         "parent_id": asset.parent_id,
         "path": asset.path,
         "criticality": asset.criticality,
+        **{c: getattr(asset, c) for c in CONSEQUENCES},
+        "spare_installed": asset.spare_installed,
+        "criticality_reason": asset.criticality_reason,
         "asset_type": type_code,
         "description": asset.description,
     }
@@ -212,6 +241,11 @@ def _tag_snapshot(tag: Tag, asset_code: str, role_code: str | None) -> dict[str,
         "interval_s": tag.interval_s,
         "alarm_lo": tag.alarm_lo,
         "alarm_hi": tag.alarm_hi,
+        "trip_lo": tag.trip_lo,
+        "trip_hi": tag.trip_hi,
+        "zone_ab": tag.zone_ab,
+        "zone_bc": tag.zone_bc,
+        "zone_cd": tag.zone_cd,
         "role": role_code,
     }
 
@@ -265,7 +299,11 @@ def _role_code_of_tag(session: Session, tag_id: int) -> str | None:
     )
 
 
-def _asset_view(session: Session, asset: Asset) -> AssetView:
+def _consequence(value: str | None) -> Consequence | None:
+    return Consequence(value) if value else None
+
+
+def _asset_view(asset: Asset, type_code: str | None) -> AssetView:
     return AssetView(
         id=asset.id,
         code=asset.code,
@@ -274,9 +312,21 @@ def _asset_view(session: Session, asset: Asset) -> AssetView:
         path=asset.path,
         parent_id=asset.parent_id,
         criticality=Criticality(asset.criticality) if asset.criticality else None,
-        asset_type_code=_type_code(session, asset.asset_type_id),
+        asset_type_code=type_code,
         description=asset.description,
+        basis=CriticalityBasis(
+            _consequence(asset.safety),
+            _consequence(asset.environment),
+            _consequence(asset.production),
+            _consequence(asset.repair_cost),
+            asset.spare_installed,
+        ),
+        criticality_reason=asset.criticality_reason,
     )
+
+
+def _one_view(session: Session, asset: Asset) -> AssetView:
+    return _asset_view(asset, _type_code(session, asset.asset_type_id))
 
 
 def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
@@ -325,6 +375,9 @@ def _tag_views(session: Session, tags: Sequence[Tag]) -> list[TagView]:
                 asset_type_code=type_codes.get(type_id) if type_id is not None else None,
                 alarm_lo=tag.alarm_lo,
                 alarm_hi=tag.alarm_hi,
+                trip_lo=tag.trip_lo,
+                trip_hi=tag.trip_hi,
+                zones=VibrationZones(tag.zone_ab, tag.zone_bc, tag.zone_cd),
             )
         )
     return views
@@ -347,6 +400,9 @@ def _tag_view(session: Session, tag: Tag) -> TagView:
         asset_type_code=_type_code(session, asset.asset_type_id),
         alarm_lo=tag.alarm_lo,
         alarm_hi=tag.alarm_hi,
+        trip_lo=tag.trip_lo,
+        trip_hi=tag.trip_hi,
+        zones=VibrationZones(tag.zone_ab, tag.zone_bc, tag.zone_cd),
     )
 
 
@@ -597,6 +653,7 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
     code = check_code(spec.code, "Asset code")
     name = check_name(spec.name, "Asset name")
     check_criticality(spec.level, spec.criticality)
+    reason = check_criticality_reason(spec.criticality, spec.basis, spec.criticality_reason)
     parent = _require_asset(session, spec.parent_code) if spec.parent_code else None
     existing_asset = _find_asset(session, code)
     authorize(actor, Permission.REGISTRY, parent.path if parent else None, what=f"asset {code}")
@@ -608,7 +665,15 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
     current_type = existing_asset.asset_type_id if existing_asset is not None else None
     if new_type is not None and new_type.retired_at is not None and new_type.id != current_type:
         raise RegistryError(f"Equipment type {new_type.code!r} is retired; choose a current type")
-    criticality = spec.criticality.value if spec.criticality else None
+    values: dict[str, Any] = {
+        "name": name,
+        "asset_type_id": type_id,
+        "criticality": spec.criticality.value if spec.criticality else None,
+        **{c: v.value if v else None for c, v in spec.basis.consequences.items()},
+        "spare_installed": spec.basis.spare_installed,
+        "criticality_reason": reason,
+        "description": spec.description.strip(),
+    }
 
     existing = _find_asset(session, code)
     if existing is not None:
@@ -620,12 +685,9 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
             id=new_id,
             parent_id=parent.id if parent else None,
             code=code,
-            name=name,
             level=int(spec.level),
             path=f"{parent.path}.{new_id}" if parent else str(new_id),
-            asset_type_id=type_id,
-            criticality=criticality,
-            description=spec.description.strip(),
+            **values,
         )
         session.add(asset)
         session.flush()
@@ -659,10 +721,8 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
                 f"{old_type!r}; remove those mappings before changing its type"
             )
     before = _asset_snapshot(existing, _type_code(session, existing.asset_type_id))
-    existing.name = name
-    existing.asset_type_id = type_id
-    existing.criticality = criticality
-    existing.description = spec.description.strip()
+    for column, value in values.items():
+        setattr(existing, column, value)
     after = _asset_snapshot(existing, spec.asset_type_code)
     if before != after:
         session.flush()
@@ -731,14 +791,14 @@ def move_asset(session: Session, actor: Actor, code: str, new_parent_code: str |
 
 
 def get_asset(session: Session, code: str) -> AssetView:
-    return _asset_view(session, _require_asset(session, code))
+    return _one_view(session, _require_asset(session, code))
 
 
 def get_asset_by_id(session: Session, asset_id: int) -> AssetView:
     asset = session.get(Asset, asset_id)
     if asset is None:
         raise RegistryError(f"Asset {asset_id} does not exist")
-    return _asset_view(session, asset)
+    return _one_view(session, asset)
 
 
 def asset_codes(session: Session, asset_ids: Iterable[int]) -> dict[int, str]:
@@ -805,7 +865,7 @@ def assets_named(text: str) -> Select[int]:
 
 def find_asset(session: Session, code: str) -> AssetView | None:
     asset = _find_asset(session, code)
-    return _asset_view(session, asset) if asset else None
+    return _one_view(session, asset) if asset else None
 
 
 def list_subtree(session: Session, code: str | None = None) -> list[AssetView]:
@@ -823,17 +883,7 @@ def list_subtree(session: Session, code: str | None = None) -> list[AssetView]:
         ).all()
         codes = {row.id: row.code for row in rows}
     return [
-        AssetView(
-            id=a.id,
-            code=a.code,
-            name=a.name,
-            level=AssetLevel(a.level),
-            path=a.path,
-            parent_id=a.parent_id,
-            criticality=Criticality(a.criticality) if a.criticality else None,
-            asset_type_code=codes.get(a.asset_type_id) if a.asset_type_id is not None else None,
-            description=a.description,
-        )
+        _asset_view(a, codes.get(a.asset_type_id) if a.asset_type_id is not None else None)
         for a in assets
     ]
 
@@ -847,7 +897,7 @@ def list_ancestors(session: Session, code: str) -> list[AssetView]:
         .where(Asset.id != asset.id)
         .order_by(func.nlevel(Asset.path))
     ).all()
-    return [_asset_view(session, a) for a in assets]
+    return [_one_view(session, a) for a in assets]
 
 
 def count_assets(session: Session) -> int:
@@ -871,8 +921,9 @@ def upsert_tag(
     a sensor that is no longer on its asset. A tag with stored history keeps its unit: the
     history was recorded in it, so a new unit is a new tag. Without history its unit can
     change, with `confirm_unit_change` when models in service use it; those models are then
-    asked to retrain, and alarm limits not given anew are cleared, since they were written
-    in the old unit."""
+    asked to retrain, and alarm, trip and zone limits not given anew are cleared, since they
+    were written in the old unit. Zone limits are for a role that measures vibration; a tag
+    that gets another role loses them."""
     spec = spec.validated()
     asset = _require_asset(session, spec.asset_code)
     authorize(actor, Permission.REGISTRY, asset.path, what=f"tags of {asset.code}")
@@ -885,6 +936,7 @@ def upsert_tag(
     tag = _find_tag_row(session, spec.source, spec.source_name)
     if tag is not None:
         _same_spelling("Tag", spec.source_name, tag.source_name)
+    spec = _with_zones(spec, role, tag)
     if tag is None:
         tag = Tag(
             source=spec.source,
@@ -897,6 +949,11 @@ def upsert_tag(
             interval_s=spec.interval_s,
             alarm_lo=spec.alarm_lo,
             alarm_hi=spec.alarm_hi,
+            trip_lo=spec.trip_lo,
+            trip_hi=spec.trip_hi,
+            zone_ab=spec.zone_ab,
+            zone_bc=spec.zone_bc,
+            zone_cd=spec.zone_cd,
         )
         session.add(tag)
         session.flush()
@@ -943,9 +1000,14 @@ def upsert_tag(
     tag.range_lo = spec.range_lo
     tag.range_hi = spec.range_hi
     tag.interval_s = spec.interval_s
-    # Alarm limits carried over unchanged across a unit change are in the old unit.
+    # Limits carried over unchanged across a unit change are in the old unit.
     tag.alarm_lo = None if unit_changes and spec.alarm_lo == tag.alarm_lo else spec.alarm_lo
     tag.alarm_hi = None if unit_changes and spec.alarm_hi == tag.alarm_hi else spec.alarm_hi
+    tag.trip_lo = None if unit_changes and spec.trip_lo == tag.trip_lo else spec.trip_lo
+    tag.trip_hi = None if unit_changes and spec.trip_hi == tag.trip_hi else spec.trip_hi
+    tag.zone_ab = None if unit_changes and spec.zone_ab == tag.zone_ab else spec.zone_ab
+    tag.zone_bc = None if unit_changes and spec.zone_bc == tag.zone_bc else spec.zone_bc
+    tag.zone_cd = None if unit_changes and spec.zone_cd == tag.zone_cd else spec.zone_cd
     session.flush()
     if unit_changes and _tag_guard is not None:
         _tag_guard.unit_changed(session, actor, tag.id, old_unit, spec.unit)
@@ -961,6 +1023,59 @@ def upsert_tag(
 
 def _code_of(session: Session, role: TypeRole | None) -> str | None:
     return session.get_one(Role, role.role_id).code if role is not None else None
+
+
+def _with_zones(spec: TagSpec, role: TypeRole | None, stored: Tag | None) -> TagSpec:
+    """The spec, its zone limits checked against what the tag measures. Limits the tag already
+    had go with a role they no longer fit, instead of standing in the way of it."""
+    given = (spec.zone_ab, spec.zone_bc, spec.zone_cd)
+    if given == (None, None, None) or (role is not None and takes_zones(require_unit(spec.unit))):
+        return spec
+    if stored is not None and given == (stored.zone_ab, stored.zone_bc, stored.zone_cd):
+        return replace(spec, zone_ab=None, zone_bc=None, zone_cd=None)
+    raise RegistryError(
+        f"Tag {spec.source_name!r} takes no zone limits: they are for a tag with a role that "
+        "measures vibration or shaft displacement"
+    )
+
+
+@dataclass(frozen=True)
+class TagLimits:
+    """The limits of a tag that are checked every scoring cycle."""
+
+    tag_id: int
+    asset_id: int
+    unit: str
+    span: float  # of the instrument range
+    alarm_lo: float | None
+    alarm_hi: float | None
+    zones: VibrationZones
+
+
+def tag_limits(session: Session, asset_ids: Collection[int]) -> list[TagLimits]:
+    """The tags of these assets with an alarm limit or a limit of zone C or D."""
+    rows = session.execute(
+        select(
+            Tag.id,
+            Tag.asset_id,
+            Tag.unit,
+            Tag.range_hi - Tag.range_lo,
+            Tag.alarm_lo,
+            Tag.alarm_hi,
+            Tag.zone_ab,
+            Tag.zone_bc,
+            Tag.zone_cd,
+        )
+        .where(
+            Tag.asset_id.in_(asset_ids),
+            func.num_nonnulls(Tag.alarm_lo, Tag.alarm_hi, Tag.zone_bc, Tag.zone_cd) > 0,
+        )
+        .order_by(Tag.id)
+    ).all()
+    return [
+        TagLimits(tag_id, asset_id, unit, float(span), lo, hi, VibrationZones(ab, bc, cd))
+        for tag_id, asset_id, unit, span, lo, hi, ab, bc, cd in rows
+    ]
 
 
 def _with_unit(session: Session, spec: TagSpec, role: TypeRole | None) -> TagSpec:

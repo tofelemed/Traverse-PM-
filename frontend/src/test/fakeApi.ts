@@ -19,6 +19,8 @@ const ANALYST = {
   ...VIEW,
   observe: "yes",
   alert_actions: "yes",
+  record_maintenance: "yes",
+  plan_outage: "yes",
   run_forecasts: "yes",
   manage_cases: "yes",
   work_on_cases: "yes",
@@ -35,12 +37,19 @@ const ENGINEER = {
 /** The ARC §9.2 matrix per role, as /auth/me returns it. */
 const PERMISSIONS: Record<string, User["permissions"]> = {
   viewer: VIEW,
-  operator: { ...VIEW, observe: "yes", alert_actions: "yes" },
+  operator: {
+    ...VIEW,
+    observe: "yes",
+    alert_actions: "yes",
+    record_maintenance: "yes",
+    plan_outage: "yes",
+  },
   manager: VIEW,
   analyst: ANALYST,
   maintenance: {
     ...VIEW,
     observe: "assigned",
+    record_maintenance: "yes",
     manage_cases: "assigned",
     work_on_cases: "assigned",
   },
@@ -67,7 +76,13 @@ export const ASSETS = [
   { id: 5, code: "SA-AMM", name: "Ammonia unit", level: "unit", parent_id: 3 },
   { id: 6, code: "K-101", name: "Syngas compressor K-101", level: "equipment", parent_id: 5 },
   { id: 7, code: "P-104A", name: "BFW pump P-104A", level: "equipment", parent_id: 5 },
-].map((a) => ({ criticality: null, asset_type: null, description: "", ...a }));
+].map((a) => ({
+  criticality: null,
+  criticality_basis: null,
+  asset_type: null,
+  description: "",
+  ...a,
+}));
 
 function node(
   id: number,
@@ -85,6 +100,7 @@ function node(
     name,
     level,
     criticality: null,
+    criticality_basis: null,
     asset_type: null,
     asset_type_name: null,
     open_alerts: 0,
@@ -380,6 +396,7 @@ export const QUIET: Record<string, Handler> = {
     status: 200,
     body: { total: 0, open: 0, action_required: 0, overdue: 0, closed_30d: 0 },
   }),
+  "GET /cases/similar": nothing,
   "GET /models/scores": nothing,
   "GET /sensors/health": noItems,
   "GET /model-reviews": nothing,
@@ -415,6 +432,12 @@ export const QUIET: Record<string, Handler> = {
   "GET /plant/currency": () => ({ status: 200, body: { currency: null } }),
   "GET /reports/breakdown": nothing,
   "GET /reports/repeated-findings": nothing,
+  "GET /reports/open-risk": nothing,
+  "GET /reports/alert-quality": () => ({
+    status: 200,
+    body: { alerts: 0, frequent: [], returning: [], standing: [] },
+  }),
+  "GET /outages": nothing,
   "GET /reports/indicators": () => ({
     status: 200,
     body: {
@@ -449,6 +472,8 @@ export const QUIET: Record<string, Handler> = {
   }),
   "GET /users": nothing,
   "GET /audit": noItems,
+  "GET /library/coverage": () => ({ status: 200, body: { asset_type: null, modes: [] } }),
+  ...Object.fromEntries(ASSETS.map((a) => [`GET /assets/${a.id}/maintenance`, nothing])),
   ...MODELS.map(modelRoutes).reduce((all, routes) => ({ ...all, ...routes }), {}),
 };
 
@@ -495,11 +520,20 @@ export const unitRoutes: Record<string, Handler> = {
         code: "temperature",
         name: "Temperature",
         units: [
-          { symbol: "°C", name: "degree Celsius" },
-          { symbol: "°F", name: "degree Fahrenheit" },
+          { symbol: "°C", name: "degree Celsius", takes_zones: false },
+          { symbol: "°F", name: "degree Fahrenheit", takes_zones: false },
         ],
       },
-      { code: "current", name: "Electric current", units: [{ symbol: "A", name: "ampere" }] },
+      {
+        code: "current",
+        name: "Electric current",
+        units: [{ symbol: "A", name: "ampere", takes_zones: false }],
+      },
+      {
+        code: "vibration_velocity",
+        name: "Vibration velocity",
+        units: [{ symbol: "mm/s", name: "millimetre per second", takes_zones: true }],
+      },
     ],
   }),
 };

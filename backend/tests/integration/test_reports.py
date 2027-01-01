@@ -34,7 +34,7 @@ from pmp.cases import (
 )
 from pmp.core import AccessDeniedError, Database
 from pmp.diagnostics import Direction, ModeSpec, Symptom, save_mode
-from pmp.modelling import ReviewAction, list_reviews
+from pmp.modelling import ReviewAction, list_maintenance, list_reviews
 from pmp.modelling.reviews import resolve_on_deploy
 from pmp.registry import RoleSpec, upsert_asset_type, upsert_role
 from pmp.reporting import (
@@ -268,11 +268,17 @@ def test_a_finding_outside_the_library_asks_for_the_mode_and_a_new_baseline(
         answered = resolve_on_deploy(s, ACTOR, model_id, 2, NOW)
         left = [r.action for r in list_reviews(s)]
         (judged,) = get_alerts(s, [alert_id])
+        (work,) = list_maintenance(s, closed.asset_id)
     assert (closed.mode_other, closed.confirmed_mode_id) == ("Mechanical seal leak", None)
     assert set(reviews) == {ReviewAction.RETRAIN, ReviewAction.LIBRARY}
     assert "Mechanical seal leak" in reviews[ReviewAction.LIBRARY]
     assert (answered, left) == (1, [ReviewAction.LIBRARY])  # a new version adds no mode
     assert judged.judgement is Judgement.REAL
+    # The time of the fault is on record, so that no model learns it as normal.
+    assert (work.case_id, work.description, work.new_baseline) == (case_id, closed.title, True)
+    assert work.fault_from is not None
+    assert work.end_at is not None
+    assert work.fault_from <= min(judged.raised_at, work.start_at) <= work.end_at <= NOW
 
 
 def test_the_effect_of_the_work_compares_the_deviation_before_and_after(db: Database) -> None:  # noqa: F811

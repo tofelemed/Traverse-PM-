@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { fetchPlantCurrency } from "../../api/admin";
 import {
+  type CaseAction,
   type CaseDetail,
   type CaseStatus,
   addAction,
@@ -19,10 +20,11 @@ import {
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
-import { formatDateTime, toZoneInput } from "../../app/format";
+import { dayText, formatDateTime, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
-import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
+import { taskText } from "../../app/work";
+import { caseStatusTone, OUTCOME_LABEL, alertState, lowerFirst, shortTag } from "../../app/words";
 import { diZones } from "../../components/chartModel";
 import { Chart } from "../../components/Chart";
 import {
@@ -36,11 +38,14 @@ import {
   Problems,
   Tabs,
 } from "../../components/ui";
+import { ActBy } from "../../components/ActBy";
+import { NumberInput } from "../../components/NumberInput";
+import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { CloseDialog } from "./CloseCase";
+import { PlanDialog } from "./PlanDialog";
 import { WorkEffectPanels } from "./WorkEffect";
-import { dayText } from "./actionsModel";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
 /** "Investigating to Action required (automatic). Reason: duplicate". */
@@ -67,7 +72,7 @@ function useCaseChange(id: number) {
   });
 }
 
-type CaseFields = Pick<CaseDetail, "priority" | "assignee_id" | "due" | "work_order">;
+type CaseFields = Pick<CaseDetail, "priority" | "assignee_id" | "due" | "work_order" | "lead_days">;
 
 /** What is being written in the activity panel. */
 interface Entry {
@@ -245,8 +250,10 @@ function OneCase({ id }: { id: number }) {
               <Badge>{a.priority ?? "—"}</Badge>
               <Link to={`/alerts?alert=${a.id}`}>A-{a.id}</Link>
               <span className="grow s13">
-                {a.kind === "di" ? "Deviation Index" : `${shortTag(a.tag ?? "")} residual`},{" "}
-                {a.severity.toLowerCase()}
+                {a.kind === "di"
+                  ? "Deviation Index"
+                  : `${shortTag(a.tag ?? "")}${a.limit ? `: ${lowerFirst(a.limit)}` : " residual"}`}
+                , {a.severity.toLowerCase()}
               </span>
               <Pill tone={alertState(c.alert_states?.[a.id] ?? a.state).tone}>
                 {alertState(c.alert_states?.[a.id] ?? a.state).label}
@@ -255,6 +262,7 @@ function OneCase({ id }: { id: number }) {
           ))}
         </Panel>
       </div>
+      <SimilarCases of={{ case_id: c.id }} />
       <WorkEffectPanels c={c} />
       <Snapshot c={c} />
       <ActivityPanel
@@ -333,7 +341,7 @@ function Fields({
   return (
     <section className="pnl" aria-label="Case fields">
       <div className="fline" style={{ marginBottom: 0 }}>
-        <div className="fld">
+        <div className="fld" style={{ width: 88 }}>
           <label htmlFor="cs-p">Priority</label>
           <select
             id="cs-p"
@@ -366,7 +374,7 @@ function Fields({
             ))}
           </select>
         </div>
-        <div className="fld">
+        <div className="fld" style={{ width: 152 }}>
           <label htmlFor="cs-d">Due</label>
           <input
             id="cs-d"
@@ -377,7 +385,7 @@ function Fields({
             onChange={(e) => onChange({ due: e.target.value || null })}
           />
         </div>
-        <div className="fld">
+        <div className="fld" style={{ width: 144 }}>
           <label htmlFor="cs-w">Work order</label>
           <input
             id="cs-w"
@@ -389,7 +397,22 @@ function Fields({
             onChange={(e) => onChange({ work_order: e.target.value || null })}
           />
         </div>
+        <div className="fld" style={{ width: 152 }}>
+          <label htmlFor="cs-l">Days for parts and crew</label>
+          <NumberInput
+            id="cs-l"
+            min={0}
+            max={365}
+            step={1}
+            value={shown.lead_days ?? NaN}
+            disabled={!editable}
+            onChange={(v) => onChange({ lead_days: Number.isFinite(v) ? v : null })}
+          />
+        </div>
         <span className="grow" />
+        <span style={{ marginBottom: 5 }}>
+          <ActBy of={c} due={c.due} sentence />
+        </span>
         {c.overdue && (
           <span className="pill p-danger" style={{ marginBottom: 5 }}>
             <span className="d" />
@@ -565,8 +588,9 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
   const act = useCaseChange(c.id);
   const may = useCan();
   const me = useMe().data;
+  const [planning, setPlanning] = useState<CaseAction | null>(null);
   // The owner of an action may mark it done even when the case is someone else's.
-  const owns = (a: CaseDetail["actions"][number]) =>
+  const owns = (a: CaseAction) =>
     caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
   const modes = c.snapshot.models.flatMap((m) =>
@@ -587,9 +611,10 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
         <div key={a.id} className="li">
           <span className="grow s13">
             {a.description}{" "}
-            <span className="meta">
+            <span className="meta whole">
               {a.owner ?? "No owner"}
               {a.status !== "done" && `, due ${a.due ? dayText(a.due) : "no date"}`}
+              {taskText(a) && `. ${taskText(a)}`}
             </span>
           </span>
           {a.status === "done" ? (
@@ -609,14 +634,26 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
               Reopen
             </button>
           ) : (
-            <button
-              className="btn btn-s btn-sm"
-              type="button"
-              disabled={act.isPending}
-              onClick={() => act.mutate(() => completeAction(c.id, a.id))}
-            >
-              Mark done
-            </button>
+            <>
+              {open && (
+                <button
+                  className="btn btn-s btn-sm"
+                  type="button"
+                  aria-label={`Plan: ${a.description}`}
+                  onClick={() => setPlanning(a)}
+                >
+                  Plan
+                </button>
+              )}
+              <button
+                className="btn btn-s btn-sm"
+                type="button"
+                disabled={act.isPending}
+                onClick={() => act.mutate(() => completeAction(c.id, a.id))}
+              >
+                Mark done
+              </button>
+            </>
           )}
         </div>
       ))}
@@ -636,6 +673,14 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
         </div>
       )}
       <Problems messages={act.isError ? errorMessages(act.error) : []} />
+      {planning && (
+        <PlanDialog
+          caseId={c.id}
+          action={planning}
+          due={planning.due}
+          onClose={() => setPlanning(null)}
+        />
+      )}
     </Panel>
   );
 }

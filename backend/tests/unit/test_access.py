@@ -26,6 +26,8 @@ ARC_9_2 = """
 view               | ✔ | ✔ | ✔ | ✔ | ✔        | ✔ | ✔
 observe            |   | ✔ |   | ✔ | assigned | ✔ | ✔
 alert_actions      |   | ✔ |   | ✔ |          | ✔ | ✔
+record_maintenance |   | ✔ |   | ✔ | ✔        | ✔ | ✔
+plan_outage        |   | ✔ |   | ✔ |          | ✔ | ✔
 run_forecasts      |   |   |   | ✔ |          | ✔ | ✔
 manage_cases       |   |   |   | ✔ | assigned | ✔ | ✔
 work_on_cases      |   |   |   | ✔ | assigned | ✔ | ✔

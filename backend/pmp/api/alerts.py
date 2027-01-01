@@ -28,6 +28,7 @@ from pmp.alerting import (
     Judgement,
     RuleKind,
     Severity,
+    Source,
     acknowledge,
     alert_counts,
     alert_history,
@@ -35,6 +36,7 @@ from pmp.alerting import (
     get_alert,
     get_alerts,
     get_priority_matrix,
+    held_alerts,
     judge,
     observe,
     persistence,
@@ -120,6 +122,15 @@ def visible_models(session: Session, user: SignedIn | None) -> dict[int, _Model]
     return out
 
 
+class ConditionOut(BaseModel):
+    source: Source = Field(
+        description="model; zone: a vibration zone limit; alarm: a DCS alarm limit during a "
+        "start; startup: unlike the earlier starts"
+    )
+    severity: str
+    text: str = Field(description='e.g. "Zone D, above 8 mm/s"; empty for the model')
+
+
 class AlertOut(BaseModel):
     id: int
     model_id: int
@@ -134,6 +145,10 @@ class AlertOut(BaseModel):
     priority: str | None = Field(description="null while out of service")
     raised_at: datetime
     condition_active: bool
+    conditions: list[ConditionOut] = Field(
+        default=[],
+        description="what holds it, or last held it, the worst first; empty: the model alone",
+    )
     ack_at: datetime | None
     shelved_until: datetime | None
     shelve_reason: str | None
@@ -160,6 +175,11 @@ class AlertOut(BaseModel):
     forecast_median_h: float | None = None
     case_id: int | None = Field(default=None, description="the open case the alert is in")
     case_number: str | None = Field(default=None, description="C-nnnn")
+    held_until: datetime | None = Field(
+        default=None,
+        description="the end of the planned outage that holds the alert: it is not evaluated "
+        "until then, and its forecast is left out",
+    )
 
 
 class HistoryOut(BaseModel):
@@ -185,7 +205,8 @@ def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -
     numbers = version_numbers(session, {v.version_id for v in views})
     runtimes = {r.model_id: r for r in get_runtime_statuses(session)} if views else {}
     persisted = persistence(session, [v.id for v in views])
-    forecasts = latest_for_alerts(session, [v.id for v in views])
+    held = held_alerts(session, views, datetime.now(UTC))
+    forecasts = latest_for_alerts(session, [v.id for v in views if v.id not in held])
     cases = open_cases_for_alerts(session, [v.id for v in views])
     return [
         AlertOut(
@@ -202,6 +223,10 @@ def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -
             priority=v.priority,
             raised_at=v.raised_at,
             condition_active=v.condition_active,
+            conditions=[
+                ConditionOut(source=c.source, severity=c.severity, text=c.text)
+                for c in v.conditions
+            ],
             ack_at=v.ack_at,
             shelved_until=v.shelved_until,
             shelve_reason=v.shelve_reason,
@@ -220,6 +245,7 @@ def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -
             forecast_median_h=forecasts[v.id].median_h if v.id in forecasts else None,
             case_id=cases.get(v.id),
             case_number=case_number(cases[v.id]) if v.id in cases else None,
+            held_until=held.get(v.id),
         )
         for v in views
     ]
@@ -266,7 +292,8 @@ def _ranked(
     every, _ = search_alerts(session, replace(query, sort="default"), limit=1_000_000)
     ids = [v.id for v in every]
     cases = open_cases_for_alerts(session, ids)
-    forecasts = latest_for_alerts(session, ids)
+    held = held_alerts(session, every, datetime.now(UTC))
+    forecasts = latest_for_alerts(session, [i for i in ids if i not in held])
     keep = [
         i
         for i in ids

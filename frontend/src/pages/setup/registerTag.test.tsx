@@ -51,7 +51,7 @@ describe("register a tag", () => {
     await user.type(screen.getByLabelText("Tag name, as the gateway sends it"), "P101.TI2.PV");
     await user.selectOptions(screen.getByLabelText("Equipment"), "P-101");
     await user.selectOptions(screen.getByLabelText("Role"), "de_bearing_temp");
-    await user.type(screen.getByLabelText("DCS alarm, high"), "95");
+    await user.type(screen.getByLabelText("Alarm high"), "95");
     await user.clear(screen.getByLabelText("Sample interval (s)"));
     await user.type(screen.getByLabelText("Sample interval (s)"), "10");
     await user.click(screen.getByRole("button", { name: "Register tag" }));
@@ -63,6 +63,7 @@ describe("register a tag", () => {
       unit: "°C",
       alarm_lo: null,
       alarm_hi: 95,
+      trip_hi: null,
       interval_s: 10,
       role: "de_bearing_temp",
     });

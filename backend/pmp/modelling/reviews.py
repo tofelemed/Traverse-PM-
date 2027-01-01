@@ -6,7 +6,7 @@ A request names its action and its target:
     limits     review a model's alert limits and training coverage (a false alert)
     retrain    add a condition to a model's training data or operating mode and retrain
                (a known condition, an alert shelved for an untrained condition, a unit
-               change, or drift found by the daily check)
+               change, drift found by the daily check, or work that changed what is normal)
     dq_rules   tune a sensor's data-quality rules (a sensor issue)
     library    add a failure mode the library does not have (a finding it could not name)
 
@@ -40,6 +40,7 @@ class ReviewSource(StrEnum):
     ALERT = "alert"  # an alert shelved for an operating condition outside training
     USER = "user"  # asked for by hand
     DRIFT = "drift"  # the daily check found that the model no longer fits (pmp.scoring.drift)
+    MAINTENANCE = "maintenance"  # work on the equipment changed what is normal
 
 
 class ReviewAction(StrEnum):
@@ -133,11 +134,12 @@ def _add(
     source: ReviewSource,
     case_id: int | None,
     alert_id: int | None,
+    maintenance_id: int | None = None,
 ) -> ReviewView:
-    """One open request per target, action and origin: a second from the same case or
-    alert returns the first."""
+    """One open request per target, action and origin: a second from the same case, alert
+    or maintenance returns the first."""
     text = _text(reason, "reason")
-    if case_id is not None or alert_id is not None:
+    if case_id is not None or alert_id is not None or maintenance_id is not None:
         existing = session.scalars(
             select(ModelReview).where(
                 ModelReview.model_id.is_(None)
@@ -153,6 +155,9 @@ def _add(
                 ModelReview.alert_id.is_(None)
                 if alert_id is None
                 else ModelReview.alert_id == alert_id,
+                ModelReview.maintenance_id.is_(None)
+                if maintenance_id is None
+                else ModelReview.maintenance_id == maintenance_id,
             )
         ).first()
         if existing is not None:
@@ -164,6 +169,7 @@ def _add(
         source=source.value,
         case_id=case_id,
         alert_id=alert_id,
+        maintenance_id=maintenance_id,
         reason=text,
         requested_at=now,
         requested_by=actor.user_id,
@@ -198,6 +204,7 @@ def request_review(
     source: ReviewSource = ReviewSource.USER,
     case_id: int | None = None,
     alert_id: int | None = None,
+    maintenance_id: int | None = None,
     permission: Permission | None = Permission.ALERT_ACTIONS,
 ) -> ReviewView:
     """Ask for a review of a model's limits, or a retrain. `permission` is the one the
@@ -226,6 +233,7 @@ def request_review(
         source=source,
         case_id=case_id,
         alert_id=alert_id,
+        maintenance_id=maintenance_id,
     )
 
 
@@ -302,6 +310,21 @@ def resolve_on_deploy(
     ).all()
     for row in rows:
         _close(session, actor, row, f"Version {version} deployed", now)
+    session.flush()
+    return len(rows)
+
+
+def withdraw_for_maintenance(
+    session: Session, actor: Actor, maintenance_id: int, why: str, now: datetime
+) -> int:
+    """Close the open requests maintenance asked for, once it no longer does."""
+    rows = session.scalars(
+        select(ModelReview).where(
+            ModelReview.maintenance_id == maintenance_id, ModelReview.resolved_at.is_(None)
+        )
+    ).all()
+    for row in rows:
+        _close(session, actor, row, why, now)
     session.flush()
     return len(rows)
 

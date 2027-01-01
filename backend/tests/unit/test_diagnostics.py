@@ -5,18 +5,26 @@ from __future__ import annotations
 import pytest
 
 from pmp.diagnostics import (
+    Detection,
     Direction,
+    Doer,
     LibraryError,
+    MachineState,
     ModeSpec,
     Reading,
     Symptom,
     SymptomResult,
+    Task,
+    WorkDetails,
     agreement,
     check_mode,
+    coverage,
     largest_deviation,
     likely_cause,
     match_mode,
     rank,
+    task_from,
+    task_to_dict,
 )
 
 UP, DOWN, ANY = Direction.UP, Direction.DOWN, Direction.ANY
@@ -192,7 +200,7 @@ def test_a_mode_needs_known_roles_and_positive_weights() -> None:
         "Bad Code",
         " ",
         (Symptom("nope", UP, 0), Symptom("nope", UP, 1)),
-        tasks=("",),
+        tasks=(Task(""),),
     )
     with pytest.raises(LibraryError) as found:
         check_mode(bad, ["de_bearing_temp"])
@@ -206,3 +214,63 @@ def test_a_mode_needs_known_roles_and_positive_weights() -> None:
         "A task cannot be empty",
     ):
         assert part in message
+
+
+def test_a_task_is_read_as_a_text_or_with_details_and_written_with_them() -> None:
+    assert task_to_dict(task_from(" Sample the oil ")) == {"description": "Sample the oil"}
+    full = {
+        "description": "Replace the bearing", "by": "Maintenance", "needs": "Stopped",
+        "parts": "Bearing", "hours": 6,
+    }  # fmt: skip
+    task = task_from(full)
+    details = WorkDetails(Doer.MAINTENANCE, MachineState.STOPPED, "Bearing", 6)
+    assert task == Task("Replace the bearing", details)
+    assert task_to_dict(task) == full
+
+
+@pytest.mark.parametrize(
+    ("raw", "problem"),
+    [
+        ({"description": "x", "by": "Contractor"}, "Operator, Maintenance, Engineering or empty"),
+        ({"description": "x", "needs": "Off"}, "Running, Stopped, Either or empty"),
+        ({"description": "x", "hours": 0}, "above 0"),
+        ({"description": "x", "hours": "4"}, "a number or empty"),
+        ({"description": "x", "parts": "p" * 201}, "at most 200"),
+        ({"by": "Operator"}, "with a description"),
+        (7, "with a description"),
+    ],
+)
+def test_a_task_with_a_wrong_detail_is_refused(raw: object, problem: str) -> None:
+    with pytest.raises(LibraryError, match=problem):
+        task_from(raw)
+
+
+def test_coverage_says_what_a_choice_of_sensors_can_and_cannot_detect() -> None:
+    wear = ModeSpec(
+        "wear",
+        "Bearing wear",
+        (Symptom("bearing_temp", UP, 1.0), Symptom("vibration", UP, 3.0)),
+    )
+    heat = ModeSpec("heat", "Overheating", (Symptom("bearing_temp", UP, 1.0),))
+    surge = ModeSpec("surge", "Surge", (Symptom("flow", Direction.ANY, 1.0),))
+
+    by_code = {c.spec.code: c for c in coverage([surge, wear, heat], {"bearing_temp"})}
+    assert list(by_code) == ["heat", "wear", "surge"]  # best covered first
+    assert by_code["heat"].detection is Detection.CONFIRMED
+    assert by_code["wear"].detection is Detection.POSSIBLE
+    assert (by_code["wear"].measured, by_code["wear"].not_measured) == (0.25, ("vibration",))
+    assert by_code["wear"].same_as == ("Overheating",)  # only the temperature is seen
+    assert by_code["surge"].detection is Detection.NONE
+    assert by_code["surge"].same_as == ()
+
+    told_apart = {c.spec.code: c for c in coverage([wear, heat], {"bearing_temp", "vibration"})}
+    assert told_apart["wear"].same_as == ()
+
+
+@pytest.mark.parametrize("roles", [set(), {"a"}, {"b"}, {"a", "b"}])
+def test_coverage_and_the_diagnosis_agree_on_what_can_be_confirmed(roles: set[str]) -> None:
+    mode = ModeSpec("m", "M", (Symptom("a", UP, 1.0), Symptom("b", UP, 1.5)))
+    match = match_mode(mode, {r: Reading(5.0, True) for r in roles})
+    (covered,) = coverage([mode], roles)
+    assert (covered.detection is Detection.CONFIRMED) == (not match.insufficient)
+    assert (covered.detection is Detection.NONE) == (match.score is None)

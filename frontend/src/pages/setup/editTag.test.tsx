@@ -20,6 +20,12 @@ const TAG: Tag = {
   interval_s: 60,
   alarm_lo: null,
   alarm_hi: 95,
+  trip_lo: null,
+  trip_hi: null,
+  takes_zones: false,
+  zone_ab: null,
+  zone_bc: null,
+  zone_cd: null,
   role: "de_bearing_temp",
 };
 
@@ -52,15 +58,18 @@ function open(tag: Tag = TAG) {
 }
 
 describe("edit a tag", () => {
-  it("sets the DCS alarm limits, blank meaning none", async () => {
+  it("sets the DCS alarm and trip limits, blank meaning none", async () => {
     const { calls, user, closed } = open();
-    await user.type(screen.getByLabelText("Alarm low (°C)"), "5");
-    await user.clear(screen.getByLabelText("Alarm high (°C)"));
+    await user.type(screen.getByLabelText("Alarm low"), "5");
+    await user.type(screen.getByLabelText("Trip high"), "110,5");
+    await user.clear(screen.getByLabelText("Alarm high"));
     await user.click(screen.getByRole("button", { name: "Save tag" }));
     await waitFor(() => expect(closed()).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
       alarm_lo: 5,
       alarm_hi: null,
+      trip_lo: null,
+      trip_hi: 110.5,
       confirm_unit_change: false,
     });
   });
@@ -86,5 +95,32 @@ describe("edit a tag", () => {
     const unit = screen.getByLabelText("Unit");
     expect((unit as HTMLSelectElement).disabled).toBe(true);
     expect(screen.getByText(/History is stored in °C, so the unit is fixed/)).toBeTruthy();
+  });
+
+  it("takes vibration zone limits only for a vibration role, rising from A to D", async () => {
+    const { calls, user, closed } = open({
+      ...TAG,
+      unit: "mm/s",
+      role: "de_vibration",
+      takes_zones: true,
+    });
+    await user.type(screen.getByLabelText("Zone limit B/C"), "4.5");
+    await user.type(screen.getByLabelText("Zone limit C/D"), "4");
+    await user.click(screen.getByRole("button", { name: "Save tag" }));
+    expect(screen.getByText("The zone limits must rise from A/B to C/D.")).toBeVisible();
+    await user.clear(screen.getByLabelText("Zone limit C/D"));
+    await user.type(screen.getByLabelText("Zone limit C/D"), "7,1");
+    await user.click(screen.getByRole("button", { name: "Save tag" }));
+    await waitFor(() => expect(closed()).toBe(true));
+    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
+      zone_ab: null,
+      zone_bc: 4.5,
+      zone_cd: 7.1,
+    });
+  });
+
+  it("offers no zone limits for a temperature", () => {
+    open();
+    expect(screen.queryByLabelText("Zone limit B/C")).toBeNull();
   });
 });

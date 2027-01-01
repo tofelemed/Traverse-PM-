@@ -22,6 +22,7 @@ from pmp.cases import (
     add_action,
     add_attachment,
     add_comment,
+    add_mode_tasks,
     assignable_people,
     change_status,
     close_case,
@@ -48,6 +49,19 @@ from pmp.core import (
     RoleAssignment,
     create_user,
 )
+from pmp.diagnostics import (
+    NO_DETAILS,
+    Direction,
+    Doer,
+    MachineState,
+    ModeSpec,
+    Symptom,
+    Task,
+    WorkDetails,
+    mode_history,
+    save_mode,
+)
+from pmp.registry import sync_library
 from pmp.scoring.store import ScoreRecord
 from tests.integration.stored import change_scores, store_scores, stored_scores
 from tests.integration.test_alerts import _raise_one, _run, _scheduler
@@ -392,6 +406,39 @@ def test_the_action_plan_lists_open_actions_by_date_and_ends_with_the_case(db: D
         change_status(s, ana, case.id, CaseStatus.CANCELLED, "Duplicate", now=NOW)
     assert plan() == []  # nothing is left to plan
     assert plan(None) == ["Sooner"]
+
+
+def test_an_action_says_what_its_work_takes(db: Database) -> None:
+    alert_id = _raise_one(db)
+    ana = actor(db, "ana")
+    with db.session() as s:
+        sync_library(s)
+        mode = save_mode(
+            s, ACTOR, "centrifugal_pump",
+            ModeSpec(
+                "test_wear", "Wear", (Symptom("de_vibration", Direction.UP, 1),),
+                (
+                    Task("Replace", WorkDetails(Doer.MAINTENANCE, MachineState.STOPPED, "Seal", 6)),
+                    Task("Look"),
+                ),
+            ),
+        )  # fmt: skip
+        case = create_case(s, ana, [alert_id], now=NOW)
+        replace_, look = add_mode_tasks(s, ana, case.id, mode.id, now=NOW).actions
+    assert replace_.details == mode.spec.tasks[0].details  # copied with the task
+    assert look.details == NO_DETAILS
+    with db.session() as s:
+        after = update_action(
+            s, ana, case.id, replace_.id, details={"hours": 4.5, "parts": None}, now=NOW
+        )
+    assert after.actions[0].details == WorkDetails(Doer.MAINTENANCE, MachineState.STOPPED, "", 4.5)
+    assert after.activities[-1].body == "Action planned: Replace (parts not known, hours 4.5)"
+    with db.session() as s:
+        (planned, _) = list_actions(s, [case.asset_id])
+        assert planned.action.details.hours == 4.5
+        assert mode_history(s, mode.id)[0].spec == mode.spec  # the library keeps its own
+    with db.session() as s, pytest.raises(CaseError, match="above 0"):
+        add_action(s, ana, case.id, "x", details={"hours": -1}, now=NOW)
 
 
 def test_attachments_are_limited_to_20_mb(db: Database, tmp_path: Path) -> None:

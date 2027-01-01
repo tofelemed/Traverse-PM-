@@ -41,6 +41,7 @@ from pmp.alerting import (
     alert_reached,
     get_alerts,
     get_priority_matrix,
+    held_alerts,
     judge_with_case,
     list_alert_rules,
 )
@@ -73,10 +74,21 @@ from pmp.core import (
     audit_change,
     authorize,
     notify,
+    plant_day,
     user_names,
 )
-from pmp.diagnostics import LibraryError, diagnose, mode_history
+from pmp.diagnostics import (
+    MAX_LEAD_DAYS,
+    NO_DETAILS,
+    LibraryError,
+    WorkDetails,
+    details_from,
+    diagnose,
+    mode_history,
+)
 from pmp.modelling import (
+    MaintenanceKind,
+    MaintenanceSpec,
     ModelError,
     ModelView,
     ReviewAction,
@@ -85,10 +97,11 @@ from pmp.modelling import (
     get_model_by_id,
     model_asset_code,
     model_assets,
+    record_case_work,
     request_review,
     request_sensor_review,
 )
-from pmp.prognostics import latest_for_alerts, list_forecasts
+from pmp.prognostics import ForecastView, latest_for_alerts, list_forecasts
 from pmp.registry import (
     AssetView,
     asset_places,
@@ -139,6 +152,7 @@ class ActionView:
     status: ActionStatus
     created_at: datetime
     done_at: datetime | None
+    details: WorkDetails = NO_DETAILS
 
 
 @dataclass(frozen=True)
@@ -171,9 +185,19 @@ class CaseSummary:
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None
+    lead_days: int | None  # for parts and crew
 
     def overdue(self, today: date) -> bool:
         return self.status.is_open and self.due is not None and self.due < today
+
+
+@dataclass(frozen=True)
+class Deadline:
+    """When the work of a case must start, to be done before a limit is reached."""
+
+    forecast: ForecastView  # the soonest limit ahead of the case's alerts
+    limit_at: datetime  # the earliest end of its range
+    act_by: date  # that, less the days for parts and crew
 
 
 @dataclass(frozen=True)
@@ -365,6 +389,7 @@ def _actions(activities: Iterable[ActivityRow]) -> list[ActionView]:
                 status=ActionStatus(d.get("status", ActionStatus.OPEN.value)),
                 created_at=a.ts,
                 done_at=datetime.fromisoformat(d["done_at"]) if d.get("done_at") else None,
+                details=details_from(d),
             )
         )
     return out
@@ -552,6 +577,7 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
                 "tag": tags[a.tag_id].source_name if a.tag_id in tags else None,
                 "state": a.state.value,
                 "severity": a.severity.value,
+                "limit": a.limit_text,
                 "priority": a.priority,
                 "raised_at": a.raised_at.isoformat(),
             }
@@ -754,6 +780,7 @@ FIELDS = {
     "assignee_id": "Assignee",
     "due": "Due date",
     "work_order": "Work order",
+    "lead_days": "Days for parts and crew",
 }
 
 
@@ -786,11 +813,13 @@ def update_case(
     assignee_id: int | None = UNSET,
     due: date | None = UNSET,
     work_order: str | None = UNSET,
+    lead_days: int | None = UNSET,
     seen: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CaseDetail:
-    """UC-12 step 2: title, priority (editable, UCS §6.9), assignee, due date and the work
-    order reference. Assigning an Open case starts its investigation (PHI-001 §13.1).
+    """UC-12 step 2: title, priority (editable, UCS §6.9), assignee, due date, the work order
+    reference and the days for parts and crew. Assigning an Open case starts its investigation
+    (PHI-001 §13.1).
 
     `seen` has the values the person saw when they began; a field that someone else has
     changed since is not replaced without notice."""
@@ -822,6 +851,11 @@ def update_case(
         if reference != row.work_order:
             before["work_order"], after["work_order"] = row.work_order, reference
             row.work_order = reference
+    if lead_days is not UNSET and lead_days != row.lead_days:
+        if lead_days is not None and not 0 <= lead_days <= MAX_LEAD_DAYS:
+            raise CaseError(f"Parts and crew take from 0 to {MAX_LEAD_DAYS} days")
+        before["lead_days"], after["lead_days"] = row.lead_days, lead_days
+        row.lead_days = lead_days
     if after:
         _activity(
             session,
@@ -898,6 +932,13 @@ def add_comment(
     return get_case(session, row.id)
 
 
+def _work_details(data: Mapping[str, Any]) -> WorkDetails:
+    try:
+        return details_from(data)
+    except LibraryError as error:
+        raise CaseError(str(error)) from None
+
+
 def add_action(
     session: Session,
     actor: Actor,
@@ -905,10 +946,11 @@ def add_action(
     description: str,
     owner_id: int | None = None,
     due: date | None = None,
+    details: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CaseDetail:
-    """UC-12 step 4: an action (description, owner, due date). Defining one under
-    investigation or monitoring makes the case Action required."""
+    """UC-12 step 4: an action (description, owner, due date, what the work
+    takes). Defining one under investigation or monitoring makes the case Action required."""
     now = _now(now)
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
     _require_open(row)
@@ -927,6 +969,7 @@ def add_action(
             "owner_id": owner_id,
             "due": due.isoformat() if due else None,
             "status": ActionStatus.OPEN.value,
+            **_work_details(details or {}).filled(),
         },
     )
     if row.status in (CaseStatus.INVESTIGATING.value, CaseStatus.MONITORING.value):
@@ -943,7 +986,8 @@ def add_mode_tasks(
     now: datetime | None = None,
 ) -> CaseDetail:
     """FR-ADV-01, UC-09 step 6 (plan 9.4): copy a failure mode's recommended tasks into
-    the case as actions, leaving out any the case already has."""
+    the case as actions with their details, leaving out any the case already has. The days
+    its repair takes to prepare become the case's, unless it has its own."""
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)  # authorise first
     _require_open(row)
     try:
@@ -952,12 +996,16 @@ def add_mode_tasks(
         raise CaseError(f"Failure mode {mode_id} does not exist") from None
     if not versions:
         raise CaseError(f"Failure mode {mode_id} does not exist")
+    if row.lead_days is None:
+        row.lead_days = versions[0].lead_days
     have = {a.description for a in get_case(session, case_id).actions}
     detail = get_case(session, case_id)
     for task in versions[0].spec.tasks:
-        if task not in have:
-            detail = add_action(session, actor, case_id, task, now=now)
-            have.add(task)
+        if task.description not in have:
+            detail = add_action(
+                session, actor, case_id, task.description, details=task.details.filled(), now=now
+            )
+            have.add(task.description)
     return detail
 
 
@@ -1056,9 +1104,11 @@ def update_action(
     *,
     owner_id: int | None = UNSET,
     due: date | None = UNSET,
+    details: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CaseDetail:
-    """Plan an open action: who does it and by when. The case's log keeps the change."""
+    """Plan an open action: its owner, its due date and, of `details`, those given (by,
+    needs, parts, hours). The case's log keeps the change."""
     now = _now(now)
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
     _require_open(row)
@@ -1081,6 +1131,12 @@ def update_action(
         if day != action.data.get("due"):
             changes["due"] = day
             said.append(f"due {day or 'without a date'}")
+    after = _work_details({**action.data, **(details or {})}).filled()
+    for key in ("by", "needs", "parts", "hours"):
+        value = after.get(key)
+        if value != action.data.get(key):
+            changes[key] = value
+            said.append(f"{key} {'not known' if value is None else value}")
     if not changes:
         return get_case(session, row.id)
     action.data = {**action.data, **changes}
@@ -1275,6 +1331,33 @@ def _finding_lessons(session: Session, row: CaseRow) -> list[tuple[ReviewAction,
     return asked
 
 
+def _record_work(session: Session, actor: Actor, row: CaseRow, now: datetime) -> None:
+    """The fault and its repair as maintenance of the equipment, so that no model learns
+    the time of the fault as normal. The fault began with the first alert or the failure;
+    the work ended with the last action done, or with the case."""
+    done = [a.done_at for a in _actions(_activity_rows(session, row.id)) if a.done_at]
+    raised = [
+        a.raised_at for a in get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
+    ]
+    ended = max(done, default=now)
+    started = min(row.functional_failure_at or min(done, default=ended), ended)
+    record_case_work(
+        session,
+        actor,
+        row.asset_id,
+        row.id,
+        MaintenanceSpec(
+            kind=MaintenanceKind.REPAIR,
+            start_at=started,
+            end_at=ended,
+            fault_from=min([started, *raised]),
+            new_baseline=row.baseline_changed,
+            description=row.title,
+        ),
+        now,
+    )
+
+
 def _case_models(session: Session, row: CaseRow) -> list[int]:
     """The models of the case's alerts; of its equipment for a failure nobody announced."""
     alerts = get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
@@ -1417,6 +1500,8 @@ def close_case(
         ),
     }
     judge_with_case(session, actor, alert_ids, now, _JUDGED[outcome], case_number(row.id))
+    if outcome is Outcome.TRUE_FINDING:
+        _record_work(session, actor, row, now)
     body = f"Closed: {outcome.label}"
     asked = _request_reviews(session, actor, row, outcome, sensors, now)
     row.review_requested = asked is not None
@@ -1549,17 +1634,27 @@ class ClosedCase:
         """The same from the first deviation, which may have been a warning."""
         return self._lead_h(self.first_alert_at)
 
+    @property
+    def pf_h(self) -> float | None:
+        """P-F interval: from the first deviation to the functional failure (SAE JA1012)."""
+        if self.first_alert_at is None or self.functional_failure_at is None:
+            return None
+        hours = (self.functional_failure_at - self.first_alert_at).total_seconds() / 3600
+        return round(hours, 2) if hours > 0 else None
 
-def _ranked_first(snapshot: dict[str, Any]) -> int | None:
-    """The likely cause the case showed: the first mode of a model's list, which is in the
-    order of the pages. A case from before `supported` was kept named the first mode with
-    enough evidence."""
+
+def named_causes(snapshot: Mapping[str, Any]) -> list[int]:
+    """The likely cause each model of the case showed: the first mode of its list, which is
+    in the order of the pages. A case from before `supported` was kept named the first mode
+    with enough evidence."""
+    causes = []
     for model in snapshot.get("models", []):
         for d in model.get("diagnosis", []):
             named = d.get("supported", not d.get("insufficient_evidence"))
             if d.get("score") is not None and named:
-                return int(d["mode_id"])
-    return None
+                causes.append(int(d["mode_id"]))
+                break
+    return causes
 
 
 def closed_cases(session: Session, start: datetime, end: datetime) -> list[ClosedCase]:
@@ -1587,6 +1682,7 @@ def _closed(session: Session, rows: Sequence[CaseRow], *, ranking: bool = True) 
     places = asset_places(session, {r.asset_id for r in rows})
     out = []
     for row in rows:
+        causes = named_causes(row.snapshot or {}) if ranking else []
         ids = alerts.get(row.id, ())
         times = [raised[i] for i in ids if i in raised]
         out.append(
@@ -1597,7 +1693,7 @@ def _closed(session: Session, rows: Sequence[CaseRow], *, ranking: bool = True) 
                 closed_at=row.closed_at or row.updated_at,
                 outcome=Outcome(str(row.outcome)),
                 confirmed_mode_id=row.confirmed_mode_id,
-                ranked_first=_ranked_first(row.snapshot or {}) if ranking else None,
+                ranked_first=causes[0] if causes else None,
                 first_alert_at=min(times) if times else None,
                 alert_ids=tuple(ids),
                 dcs_alarm_at=row.dcs_alarm_at,
@@ -1620,6 +1716,7 @@ class ModeEvidence:
     confirmed: int
     before_failure: int
     median_lead_h: float | None
+    pf_h: tuple[float, ...] = ()  # each P-F interval seen, the shortest first
 
 
 def mode_evidence(session: Session, mode_ids: Iterable[int]) -> dict[int, ModeEvidence]:
@@ -1641,6 +1738,7 @@ def mode_evidence(session: Session, mode_ids: Iterable[int]) -> dict[int, ModeEv
             confirmed=len(cases),
             before_failure=sum(1 for c in cases if c.failure in (None, Announcement.ANNOUNCED)),
             median_lead_h=statistics.median(leads) if leads else None,
+            pf_h=tuple(sorted(c.pf_h for c in cases if c.pf_h is not None)),
         )
     return evidence
 
@@ -1674,9 +1772,38 @@ def _summaries(session: Session, rows: list[CaseRow]) -> list[CaseSummary]:
             created_at=r.created_at,
             updated_at=r.updated_at,
             closed_at=r.closed_at,
+            lead_days=r.lead_days,
         )
         for r in rows
     ]
+
+
+BEFORE_THE_WORK = (CaseStatus.OPEN, CaseStatus.INVESTIGATING, CaseStatus.ACTION_REQUIRED)
+
+
+def deadlines(
+    session: Session, cases: Iterable[CaseSummary], now: datetime | None = None
+) -> dict[int, Deadline]:
+    """By case, for those whose work is not done: only alerts still active have a limit ahead,
+    and only a limit within the forecast horizon gives a date. An equipment in a planned
+    outage is not running towards a limit."""
+    waiting = [c for c in cases if c.status in BEFORE_THE_WORK]
+    ids = {i for c in waiting for i in c.alert_ids}
+    active = [a for a in get_alerts(session, sorted(ids)) if a.condition_active]
+    held = held_alerts(session, active, now or datetime.now(UTC))
+    forecasts = latest_for_alerts(session, [a.id for a in active if a.id not in held])
+    out = {}
+    for case in waiting:
+        ahead = [
+            (f.limit_at, f)
+            for f in (forecasts.get(i) for i in case.alert_ids)
+            if f is not None and f.limit_at is not None
+        ]
+        if ahead:
+            limit_at, soonest = min(ahead, key=lambda found: found[0])
+            start = limit_at - timedelta(days=case.lead_days or 0)
+            out[case.id] = Deadline(soonest, limit_at, plant_day(session, start))
+    return out
 
 
 def get_case(session: Session, case_id: int) -> CaseDetail:

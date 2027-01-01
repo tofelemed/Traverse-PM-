@@ -334,6 +334,10 @@ body {
   font-size: 12px;
   color: var(--traverse-text-secondary);
 }
+/* Moves to the next line as a whole where it does not fit beside the text it belongs to. */
+.meta.whole {
+  display: inline-block;
+}
 .cap {
   font-size: 12px;
   color: var(--traverse-text-secondary);
@@ -889,7 +893,7 @@ a.kpi:hover {
   background: var(--traverse-surface-panel);
   border: 1px solid var(--traverse-border-strong);
   border-radius: 6px;
-  z-index: 20;
+  z-index: 60; /* also over a dialog */
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -988,6 +992,12 @@ a.kpi:hover {
   font-size: 12px;
   color: var(--traverse-text-secondary);
 }
+.lbhelp {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -6px 0;
+}
 .in,
 .sl,
 .ta {
@@ -1059,6 +1069,26 @@ a.kpi:hover {
 }
 .span2 {
   grid-column: span 2;
+}
+.conseq {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 8px 12px;
+  min-width: 0;
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+}
+.conseq > legend {
+  padding: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pair {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 
 /* ---------- pills, badges, chips ---------- */
@@ -1141,6 +1171,12 @@ a.kpi:hover {
   color: var(--traverse-text-secondary);
   border: 1px solid var(--traverse-border-subtle);
 }
+.bdg.why {
+  font-family: inherit;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
 .b-danger {
   background: var(--traverse-status-danger-bg);
   color: var(--traverse-status-danger-fg);
@@ -1184,6 +1220,18 @@ button.idc {
 .app a.idc:hover,
 .app button.idc:hover {
   text-decoration: underline;
+}
+/* A figure that filters the list below it. */
+.app button.pick {
+  min-width: 24px;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-align: right;
+}
+.app button.pick[aria-pressed="true"] {
+  background: var(--traverse-surface-selected);
+  box-shadow: inset 0 0 0 1px var(--traverse-action-primary);
 }
 .diag {
   display: inline-grid;
@@ -1297,6 +1345,30 @@ button.idc {
 .tb .wn {
   white-space: normal;
   min-width: 96px;
+}
+.tb.task-rows :is(th, td) {
+  padding-inline: 4px;
+}
+.task-rows :is(th, td):nth-child(1) {
+  width: 46%;
+}
+/* Wide enough for "Maintenance", "Engineering" and "Running" beside the arrow. */
+.task-rows td:nth-child(2) select {
+  min-width: 122px;
+}
+.task-rows td:nth-child(3) select {
+  min-width: 100px;
+}
+.task-rows td:nth-child(4) .in {
+  min-width: 48px;
+}
+.tb.task-rows :is(th, td):nth-child(5) {
+  padding-left: 4px;
+  width: 20%;
+}
+.task-rows .in {
+  min-width: 0;
+  width: 100%;
 }
 .tb input[type="checkbox"] {
   vertical-align: middle;
@@ -1436,6 +1508,14 @@ button.idc {
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
 }
+.chart path.lw {
+  fill: none;
+}
+.chart .lz {
+  stroke: var(--traverse-border-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
 .chart .la {
   stroke: var(--traverse-status-danger-fg);
   stroke-width: 1.5;
@@ -1497,6 +1577,9 @@ button.idc {
 }
 .lg i.ds {
   border-top-style: dashed;
+}
+.lg i.z {
+  border-top: 2px dashed var(--traverse-border-strong);
 }
 .lg i.w {
   border-top: 2px dashed var(--traverse-status-warning-fg);

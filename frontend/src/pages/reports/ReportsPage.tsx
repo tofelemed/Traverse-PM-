@@ -1,19 +1,31 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 
-import { type Indicators, fetchIndicators } from "../../api/reports";
+import { type Indicators, type OpenRisk, fetchIndicators, fetchOpenRisk } from "../../api/reports";
+import { actByText } from "../../app/actBy";
 import { useScope } from "../../app/scope";
 import { downloadCsv } from "../../app/csv";
 import { FilterSelect } from "../../components/filters";
-import { HowTo, PageHeader, Panel } from "../../components/ui";
+import { HowTo, type KpiItem, Kpis, PageHeader, Panel } from "../../components/ui";
 import { unread } from "../../components/unread";
+import { AlertQualityPanel } from "./AlertQuality";
+import { OpenRiskPanel } from "./OpenRisk";
 import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
 import { count, hours, lead, money, percent } from "./reportsModel";
 
 const WINDOWS = [30, 90, 180, 365] as const;
 
+interface Row {
+  name: string;
+  value: string;
+  detail: string;
+  aim: string;
+  /** Its name at the top of the page, where it stands instead of in the table. */
+  headline?: string;
+}
+
 /** One indicator: its figure, what it counts, and the direction it should move. */
-function rows(i: Indicators): { name: string; value: string; detail: string; aim: string }[] {
+function rows(i: Indicators): Row[] {
   const perWeek = i.false_per_model_week;
   const failures = i.failures_announced + i.failures_late + i.failures_missed;
   const late = i.detected_late ? `, ${i.detected_late} detected late` : "";
@@ -48,6 +60,7 @@ function rows(i: Indicators): { name: string; value: string; detail: string; aim
       value: failures ? `${i.failures_announced} of ${failures}` : "No failure",
       detail: failures ? `${i.failures_late} alerted late, ${i.failures_missed} missed` : "—",
       aim: "All",
+      headline: `Failures announced${i.failures_missed ? `, ${i.failures_missed} missed` : ""}`,
     },
     {
       name: "Diagnostic accuracy",
@@ -66,12 +79,29 @@ function rows(i: Indicators): { name: string; value: string; detail: string; aim
       value: String(i.avoided),
       detail: `Of ${count(i.true_findings, "true finding")}`,
       aim: "Higher",
+      headline: "Avoided events",
     },
     {
       name: "Estimated value",
       value: i.valued ? money(i.value, i.currency) : "n/a",
       detail: `Given for ${i.valued} of ${count(i.true_findings, "true finding")}`,
       aim: "Higher",
+      headline: `Estimated value${i.valued < i.true_findings ? `, ${i.valued} of ${count(i.true_findings, "finding")}` : ""}`,
+    },
+  ];
+}
+
+/** What monitoring was worth in the window, and what is at risk now. */
+function headline(i: Indicators, risks: readonly OpenRisk[]): KpiItem[] {
+  const now = risks.filter((r) => actByText(r) === "Now" || r.urgency === "Immediate").length;
+  return [
+    ...rows(i)
+      .reverse()
+      .flatMap((r) => (r.headline ? [{ label: r.headline, value: r.value }] : [])),
+    {
+      label: now ? `Open risks, ${now} to act on now` : "Open risks",
+      value: risks.length,
+      tone: now ? "danger" : undefined,
     },
   ];
 }
@@ -86,6 +116,11 @@ export function ReportsPage() {
     queryKey: ["reports", "indicators", code, days],
     queryFn: ({ signal }) => fetchIndicators(code, days, signal),
   });
+  const risk = useQuery({
+    queryKey: ["reports", "open-risk", code],
+    queryFn: ({ signal }) => fetchOpenRisk(code, signal),
+  });
+  const table = found.data ? rows(found.data).filter((r) => !r.headline) : [];
   return (
     <>
       <PageHeader
@@ -112,9 +147,10 @@ export function ReportsPage() {
             <button
               className="btn btn-s"
               type="button"
-              disabled={!found.data}
+              disabled={!found.data || !risk.data}
               onClick={() =>
                 found.data &&
+                risk.data &&
                 downloadCsv(`pmp-indicators-${code ?? "plant"}-${days}d.csv`, [
                   ["Indicator", "Value", "Basis", "Aim", "Scope", "Window (days)"],
                   ...rows(found.data).map((r) => [
@@ -125,6 +161,14 @@ export function ReportsPage() {
                     scope.label,
                     days,
                   ]),
+                  [
+                    "Open risks",
+                    risk.data.length,
+                    "Equipment with an active alert now",
+                    "Fewer",
+                    scope.label,
+                    "now",
+                  ],
                 ])
               }
             >
@@ -133,10 +177,12 @@ export function ReportsPage() {
           </>
         }
       />
-      {!found.data ? (
-        unread([found], 3)
+      {!found.data || !risk.data ? (
+        unread([found, risk], 3)
       ) : (
         <>
+          <Kpis label="Value and risk" cols={4} items={headline(found.data, risk.data)} />
+          <OpenRiskPanel key={code} risks={risk.data} />
           <Panel title="Indicators">
             <div className="tw">
               <table className="tb">
@@ -152,7 +198,7 @@ export function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows(found.data).map((r) => (
+                  {table.map((r) => (
                     <tr key={r.name}>
                       <th scope="row">{r.name}</th>
                       <td className="num r">{r.value}</td>
@@ -164,6 +210,7 @@ export function ReportsPage() {
               </table>
             </div>
           </Panel>
+          <AlertQualityPanel key={`quality-${code}`} scope={code} days={days} />
           <MonthsPanel scope={code} />
           <BreakdownPanel scope={code} days={days} />
           <RepeatsPanel scope={code} days={days} />

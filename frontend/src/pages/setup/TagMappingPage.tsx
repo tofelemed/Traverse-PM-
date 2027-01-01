@@ -17,7 +17,10 @@ import {
 import type { Tag } from "../../api/types";
 import { Dialog, HowTo, PageHeader, Panel, Pill, Problems, Empty } from "../../components/ui";
 import { EditTagDialog } from "./EditTagDialog";
+import { PairField } from "./PairField";
 import { UnitSelect } from "./UnitSelect";
+import { ZoneField } from "./ZoneField";
+import { type ZoneTexts, readZones, useTakesZones } from "./zoneModel";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
 import {
@@ -152,24 +155,16 @@ function ChooseTagDialog({
               <UnitSelect id="ct-u" value={unit} onChange={setUnit} />
             </div>
           )}
-          <div className="fld">
-            <label htmlFor="ct-lo">Instrument range, low ({unit})</label>
-            <input
-              id="ct-lo"
-              className="in num"
-              value={lo}
-              onChange={(e) => setLo(e.target.value)}
-            />
-          </div>
-          <div className="fld">
-            <label htmlFor="ct-hi">Instrument range, high ({unit})</label>
-            <input
-              id="ct-hi"
-              className="in num"
-              value={hi}
-              onChange={(e) => setHi(e.target.value)}
-            />
-          </div>
+          <PairField
+            id="ct-lo"
+            label={`Instrument range (${unit})`}
+            name="Range"
+            value={[lo, hi]}
+            onChange={([a, b]) => {
+              setLo(a);
+              setHi(b);
+            }}
+          />
         </div>
       )}
       {choices.length === 0 && <p className="sec s13">No free tags. Register the tag first.</p>}
@@ -206,8 +201,7 @@ export function RegisterDialog({
   const row = rows.find((r) => r.node.code === asset);
   const role = row?.type?.roles.find((r) => r.code === roleCode);
   const [unit, setUnit] = useState("");
-  const [lo, setLo] = useState("0");
-  const [hi, setHi] = useState("100");
+  const [span, setSpan] = useState<[string, string]>(["0", "100"]);
   const [description, setDescription] = useState("");
   const pickRole = (code: string) => {
     setRoleCode(code);
@@ -215,19 +209,23 @@ export function RegisterDialog({
     if (r) {
       const d = defaultRange(r.unit);
       setUnit(r.unit);
-      setLo(String(d[0]));
-      setHi(String(d[1]));
+      setSpan([String(d[0]), String(d[1])]);
       setDescription(r.name);
     }
   };
   const problems: string[] = [];
-  const range = rangeOf([lo, hi], problems);
-  const [alarmLo, setAlarmLo] = useState("");
-  const [alarmHi, setAlarmHi] = useState("");
-  const alarm = [
-    numberField(alarmLo, "low alarm", problems, true),
-    numberField(alarmHi, "high alarm", problems, true),
-  ] as const;
+  const range = rangeOf(span, problems);
+  const [alarm, setAlarm] = useState<[string, string]>(["", ""]);
+  const [trip, setTrip] = useState<[string, string]>(["", ""]);
+  const [zones, setZones] = useState<ZoneTexts>(["", "", ""]);
+  const takesZones = useTakesZones(roleCode || null, unit.trim());
+  const limits = {
+    alarm_lo: numberField(alarm[0], "alarm low", problems, true),
+    alarm_hi: numberField(alarm[1], "alarm high", problems, true),
+    trip_lo: numberField(trip[0], "trip low", problems, true),
+    trip_hi: numberField(trip[1], "trip high", problems, true),
+    ...readZones(takesZones ? zones : ["", "", ""], problems),
+  };
   const intervalS = item ? 60 : numberField(intervalText, "sample interval", problems);
   if (!item && !source) problems.push("Choose the gateway source.");
   if (!item && !sourceName.trim()) problems.push("Give the tag name as the gateway sends it.");
@@ -247,8 +245,7 @@ export function RegisterDialog({
         range_hi: range![1],
         interval_s: intervalS!,
         description,
-        alarm_lo: alarm[0],
-        alarm_hi: alarm[1],
+        ...limits,
         role: roleCode || null,
       };
       return item ? promoteUnmapped(tag) : createTag(tag);
@@ -370,42 +367,30 @@ export function RegisterDialog({
           <label htmlFor="rg-u">Unit</label>
           <UnitSelect id="rg-u" value={unit} onChange={setUnit} />
         </div>
-        <div className="fld">
-          <label htmlFor="rg-lo">Range, low and high</label>
-          <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <input
-              id="rg-lo"
-              className="in num"
-              value={lo}
-              onChange={(e) => setLo(e.target.value)}
-              aria-label="Range low"
-            />
-            <span className="sec">to</span>
-            <input
-              className="in num"
-              value={hi}
-              onChange={(e) => setHi(e.target.value)}
-              aria-label="Range high"
-            />
-          </span>
-        </div>
-        {(
-          [
-            ["rg-alo", "low", alarmLo, setAlarmLo],
-            ["rg-ahi", "high", alarmHi, setAlarmHi],
-          ] as const
-        ).map(([id, side, text, set]) => (
-          <div key={id} className="fld">
-            <label htmlFor={id}>DCS alarm, {side}</label>
-            <input
-              id={id}
-              className="in num"
-              placeholder="None"
-              value={text}
-              onChange={(e) => set(e.target.value)}
-            />
-          </div>
-        ))}
+        <PairField
+          id="rg-lo"
+          label="Instrument range"
+          name="Range"
+          value={span}
+          onChange={setSpan}
+        />
+        <PairField
+          id="rg-alo"
+          label="DCS alarm limits"
+          name="Alarm"
+          value={alarm}
+          onChange={setAlarm}
+          placeholder="None"
+        />
+        <PairField
+          id="rg-tlo"
+          label="Trip limits"
+          name="Trip"
+          value={trip}
+          onChange={setTrip}
+          placeholder="None"
+        />
+        {takesZones && <ZoneField id="rg-z" unit={unit.trim()} value={zones} onChange={setZones} />}
         {!item && (
           <div className="fld">
             <label htmlFor="rg-i">Sample interval (s)</label>
@@ -425,11 +410,16 @@ export function RegisterDialog({
   );
 }
 
-/** "Low 5, high 95 °C", "High 95 °C", "—". */
-function alarmText(t: Tag): string {
+/** "low 5, high 95, trip 110 °C", "zones 2 / 4 / 7 mm/s", "—". */
+function limitsText(t: Tag): string {
+  const both = t.trip_lo !== null && t.trip_hi !== null;
+  const zones = [t.zone_ab, t.zone_bc, t.zone_cd];
   const parts = [
+    t.trip_lo !== null ? `trip ${both ? "low " : ""}${t.trip_lo}` : null,
     t.alarm_lo !== null ? `low ${t.alarm_lo}` : null,
     t.alarm_hi !== null ? `high ${t.alarm_hi}` : null,
+    t.trip_hi !== null ? `trip ${both ? "high " : ""}${t.trip_hi}` : null,
+    zones.some((v) => v !== null) ? `zones ${zones.map((v) => v ?? "–").join(" / ")}` : null,
   ].filter(Boolean);
   return parts.length ? `${parts.join(", ")} ${t.unit}` : "—";
 }
@@ -472,6 +462,11 @@ export function TagMappingPage() {
         "Range high",
         "Alarm low",
         "Alarm high",
+        "Trip low",
+        "Trip high",
+        "Zone A/B",
+        "Zone B/C",
+        "Zone C/D",
         "Description",
       ],
       ...allTags.map((t) => [
@@ -484,6 +479,11 @@ export function TagMappingPage() {
         t.range_hi,
         t.alarm_lo ?? "",
         t.alarm_hi ?? "",
+        t.trip_lo ?? "",
+        t.trip_hi ?? "",
+        t.zone_ab ?? "",
+        t.zone_bc ?? "",
+        t.zone_cd ?? "",
         t.description,
       ]),
     ]);
@@ -625,7 +625,7 @@ export function TagMappingPage() {
                   <th>Required</th>
                   <th>Tag</th>
                   <th className="num">Latest value</th>
-                  <th>Alarm limits</th>
+                  <th>Limits</th>
                   {editable && <th aria-label="Actions" />}
                 </tr>
               </thead>
@@ -658,7 +658,7 @@ export function TagMappingPage() {
                         )}
                       </td>
                       <td className="num">{tag ? value(tag.id) : "—"}</td>
-                      <td>{tag ? alarmText(tag) : "—"}</td>
+                      <td>{tag ? limitsText(tag) : "—"}</td>
                       {editable && <td className="r">{tag && menu(tag)}</td>}
                     </tr>
                   );
@@ -669,7 +669,7 @@ export function TagMappingPage() {
                     <td />
                     <td>{tagName(t)}</td>
                     <td className="num">{value(t.id)}</td>
-                    <td>{alarmText(t)}</td>
+                    <td>{limitsText(t)}</td>
                     {editable && <td className="r">{menu(t)}</td>}
                   </tr>
                 ))}

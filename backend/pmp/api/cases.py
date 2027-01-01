@@ -16,12 +16,15 @@ from sqlalchemy.orm import Session
 from pmp.alerting import get_alerts
 from pmp.api.common import (
     Page,
+    WorkDetailsBody,
     asset_for,
     bad_cursor,
     can_see,
     decode_cursor,
+    details_body,
     encode_cursor,
     not_found,
+    visible_asset,
     visible_scopes,
 )
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
@@ -37,6 +40,7 @@ from pmp.cases import (
     CaseQuery,
     CaseStatus,
     CaseSummary,
+    Deadline,
     Outcome,
     add_action,
     add_attachment,
@@ -49,18 +53,21 @@ from pmp.cases import (
     complete_action,
     count_cases,
     create_case,
+    deadlines,
     get_case,
     link_alerts,
     list_actions,
     page_of_cases,
     reopen_action,
     report_failure,
+    similar_to_case,
+    similar_to_equipment,
     update_action,
     update_case,
     work_effect,
 )
 from pmp.core import active_people, plant_day, user_names
-from pmp.prognostics import latest_for_alerts
+from pmp.diagnostics import MAX_LEAD_DAYS
 from pmp.registry import AssetLevel, assets_within, list_subtree
 
 router = APIRouter(prefix="/api/v1", tags=["cases"])
@@ -92,6 +99,13 @@ class CaseOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     closed_at: datetime | None
+    lead_days: int | None = Field(description="days for parts and crew; null: not known")
+    act_by: date | None = Field(
+        description="the latest day to start: the earliest end of the soonest forecast of its "
+        "active alerts, less the days for parts and crew; null: no limit within 30 days, or the "
+        "work is done"
+    )
+    limit_at: datetime | None = Field(description="that earliest end")
 
 
 class ActivityOut(BaseModel):
@@ -108,7 +122,7 @@ class ActivityOut(BaseModel):
     attachment_id: int | None
 
 
-class ActionOut(BaseModel):
+class ActionOut(WorkDetailsBody):
     id: int
     description: str
     owner_id: int | None
@@ -162,8 +176,20 @@ def _today(session: Session) -> date:
     return plant_day(session, datetime.now(UTC))
 
 
-def _summary_fields(c: CaseSummary, names: dict[int, str], today: date) -> dict[str, Any]:
+def _deadline_fields(c: CaseSummary, found: dict[int, Deadline]) -> dict[str, Any]:
+    deadline = found.get(c.id)
     return {
+        "lead_days": c.lead_days,
+        "act_by": deadline.act_by if deadline else None,
+        "limit_at": deadline.limit_at if deadline else None,
+    }
+
+
+def _summary_fields(
+    c: CaseSummary, names: dict[int, str], today: date, found: dict[int, Deadline]
+) -> dict[str, Any]:
+    return {
+        **_deadline_fields(c, found),
         "id": c.id,
         "number": c.number,
         "title": c.title,
@@ -201,7 +227,7 @@ def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
         | {a.owner_id for a in c.actions},
     )
     return CaseDetailOut(
-        **_summary_fields(c, names, _today(session)),
+        **_summary_fields(c, names, _today(session), deadlines(session, [c])),
         priority_set=c.priority_set,
         confirmed_mode_id=c.confirmed_mode_id,
         mode_other=c.mode_other,
@@ -239,6 +265,7 @@ def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
                 status=a.status.value,
                 created_at=a.created_at,
                 done_at=a.done_at,
+                **details_body(a.details),
             )
             for a in c.actions
         ],
@@ -343,8 +370,9 @@ def get_cases(
         cases, following = page_of_cases(session, query, after, limit)
         names = _display_names(session, {c.assignee_id for c in cases})
         today = _today(session)
+        found = deadlines(session, cases)
         return CasePage(
-            items=[CaseOut(**_summary_fields(c, names, today)) for c in cases],
+            items=[CaseOut(**_summary_fields(c, names, today, found)) for c in cases],
             next_cursor=encode_cursor(following) if following else None,
             total=count_cases(session, query),
         )
@@ -390,12 +418,15 @@ class PlannedActionOut(ActionOut):
     forecast_lower_h: float | None = Field(description="its 80 % interval, in hours")
     forecast_upper_h: float | None
     forecast_at: datetime | None = Field(description="the hours count from here")
+    lead_days: int | None = Field(description="the case's days for parts and crew")
+    act_by: date | None = Field(description="the latest day to start (see the case)")
+    limit_at: datetime | None
 
 
 @router.get(
     "/actions",
     response_model=list[PlannedActionOut],
-    summary="The action plan: the actions of all cases, the earliest due first",
+    summary="The action plan: the actions of all cases, the earliest due or to start first",
 )
 def get_actions(
     request: Request,
@@ -424,18 +455,14 @@ def get_actions(
                 or (p.action.owner_id is None and p.case.assignee_id == me)
             ]
         names = _display_names(session, {p.action.owner_id for p in planned})
-        forecasts = latest_for_alerts(session, {i for p in planned for i in p.case.alert_ids})
+        found = deadlines(session, {p.case.id: p.case for p in planned}.values())
         out = []
         for p in planned:
             machine = assets[p.case.asset_id]
             above = [assets[int(i)] for i in machine.path.split(".") if int(i) in assets]
             unit = next((a for a in above if a.level is AssetLevel.UNIT), None)
-            ahead = [
-                f
-                for f in (forecasts.get(i) for i in p.case.alert_ids)
-                if f is not None and f.valid and f.lower_h is not None
-            ]
-            soonest = min(ahead, key=lambda f: f.lower_h or 0.0, default=None)
+            deadline = found.get(p.case.id)
+            soonest = deadline.forecast if deadline else None
             out.append(
                 PlannedActionOut(
                     id=p.action.id,
@@ -446,6 +473,7 @@ def get_actions(
                     status=p.action.status.value,
                     created_at=p.action.created_at,
                     done_at=p.action.done_at,
+                    **details_body(p.action.details),
                     overdue=p.action.status is ActionStatus.OPEN
                     and p.due is not None
                     and p.due < today,
@@ -465,9 +493,52 @@ def get_actions(
                     forecast_lower_h=soonest.lower_h if soonest else None,
                     forecast_upper_h=soonest.upper_h if soonest else None,
                     forecast_at=soonest.at if soonest else None,
+                    **_deadline_fields(p.case, found),
                 )
             )
+        # Stable: those of one day keep the order of their priority.
+        out.sort(key=lambda a: min(a.due or date.max, a.act_by or date.max))
         return out
+
+
+class SimilarCaseOut(BaseModel):
+    id: int
+    number: str
+    asset_id: int
+    asset_code: str
+    closed_at: datetime
+    found: str = Field(description="the confirmed failure mode")
+    lessons: str | None
+
+
+@router.get(
+    "/cases/similar",
+    response_model=list[SimilarCaseOut],
+    summary="Closed cases that found the failure mode of a case or of equipment with an alert",
+)
+def get_similar_cases(
+    request: Request,
+    user: User,
+    case_id: Annotated[
+        int | None, Query(description="by its confirmed mode, or while open its likely cause")
+    ] = None,
+    asset_id: Annotated[
+        int | None, Query(description="by the likely cause of its active alerts")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[SimilarCaseOut]:
+    """First on the same equipment, then on others of its type; the latest first."""
+    with database_of(request).session() as session:
+        within = assets_within(visible_scopes(user))
+        if case_id is not None and asset_id is None:
+            case = _visible_case(session, user, case_id)
+            found = similar_to_case(session, case, within, limit)
+        elif asset_id is not None and case_id is None:
+            asset = visible_asset(session, user, asset_id)
+            found = similar_to_equipment(session, asset, within, limit)
+        else:
+            raise ProblemError(400, "invalid_request", "Give either case_id or asset_id")
+        return [SimilarCaseOut(**asdict(c)) for c in found]
 
 
 @router.get("/cases/{case_id}", response_model=CaseDetailOut, summary="One case (SCR-05)")
@@ -606,6 +677,9 @@ class CaseValues(BaseModel):
     assignee_id: int | None = Field(default=None, description="null: unassign (Open only)")
     due: date | None = None
     work_order: str | None = Field(default=None, max_length=40)
+    lead_days: int | None = Field(
+        default=None, ge=0, le=MAX_LEAD_DAYS, description="days for parts and crew"
+    )
 
 
 class CaseSeen(BaseModel):
@@ -615,6 +689,7 @@ class CaseSeen(BaseModel):
     assignee_id: int | None = None
     due: date | None = None
     work_order: str | None = None
+    lead_days: int | None = None
 
 
 class CasePatch(CaseValues):
@@ -633,7 +708,9 @@ class AlertsIn(BaseModel):
     alert_ids: list[int] = Field(min_length=1)
 
 
-class ActivityIn(BaseModel):
+class ActivityIn(WorkDetailsBody):
+    """A comment, or an action with what its work takes."""
+
     type: Literal["comment", "action"]
     body: str = Field(description="the comment, or the action's description")
     owner_id: int | None = Field(default=None, description="action: who does it")
@@ -740,6 +817,7 @@ def patch_case(request: Request, user: User, case_id: int, body: CasePatch) -> C
             assignee_id=body.assignee_id if "assignee_id" in given else UNSET,
             due=body.due if "due" in given else UNSET,
             work_order=body.work_order if "work_order" in given else UNSET,
+            lead_days=body.lead_days if "lead_days" in given else UNSET,
             seen=body.seen.model_dump(exclude_unset=True) if body.seen else None,
         ),
     )
@@ -777,7 +855,15 @@ def post_activity(request: Request, user: User, case_id: int, body: ActivityIn) 
         return _run(request, lambda s: add_comment(s, user.actor, case_id, body.body))
     return _run(
         request,
-        lambda s: add_action(s, user.actor, case_id, body.body, body.owner_id, body.due),
+        lambda s: add_action(
+            s,
+            user.actor,
+            case_id,
+            body.body,
+            body.owner_id,
+            body.due,
+            body.model_dump(include=set(WorkDetailsBody.model_fields)),
+        ),
     )
 
 
@@ -794,7 +880,9 @@ def post_tasks(request: Request, user: User, case_id: int, body: TasksIn) -> Cas
     return _run(request, lambda s: add_mode_tasks(s, user.actor, case_id, body.mode_id))
 
 
-class ActionPatch(BaseModel):
+class ActionPatch(WorkDetailsBody):
+    """Who does an action, by when, and what its work takes."""
+
     owner_id: int | None = Field(default=None, description="who does it; null: nobody yet")
     due: date | None = Field(default=None, description="by when; null: no date")
 
@@ -802,7 +890,7 @@ class ActionPatch(BaseModel):
 @router.patch(
     "/cases/{case_id}/actions/{action_id}",
     response_model=CaseDetailOut,
-    summary="Plan an action: its owner and date (only the fields sent change)",
+    summary="Plan an action: its owner, its date and what it takes (only the fields sent change)",
 )
 def patch_action(
     request: Request, user: User, case_id: int, action_id: int, body: ActionPatch
@@ -817,6 +905,7 @@ def patch_action(
             action_id,
             owner_id=body.owner_id if "owner_id" in given else UNSET,
             due=body.due if "due" in given else UNSET,
+            details=body.model_dump(include=given & set(WorkDetailsBody.model_fields)),
         ),
     )
 

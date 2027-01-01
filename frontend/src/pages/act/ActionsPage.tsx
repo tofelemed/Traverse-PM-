@@ -2,21 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import {
-  type PlannedAction,
-  completeAction,
-  reopenAction,
-  fetchActions,
-  fetchCasePeople,
-  planAction,
-} from "../../api/cases";
+import { type PlannedAction, completeAction, reopenAction, fetchActions } from "../../api/cases";
 import { errorMessages } from "../../api/client";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import {
   Badge,
-  Dialog,
   Empty,
   HowTo,
   RecordLink,
@@ -27,10 +19,13 @@ import {
   Problems,
 } from "../../components/ui";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
-import { formatDay } from "../../app/format";
+import { dayText, formatDay } from "../../app/format";
+import { DOERS, workText } from "../../app/work";
+import { ActBy } from "../../components/ActBy";
 import { known } from "../../components/readState";
 import { unread } from "../../components/unread";
-import { type Planning, dayText, inView, limitShort, limitText, planOf } from "./actionsModel";
+import { type Planning, hoursOf, inView, limitText, planOf } from "./actionsModel";
+import { PlanDialog } from "./PlanDialog";
 
 /** Every open action across the cases, the earliest due first: the planner's work list. */
 export function ActionsPage() {
@@ -43,6 +38,8 @@ export function ActionsPage() {
   const mine = params.get("mine") === "1";
   const done = params.get("status") === "done";
   const unit = params.get("unit") ?? "";
+  const needs = params.get("needs") ?? "";
+  const by = params.get("by") ?? "";
   const [editing, setEditing] = useState<PlannedAction | null>(null);
   const [today] = useState(() => Date.now());
   const set = (key: string, value: string) =>
@@ -74,9 +71,15 @@ export function ActionsPage() {
     (a) => scope.ids === null || scope.ids.has(a.asset_id),
   );
   const units = [...new Map(inScope.map((a) => [String(a.unit_id ?? ""), a.unit ?? "No unit"]))];
-  const listed = inScope.filter((a) => !unit || String(a.unit_id ?? "") === unit);
+  const listed = inScope.filter(
+    (a) =>
+      (!unit || String(a.unit_id ?? "") === unit) &&
+      (!needs || a.needs === needs) &&
+      (!by || a.by === by),
+  );
   const rows = listed.filter((a) => done || inView(a, view, today));
   const plan = planOf(listed, today);
+  const hours = hoursOf(rows);
   const works = (a: PlannedAction) => may("work_on_cases", !!me && a.assignee_id === me.id);
   const owns = (a: PlannedAction) => a.owner_id === me?.id && may("work_on_cases", true);
   const card = (label: string, value: Planning, tone?: "danger" | "warning") => ({
@@ -92,21 +95,24 @@ export function ActionsPage() {
         title="Action plan"
         actions={
           <HowTo title="How the plan works">
-            Actions of open cases, the earliest due first. An action without a date takes the date
-            of its case. Immediate, High and Medium: the limit may be reached within 1, 7 or 30
-            days.
+            Actions of open cases, the most pressing first. Act by: the earliest the limit may be
+            reached, less the days for parts and crew. An action without a date takes the date of
+            its case.
           </HowTo>
         }
       />
       {!done && (
         <Kpis
-          cols={4}
           label="Action plan summary"
           items={[
             card("Overdue", "overdue", "danger"),
             card("Due in 7 days", "week"),
             card("Without a date", "undated", "warning"),
             card("Without an owner", "unowned", "warning"),
+            {
+              label: hours.open && hours.sum ? `Hours, ${hours.open} not estimated` : "Hours",
+              value: known(actions, hours.sum ? hours.sum.toLocaleString() : "—"),
+            },
           ]}
         />
       )}
@@ -129,7 +135,8 @@ export function ActionsPage() {
       <Panel>
         <FilterBar
           onClear={
-            (unit || mine || done || view !== "all") && (() => setParams({}, { replace: true }))
+            (unit || needs || by || mine || done || view !== "all") &&
+            (() => setParams({}, { replace: true }))
           }
           end={<Count shown={known(actions, rows.length)} what="actions" />}
         >
@@ -146,6 +153,13 @@ export function ActionsPage() {
             options={[{ value: "done", label: "Done" }]}
             onChange={(v) => set("status", v)}
           />
+          <FilterSelect
+            label="Needs"
+            value={needs}
+            options={["Running", "Stopped"]}
+            onChange={(v) => set("needs", v)}
+          />
+          <FilterSelect label="By" value={by} options={DOERS} onChange={(v) => set("by", v)} />
           <FilterCheck
             label="Mine only"
             checked={mine}
@@ -169,7 +183,8 @@ export function ActionsPage() {
                   <th>Equipment</th>
                   <th>Case</th>
                   <th>Work order</th>
-                  <th>Time to limit</th>
+                  <th>Act by</th>
+                  <th className="num">Hours</th>
                   <th>Owner</th>
                   <th>
                     <span className="sr">Actions</span>
@@ -183,7 +198,10 @@ export function ActionsPage() {
                       {a.due ? dayText(a.due) : <span className="sec">No date</span>}{" "}
                       {a.overdue && <Pill tone="danger">Overdue</Pill>}
                     </td>
-                    <td className="w">{a.description}</td>
+                    <td className="w">
+                      {a.description}{" "}
+                      <span className="meta whole">{workText({ ...a, hours: null })}</span>
+                    </td>
                     <td>
                       <RecordLink to={`/assets/${a.asset_id}`}>{a.asset_code}</RecordLink>
                     </td>
@@ -192,7 +210,8 @@ export function ActionsPage() {
                       <Badge>{a.priority}</Badge>
                     </td>
                     <td>{a.work_order ?? "—"}</td>
-                    <td title={limitText(a)}>{limitShort(a)}</td>
+                    <td>{a.act_by ? <ActBy of={a} due={a.due} /> : "—"}</td>
+                    <td className="num">{a.hours?.toLocaleString() ?? "—"}</td>
                     <td>{a.owner ?? <span className="sec">Nobody</span>}</td>
                     <td className="r">
                       {a.status === "done" ? (
@@ -232,82 +251,18 @@ export function ActionsPage() {
           </div>
         )}
       </Panel>
-      {editing && <PlanDialog action={editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <PlanDialog
+          caseId={editing.case_id}
+          action={editing}
+          due={editing.due_of_case ? null : editing.due}
+          onClose={() => setEditing(null)}
+        >
+          <p className="sec s13">
+            {editing.asset_code}, case {editing.case_number}. {limitText(editing)}.
+          </p>
+        </PlanDialog>
+      )}
     </>
-  );
-}
-
-function PlanDialog({ action, onClose }: { action: PlannedAction; onClose: () => void }) {
-  const client = useQueryClient();
-  const [owner, setOwner] = useState<number | null>(action.owner_id);
-  const [due, setDue] = useState(action.due_of_case ? "" : (action.due ?? ""));
-  const people = useQuery({
-    queryKey: ["cases", action.case_id, "people"],
-    queryFn: ({ signal }) => fetchCasePeople(action.case_id, signal),
-  });
-  const save = useMutation({
-    mutationFn: () => planAction(action.case_id, action.id, { owner_id: owner, due: due || null }),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["cases"] });
-      onClose();
-    },
-  });
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={`Plan: ${action.description}`}
-      footer={
-        <>
-          <button className="btn btn-s" type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="btn btn-p"
-            type="button"
-            disabled={save.isPending}
-            onClick={() => save.mutate()}
-          >
-            Save
-          </button>
-        </>
-      }
-    >
-      <p className="sec s13">
-        {action.asset_code}, case {action.case_number}. {limitText(action)}.
-      </p>
-      <div className="fg">
-        <div className="fld">
-          <label htmlFor="pl-o">Owner</label>
-          <select
-            id="pl-o"
-            className="sl"
-            value={owner ?? ""}
-            onChange={(e) => setOwner(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">Nobody yet</option>
-            {action.owner_id !== null && !people.data?.some((p) => p.id === action.owner_id) && (
-              <option value={action.owner_id}>{action.owner}</option>
-            )}
-            {people.data?.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.display_name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="fld">
-          <label htmlFor="pl-d">Due</label>
-          <input
-            id="pl-d"
-            className="in"
-            type="date"
-            value={due}
-            onChange={(e) => setDue(e.target.value)}
-          />
-        </div>
-      </div>
-      <Problems messages={save.isError ? errorMessages(save.error) : []} />
-    </Dialog>
   );
 }

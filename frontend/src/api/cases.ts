@@ -1,4 +1,5 @@
 import { type Page, fetchAllPages } from "./assets";
+import type { WorkDetails } from "./diagnostics";
 import { api } from "./client";
 
 export type CaseStatus =
@@ -26,6 +27,9 @@ export interface CaseSummary {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  lead_days?: number | null; // days for parts and crew
+  act_by?: string | null; // YYYY-MM-DD: the latest day to start, for a limit ahead
+  limit_at?: string | null;
 }
 
 export interface CaseActivity {
@@ -48,7 +52,7 @@ export interface CaseActivity {
   attachment_id: number | null;
 }
 
-export interface CaseAction {
+export interface CaseAction extends WorkDetails {
   id: number;
   description: string;
   owner_id: number | null;
@@ -79,6 +83,7 @@ export interface CaseSnapshot {
     tag: string | null;
     state: string;
     severity: string;
+    limit?: string; // "Zone D, above 7.1 mm/s" when not the model raised it
     priority: string | null;
     raised_at: string;
   }[];
@@ -298,6 +303,26 @@ export function reopenAction(id: number, actionId: number): Promise<CaseDetail> 
 }
 
 /** One line of the action plan: an action with its case, equipment and time to limit. */
+/** A closed case that found the same failure mode. */
+export interface SimilarCase {
+  id: number;
+  number: string;
+  asset_id: number;
+  asset_code: string;
+  closed_at: string;
+  found: string;
+  lessons: string | null;
+}
+
+/** By a case's failure mode, or by the likely cause of the equipment's active alerts: this
+ * equipment first, then others of its type, the latest first. */
+export function fetchSimilarCases(
+  of: { case_id: number } | { asset_id: number },
+  signal?: AbortSignal,
+): Promise<SimilarCase[]> {
+  return api<SimilarCase[]>("/cases/similar", { query: of, signal });
+}
+
 export interface PlannedAction extends CaseAction {
   overdue: boolean;
   /** The action has no date of its own: `due` is the case's. */
@@ -317,6 +342,9 @@ export interface PlannedAction extends CaseAction {
   forecast_lower_h: number | null;
   forecast_upper_h: number | null;
   forecast_at: string | null;
+  lead_days?: number | null;
+  act_by?: string | null; // the latest day to start, of its case
+  limit_at?: string | null;
 }
 
 export function fetchActions(
@@ -330,7 +358,7 @@ export function fetchActions(
 export function planAction(
   id: number,
   actionId: number,
-  plan: { owner_id?: number | null; due?: string | null },
+  plan: Partial<WorkDetails> & { owner_id?: number | null; due?: string | null },
 ): Promise<CaseDetail> {
   return api<CaseDetail>(`/cases/${id}/actions/${actionId}`, { method: "PATCH", body: plan });
 }

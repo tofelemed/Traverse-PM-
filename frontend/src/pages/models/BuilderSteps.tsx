@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 
 import { fetchAllAssets, fetchAssetTags } from "../../api/assets";
 import { fetchLibrary } from "../../api/diagnostics";
+import type { Maintenance } from "../../api/maintenance";
+import type { Outage } from "../../api/outages";
 import { fetchCoverage, fetchTagTrend } from "../../api/registry";
 import { ApiError } from "../../api/client";
 import {
@@ -17,16 +19,20 @@ import {
   startTraining,
 } from "../../api/models";
 import type { ModelDetail } from "../../api/types";
+import { chartEvents } from "../../app/chartEvents";
 import { formatDateTime, formatDay, nameBeside } from "../../app/format";
+import { normalSince, useMaintenance } from "../../app/maintenance";
+import { useOutagesOver } from "../../app/outages";
 import { useAnnounce } from "../../app/liveContext";
 import { Chart, Legend, type Pt } from "../../components/Chart";
-import { ChartGroup } from "../../components/ChartGroup";
+import { ChartGroup, EventLegend } from "../../components/ChartGroup";
 import { useChartGroup, useSettledWindow } from "../../components/chartModel";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { TrendChart } from "../../components/TrendChart";
 import { FilterBar, FilterSelect } from "../../components/filters";
 import { HowTo, KeyValues } from "../../components/ui";
 import { Skeleton } from "../../components/Skeleton";
+import { ModeCoverage } from "../../components/ModeCoverage";
 import { unread } from "../../components/unread";
 import {
   type BuilderDraft,
@@ -40,6 +46,8 @@ import {
   dutySensors,
   fromLocalInput,
   inService,
+  leftOutOf,
+  timeLeft,
   newDraft,
   share,
   stepProblems,
@@ -186,119 +194,127 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
   }
 
   return (
-    <Step title="Equipment and sensors">
-      <div className="fline">
-        {model ? null : (
-          <>
-            <label className="fld">
-              <span>Equipment</span>
-              <select
-                className="in"
-                value={draft.asset}
-                onChange={(e) => setDraft({ ...newDraft(e.target.value), name: draft.name })}
-              >
-                <option value="">Choose…</option>
-                {(assets.data ?? [])
-                  .filter((a) => a.level === "equipment" || a.level === "component")
-                  .map((a) => (
-                    <option key={a.id} value={a.code}>
-                      {a.code} {nameBeside(a.code, a.name)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="fld">
-              <span>Model name</span>
-              <input
-                className="in"
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </label>
-          </>
+    <>
+      <Step title="Equipment and sensors">
+        <div className="fline">
+          {model ? null : (
+            <>
+              <label className="fld">
+                <span>Equipment</span>
+                <select
+                  className="in"
+                  value={draft.asset}
+                  onChange={(e) => setDraft({ ...newDraft(e.target.value), name: draft.name })}
+                >
+                  <option value="">Choose…</option>
+                  {(assets.data ?? [])
+                    .filter((a) => a.level === "equipment" || a.level === "component")
+                    .map((a) => (
+                      <option key={a.id} value={a.code}>
+                        {a.code} {nameBeside(a.code, a.name)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="fld">
+                <span>Model name</span>
+                <input
+                  className="in"
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+          <label className="fld grow">
+            <span>Description</span>
+            <input
+              className="in"
+              value={draft.description}
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+            />
+          </label>
+        </div>
+        {draft.asset &&
+          (!tags.data ? (
+            unread([tags])
+          ) : (
+            <>
+              <div className="builder-row">
+                <span className="count">
+                  {draft.sensors.length} of {tags.data.length} tags selected
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-s btn-sm"
+                  disabled={!mapped}
+                  onClick={() => setDraft(applyTemplate(draft, tags.data))}
+                >
+                  Apply equipment-type template ({mapped} tags)
+                </button>
+              </div>
+              <table className="tb">
+                <caption className="sr">Tags of {draft.asset}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Use</th>
+                    <th scope="col">Tag</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Role</th>
+                    <th
+                      scope="col"
+                      title="The model scores only while every required sensor is usable"
+                    >
+                      Required
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tags.data.map((t) => {
+                    const pick = chosen.get(t.source_name);
+                    return (
+                      <tr key={t.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Use ${t.source_name}`}
+                            checked={!!pick}
+                            onChange={(e) => toggle(t.source_name, e.target.checked)}
+                          />
+                        </td>
+                        <td>{t.source_name}</td>
+                        <td>{t.description}</td>
+                        <td>{t.unit}</td>
+                        <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`${t.source_name} required`}
+                            checked={!!pick?.required}
+                            disabled={!pick}
+                            onChange={(e) => require(t.source_name, e.target.checked)}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
+          ))}
+        {taken && (
+          <p role="alert">
+            {taken.asset_code} already has a model named “{taken.name}”. Choose another name, or{" "}
+            <Link to={`/models/${taken.id}/build/1`}>build a new version of it</Link>.
+          </p>
         )}
-        <label className="fld grow">
-          <span>Description</span>
-          <input
-            className="in"
-            value={draft.description}
-            onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-          />
-        </label>
-      </div>
-      {draft.asset &&
-        (!tags.data ? (
-          unread([tags])
-        ) : (
-          <>
-            <div className="builder-row">
-              <span className="count">
-                {draft.sensors.length} of {tags.data.length} tags selected
-              </span>
-              <button
-                type="button"
-                className="btn btn-s btn-sm"
-                disabled={!mapped}
-                onClick={() => setDraft(applyTemplate(draft, tags.data))}
-              >
-                Apply equipment-type template ({mapped} tags)
-              </button>
-            </div>
-            <table className="tb">
-              <caption className="sr">Tags of {draft.asset}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Use</th>
-                  <th scope="col">Tag</th>
-                  <th scope="col">Description</th>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Role</th>
-                  <th
-                    scope="col"
-                    title="The model scores only while every required sensor is usable"
-                  >
-                    Required
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {tags.data.map((t) => {
-                  const pick = chosen.get(t.source_name);
-                  return (
-                    <tr key={t.id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Use ${t.source_name}`}
-                          checked={!!pick}
-                          onChange={(e) => toggle(t.source_name, e.target.checked)}
-                        />
-                      </td>
-                      <td>{t.source_name}</td>
-                      <td>{t.description}</td>
-                      <td>{t.unit}</td>
-                      <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`${t.source_name} required`}
-                          checked={!!pick?.required}
-                          disabled={!pick}
-                          onChange={(e) => require(t.source_name, e.target.checked)}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </>
-        ))}
-      {taken && (
-        <p role="alert">
-          {taken.asset_code} already has a model named “{taken.name}”. Choose another name, or{" "}
-          <Link to={`/models/${taken.id}/build/1`}>build a new version of it</Link>.
-        </p>
+      </Step>
+      {draft.sensors.length > 0 && tags.data && (
+        <ModeCoverage
+          asset={draft.asset}
+          tagIds={tags.data.filter((t) => chosen.has(t.source_name)).map((t) => t.id)}
+        />
       )}
       <StepFooter
         step={1}
@@ -309,7 +325,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
         go={go}
         next={() => go(2)}
       />
-    </Step>
+    </>
   );
 }
 
@@ -352,6 +368,8 @@ function PeriodFields({
 
 function PeriodChart({
   draft,
+  work,
+  outages,
   tagId,
   name,
   unit,
@@ -359,6 +377,8 @@ function PeriodChart({
   to,
 }: {
   draft: BuilderDraft;
+  work: Maintenance[];
+  outages: Outage[];
   tagId: number;
   name: string;
   unit: string;
@@ -367,18 +387,29 @@ function PeriodChart({
 }) {
   return (
     <ChartGroup from={from} to={to}>
-      <PeriodChartBody draft={draft} tagId={tagId} name={name} unit={unit} />
+      <PeriodChartBody
+        draft={draft}
+        work={work}
+        outages={outages}
+        tagId={tagId}
+        name={name}
+        unit={unit}
+      />
     </ChartGroup>
   );
 }
 
 function PeriodChartBody({
   draft,
+  work,
+  outages,
   tagId,
   name,
   unit,
 }: {
   draft: BuilderDraft;
+  work: Maintenance[];
+  outages: Outage[];
   tagId: number;
   name: string;
   unit: string;
@@ -427,6 +458,12 @@ function PeriodChartBody({
     ),
     ...period(draft.validation, "Validation period", "hold"),
   ];
+  const removed = leftOutOf(draft, work, outages);
+  const hatched = [
+    ...removed.maintenance.map((r) => ({ ...r, reason: "Left out for maintenance" })),
+    ...removed.outages.map((r) => ({ ...r, reason: `Planned outage: ${r.reason}` })),
+  ];
+  const events = chartEvents({ maintenance: work, now: group.extent.to });
   return (
     <>
       <Chart
@@ -438,15 +475,21 @@ function PeriodChartBody({
         unit={unit}
         label="The sensor over the stored history, with the training and validation periods marked"
         periods={periods}
+        hatched={hatched}
+        events={events}
         series={[{ points, cls: "pv1", name: "Hourly mean", unit }]}
       />
       <Legend
         items={[
           { cls: "bx", label: "Training" },
           { cls: "hx-hold", label: "Validation" },
+          ...(hatched.length
+            ? [{ cls: "st-off", label: "Left out for maintenance or an outage" }]
+            : []),
           ...(gaps > 0 ? [{ label: "Gaps in the line: no data stored" }] : []),
         ]}
       />
+      <EventLegend events={events} />
     </>
   );
 }
@@ -461,6 +504,9 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
     queryKey: ["tags", "coverage"],
     queryFn: ({ signal }) => fetchCoverage(signal),
   });
+  const maintenance = useMaintenance(tags.data?.[0]?.asset_id);
+  const work = maintenance.data ?? [];
+  const changedAt = normalSince(work);
   const byName = new Map((tags.data ?? []).map((t) => [t.source_name, t]));
   const cov = new Map((coverage.data ?? []).map((c) => [c.tag_id, c]));
   const used = draft.sensors.map((s) => ({ ...s, tag: byName.get(s.tag) })).filter((s) => s.tag);
@@ -474,19 +520,28 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
     ? Math.min(...spans.map((c) => Date.parse(c.first_ts)))
     : now - 180 * DAY_MS;
   const to = spans.length ? Math.max(...spans.map((c) => Date.parse(c.last_ts))) : now;
+  const outages =
+    useOutagesOver(
+      coverage.data && tags.data?.[0]?.asset_id, // not before the stored history is known
+      new Date(from).toISOString(),
+    ).data ?? [];
+  const leftOut = leftOutOf(draft, work, outages);
+  const removed = [...leftOut.maintenance, ...leftOut.outages];
   const cycles = (p: DraftPeriod) => {
-    const ms = fromLocalInput(p.end).getTime() - fromLocalInput(p.start).getTime();
+    const [start, end] = [fromLocalInput(p.start).getTime(), fromLocalInput(p.end).getTime()];
+    const ms = timeLeft(start, end, removed);
     return ms > 0 && draft.cycleS >= 1 ? Math.floor(ms / 1000 / draft.cycleS) : 0;
   };
   const trainCycles = draft.training.reduce((a, p) => a + cycles(p), 0);
   // A new model starts from the history there is, until a period is chosen.
-  const fitted = spans.length
-    ? withinHistory(
-        draft,
-        Math.max(...spans.map((c) => Date.parse(c.first_ts))),
-        Math.min(...spans.map((c) => Date.parse(c.last_ts))),
-      )
-    : draft;
+  const fitted =
+    spans.length && !maintenance.isLoading
+      ? withinHistory(
+          draft,
+          Math.max(changedAt ?? 0, ...spans.map((c) => Date.parse(c.first_ts))),
+          Math.min(...spans.map((c) => Date.parse(c.last_ts))),
+        )
+      : draft;
   useEffect(() => {
     if (fitted !== draft) setDraft(fitted);
   }, [fitted, draft, setDraft]);
@@ -519,12 +574,20 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
         {lead && (
           <PeriodChart
             draft={draft}
+            work={work}
+            outages={outages}
             tagId={lead.tag!.id}
             name={lead.tag!.source_name}
             unit={lead.tag!.unit}
             from={from}
             to={to}
           />
+        )}
+        {changedAt !== null && changedAt > fromLocalInput(draft.training[0]!.start).getTime() && (
+          <p className="form-warning" role="status">
+            Maintenance changed what is normal on {formatDay(new Date(changedAt))}. Train on
+            operation after it.
+          </p>
         )}
         {draft.training.map((p, i) => (
           <div key={i} className="fline" style={{ marginTop: 12 }}>
@@ -896,6 +959,26 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
               </tr>
             </thead>
             <tbody>
+              {!!data.maintenance?.length && (
+                <tr>
+                  <th scope="row">Maintenance</th>
+                  <td>From the fault to the end of the work</td>
+                  <td className="num">
+                    {data.maintenance.length} period{data.maintenance.length === 1 ? "" : "s"} left
+                    out
+                  </td>
+                </tr>
+              )}
+              {data.outages?.map((o) => (
+                <tr key={`${o.start} ${o.reason}`}>
+                  <th scope="row">Planned outage</th>
+                  <td>
+                    {o.reason}, {formatDateTime(new Date(o.start))} to{" "}
+                    {formatDateTime(new Date(o.end))}
+                  </td>
+                  <td className="num">Left out</td>
+                </tr>
+              ))}
               <tr>
                 <th scope="row">Data quality and coverage</th>
                 <td>Bad, stale or flatline; under 70 % of sensors usable</td>

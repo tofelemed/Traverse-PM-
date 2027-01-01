@@ -51,9 +51,11 @@ from pmp.modelling.definitions import (
     check_definition,
 )
 from pmp.modelling.expressions import Expression, ExpressionError, parse_expression
+from pmp.modelling.maintenance_periods import require_usable, usable_periods, without
 from pmp.modelling.models import ModeFilter, Model, ModelSensor, ModelVersion, TrainingPeriod
 from pmp.modelling.scaling import RANGE_FLOOR
 from pmp.modelling.settling import outside_mode, settling
+from pmp.modelling.startup import MIN_STARTS, learn_starts
 from pmp.modelling.training import (
     Assembled,
     SensorInfo,
@@ -64,6 +66,7 @@ from pmp.modelling.training import (
 )
 from pmp.registry import (
     AssetView,
+    OutageView,
     TagView,
     asset_codes,
     find_asset,
@@ -75,6 +78,7 @@ from pmp.registry import (
 logger = logging.getLogger(__name__)
 
 TRAINING, VALIDATION, EXCLUSION = "training", "validation", "exclusion"
+MAINTENANCE, OUTAGE = "maintenance", "outage"
 TRAIN_JOB = "model.train"
 DEFAULT_SEED = 42
 DEFAULT_CYCLE_S = 60
@@ -103,6 +107,8 @@ class VersionView:
     mode_filters: tuple[str, ...]
     created_at: datetime
     exclusion_periods: tuple[Period, ...] = ()
+    maintenance_periods: tuple[Period, ...] = ()  # left out when it was trained
+    outage_periods: tuple[Period, ...] = ()  # planned outages, left out as well
     error: str | None = None
     artefact_path: str | None = None
     artefact_sha256: str | None = None
@@ -110,6 +116,19 @@ class VersionView:
     status_changed_at: datetime | None = None
     created_by: int | None = None
     healthy_confirmed_by: int | None = None
+
+    @property
+    def trained_on(self) -> list[Period]:
+        return without(self.training_periods, self._left_out)
+
+    @property
+    def validated_on(self) -> list[Period]:
+        chosen = [self.validation_period] if self.validation_period else []
+        return without(chosen, self._left_out)
+
+    @property
+    def _left_out(self) -> tuple[Period, ...]:
+        return (*self.maintenance_periods, *self.outage_periods)
 
     @property
     def head(self) -> VersionHead:
@@ -328,6 +347,12 @@ def _version_views(session: Session, versions: Sequence[ModelVersion]) -> list[V
                 mode_filters=tuple(filters_of.get(version.id, [])),
                 exclusion_periods=tuple(
                     Period(p.starts_at, p.ends_at) for p in own_periods if p.kind == EXCLUSION
+                ),
+                maintenance_periods=tuple(
+                    Period(p.starts_at, p.ends_at) for p in own_periods if p.kind == MAINTENANCE
+                ),
+                outage_periods=tuple(
+                    Period(p.starts_at, p.ends_at) for p in own_periods if p.kind == OUTAGE
                 ),
                 created_at=version.created_at,
                 error=version.error,
@@ -615,7 +640,27 @@ def _training_definition(view: VersionView, params: Mapping[str, Any]) -> dict[s
         "exclusion_periods": [
             [p.start.isoformat(), p.end.isoformat()] for p in view.exclusion_periods
         ],
+        "maintenance_periods": [
+            [p.start.isoformat(), p.end.isoformat()] for p in view.maintenance_periods
+        ],
+        "outage_periods": [[p.start.isoformat(), p.end.isoformat()] for p in view.outage_periods],
     }
+
+
+def _leave_out(session: Session, asset_code: str, view: VersionView) -> VersionView:
+    """Keep with the version the maintenance and the planned outages its training leaves out."""
+    asset = find_asset(session, asset_code)
+    if asset is None or view.validation_period is None:
+        return view
+    usable = usable_periods(session, asset.id, view.training_periods, view.validation_period)
+    require_usable(usable)
+    outages = tuple(Period(o.start_at, o.end_at) for o in usable.outages)
+    for kind, periods in ((MAINTENANCE, usable.maintenance), (OUTAGE, outages)):
+        session.add_all(
+            TrainingPeriod(version_id=view.id, kind=kind, starts_at=p.start, ends_at=p.end)
+            for p in periods
+        )
+    return replace(view, maintenance_periods=tuple(usable.maintenance), outage_periods=outages)
 
 
 def start_training(
@@ -651,7 +696,8 @@ def start_training(
         )
     params = {"seed": DEFAULT_SEED, "cycle_s": DEFAULT_CYCLE_S, **dict(version.params or {})}
     version.params = params
-    version.training_def = _training_definition(model.latest, params)
+    latest = _leave_out(session, asset_code, model.latest)
+    version.training_def = _training_definition(latest, params)
     version.healthy_confirmed_by = actor.user_id
     version.healthy_confirmed_at = datetime.now(UTC)
     confirmation = {"by": actor.user_id, "at": version.healthy_confirmed_at.isoformat()}
@@ -824,6 +870,8 @@ class TrainingDataPreview:
     multivariate_removed: int  # far from every operating cluster
     clusters: tuple[Cluster, ...]  # retained cycles per operating cluster, largest first
     blocked: str | None  # the minimum-data rule's reason, if training would be blocked
+    maintenance: tuple[Period, ...]  # left out before any rule
+    outages: tuple[OutageView, ...]  # planned outages, left out as well
     sensors: tuple[SensorUse, ...]
     bucket_s: int
     buckets: tuple[datetime, ...]
@@ -840,7 +888,10 @@ def preview_training_data(
 ) -> TrainingDataPreview:
     """Apply the data-quality rules, operating-mode filters and coverage rule to the
     training periods exactly as training will, without saving anything."""
-    _, resolved, definition = _checked(session, actor, definition)
+    asset, resolved, definition = _checked(session, actor, definition)
+    left = usable_periods(
+        session, asset.id, definition.training_periods, definition.validation_period
+    )
     filters = [parse_expression(f) for f in definition.mode_filters]
     sensors = [
         SensorInfo(c.tag, c.required, resolved[c.tag].range_hi - resolved[c.tag].range_lo)
@@ -850,21 +901,22 @@ def preview_training_data(
     tag_ids = {n: resolved[n].id for n in sorted(names)}
     cycle_s = int(definition.params.get("cycle_s", DEFAULT_CYCLE_S))
     settle_s = int(definition.params.get("settle_s", 0))
-    data, _ = _gather(
-        session, definition.training_periods, cycle_s, sensors, tag_ids, filters, settle_s
-    )
+    # When nothing is left, the chosen periods are shown with all of it removed.
+    periods: Sequence[Period] = definition.training_periods if left.problem else left.training
+    removed = (*definition.exclusion_periods, *(left.left_out if left.problem else ()))
+    data, _ = _gather(session, periods, cycle_s, sensors, tag_ids, filters, settle_s)
 
     cleansing = cleanse(
         data.frame,
         data.in_mode,
         data.covered,
-        definition.exclusion_periods,
+        removed,
         seed=int(definition.params.get("seed", DEFAULT_SEED)),
     )
-    blocked = None
+    blocked = left.problem
     if data.cycles == 0:
         blocked = "Training blocked: the training periods hold no scoring cycles."
-    else:
+    elif blocked is None:
         try:
             check_minimum_data(cleansing)
         except TrainingError as error:
@@ -922,6 +974,8 @@ def preview_training_data(
         multivariate_removed=cleansing.removed["multivariate"],
         clusters=cleansing.clusters,
         blocked=blocked,
+        maintenance=tuple(left.maintenance),
+        outages=tuple(left.outages),
         sensors=tuple(uses),
         bucket_s=width_s,
         buckets=buckets,
@@ -951,9 +1005,9 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
             sources = data_sources(session, asset_code, view)
             sensors, cycle_s, params = sources.sensors, sources.cycle_s, sources.params
 
-            training_data, references = sources.gather(session, view.training_periods)
+            training_data, references = sources.gather(session, view.trained_on)
             report_progress(40)
-            validation_data, _ = sources.gather(session, [view.validation_period], references)
+            validation_data, _ = sources.gather(session, view.validated_on, references)
             report_progress(60)
             detector_cls = get_detector(version.algorithm)
             result = train(
@@ -966,6 +1020,21 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                 sources.scatter(references),
             )
             report_progress(85)
+            settle_s = int(params.get("settle_s", 0))
+            starts, startup = learn_starts(
+                session,
+                asset_id=model.asset_id,
+                filters=sources.filters,
+                tag_ids=sources.tag_ids,
+                sensors=[s.name for s in sensors],
+                cycle_s=cycle_s,
+                settle_s=settle_s,
+                until=max(p.end for p in view.training_periods),
+                leave_out=view.exclusion_periods,
+                references=references,
+                scatter=sources.scatter(references),
+            )
+            report_progress(95)
 
             definition = version.training_def or _training_definition(view, params)
             definition_hash = hashlib.sha256(
@@ -991,8 +1060,9 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                 scaling=result.scaling(),
                 manifest=manifest,
                 validation=result.validation(),
+                startup=startup.as_dict() if startup is not None else None,
             )
-            metrics = {
+            metrics: dict[str, Any] = {
                 "training_cycles": result.training_cycles,
                 "training_retained": result.training_retained,
                 "validation_cycles": result.validation_cycles,
@@ -1016,6 +1086,8 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                         for name, st in result.sensors.items()
                     },
                 }
+            if settle_s and sources.filters:
+                metrics["startup"] = {"starts": starts, "needed": MIN_STARTS}
             learnt = getattr(result.detector, "summary", None)  # e.g. AAKR's memory size
             if isinstance(learnt, dict):
                 metrics["detector"] = learnt

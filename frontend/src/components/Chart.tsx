@@ -24,13 +24,17 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import { formatDateTime, formatIso } from "../app/format";
+import { lowerFirst } from "../app/words";
 import {
+  CROSS,
   type ChartEvent,
   EVENT_LABEL,
   type Win,
   type Zone,
   clampWin,
   dataGaps,
+  elapsedText,
+  elapsedTicks,
   gapThreshold,
   panWin,
   sameWin,
@@ -47,7 +51,7 @@ export type Pt = [number, number | null];
 
 export interface Series {
   points: Pt[];
-  cls: "pv" | "pv1" | "est" | "s3" | "s4";
+  cls: "pv" | "pv1" | "est" | "s3" | "s4" | "lw"; // lw: a limit that changes over time
   /** Shown in the hover details and the data table. */
   name?: string;
   unit?: string;
@@ -55,7 +59,7 @@ export interface Series {
 
 export interface Limit {
   value: number;
-  cls: "lw" | "la" | "thr";
+  cls: "lz" | "lw" | "la" | "thr";
   label?: string;
 }
 
@@ -91,6 +95,9 @@ export interface ChartProps {
   tools?: ReactNode;
   /** Zoom buttons on the chart itself; off by default inside a ChartGroup, which has its own. */
   toolbar?: boolean;
+  /** The axis counts the time since a start: `from`, `to` and the points are milliseconds
+   * after it. */
+  elapsed?: boolean;
   children?: ReactNode;
 }
 
@@ -104,6 +111,7 @@ const MAX_TABLE_ROWS = 500;
 const LIMIT_NAME: Record<Limit["cls"], string> = {
   lw: "Warning limit",
   la: "Alert limit",
+  lz: "Limit",
   thr: "Threshold",
 };
 
@@ -148,6 +156,8 @@ function EventMark({ kind, x, y }: { kind: ChartEvent["kind"]; x: number; y: num
       return <rect className={c} x={x - 5} y={y - 5} width={10} height={10} rx={2} />;
     case "deploy":
       return <path className={c} d={`M${x},${y - 6}L${x + 6},${y}L${x},${y + 6}L${x - 6},${y}Z`} />;
+    case "maintenance":
+      return <path className={c} d={CROSS} transform={`translate(${x},${y})`} />;
     default:
       return <circle className={c} cx={x} cy={y} r={4} />;
   }
@@ -236,7 +246,8 @@ export function Chart(props: ChartProps) {
   };
   const ticks: number[] = [];
   for (let v = lo; v <= hi + step / 1000; v += step) ticks.push(v);
-  const xTicks = timeTicks(win, W > 1000 ? 8 : W > 500 ? 6 : 4);
+  const xTicks = (props.elapsed ? elapsedTicks : timeTicks)(win, W > 1000 ? 8 : W > 500 ? 6 : 4);
+  const momentText = (t: number) => (props.elapsed ? elapsedText(t) : formatDateTime(new Date(t)));
   const unitOf = (s: Series) => s.unit ?? props.unit;
   const nameOf = (s: Series, i: number) =>
     s.name ?? (s.cls === "est" ? "Predicted" : i === 0 ? props.yTitle || "Value" : "Value");
@@ -364,8 +375,8 @@ export function Chart(props: ChartProps) {
         const gap = l.value - (first ?? 0);
         const name = l.label ?? LIMIT_NAME[l.cls];
         return gap > 0
-          ? `${valueText(gap, props.unit)} below the ${name.toLowerCase()}`
-          : `${valueText(-gap, props.unit)} above the ${name.toLowerCase()}`;
+          ? `${valueText(gap, props.unit)} below the ${lowerFirst(name)}`
+          : `${valueText(-gap, props.unit)} above the ${lowerFirst(name)}`;
       });
     const hatch = (props.hatched ?? []).find((h) => cursor >= h.from && cursor <= h.to);
     const period = (props.periods ?? []).find((p) => cursor >= p.from && cursor <= p.to);
@@ -381,7 +392,7 @@ export function Chart(props: ChartProps) {
   const readout =
     details && cursor !== null
       ? [
-          formatDateTime(new Date(cursor)),
+          momentText(cursor),
           ...details.rows.map((r) => `${r.name} ${r.text}`),
           details.zone ? details.zone.label : "",
           details.period ? details.period.label : "",
@@ -677,7 +688,7 @@ export function Chart(props: ChartProps) {
           })}
           {xTicks.map((t) => (
             <text key={t} x={x(t)} y={H - 8} textAnchor="middle">
-              {tickText(t)}
+              {props.elapsed ? elapsedText(t) : tickText(t)}
             </text>
           ))}
           {props.children}
@@ -689,7 +700,7 @@ export function Chart(props: ChartProps) {
           style={{ left: `${tipLeft}%` }}
           aria-hidden="true"
         >
-          <div className="ichart-tip-t">{formatDateTime(new Date(cursor))}</div>
+          <div className="ichart-tip-t">{momentText(cursor)}</div>
           {(details.rows.some((r) => r.value !== null)
             ? details.rows.filter((r) => r.value !== null)
             : details.rows
@@ -738,7 +749,7 @@ export function Chart(props: ChartProps) {
             <caption className="cap">{props.label}</caption>
             <thead>
               <tr>
-                <th scope="col">Time</th>
+                <th scope="col">{props.elapsed ? "Since the start" : "Time"}</th>
                 {props.series.map((s, i) => (
                   <th key={i} scope="col" className="num">
                     {nameOf(s, i)}
@@ -750,7 +761,9 @@ export function Chart(props: ChartProps) {
             <tbody>
               {tableRows.map(([t]) => (
                 <tr key={t}>
-                  <td title={formatIso(new Date(t))}>{formatDateTime(new Date(t))}</td>
+                  <td title={props.elapsed ? undefined : formatIso(new Date(t))}>
+                    {momentText(t)}
+                  </td>
                   {props.series.map((s, i) => (
                     <td key={i} className="num">
                       {valueText(valueAt(s.points, t, spacing(s.points) / 2))}

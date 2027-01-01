@@ -54,7 +54,18 @@ from pmp.modelling.lifecycle import (
     list_active_versions,
     list_shadow_versions,
 )
-from pmp.modelling.loading import LoadedModel, ModelCache, load_version
+from pmp.modelling.loading import LoadedModel, ModelCache, Settling, load_version
+from pmp.modelling.maintenance import (
+    MaintenanceKind,
+    MaintenanceSpec,
+    MaintenanceView,
+    change_maintenance,
+    get_maintenance,
+    list_maintenance,
+    record_case_work,
+    record_maintenance,
+    remove_maintenance,
+)
 from pmp.modelling.reviews import (
     ReviewAction,
     ReviewSource,
@@ -101,6 +112,7 @@ from pmp.modelling.service import (
     version_cycles,
     version_numbers,
 )
+from pmp.modelling.startup import MIN_STARTS, StartupBand, find_starts, read_start, start_value
 from pmp.modelling.tag_guard import install as _install_tag_guard
 from pmp.modelling.templates import (
     AssetResult,
@@ -126,6 +138,7 @@ __all__ = [
     "ENTRY_POINT_GROUP",
     "MAX_FALSE_PER_WEEK",
     "MIN_SENSORS",
+    "MIN_STARTS",
     "RANGE_FLOOR",
     "SIGMA_FLOOR",
     "TRAIN_JOB",
@@ -144,6 +157,9 @@ __all__ = [
     "FalseAlertEstimate",
     "LimitSuggestion",
     "LoadedModel",
+    "MaintenanceKind",
+    "MaintenanceSpec",
+    "MaintenanceView",
     "MedianDetector",
     "ModelCache",
     "ModelDefinition",
@@ -164,7 +180,9 @@ __all__ = [
     "SensorChoice",
     "SensorScale",
     "SensorUse",
+    "Settling",
     "ShadowVersion",
+    "StartupBand",
     "TemplateDraft",
     "TemplateOutcome",
     "TemplateView",
@@ -179,6 +197,7 @@ __all__ = [
     "apply_template",
     "asset_path",
     "available_detectors",
+    "change_maintenance",
     "change_status",
     "check_definition",
     "check_detector",
@@ -188,12 +207,15 @@ __all__ = [
     "delete_template",
     "estimate_false_alerts",
     "find_model",
+    "find_starts",
     "get_detector",
+    "get_maintenance",
     "get_model",
     "get_model_by_id",
     "get_template",
     "list_active_versions",
     "list_comparisons",
+    "list_maintenance",
     "list_model_heads",
     "list_models",
     "list_reviews",
@@ -210,6 +232,10 @@ __all__ = [
     "outside_duty",
     "parse_expression",
     "preview_training_data",
+    "read_start",
+    "record_case_work",
+    "record_maintenance",
+    "remove_maintenance",
     "request_review",
     "request_sensor_review",
     "require_acceptance",
@@ -222,6 +248,7 @@ __all__ = [
     "save_template",
     "scale_with_floors",
     "start_training",
+    "start_value",
     "suggest_limits",
     "template_from_dict",
     "template_from_version",

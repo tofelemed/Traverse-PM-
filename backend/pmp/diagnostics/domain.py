@@ -27,14 +27,16 @@ is ranked with the others and named as unconfirmed: leaving it out would name a 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 DEFAULT_Z_REF = 3.0
 NAMED_FROM = 3.0  # |z| in sigma from which one symptom supports naming its mode
 COUNTS_FROM = 0.5  # |z| / z_ref from which a sensor's deviation needs explaining
 MATCH_AT, MAX_TASKS, MAX_SYMPTOMS = 0.5, 20, 30
+MAX_PARTS, MAX_HOURS = 200, 1000
 _CODE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
 
 
@@ -62,6 +64,93 @@ class Symptom:
     weight: float
 
 
+class Doer(StrEnum):
+    OPERATOR = "Operator"
+    MAINTENANCE = "Maintenance"
+    ENGINEERING = "Engineering"
+
+
+class MachineState(StrEnum):
+    """What the equipment must be doing while the work is done."""
+
+    RUNNING = "Running"
+    STOPPED = "Stopped"
+    EITHER = "Either"
+
+
+@dataclass(frozen=True)
+class WorkDetails:
+    """What a planner needs to place a task or an action; each part may be unknown."""
+
+    by: Doer | None = None
+    needs: MachineState | None = None
+    parts: str = ""
+    hours: float | None = None
+
+    def filled(self) -> dict[str, Any]:
+        """Only what is known, as it is kept and written to files."""
+        values = {
+            "by": self.by.value if self.by else None,
+            "needs": self.needs.value if self.needs else None,
+            "parts": self.parts or None,
+            "hours": self.hours,
+        }
+        return {k: v for k, v in values.items() if v is not None}
+
+
+NO_DETAILS = WorkDetails()
+
+
+@dataclass(frozen=True)
+class Task:
+    """A recommended task of a failure mode (FR-ADV-01)."""
+
+    description: str
+    details: WorkDetails = NO_DETAILS
+
+
+def _one_of[E: StrEnum](options: type[E], value: object, what: str) -> E | None:
+    if value is None or value == "":
+        return None
+    try:
+        return options(str(value))
+    except ValueError:
+        raise LibraryError(f"{what} is {', '.join(options)} or empty, not {value!r}") from None
+
+
+def details_from(raw: Mapping[str, Any]) -> WorkDetails:
+    """The details in a file, a request or a kept action; other keys are not looked at."""
+    parts, hours = raw.get("parts"), raw.get("hours")
+    parts = "" if parts is None else str(parts).strip()
+    if len(parts) > MAX_PARTS:
+        raise LibraryError(f"The parts have at most {MAX_PARTS} characters")
+    if hours is not None:
+        if isinstance(hours, bool) or not isinstance(hours, int | float):
+            raise LibraryError(f"The hours are a number or empty, not {hours!r}")
+        if not 0 < hours <= MAX_HOURS:
+            raise LibraryError(f"The hours are above 0 and at most {MAX_HOURS}")
+    return WorkDetails(
+        _one_of(Doer, raw.get("by"), "Who does the work"),
+        _one_of(MachineState, raw.get("needs"), "What the equipment must be"),
+        parts,
+        hours,
+    )
+
+
+def task_from(raw: object) -> Task:
+    """A task as it is kept or written in a file: an object, or the text alone, as older
+    versions of a mode and older files have it."""
+    if isinstance(raw, str):
+        return Task(raw.strip())
+    if not isinstance(raw, Mapping) or not isinstance(raw.get("description"), str):
+        raise LibraryError("A task is a text, or an object with a description")
+    return Task(raw["description"].strip(), details_from(raw))
+
+
+def task_to_dict(task: Task) -> dict[str, Any]:
+    return {"description": task.description.strip(), **task.details.filled()}
+
+
 @dataclass(frozen=True)
 class ModeSpec:
     """One version of a failure mode, as an engineer defines it (UC-16)."""
@@ -69,7 +158,7 @@ class ModeSpec:
     code: str
     name: str
     symptoms: tuple[Symptom, ...]
-    tasks: tuple[str, ...] = ()
+    tasks: tuple[Task, ...] = ()
     iso_code: str | None = None  # ISO 14224 failure mode, where one applies
     description: str = ""
 
@@ -99,7 +188,7 @@ def check_mode(spec: ModeSpec, roles: Sequence[str]) -> None:
             problems.append(f"Symptom {i}: the weight must be above 0")
     if len(spec.tasks) > MAX_TASKS:
         problems.append(f"At most {MAX_TASKS} tasks")
-    if any(not t.strip() for t in spec.tasks):
+    if any(not t.description.strip() for t in spec.tasks):
         problems.append("A task cannot be empty")
     if spec.iso_code is not None and len(spec.iso_code) > 32:
         problems.append("The ISO 14224 code has at most 32 characters")
@@ -260,3 +349,58 @@ def likely_cause(
         if m.supported and m.insufficient == first.insufficient and _fit(m) == _fit(first)
     )
     return LikelyCause(first, largest is None or largest[0] in agreeing, equal)
+
+
+class Detection(StrEnum):
+    """What a model's sensors allow for one failure mode (ISO 13379-1 rates the same)."""
+
+    CONFIRMED = "confirmed"  # half the symptoms' weight or more is measured
+    POSSIBLE = "possible"  # less than half: named as unconfirmed at most
+    NONE = "none"  # no symptom is measured: the model cannot see this mode
+
+
+@dataclass(frozen=True)
+class ModeCoverage:
+    spec: ModeSpec
+    detection: Detection
+    measured: float  # 0 to 1: share of the symptoms' weight with a sensor in the model
+    not_measured: tuple[str, ...]  # roles, heaviest first
+    same_as: tuple[str, ...]  # names of modes with the same measured symptoms
+
+
+def coverage(specs: Sequence[ModeSpec], roles: Collection[str]) -> list[ModeCoverage]:
+    """Which failure modes a model with sensors in these roles can detect, by the rule that
+    `match_mode` applies to every cycle; best covered first."""
+    seen = {
+        s.code: frozenset((y.role, y.direction) for y in s.symptoms if y.role in roles)
+        for s in specs
+    }
+    result = []
+    for spec in specs:
+        total = sum(s.weight for s in spec.symptoms)
+        measured = sum(s.weight for s in spec.symptoms if s.role in roles)
+        missing = sorted(
+            (s for s in spec.symptoms if s.role not in roles), key=lambda s: (-s.weight, s.role)
+        )
+        result.append(
+            ModeCoverage(
+                spec,
+                Detection.NONE
+                if not measured
+                else Detection.POSSIBLE
+                if measured < total / 2
+                else Detection.CONFIRMED,
+                measured / total,
+                tuple(s.role for s in missing),
+                tuple(
+                    other.name
+                    for other in specs
+                    if other.code != spec.code
+                    and seen[spec.code]
+                    and seen[other.code] == seen[spec.code]
+                ),
+            )
+        )
+    return sorted(
+        result, key=lambda c: (list(Detection).index(c.detection), -c.measured, c.spec.name)
+    )

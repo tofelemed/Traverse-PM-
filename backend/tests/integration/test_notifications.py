@@ -39,6 +39,7 @@ from pmp.notifications import (
     save_subscription,
     undelivered,
 )
+from pmp.registry import OutageSpec, find_asset, plan_outage
 from tests.integration.test_alerts import _rules, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
@@ -226,6 +227,42 @@ def test_an_alert_is_still_told_after_an_interruption(db: Database, over: bool) 
     ((_, subject, body),) = mailbox.sent
     assert "Alert raised" in subject
     assert "This e-mail is late: notification was interrupted." in body
+
+
+def _outage(db: Database, start: datetime, end: datetime) -> None:
+    with db.session() as s:
+        asset = find_asset(s, "EQ-1")
+        assert asset is not None
+        plan_outage(s, ACTOR, asset.id, OutageSpec(start, end, "Overhaul"), now=start)
+
+
+def test_nobody_is_told_of_an_alert_during_a_planned_outage(db: Database) -> None:
+    subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P4")
+    mailbox = Mailbox()
+    worker, clock = notifier(db, mailbox, CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    raise_p1(db)  # as the equipment is going down
+    _outage(db, CYCLE + timedelta(seconds=10), CYCLE + timedelta(minutes=5))
+    clock.now = CYCLE + timedelta(seconds=30)
+    assert worker.run_once().queued == 0
+    clock.now = CYCLE + timedelta(minutes=6)
+    assert worker.run_once().queued == 0
+    assert mailbox.sent == []
+
+
+def test_an_e_mail_that_had_not_gone_out_waits_until_the_outage_is_over(db: Database) -> None:
+    subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P4")
+    mailbox = Mailbox(failures=1)
+    worker, clock = notifier(db, mailbox, CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    raise_p1(db)
+    clock.now = CYCLE + timedelta(seconds=30)
+    assert (worker.run_once().queued, mailbox.sent) == (1, [])  # the relay is away
+    _outage(db, CYCLE + timedelta(seconds=40), CYCLE + timedelta(minutes=30))
+    clock.now = CYCLE + timedelta(minutes=5)
+    assert worker.run_once().sent == 0
+    clock.now = CYCLE + timedelta(minutes=30)
+    assert worker.run_once().sent == 1
 
 
 def test_one_failing_step_does_not_hold_up_the_e_mails(

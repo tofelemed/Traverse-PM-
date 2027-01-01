@@ -469,6 +469,9 @@ textarea.in {
 .ichart-tip-r .k-s3 {
   border-top: 2px dashed var(--traverse-chart-series-3);
 }
+.ichart-tip-r .k-lw {
+  border-top: 2px dashed var(--traverse-status-warning-fg);
+}
 .ichart-tip-m {
   color: var(--traverse-text-secondary);
 }
@@ -502,6 +505,9 @@ textarea.in {
 }
 .chart .dot-s4 {
   stroke: var(--traverse-chart-series-4);
+}
+.chart .dot-lw {
+  stroke: var(--traverse-status-warning-fg);
 }
 .chart .sel {
   fill: var(--traverse-action-primary);
@@ -593,6 +599,9 @@ textarea.in {
 .chart .ev-case-open {
   fill: var(--traverse-status-info-fg, var(--traverse-action-primary));
 }
+.chart .ev-maintenance {
+  fill: var(--traverse-text-primary);
+}
 .chart .ev-deploy {
   fill: var(--traverse-chart-series-5);
 }
@@ -617,6 +626,9 @@ textarea.in {
 }
 .chart .ev-span {
   opacity: 0.3;
+}
+.chart .ev-span-maintenance {
+  fill: var(--traverse-text-primary);
 }
 .chart .ev-span-alert {
   fill: var(--traverse-status-danger-fg);

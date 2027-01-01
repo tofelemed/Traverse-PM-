@@ -57,6 +57,11 @@ export function needsAck(alert: Alert): boolean {
   return alert.state === "Active-Unacknowledged" || alert.state === "RTN-Unacknowledged";
 }
 
+/** Until when the equipment settles after a start, if that is why it is not scored. */
+export function settlingOf(node: { models: ModelHealth[] }): string | null {
+  return worstModel(node.models)?.settling_until ?? null;
+}
+
 /** Of an equipment's models, the one to look at first: the worst band, then lowest health. */
 export function worstModel(models: readonly ModelHealth[]): ModelHealth | undefined {
   return [...models].sort(

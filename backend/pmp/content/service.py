@@ -26,7 +26,14 @@ from sqlalchemy.orm import Session
 import pmp
 from pmp.content.models import StandardContent
 from pmp.core import Actor, Permission, audit_change, authorize
-from pmp.diagnostics import list_modes, mode_from_dict, mode_to_dict, save_mode
+from pmp.diagnostics import (
+    list_modes,
+    mode_from_dict,
+    mode_to_dict,
+    save_mode,
+    task_from,
+    task_to_dict,
+)
 from pmp.modelling import list_templates, save_template
 
 MODES_FILE = Path(__file__).parent / "failure_modes.json"
@@ -94,7 +101,9 @@ def _read(file: Path) -> dict[str, Any]:
 
 
 def _mode(raw: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in raw.items() if k not in ("asset_type", "code")}
+    """Tasks in one form, so that a plant's tasks kept as texts are the same tasks."""
+    content = {k: v for k, v in raw.items() if k not in ("asset_type", "code")}
+    return {**content, "tasks": [task_to_dict(task_from(t)) for t in raw.get("tasks", [])]}
 
 
 def _plant_content(session: Session) -> dict[ItemKey, dict[str, Any]]:
@@ -111,9 +120,15 @@ def _plant_content(session: Session) -> dict[ItemKey, dict[str, Any]]:
     return found
 
 
-def _decided(session: Session) -> dict[ItemKey, StandardContent]:
+def _decided(session: Session) -> dict[ItemKey, dict[str, Any]]:
+    """The standard that the plant last took over or decided against, per item."""
     rows = session.scalars(select(StandardContent)).all()
-    return {ItemKey(Kind(r.kind), r.asset_type, r.code): r for r in rows}
+    return {
+        ItemKey(Kind(r.kind), r.asset_type, r.code): (
+            _mode(r.content) if r.kind == Kind.FAILURE_MODE else r.content
+        )
+        for r in rows
+    }
 
 
 def _state(
@@ -138,8 +153,7 @@ def list_standard(session: Session) -> list[StandardItem]:
     }
     items = []
     for key, standard in standard_content().items():
-        row = decided.get(key)
-        state = _state(standard, plant.get(key), row.content if row else None)
+        state = _state(standard, plant.get(key), decided.get(key))
         if state is State.NEW and key in retired:
             state = State.CHANGED  # the plant took it out: not something it never saw
         name = str(standard.get("name", key.code))
@@ -220,9 +234,7 @@ def prepare_content(session: Session) -> list[StandardItem]:
     if not decided and not has_content:
         take_over(session, actor, standard_content())
     for item in list_standard(session):
-        if item.state is State.CURRENT and (
-            item.key not in decided or decided[item.key].content != item.standard
-        ):
+        if item.state is State.CURRENT and (decided.get(item.key) != item.standard):
             _decide(session, actor, item.key)
     session.flush()
     return [i for i in list_standard(session) if i.state in TO_DECIDE]

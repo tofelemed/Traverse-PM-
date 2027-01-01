@@ -28,7 +28,9 @@ export function useAnnounce(): (message: string) => void {
  */
 export const INVALIDATES: Record<string, { now?: readonly string[]; settled?: readonly string[] }> =
   {
-    "score.updated": { settled: ["fleet", "assets", "models", "scores", "health", "sensors"] },
+    "score.updated": {
+      settled: ["fleet", "assets", "models", "scores", "health", "sensors", "outages"],
+    },
     "alert.changed": { now: ["alerts", "fleet", "assets", "models"] },
     "case.changed": { now: ["cases", "alerts"] },
     "job.progress": { now: ["jobs"], settled: ["models"] },

@@ -132,3 +132,8 @@ export function nameBeside(code: string, name: string): string {
     .trim();
   return rest || name;
 }
+
+/** A calendar date has no time zone: it is read at midday UTC and written in UTC. */
+export function dayText(day: string): string {
+  return formatDay(new Date(`${day}T12:00:00Z`), "UTC");
+}

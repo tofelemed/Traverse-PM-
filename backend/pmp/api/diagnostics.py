@@ -3,23 +3,26 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from statistics import median
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from pmp.api.common import can_see, not_found, utc
+from pmp.api.common import WorkDetailsBody, asset_for, can_see, details_body, not_found, utc
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import ModeEvidence, mode_evidence
 from pmp.core import user_names
 from pmp.diagnostics import (
+    MAX_LEAD_DAYS,
     Direction,
     LibraryError,
     ModeSpec,
     ModeView,
     Symptom,
+    asset_coverage,
     diagnose,
     export_library,
     import_library,
@@ -27,6 +30,8 @@ from pmp.diagnostics import (
     mode_history,
     retire_mode,
     save_mode,
+    set_lead_days,
+    task_from,
 )
 from pmp.modelling import ModelError, asset_path, get_model_by_id
 
@@ -40,6 +45,10 @@ class SymptomBody(BaseModel):
     weight: float = Field(gt=0)
 
 
+class TaskBody(WorkDetailsBody):
+    description: str
+
+
 class ModeIn(BaseModel):
     asset_type: str
     code: str = Field(description="lower-case letters, digits and underscores")
@@ -47,7 +56,9 @@ class ModeIn(BaseModel):
     iso_code: str | None = Field(default=None, description="ISO 14224 failure mode code")
     description: str = ""
     symptoms: list[SymptomBody]
-    tasks: list[str] = Field(default_factory=list, description="recommended tasks (FR-ADV-01)")
+    tasks: list[str | TaskBody] = Field(
+        default_factory=list, description="recommended tasks (FR-ADV-01), with or without details"
+    )
     comment: str = Field(default="", description="kept with the version")
 
 
@@ -60,7 +71,7 @@ class ModeOut(BaseModel):
     iso_code: str | None
     description: str
     symptoms: list[SymptomBody]
-    tasks: list[str]
+    tasks: list[TaskBody]
     comment: str
     updated_at: datetime
     updated_by: int | None
@@ -76,9 +87,21 @@ class ModeOut(BaseModel):
         default=None,
         description="median hours from the first alert to the DCS alarm or the failure",
     )
+    lead_days: int | None = Field(
+        default=None, description="days this plant needs for the parts and crew of the repair"
+    )
+    pf_cases: int = Field(
+        default=0, description="confirmed cases that show the time from deviation to failure"
+    )
+    pf_median_h: float | None = Field(
+        default=None,
+        description="P-F interval: median hours from the first deviation to the failure",
+    )
+    pf_shortest_h: float | None = None
 
 
 def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
+    pf = evidence.pf_h if evidence else ()
     return ModeOut(
         id=v.id,
         asset_type=v.asset_type,
@@ -91,7 +114,9 @@ def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
             SymptomBody(role=s.role, direction=s.direction.value, weight=s.weight)
             for s in v.spec.symptoms
         ],
-        tasks=list(v.spec.tasks),
+        tasks=[
+            TaskBody(description=t.description, **details_body(t.details)) for t in v.spec.tasks
+        ],
         comment=v.comment,
         updated_at=v.updated_at,
         updated_by=v.updated_by,
@@ -99,6 +124,10 @@ def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
         confirmed_cases=evidence.confirmed if evidence else 0,
         acted_before_failure=evidence.before_failure if evidence else 0,
         median_lead_h=evidence.median_lead_h if evidence else None,
+        lead_days=v.lead_days,
+        pf_cases=len(pf),
+        pf_median_h=median(pf) if pf else None,
+        pf_shortest_h=pf[0] if pf else None,
     )
 
 
@@ -203,15 +232,17 @@ def get_mode_versions(request: Request, user: User, mode_id: int) -> list[ModeOu
     summary="Create a failure mode or save a new version of it (UC-16; unchanged: no version)",
 )
 def put_mode(request: Request, user: User, body: ModeIn) -> ModeOut:
-    spec = ModeSpec(
-        code=body.code,
-        name=body.name,
-        symptoms=tuple(Symptom(s.role, Direction(s.direction), s.weight) for s in body.symptoms),
-        tasks=tuple(body.tasks),
-        iso_code=body.iso_code,
-        description=body.description,
-    )
     try:
+        spec = ModeSpec(
+            code=body.code,
+            name=body.name,
+            symptoms=tuple(
+                Symptom(s.role, Direction(s.direction), s.weight) for s in body.symptoms
+            ),
+            tasks=tuple(task_from(t if isinstance(t, str) else t.model_dump()) for t in body.tasks),
+            iso_code=body.iso_code,
+            description=body.description,
+        )
         with database_of(request).session() as session:
             saved = save_mode(session, user.actor, body.asset_type, spec, body.comment)
     except LibraryError as error:
@@ -231,6 +262,89 @@ def post_retire(request: Request, user: User, mode_id: int) -> ModeOut:
     except LibraryError as error:
         raise _problem(error) from None
     return _out(retired)
+
+
+class LeadTimeIn(BaseModel):
+    days: int | None = Field(ge=0, le=MAX_LEAD_DAYS, description="null: not known")
+
+
+@router.put(
+    "/library/{mode_id}/lead-time",
+    response_model=ModeOut,
+    summary="Days for the parts and crew of a mode's repair, offered to its cases",
+)
+def put_lead_time(request: Request, user: User, mode_id: int, body: LeadTimeIn) -> ModeOut:
+    try:
+        with database_of(request).session() as session:
+            saved = set_lead_days(session, user.actor, mode_id, body.days)
+            evidence = mode_evidence(session, [mode_id])
+    except LibraryError as error:
+        raise _problem(error) from None
+    return _out(saved, evidence.get(mode_id))
+
+
+class NotMeasuredOut(BaseModel):
+    role: str
+    name: str = Field(description="the role's name")
+    source_name: str | None = Field(
+        description="a tag of the equipment with this role that the sensors asked for leave out"
+    )
+
+
+class ModeCoverageOut(BaseModel):
+    mode_id: int
+    name: str
+    detection: Literal["confirmed", "possible", "none"] = Field(
+        description="confirmed: half the symptoms' weight or more is measured; "
+        "possible: less, so the mode is named as unconfirmed at most; none: it cannot be seen"
+    )
+    measured: float = Field(description="0 to 1: share of the symptoms' weight that is measured")
+    not_measured: list[NotMeasuredOut]
+    same_as: list[str] = Field(
+        description="names of modes that these sensors cannot tell apart from it"
+    )
+
+
+class CoverageOut(BaseModel):
+    asset_type: str | None = Field(description="null: the equipment has no type, so no modes")
+    modes: list[ModeCoverageOut]
+
+
+@router.get(
+    "/library/coverage",
+    response_model=CoverageOut,
+    summary="Which failure modes a choice of an equipment's sensors can detect (ISO 13379-1)",
+)
+def get_coverage(
+    request: Request,
+    user: User,
+    asset: str,
+    tag_id: Annotated[list[int] | None, Query(max_length=500)] = None,
+) -> CoverageOut:
+    with database_of(request).session() as session:
+        code = asset_for(session, user, asset).code
+        result = asset_coverage(session, code, tag_id or [])
+    return CoverageOut(
+        asset_type=result.asset_type,
+        modes=[
+            ModeCoverageOut(
+                mode_id=mode.id,
+                name=mode.spec.name,
+                detection=c.detection.value,
+                measured=round(c.measured, 3),
+                not_measured=[
+                    NotMeasuredOut(
+                        role=r,
+                        name=result.role_names.get(r, r.replace("_", " ")),
+                        source_name=result.unused.get(r),
+                    )
+                    for r in c.not_measured
+                ],
+                same_as=list(c.same_as),
+            )
+            for mode, c in result.modes
+        ],
+    )
 
 
 class SymptomOut(BaseModel):

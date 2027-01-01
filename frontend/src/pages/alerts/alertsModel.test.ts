@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Alert } from "../../api/types";
+import { alertText } from "../../app/words";
 import { ALERTS } from "../../test/fakeApi";
 import {
   applicable,
@@ -8,6 +9,7 @@ import {
   groupByEquipment,
   loadSaved,
   modelText,
+  ruleText,
   persistenceText,
   proposedDue,
   readFilter,
@@ -145,6 +147,9 @@ describe("rows and actions", () => {
     const soon = alert({ forecast_urgency: "Immediate", forecast_lower_h: 48 });
     expect(days([calm, soon], "P2")).toBe(2);
     expect(days([alert({ forecast_urgency: "None", forecast_lower_h: 1 })], "P2")).toBe(7);
+    const later = alert({ forecast_urgency: "Medium", forecast_lower_h: 240 });
+    expect((proposedDue([later], "P2", now, 6).getTime() - now) / 86_400_000).toBe(4);
+    expect(proposedDue([later], "P2", now, 30).getTime()).toBe(now); // never in the past
   });
 
   it("offers shelf lengths up to the configured maximum", () => {
@@ -152,5 +157,30 @@ describe("rows and actions", () => {
     expect(seven.at(-1)).toEqual([7 * 24 * 60, "7 days (the most allowed)"]);
     expect(seven.some(([m]) => m > 7 * 24 * 60)).toBe(false);
     expect(shelveChoices(1).map(([m]) => m)).toEqual([60, 240, 480, 1440]);
+  });
+});
+
+describe("an alert that a fixed limit raised", () => {
+  const zone = alert({
+    kind: "sensor",
+    tag: "K101.VI1012.PV",
+    version: 3,
+    condition_active: true,
+    conditions: [
+      { source: "zone", severity: "Alert", text: "Zone D, above 7.1 mm/s" },
+      { source: "model", severity: "Warning", text: "" },
+    ],
+  });
+
+  it("names the limit instead of the model", () => {
+    expect(ruleText(zone)).toBe("VI1012, zone D");
+    expect(alertText(zone)).toBe("VI-1012 zone D, above 7.1 mm/s");
+    expect(alertText({ ...zone, condition_active: false })).toBe("VI-1012 returned to normal");
+  });
+
+  it("keeps the words of the model's own alert when that is the worst", () => {
+    const model = { ...zone, conditions: [...zone.conditions!].reverse() };
+    expect(ruleText(model)).toBe("VI1012, model v3");
+    expect(alertText(model)).toMatch(/^VI-1012 residual above/);
   });
 });

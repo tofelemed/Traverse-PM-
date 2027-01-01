@@ -11,7 +11,7 @@ with that role, and give each mode's match trend from the stored outputs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -26,15 +26,19 @@ from pmp.diagnostics.domain import (
     Direction,
     LibraryError,
     LikelyCause,
+    ModeCoverage,
     ModeMatch,
     ModeSpec,
     Reading,
     Symptom,
     check_mode,
+    coverage,
     largest_deviation,
     likely_cause,
     match_mode,
     rank,
+    task_from,
+    task_to_dict,
 )
 from pmp.diagnostics.models import FailureMode, FailureModeVersion
 from pmp.modelling import ModelError, VersionStatus, get_model_by_id
@@ -48,6 +52,7 @@ from pmp.registry import (
 )
 from pmp.scoring import cycle_outputs, latest_cycle, z_history
 
+MAX_LEAD_DAYS = 365
 TREND_HOURS = 168  # the sparkline: 7 days, hourly
 
 
@@ -61,6 +66,7 @@ class ModeView:
     updated_at: datetime
     updated_by: int | None
     retired_at: datetime | None
+    lead_days: int | None = None  # this plant's days for parts and crew
 
 
 def _spec(code: str, row: FailureModeVersion) -> ModeSpec:
@@ -70,7 +76,7 @@ def _spec(code: str, row: FailureModeVersion) -> ModeSpec:
         symptoms=tuple(
             Symptom(s["role"], Direction(s["direction"]), float(s["weight"])) for s in row.symptoms
         ),
-        tasks=tuple(row.tasks),
+        tasks=tuple(task_from(t) for t in row.tasks),
         iso_code=row.iso_code,
         description=row.description,
     )
@@ -85,7 +91,7 @@ def _content(spec: ModeSpec) -> dict[str, Any]:
             {"role": s.role, "direction": s.direction.value, "weight": s.weight}
             for s in spec.symptoms
         ],
-        "tasks": [t.strip() for t in spec.tasks],
+        "tasks": [task_to_dict(t) for t in spec.tasks],
     }
 
 
@@ -114,6 +120,7 @@ def _views(session: Session, modes: Sequence[FailureMode]) -> list[ModeView]:
                 row.created_at,
                 row.created_by,
                 m.retired_at,
+                m.lead_days,
             )
         )
     return views
@@ -155,6 +162,7 @@ def mode_history(session: Session, mode_id: int) -> list[ModeView]:
             r.created_at,
             r.created_by,
             mode.retired_at,
+            mode.lead_days,
         )
         for r in rows
     ]
@@ -199,16 +207,9 @@ def save_mode(
                 FailureModeVersion.version == mode.current_version,
             )
         ).one()
-        before = {
-            "version": current.version,
-            "name": current.name,
-            "iso_code": current.iso_code,
-            "description": current.description,
-            "symptoms": current.symptoms,
-            "tasks": current.tasks,
-        }
-        unchanged = {k: v for k, v in before.items() if k != "version"} == content
-        if unchanged and mode.retired_at is None:
+        was = _content(_spec(mode.code, current))  # tasks kept as texts read as the new form
+        before = {"version": current.version, **was}
+        if was == content and mode.retired_at is None:
             return _views(session, [mode])[0]
         version = mode.current_version + 1
         mode.current_version = version
@@ -252,6 +253,24 @@ def retire_mode(session: Session, actor: Actor, mode_id: int, now: datetime) -> 
             action="retire",
             after={"retired_at": now.isoformat()},
         )
+    return _views(session, [mode])[0]
+
+
+def set_lead_days(session: Session, actor: Actor, mode_id: int, days: int | None) -> ModeView:
+    """How long this plant needs for the parts and crew of a mode's repair; None: not known."""
+    authorize(actor, Permission.FAILURE_MODES, None, what="the failure-mode library")
+    mode = session.get(FailureMode, mode_id)
+    if mode is None:
+        raise LibraryError(f"Failure mode {mode_id} does not exist")
+    if days is not None and not 0 <= days <= MAX_LEAD_DAYS:
+        raise LibraryError(f"Parts and crew take from 0 to {MAX_LEAD_DAYS} days")
+    if days != mode.lead_days:
+        before, mode.lead_days = mode.lead_days, days
+        session.flush()
+        audit_change(
+            session, actor, entity="failure_mode", entity_id=mode.id, action="lead_time",
+            before={"lead_days": before}, after={"lead_days": days},
+        )  # fmt: skip
     return _views(session, [mode])[0]
 
 
@@ -351,6 +370,32 @@ def diagnose(
     )
 
 
+@dataclass(frozen=True)
+class AssetCoverage:
+    asset_type: str | None
+    modes: list[tuple[ModeView, ModeCoverage]]
+    unused: dict[str, str]  # role: a tag of the equipment that could measure it
+    role_names: dict[str, str]
+
+
+def asset_coverage(session: Session, asset_code: str, tag_ids: Collection[int]) -> AssetCoverage:
+    """Which failure modes of the equipment's type these of its tags can detect."""
+    asset = find_asset(session, asset_code)
+    if asset is None:
+        raise LibraryError(f"Equipment {asset_code} does not exist")
+    if asset.asset_type_code is None:
+        return AssetCoverage(None, [], {}, {})
+    views = list_modes(session, asset.asset_type_code)
+    names = {r.code: r.name for r in get_asset_type(session, asset.asset_type_code).roles}
+    tags = [t for t in list_tags(session, asset_code) if t.role_code]
+    roles = {t.role_code for t in tags if t.role_code and t.id in tag_ids}
+    unused = {t.role_code: t.source_name for t in tags if t.role_code and t.role_code not in roles}
+    by_code = {v.spec.code: v for v in views}
+    covered = coverage([v.spec for v in views], roles)
+    modes = [(by_code[c.spec.code], c) for c in covered]
+    return AssetCoverage(asset.asset_type_code, modes, unused, names)
+
+
 def mode_from_dict(raw: Any) -> tuple[str, ModeSpec]:
     """One entry of a library file or API body: (asset type, mode)."""
     if not isinstance(raw, dict):
@@ -364,19 +409,22 @@ def mode_from_dict(raw: Any) -> tuple[str, ModeSpec]:
             code=str(raw["code"]),
             name=str(raw["name"]),
             symptoms=symptoms,
-            tasks=tuple(str(t) for t in raw.get("tasks", [])),
+            tasks=tuple(task_from(t) for t in raw.get("tasks", [])),
             iso_code=str(raw["iso_code"]) if raw.get("iso_code") else None,
             description=str(raw.get("description", "")),
         )
         return str(raw["asset_type"]), spec
     except KeyError as missing:
         raise LibraryError(f"A failure mode is missing {missing}") from None
+    except LibraryError:
+        raise
     except (TypeError, ValueError) as error:
         raise LibraryError(f"A failure mode is malformed: {error}") from None
 
 
 LIBRARY_KIND = "pmp.failure-mode-library"
-LIBRARY_FORMAT = 1
+LIBRARY_FORMAT = 2  # 1: tasks as plain texts
+LIBRARY_FORMATS = (1, 2)
 
 
 def mode_to_dict(view: ModeView) -> dict[str, Any]:
@@ -392,7 +440,7 @@ def mode_to_dict(view: ModeView) -> dict[str, Any]:
             {"role": x.role, "direction": x.direction.value, "weight": x.weight}
             for x in spec.symptoms
         ],
-        "tasks": list(spec.tasks),
+        "tasks": [task_to_dict(t) for t in spec.tasks],
     }
 
 
@@ -435,10 +483,10 @@ def import_library(
     if not isinstance(data, dict) or not isinstance(data.get("modes"), list):
         raise LibraryError('A library file holds {"modes": [...]}')
     kind, version = data.get("kind", LIBRARY_KIND), data.get("format", LIBRARY_FORMAT)
-    if kind != LIBRARY_KIND or version != LIBRARY_FORMAT:
+    if kind != LIBRARY_KIND or version not in LIBRARY_FORMATS:
         raise LibraryError(
             f"Not a failure-mode library file: expected kind {LIBRARY_KIND!r}, format "
-            f"{LIBRARY_FORMAT}; got {kind!r}, format {version!r}"
+            f"{LIBRARY_FORMAT} or older; got {kind!r}, format {version!r}"
         )
     before = {
         (m.asset_type, m.spec.code): m.version for m in list_modes(session, include_retired=True)

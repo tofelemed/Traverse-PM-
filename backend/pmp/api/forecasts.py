@@ -46,15 +46,17 @@ class ForecastIn(BaseModel):
         "(PHI-001 §12.2)",
     )
     tag_id: int | None = Field(default=None, description="the sensor, for the sensor targets")
-    threshold_kind: Literal["warning", "alert", "alarm", "custom"] = Field(
+    threshold_kind: Literal["warning", "alert", "alarm", "zone", "trip", "custom"] = Field(
         default="alert",
-        description="the model's DI warning or alert limit, the tag's alarm limit (sensor "
-        "value or load-corrected value) or a custom value",
+        description="the model's DI warning or alert limit, the tag's alarm limit, the limit of "
+        "its vibration zone D or its trip limit "
+        "(sensor value or load-corrected value) or a custom value",
     )
     threshold: float | None = Field(default=None, description="custom: in the target's units")
     direction: Literal["up", "down"] | None = Field(
         default=None,
-        description="alarm: alarm high (up) or low (down), default the one the tag has; "
+        description="alarm, trip: the high (up) or low (down) limit, default the one the tag "
+        "has; "
         "custom: an upper or lower limit, default from the level",
     )
     reference: Literal["median", "p90"] = Field(
@@ -68,7 +70,8 @@ class ForecastIn(BaseModel):
     alert_id: int | None = Field(
         default=None,
         description="store with this alert of the same model, setting its urgency: the "
-        "alert's own forecast (default: the newest alert on the target, if any)",
+        "alert's own forecast (default: the newest alert on the target, if any). A trip limit "
+        "is stored without one while the alarm limit is still ahead",
     )
 
 

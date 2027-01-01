@@ -11,6 +11,7 @@ import math
 import re
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
+from itertools import pairwise
 
 
 class RegistryError(Exception):
@@ -45,6 +46,7 @@ class AssetLevel(IntEnum):
             raise RegistryError(f"Unknown level {value!r}; use one of: {allowed}") from None
 
 
+MAX_REASON = 200
 ROOT_LEVELS = frozenset({AssetLevel.ENTERPRISE, AssetLevel.SITE})
 
 
@@ -119,6 +121,110 @@ def check_criticality(level: AssetLevel, criticality: Criticality | None) -> Non
         raise RegistryError("Equipment needs a criticality class (A, B or C)")
 
 
+class Consequence(StrEnum):
+    """How severe a failure would be in one respect (consequence classes as in NORSOK Z-008)."""
+
+    HIGH = "High"
+    MEDIUM = "Medium"
+    LOW = "Low"
+
+    @classmethod
+    def parse(cls, value: str) -> Consequence:
+        try:
+            return cls(value.strip().capitalize())
+        except ValueError:
+            raise RegistryError(f"Unknown consequence {value!r}; use High, Medium or Low") from None
+
+
+CONSEQUENCES = ("safety", "environment", "production", "repair_cost")
+
+
+@dataclass(frozen=True)
+class CriticalityBasis:
+    """What a failure of the equipment would do: the reason for its class (ISO 17359 asks for
+    a criticality assessment). None: not answered."""
+
+    safety: Consequence | None = None
+    environment: Consequence | None = None
+    production: Consequence | None = None
+    repair_cost: Consequence | None = None
+    spare_installed: bool | None = None
+
+    @property
+    def consequences(self) -> dict[str, Consequence | None]:
+        return {c: getattr(self, c) for c in CONSEQUENCES}
+
+
+NO_BASIS = CriticalityBasis()
+
+
+def proposed_criticality(basis: CriticalityBasis) -> Criticality | None:
+    """The class the answers given so far lead to; None before the first consequence. A spare
+    nobody has confirmed counts as none, so the class is never too low for want of an answer."""
+    severe = {basis.safety, basis.environment}
+    if not any(basis.consequences.values()):
+        return None
+    high, medium = Consequence.HIGH, Consequence.MEDIUM
+    spare = bool(basis.spare_installed)
+    if high in severe or (basis.production is high and not spare):
+        return Criticality.A
+    if (
+        medium in severe
+        or basis.repair_cost is high
+        or basis.production is high
+        or (basis.production is medium and not spare)
+    ):
+        return Criticality.B
+    return Criticality.C
+
+
+def check_criticality_reason(
+    criticality: Criticality | None, basis: CriticalityBasis, reason: str | None
+) -> str | None:
+    """Whoever decides on another class than the proposed one says why, in one line. Returns
+    the reason to keep: none while the class is the proposed one, so none outlives its cause."""
+    proposed = proposed_criticality(basis)
+    if proposed is None or criticality is None or criticality is proposed:
+        return None
+    text = " ".join((reason or "").split())
+    if not text:
+        raise RegistryError(
+            f"The consequences lead to criticality {proposed}; give the reason for {criticality}"
+        )
+    if len(text) > MAX_REASON:
+        raise RegistryError(f"The reason for the criticality has at most {MAX_REASON} characters")
+    return text
+
+
+@dataclass(frozen=True)
+class VibrationZones:
+    """The boundaries between the evaluation zones A to D of a vibration reading, in the tag's
+    unit (ISO 20816: the magnitude is judged beside the change). Each may be missing."""
+
+    ab: float | None = None
+    bc: float | None = None
+    cd: float | None = None
+
+    def __bool__(self) -> bool:
+        return (self.ab, self.bc, self.cd) != (None, None, None)
+
+    def zone(self, value: float) -> str | None:
+        """The zone of a value: "C", or "A/B" where the boundary between them is not given.
+        None without any boundary."""
+        if not self:
+            return None
+        limits = (self.ab, self.bc, self.cd)
+        known = [i for i, limit in enumerate(limits) if limit is not None]
+        below = [i for i in known if value >= (limits[i] or 0.0)]
+        first = below[-1] + 1 if below else 0
+        above = [i for i in known if i >= first]
+        last = above[0] if above else 3
+        return "/".join("ABCD"[first : last + 1])
+
+
+NO_ZONES = VibrationZones()
+
+
 @dataclass(frozen=True)
 class TagSpec:
     """The editable fields of a tag (FR-REG-02)."""
@@ -133,6 +239,11 @@ class TagSpec:
     description: str = ""
     alarm_lo: float | None = None  # DCS alarm limits in the tag's unit (PHI-001 §5.3)
     alarm_hi: float | None = None
+    trip_lo: float | None = None  # where the plant stops the equipment, beyond the alarm
+    trip_hi: float | None = None
+    zone_ab: float | None = None  # vibration zone boundaries (see VibrationZones)
+    zone_bc: float | None = None
+    zone_cd: float | None = None
 
     def validated(self) -> TagSpec:
         source = self.source.strip()
@@ -155,24 +266,34 @@ class TagSpec:
             )
         if self.interval_s <= 0:
             raise RegistryError("Tag sampling interval must be a positive number of seconds")
-        for name, alarm in (("alarm low", self.alarm_lo), ("alarm high", self.alarm_hi)):
-            if alarm is None:
-                continue
-            if not math.isfinite(alarm):
+        in_order = [
+            ("trip low", self.trip_lo),
+            ("alarm low", self.alarm_lo),
+            ("alarm high", self.alarm_hi),
+            ("trip high", self.trip_hi),
+        ]
+        zones = [
+            ("zone limit A/B", self.zone_ab),
+            ("zone limit B/C", self.zone_bc),
+            ("zone limit C/D", self.zone_cd),
+        ]
+        limits = [(name, value) for name, value in in_order if value is not None]
+        boundaries = [(name, value) for name, value in zones if value is not None]
+        for name, limit in (*limits, *boundaries):
+            if not math.isfinite(limit):
                 raise RegistryError(f"Tag {name} must be a finite number")
-            if not self.range_lo <= alarm <= self.range_hi:
+            if not self.range_lo <= limit <= self.range_hi:
                 raise RegistryError(
-                    f"Tag {name} ({alarm:g}) is outside the instrument range "
+                    f"Tag {name} ({limit:g}) is outside the instrument range "
                     f"{self.range_lo:g} to {self.range_hi:g}"
                 )
-        if (
-            self.alarm_lo is not None
-            and self.alarm_hi is not None
-            and self.alarm_lo >= self.alarm_hi
-        ):
-            raise RegistryError(
-                f"Tag alarm low ({self.alarm_lo:g}) must be below alarm high ({self.alarm_hi:g})"
-            )
+        if boundaries and boundaries[0][1] <= 0:
+            raise RegistryError(f"Tag {boundaries[0][0]} must be above zero")
+        for (name, limit), (next_name, next_limit) in (*pairwise(limits), *pairwise(boundaries)):
+            if limit >= next_limit:
+                raise RegistryError(
+                    f"Tag {name} ({limit:g}) must be below {next_name} ({next_limit:g})"
+                )
         return TagSpec(
             source=source,
             source_name=source_name,
@@ -184,6 +305,11 @@ class TagSpec:
             description=self.description.strip(),
             alarm_lo=self.alarm_lo,
             alarm_hi=self.alarm_hi,
+            trip_lo=self.trip_lo,
+            trip_hi=self.trip_hi,
+            zone_ab=self.zone_ab,
+            zone_bc=self.zone_bc,
+            zone_cd=self.zone_cd,
         )
 
 

@@ -1,6 +1,4 @@
-import { sentence } from "../../app/sentence";
 import type { PlannedAction } from "../../api/cases";
-import { formatDay } from "../../app/format";
 import { HORIZON_H, intervalText } from "../diagnostics/forecastModel";
 
 export type Planning = "all" | "overdue" | "week" | "undated" | "unowned";
@@ -26,21 +24,15 @@ export function planOf(actions: readonly PlannedAction[], now: number): Record<P
   };
 }
 
+/** The working hours of the actions, and how many of them have none estimated. */
+export function hoursOf(actions: readonly PlannedAction[]): { sum: number; open: number } {
+  const known = actions.flatMap((a) => (a.hours === null ? [] : [a.hours]));
+  return { sum: known.reduce((a, b) => a + b, 0), open: actions.length - known.length };
+}
+
 /** The soonest limit of the case's alerts, as the forecast gave it. */
 export function limitText(a: PlannedAction): string {
   if (a.forecast_urgency === null || a.forecast_lower_h === null) return "No limit forecast";
   if (a.forecast_lower_h > HORIZON_H) return "Not within 30 days";
   return `${a.forecast_urgency}, ${intervalText(a.forecast_lower_h, a.forecast_upper_h)}`;
-}
-
-/** The same in the width of a table cell; the full wording is on the cell's tooltip. */
-export function limitShort(a: PlannedAction): string {
-  if (a.forecast_urgency === null || a.forecast_lower_h === null) return "—";
-  if (a.forecast_lower_h > HORIZON_H) return "Over 30 days";
-  return sentence(intervalText(a.forecast_lower_h, a.forecast_upper_h));
-}
-
-/** A calendar date has no time zone: it is read at midday UTC and written in UTC. */
-export function dayText(day: string): string {
-  return formatDay(new Date(`${day}T12:00:00Z`), "UTC");
 }

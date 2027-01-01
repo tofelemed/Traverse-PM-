@@ -25,6 +25,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core import Actor, Base, Permission, audit_change, authorize
 from pmp.modelling.definitions import MIN_SENSORS, ModelError, definition_from_dict
+from pmp.modelling.maintenance_periods import usable_periods
 from pmp.modelling.service import find_model, model_of_version, save_draft, start_training
 from pmp.registry import (
     RegistryError,
@@ -431,10 +432,15 @@ def apply_template(
             reason = f"already has a model named {template.model_name!r}"
             results.append(AssetResult(code, Outcome.SKIPPED, reason, *gaps))
             continue
-        if preview:
-            results.append(AssetResult(code, Outcome.READY, None, *gaps))
-            continue
         data = resolve_roles(template.definition, tags, code, template.model_name)
+        if preview:
+            chosen = definition_from_dict(data, now)
+            left = usable_periods(
+                session, asset.id, chosen.training_periods, chosen.validation_period
+            )
+            outcome = Outcome.SKIPPED if left.problem else Outcome.READY
+            results.append(AssetResult(code, outcome, left.problem, *gaps))
+            continue
         data["description"] = data.get("description") or f"From template {template.name}"
         savepoint = session.begin_nested()  # one asset's failure leaves the others
         try:

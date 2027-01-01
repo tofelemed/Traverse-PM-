@@ -23,15 +23,26 @@ import {
   fetchScores,
   fetchStatusPeriods,
 } from "../../api/models";
-import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from "../../api/types";
+import type {
+  Alert,
+  ModelDetail,
+  SensorNow,
+  SensorTrend,
+  StatusPeriod,
+  ZonedTag,
+} from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
+import { useMaintenance } from "../../app/maintenance";
+import { taskText } from "../../app/work";
 import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
+import { outageLine, useOutagesOver } from "../../app/outages";
 import { useCan } from "../../app/permissions";
 import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
+import { Criticality } from "../../components/Criticality";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
   ChartControls,
@@ -45,9 +56,12 @@ import { trendPoints } from "../../components/chartData";
 import {
   type ChartEvent,
   diZones,
+  hasZones,
   healthZones,
   useChartGroup,
   useSettledWindow,
+  zoneLimits,
+  zoneRanges,
 } from "../../components/chartModel";
 import {
   Badge,
@@ -73,17 +87,21 @@ import {
   openingForecast,
   statedForecast,
 } from "../diagnostics/forecastModel";
-import { RequestReviewMenu } from "../models/Reviews";
+import { AssetMenu } from "../asset/AssetMenu";
 import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
+import { MaintenanceTab } from "./MaintenanceTab";
+import { StartupTab } from "./StartupTab";
 import { ReadError } from "../../components/Reads";
 import { failedReads } from "../../components/readState";
+import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { findings, useAssetLoops } from "./loopModel";
+import { hasStartupRange } from "./startupModel";
 
-type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
+type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "startup" | "loop" | "maintenance";
 
 export function AnalysisPage() {
   const { assetId } = useParams();
@@ -145,6 +163,8 @@ export function AnalysisPage() {
     enabled: !!modelId,
   });
   const loops = useAssetLoops(id, from);
+  const maintenance = useMaintenance(id);
+  const outages = useOutagesOver(id);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
   const a = asset.data;
@@ -154,6 +174,7 @@ export function AnalysisPage() {
   const told = [alerts, cases, forecasts]; // what the conclusion is drawn from
 
   const m = model.data;
+  const outage = outageLine(outages.data ?? []);
   const loadingModel = !!modelId && model.isPending;
   const unack = open.filter(needsAck);
   // What is wrong now comes before what is over but not acknowledged: the button counts those.
@@ -182,6 +203,7 @@ export function AnalysisPage() {
   const events = chartEvents({
     alerts: history.data,
     cases: cases.data ?? [],
+    maintenance: maintenance.data,
     model: m,
     now,
   });
@@ -196,13 +218,15 @@ export function AnalysisPage() {
             : { label: "Equipment", to: "/equipment" }
         }
         title={`${a.name}${a.name.includes(a.code) ? "" : ` ${a.code}`}`}
-        sub={[
-          placeText(tree, id),
-          a.health.asset_type_name ?? a.asset_type,
-          `Criticality ${a.criticality ?? "not classified"}`,
-        ]
-          .filter(Boolean)
-          .join(". ")}
+        sub={
+          <>
+            {[placeText(tree, id), a.health.asset_type_name ?? a.asset_type, "Criticality"]
+              .filter(Boolean)
+              .join(". ")}{" "}
+            {a.criticality ? <Criticality of={a} /> : "not classified"}
+            {outage && `. ${outage.text}`}
+          </>
+        }
         actions={
           <>
             <HowTo title="How to read this page">
@@ -227,10 +251,11 @@ export function AnalysisPage() {
                 </button>
               )
             )}
-            {m && <RequestReviewMenu modelId={m.id} asset={a.code} />}
+            <AssetMenu place={a} modelId={m?.id} />
           </>
         }
       />
+      <ReadError reads={[outages]} />
       <ChartGroup from={from} to={now}>
         {failedReads(told).length ? (
           <ReadError reads={told} />
@@ -245,10 +270,12 @@ export function AnalysisPage() {
             others={open.length - (shownAlert ? 1 : 0)}
             alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
             closedAlert={closedAlert}
-            stoppedAt={m?.runtime?.since}
+            // still running when it was last scored: the outage has only just begun
+            stoppedAt={m?.runtime?.status === "Running" ? null : m?.runtime?.since}
             openCase={openCase}
             forecast={forecast}
             forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
+            vibration={[...sensors, ...(latest.data?.zoned ?? [])]}
             picker={
               models.length > 1 && (
                 <select
@@ -284,10 +311,13 @@ export function AnalysisPage() {
                   {!m.runtime
                     ? ". Not deployed"
                     : m.runtime.status !== "Running" &&
+                      !m.runtime.settling_until && // the state above says it
                       `. ${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`}
-                  {m.runtime?.reason && (
-                    <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
-                  )}
+                  {m.runtime?.reason &&
+                    !m.runtime.settling_until &&
+                    !(outage?.current && byOutage(m.runtime.reason)) && (
+                      <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
+                    )}
                   {(m.open_reviews ?? 0) > 0 && ". Review requested"}
                 </>
               ) : modelId ? (
@@ -302,6 +332,7 @@ export function AnalysisPage() {
             }
           />
         )}
+        {open.some((x) => x.condition_active) && <SimilarCases of={{ asset_id: id }} />}
         <Tabs
           label="Analysis"
           value={tab}
@@ -314,15 +345,19 @@ export function AnalysisPage() {
               value: "sensors",
               label: loadingModel || latest.isLoading ? "Sensors" : `Sensors (${sensors.length})`,
             },
+            ...(hasStartupRange(m) ? [{ value: "startup" as const, label: "Start-up" }] : []),
             {
               value: "loop",
               label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
             },
+            { value: "maintenance", label: "Maintenance" },
           ]}
           trailing={(tab === "loop" || (tab === "trends" && !!m)) && <TimeRangePicker />}
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
+        ) : tab === "maintenance" ? (
+          <MaintenanceTab assetId={id} code={a.code} />
         ) : modelId && !m ? (
           unread([model])
         ) : !m ? (
@@ -339,7 +374,13 @@ export function AnalysisPage() {
         ) : tab === "trends" ? (
           <>
             <DeviationPanel model={m} events={events} period={period} />
-            <TrendsTab key={m.id} model={m} sensors={sensors} events={events} />
+            <TrendsTab
+              key={m.id}
+              model={m}
+              sensors={sensors}
+              events={events}
+              alarming={shownAlert?.tag ?? null}
+            />
           </>
         ) : tab === "diagnosis" ? (
           <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={shownAlert} />
@@ -352,8 +393,10 @@ export function AnalysisPage() {
             last={openingForecast(forecasts.data ?? [], shownAlert)}
             stored={forecasts.data}
           />
+        ) : tab === "startup" ? (
+          <StartupTab key={m.id} model={m} alert={shownAlert} />
         ) : (
-          <SensorsTab model={m} sensors={sensors} />
+          <SensorsTab model={m} sensors={sensors} zoned={latest.data?.zoned ?? []} />
         )}
       </ChartGroup>
       {dialog === "ack" && <AckDialog alerts={unack} onClose={() => setDialog(null)} />}
@@ -368,6 +411,9 @@ export function AnalysisPage() {
     </>
   );
 }
+
+/** The page's header says it already. */
+const byOutage = (reason: string) => reason.startsWith("Planned outage");
 
 /** A reason that lists many tags, cut after the third; the whole is in its title. */
 function shortList(reason: string): string {
@@ -600,10 +646,13 @@ function TrendsTab({
   model,
   sensors,
   events,
+  alarming,
 }: {
   model: ModelDetail;
   sensors: SensorNow[];
   events: ChartEvent[];
+  /** The sensor of the alert shown: charted first when nothing contributes, as in a start. */
+  alarming: string | null;
 }) {
   const group = useChartGroup()!;
   const { from, to } = group.extent;
@@ -622,7 +671,10 @@ function TrendsTab({
   // The two largest when the page opens: the charts stay while the contributions change.
   const top = ranked.slice(0, 2).map((s) => s.source_name);
   const [opened] = useState(top);
-  const chosen = picked ?? (asked ? [asked] : opened.length ? opened : top);
+  const first = opened.length ? opened : top;
+  const named = sensors.some((s) => s.source_name === alarming) ? [alarming!] : [];
+  const chosen = picked ?? (asked ? [asked] : first.length ? first : named);
+  const zonesDrawn = sensors.some((s) => chosen.includes(s.source_name) && hasZones(s));
   const outputs = useQuery({
     queryKey: ["models", model.id, "outputs", chosen.join(","), version, shown.from, shown.to],
     queryFn: ({ signal }) =>
@@ -690,7 +742,9 @@ function TrendsTab({
               const s = sensors.find((x) => x.source_name === name);
               const t = outputs.data?.find((o) => o.source_name === name);
               const unused = sensorGaps(t?.unused ?? []);
+              const actual = t ? trendPoints(t, "actual") : [];
               const pred = t ? trendPoints(t, "predicted") : [];
+              const highest = Math.max(...[...actual, ...pred].map(([, v]) => v ?? -Infinity));
               const width = s?.sigma ? s.warning * s.sigma : null;
               const band =
                 width === null
@@ -715,9 +769,12 @@ function TrendsTab({
                     hatched={unused.hatched}
                     faults={unused.faults}
                     unit={s?.unit}
+                    zones={s && zoneRanges(s)}
+                    limits={s && zoneLimits(s, actual.length ? highest : undefined)}
                     events={events.filter(
                       (e) =>
                         e.kind === "deploy" ||
+                        e.kind === "maintenance" ||
                         e.kind.startsWith("case") ||
                         e.title.includes(name) ||
                         e.title.includes("Deviation Index"),
@@ -726,7 +783,7 @@ function TrendsTab({
                       t
                         ? [
                             {
-                              points: trendPoints(t, "actual"),
+                              points: actual,
                               cls: "pv1",
                               name: "Actual",
                               unit: s?.unit,
@@ -746,6 +803,7 @@ function TrendsTab({
             { label: "Actual" },
             { cls: "ds", label: "Predicted" },
             { cls: "bx", label: "Expected band" },
+            ...(zonesDrawn ? [{ cls: "z", label: "Vibration zone limits" }] : []),
             { cls: "st-off", label: "Not used in scoring" },
             { cls: "fx", label: "Bad data" },
           ]}
@@ -922,18 +980,20 @@ function DiagnosisTab({
         {cur?.mode.tasks.length ? (
           <div style={{ display: "flex", flexDirection: "column" }}>
             {cur.mode.tasks.map((t) => (
-              <label key={t} className="chk">
+              <label key={t.description} className="chk">
                 <input
                   type="checkbox"
-                  checked={done.has(t)}
+                  checked={done.has(t.description)}
                   onChange={() => {
                     const n = new Set(done);
-                    if (n.has(t)) n.delete(t);
-                    else n.add(t);
+                    if (n.has(t.description)) n.delete(t.description);
+                    else n.add(t.description);
                     setDone(n);
                   }}
                 />
-                {t}
+                <span>
+                  {t.description} <span className="meta whole">{taskText(t)}</span>
+                </span>
               </label>
             ))}
           </div>
@@ -954,16 +1014,26 @@ const REFERENCE_TEXT = {
   sensor_median: "the sensor's training median",
 } as const;
 
-/** The alarm limit a sensor forecast defaults to: high for an upper limit, low for a lower. */
-function alarmFor(sensor: SensorNow | undefined, direction: "up" | "down"): number | null {
-  return (direction === "up" ? sensor?.alarm_hi : sensor?.alarm_lo) ?? null;
+/** The plant's limits on a sensor: high for an upper limit, low for a lower one. Vibration
+ * zone D is the limit of a sensor without an alarm limit. */
+function plantLimits(sensor: SensorNow | undefined, direction: "up" | "down") {
+  const up = direction === "up";
+  return {
+    alarm: (up ? sensor?.alarm_hi : sensor?.alarm_lo) ?? null,
+    zone: (up && sensor?.zone_cd) || null,
+    trip: (up ? sensor?.trip_hi : sensor?.trip_lo) ?? null,
+  };
 }
+
+const PLANT_LIMIT = { alarm: "Alarm", zone: "Zone D", trip: "Trip" } as const;
 
 const targetOf = (f: { target?: string; tag_id?: number | null }) =>
   f.target === "di" ? "di" : String(f.tag_id);
 
-const openingDirection = (sensor: SensorNow | undefined): "up" | "down" =>
-  sensor?.alarm_hi == null && sensor?.alarm_lo != null ? "down" : "up";
+const openingDirection = (sensor: SensorNow | undefined): "up" | "down" => {
+  const of = (direction: "up" | "down") => Object.values(plantLimits(sensor, direction));
+  return of("up").every((v) => v === null) && of("down").some((v) => v !== null) ? "down" : "up";
+};
 
 export function ForecastTab({
   model,
@@ -1001,11 +1071,20 @@ export function ForecastTab({
   const [windowDays, setWindowDays] = useState<number>(
     WINDOW_CHOICES.find((w) => w === last?.window_days) ?? 7,
   );
-  const alarm = alarmFor(sensor, direction);
-  // A tag alarm limit is in the sensor's units: it applies to the measured and the
-  // load-corrected value, not to the residual.
-  const [custom, setCustom] = useState(ownLimit);
-  const useAlarm = series !== "residual" && alarm !== null && !custom;
+  const plant = plantLimits(sensor, direction);
+  // A plant limit is in the sensor's units: it applies to the measured and the load-corrected
+  // value, not to the residual. Without a choice it is the first of these that the tag has.
+  const offered = (["alarm", "zone", "trip"] as const).filter(
+    (k) => series !== "residual" && plant[k] !== null,
+  );
+  const [against, setAgainst] = useState<"alarm" | "zone" | "trip" | "custom" | null>(() => {
+    if (ownLimit) return "custom";
+    const kind = last?.threshold_kind;
+    return kind === "trip" || kind === "zone" ? kind : null;
+  });
+  const sensorLimit =
+    against === "custom" ? against : (offered.find((k) => k === against) ?? offered[0] ?? "custom");
+  const typed = sensorLimit === "custom";
   const [openId, setOpenId] = useState(last?.id);
   const drawn = useQuery({
     queryKey: ["forecasts", "one", openId],
@@ -1017,8 +1096,8 @@ export function ForecastTab({
     model_id: model.id,
     target: onSensor ? series : "di",
     tag_id: onSensor ? Number(target) : null,
-    threshold_kind: onSensor ? (useAlarm ? "alarm" : "custom") : kind,
-    threshold: onSensor && !useAlarm ? readNumber(limit) : null,
+    threshold_kind: onSensor ? sensorLimit : kind,
+    threshold: onSensor && typed ? readNumber(limit) : null,
     direction: onSensor ? direction : null,
     window_days: windowDays,
     // Only the alert's own forecast sets its urgency; an exploratory one does not.
@@ -1052,7 +1131,7 @@ export function ForecastTab({
     setTarget(value);
     setViewing(null);
     setDirection(openingDirection(sensors.find((s) => String(s.tag_id) === value)));
-    setCustom(false);
+    setAgainst(null);
     setLimit("");
     setOpenId(stored.find((x) => targetOf(x) === value)?.id);
   };
@@ -1083,7 +1162,7 @@ export function ForecastTab({
               disabled={
                 run.isPending ||
                 !model.in_service ||
-                (onSensor && !useAlarm && readNumber(limit) === null)
+                (onSensor && typed && readNumber(limit) === null)
               }
               onClick={() => run.mutate(settings())}
             >
@@ -1146,28 +1225,37 @@ export function ForecastTab({
                 <option value="down">Lower</option>
               </select>
             </div>
-            {series !== "residual" && alarm !== null && (
-              <label className="chk">
-                <input
-                  type="checkbox"
-                  checked={!custom}
-                  onChange={(e) => setCustom(!e.target.checked)}
-                />
-                <span>
-                  Alarm {direction === "up" ? "high" : "low"} of the tag: {alarm}
-                  {sensor?.unit ? ` ${sensor.unit}` : ""}
-                </span>
-              </label>
-            )}
-            {!useAlarm && (
+            {offered.length > 0 && (
               <div className="fld">
-                <label htmlFor="fc-l">Limit{sensor?.unit ? ` (${sensor.unit})` : ""}</label>
+                <label htmlFor="fc-k">Limit</label>
+                <select
+                  id="fc-k"
+                  className="sl"
+                  value={sensorLimit}
+                  onChange={(e) => setAgainst(e.target.value as typeof sensorLimit)}
+                >
+                  {offered.map((k) => (
+                    <option key={k} value={k}>
+                      {PLANT_LIMIT[k]} {plant[k]}
+                      {sensor?.unit ? ` ${sensor.unit}` : ""}
+                    </option>
+                  ))}
+                  <option value="custom">Other value</option>
+                </select>
+              </div>
+            )}
+            {typed && (
+              <div className="fld">
+                <label htmlFor="fc-l">
+                  {offered.length ? "Value" : "Limit"}
+                  {sensor?.unit ? ` (${sensor.unit})` : ""}
+                </label>
                 <input
                   id="fc-l"
                   className="in num"
                   inputMode="decimal"
                   placeholder={
-                    series === "residual" ? "Residual limit" : "No alarm limit on the tag"
+                    series === "residual" ? "Residual limit" : "No plant limit on the tag"
                   }
                   value={limit}
                   onChange={(e) => setLimit(e.target.value)}
@@ -1300,7 +1388,24 @@ export function ForecastTab({
   );
 }
 
-function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow[] }) {
+/** The zone of the value now; nothing for a tag without zones. */
+function ZonePill({ of }: { of: ZonedTag }) {
+  if (!hasZones(of)) return null;
+  if (!of.zone) return <span className="sec">n/a</span>;
+  const tone = of.zone === "D" ? "danger" : of.zone.startsWith("C") ? "warning" : "neutral";
+  return <Pill tone={tone}>{of.zone}</Pill>;
+}
+
+function SensorsTab({
+  model,
+  sensors,
+  zoned,
+}: {
+  model: ModelDetail;
+  sensors: SensorNow[];
+  /** Tags with vibration zones that the model does not use. */
+  zoned: ZonedTag[];
+}) {
   const health = useSensorHealth(model.asset_code);
   const mayExclude = useCan()("sensor_exclusion");
   const client = useQueryClient();
@@ -1316,6 +1421,7 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
   const detail = model.versions.find((v) => v.version === version);
   const required = new Set(detail?.sensors.filter((s) => s.required).map((s) => s.tag_id) ?? []);
   const used = sensors.filter((s) => s.used !== false).length;
+  const showZone = zoned.length > 0 || sensors.some(hasZones);
   const fmt = (v: number | null) =>
     v === null ? "n/a" : Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
   return (
@@ -1335,6 +1441,7 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
               <th>Kind</th>
               <th>Unit</th>
               <th className="r">Actual</th>
+              {showZone && <th>Zone</th>}
               <th className="r">Predicted</th>
               <th className="r">z</th>
               <th>Signal status (NE 107)</th>
@@ -1357,6 +1464,11 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
                   </td>
                   <td className="sec">{s.unit}</td>
                   <td className="r num">{fmt(s.actual)}</td>
+                  {showZone && (
+                    <td>
+                      <ZonePill of={s} />
+                    </td>
+                  )}
                   <td className="r num">{fmt(s.predicted)}</td>
                   <td className="r num">
                     {s.z === null ? "n/a" : `${s.z > 0 ? "+" : "−"}${Math.abs(s.z).toFixed(1)}`}
@@ -1395,6 +1507,25 @@ function SensorsTab({ model, sensors }: { model: ModelDetail; sensors: SensorNow
                 </tr>
               );
             })}
+            {zoned.map((s) => (
+              <tr key={s.tag_id}>
+                <td>
+                  <b>{shortTag(s.source_name)}</b> {plainDescription(s.source_name, s.description)}
+                </td>
+                <td>
+                  <Badge>Not in the model</Badge>
+                </td>
+                <td className="sec">{s.unit}</td>
+                <td className="r num">{fmt(s.actual)}</td>
+                <td>
+                  <ZonePill of={s} />
+                </td>
+                <td className="r num">n/a</td>
+                <td className="r num">n/a</td>
+                <td />
+                <td />
+              </tr>
+            ))}
           </tbody>
         </table>
         {sensors.length === 0 && <Empty>The model has not scored a cycle yet.</Empty>}

@@ -8,6 +8,8 @@ import type {
   ModelDetail,
   ModelSummary,
   SensorTrend,
+  StartCurve,
+  Starts,
   StatusPeriod,
   TrainingData,
   Trend,
@@ -65,6 +67,20 @@ export function fetchLatest(
   at: string | null = null,
 ): Promise<LatestCycle> {
   return api<LatestCycle>(`/models/${id}/latest`, { query: { version, at }, signal });
+}
+
+/** The starts to compare; empty lists when the version in service has no start-up range. */
+export function fetchStarts(id: number, signal?: AbortSignal): Promise<Starts> {
+  return api<Starts>(`/models/${id}/starts`, { signal });
+}
+
+export function fetchStartCurve(
+  id: number,
+  at: string,
+  tagId: number,
+  signal?: AbortSignal,
+): Promise<StartCurve> {
+  return api<StartCurve>(`/models/${id}/starts/curve`, { query: { at, tag_id: tagId }, signal });
 }
 
 export function fetchStatusPeriods(
@@ -264,7 +280,7 @@ export interface ModelReview {
   model_name: string | null;
   tag: string | null;
   action: ReviewAction;
-  source: "case" | "alert" | "user" | "drift";
+  source: "case" | "alert" | "user" | "drift" | "maintenance";
   case_id: number | null;
   alert_id: number | null;
   reason: string;

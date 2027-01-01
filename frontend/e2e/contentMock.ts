@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 
 import type { AdminUser, ApiKey, Retention, RuleSet, SensorHealth } from "../src/api/admin";
-import type { FailureMode } from "../src/api/diagnostics";
+import type { Coverage as ModeCoverage, FailureMode } from "../src/api/diagnostics";
 import type { IngestionHealth, Reject } from "../src/api/ingestion";
 import type { Delivery } from "../src/api/notifications";
 import type { AssetType, CatalogueRole, Coverage } from "../src/api/registry";
@@ -47,6 +47,12 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     interval_s: 60,
     alarm_lo: null,
     alarm_hi: 95,
+    trip_lo: null,
+    trip_hi: null,
+    takes_zones: false,
+    zone_ab: null,
+    zone_bc: null,
+    zone_cd: null,
     role: ROLE.code,
     has_history: true,
   };
@@ -104,7 +110,15 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     iso_code: "ELP",
     description: "",
     symptoms: [{ role: ROLE.code, direction: "up", weight: 1 }],
-    tasks: ["Inspect the mechanical seal"],
+    tasks: [
+      {
+        description: "Inspect the mechanical seal",
+        by: "Maintenance",
+        needs: "Stopped",
+        parts: null,
+        hours: null,
+      },
+    ],
     comment: "",
     updated_at: AT,
     updated_by: null,
@@ -236,6 +250,19 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     revoked_at: null,
     last_used_at: AT,
   };
+  const coverageOfModes: ModeCoverage = {
+    asset_type: "centrifugal_pump",
+    modes: [
+      {
+        mode_id: 26,
+        name: mode.name,
+        detection: "possible",
+        measured: 0.4,
+        not_measured: [{ role: "seal_leakage", name: "Seal leakage", source_name: null }],
+        same_as: ["Bearing wear"],
+      },
+    ],
+  };
   const list = (items: unknown[]) => ({ items, next_cursor: null });
   const answers: Record<string, unknown> = {
     "/tags": list([tag]),
@@ -243,6 +270,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     "/asset-types": [type],
     "/roles": [role],
     "/library": [mode],
+    "/library/coverage": coverageOfModes,
     "/library/26/versions": [mode],
     "/versions/1/shadow": null, // not scored in shadow
     "/users": users,

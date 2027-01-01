@@ -1,4 +1,5 @@
-import { worstModel } from "../asset/assetModel";
+import { AssetMenu } from "../asset/AssetMenu";
+import { settlingOf, worstModel } from "../asset/assetModel";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -8,6 +9,7 @@ import { type ModelTrend, fetchScoresBelow } from "../../api/models";
 import type { AssetNode } from "../../api/types";
 import { useModels, useOpenCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
+import { outageLine, useOutagesOver } from "../../app/outages";
 import { find, flatten, placeText, useScope } from "../../app/scope";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
@@ -23,6 +25,7 @@ export function UnitPage() {
   const cases = useOpenCases();
   const sensors = useSensorHealth(unit?.code ?? null);
   const models = useModels();
+  const outages = useOutagesOver(unit?.id);
   const [now] = useState(() => Date.now());
   const trends = useQuery({
     queryKey: ["scores", "below", unit?.code, "spark7d"],
@@ -92,15 +95,20 @@ export function UnitPage() {
       <PageHeader
         parent={{ label: "Units", to: "/units" }}
         title={unit.name}
-        sub={placeText(scope.tree, unit.id)}
+        sub={[placeText(scope.tree, unit.id), outageLine(outages.data ?? [])?.text]
+          .filter(Boolean)
+          .join(". ")}
         actions={
-          <HowTo title="About the unit view">
-            The unit takes the lowest health of its equipment. The trends show the Deviation Index
-            over 7 days with its alert limit.
-          </HowTo>
+          <>
+            <HowTo title="About the unit view">
+              The unit takes the lowest health of its equipment. The trends show the Deviation Index
+              over 7 days with its alert limit.
+            </HowTo>
+            <AssetMenu place={unit} />
+          </>
         }
       />
-      <ReadError reads={[cases, sensors, models, trends]} />
+      <ReadError reads={[cases, sensors, models, trends, outages]} />
       <section className="strip" aria-label="Unit summary">
         <div>
           <span className="l">Band</span>
@@ -250,7 +258,7 @@ function UnitRow({
       <span className="uln">
         <b>{node.code}</b> <span className="sec">{nameBeside(node.code, node.name)}</span>
       </span>
-      <BandPill band={node.band} />
+      <BandPill band={node.band} settlingUntil={settlingOf(node)} />
       <HealthBar health={node.health} band={node.band} />
       <svg
         className="spk"

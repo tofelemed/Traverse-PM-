@@ -1,7 +1,7 @@
 import { api } from "./client";
 
 export type ForecastTarget = "di" | "actual" | "residual" | "corrected";
-export type ThresholdKind = "warning" | "alert" | "alarm" | "custom";
+export type ThresholdKind = "warning" | "alert" | "alarm" | "zone" | "trip" | "custom";
 export type Reference = "median" | "p90";
 export type Urgency = "Immediate" | "High" | "Medium" | "Low" | "None";
 
