@@ -9,9 +9,9 @@ import { useScope } from "../../app/scope";
 import { UNCLASSIFIED } from "../../app/words";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
+import { Criticality } from "../../components/Criticality";
 import {
   BandPill,
-  Criticality,
   Empty,
   HealthBar,
   HowTo,

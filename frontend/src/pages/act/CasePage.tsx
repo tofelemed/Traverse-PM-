@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { fetchPlantCurrency } from "../../api/admin";
 import {
+  type CaseAction,
   type CaseDetail,
   type CaseStatus,
   addAction,
@@ -22,6 +23,7 @@ import { errorMessages } from "../../api/client";
 import { dayText, formatDateTime, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
+import { taskText } from "../../app/work";
 import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
 import { diZones } from "../../components/chartModel";
 import { Chart } from "../../components/Chart";
@@ -38,9 +40,11 @@ import {
 } from "../../components/ui";
 import { ActBy } from "../../components/ActBy";
 import { NumberInput } from "../../components/NumberInput";
+import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { CloseDialog } from "./CloseCase";
+import { PlanDialog } from "./PlanDialog";
 import { WorkEffectPanels } from "./WorkEffect";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
@@ -256,6 +260,7 @@ function OneCase({ id }: { id: number }) {
           ))}
         </Panel>
       </div>
+      <SimilarCases of={{ case_id: c.id }} />
       <WorkEffectPanels c={c} />
       <Snapshot c={c} />
       <ActivityPanel
@@ -581,8 +586,9 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
   const act = useCaseChange(c.id);
   const may = useCan();
   const me = useMe().data;
+  const [planning, setPlanning] = useState<CaseAction | null>(null);
   // The owner of an action may mark it done even when the case is someone else's.
-  const owns = (a: CaseDetail["actions"][number]) =>
+  const owns = (a: CaseAction) =>
     caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
   const modes = c.snapshot.models.flatMap((m) =>
@@ -603,9 +609,10 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
         <div key={a.id} className="li">
           <span className="grow s13">
             {a.description}{" "}
-            <span className="meta">
+            <span className="meta whole">
               {a.owner ?? "No owner"}
               {a.status !== "done" && `, due ${a.due ? dayText(a.due) : "no date"}`}
+              {taskText(a) && `. ${taskText(a)}`}
             </span>
           </span>
           {a.status === "done" ? (
@@ -625,14 +632,26 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
               Reopen
             </button>
           ) : (
-            <button
-              className="btn btn-s btn-sm"
-              type="button"
-              disabled={act.isPending}
-              onClick={() => act.mutate(() => completeAction(c.id, a.id))}
-            >
-              Mark done
-            </button>
+            <>
+              {open && (
+                <button
+                  className="btn btn-s btn-sm"
+                  type="button"
+                  aria-label={`Plan: ${a.description}`}
+                  onClick={() => setPlanning(a)}
+                >
+                  Plan
+                </button>
+              )}
+              <button
+                className="btn btn-s btn-sm"
+                type="button"
+                disabled={act.isPending}
+                onClick={() => act.mutate(() => completeAction(c.id, a.id))}
+              >
+                Mark done
+              </button>
+            </>
           )}
         </div>
       ))}
@@ -652,6 +671,14 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
         </div>
       )}
       <Problems messages={act.isError ? errorMessages(act.error) : []} />
+      {planning && (
+        <PlanDialog
+          caseId={c.id}
+          action={planning}
+          due={planning.due}
+          onClose={() => setPlanning(null)}
+        />
+      )}
     </Panel>
   );
 }

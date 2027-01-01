@@ -3,16 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { nameBeside } from "../../app/format";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
-import {
-  Criticality,
-  Empty,
-  HowTo,
-  Kpis,
-  PageHeader,
-  Panel,
-  Pill,
-  RecordLink,
-} from "../../components/ui";
+import { Criticality } from "../../components/Criticality";
+import { Empty, HowTo, Kpis, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
 import { useCan } from "../../app/permissions";
 import { locations } from "../../app/places";
 import { unread } from "../../components/unread";

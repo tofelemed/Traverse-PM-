@@ -4,7 +4,8 @@ import type { OpenRisk } from "../../api/reports";
 import { formatDay } from "../../app/format";
 import { ActBy } from "../../components/ActBy";
 import { useFirstRows } from "../../components/useFirstRows";
-import { Criticality, Empty, HowTo, Panel, Pill, RecordLink } from "../../components/ui";
+import { Criticality } from "../../components/Criticality";
+import { Empty, HowTo, Panel, Pill, RecordLink } from "../../components/ui";
 import { RISK_TIMES, riskLevels } from "./reportsModel";
 
 type Cell = { level: string; time: string } | null;

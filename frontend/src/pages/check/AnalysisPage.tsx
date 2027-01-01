@@ -26,6 +26,7 @@ import {
 import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { useMaintenance } from "../../app/maintenance";
+import { taskText } from "../../app/work";
 import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
@@ -33,6 +34,7 @@ import { useCan } from "../../app/permissions";
 import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
+import { Criticality } from "../../components/Criticality";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
   ChartControls,
@@ -82,6 +84,7 @@ import { ExcludeDialog } from "./ExcludeDialog";
 import { MaintenanceTab } from "./MaintenanceTab";
 import { ReadError } from "../../components/Reads";
 import { failedReads } from "../../components/readState";
+import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { findings, useAssetLoops } from "./loopModel";
 
@@ -200,13 +203,14 @@ export function AnalysisPage() {
             : { label: "Equipment", to: "/equipment" }
         }
         title={`${a.name}${a.name.includes(a.code) ? "" : ` ${a.code}`}`}
-        sub={[
-          placeText(tree, id),
-          a.health.asset_type_name ?? a.asset_type,
-          `Criticality ${a.criticality ?? "not classified"}`,
-        ]
-          .filter(Boolean)
-          .join(". ")}
+        sub={
+          <>
+            {[placeText(tree, id), a.health.asset_type_name ?? a.asset_type, "Criticality"]
+              .filter(Boolean)
+              .join(". ")}{" "}
+            {a.criticality ? <Criticality of={a} /> : "not classified"}
+          </>
+        }
         actions={
           <>
             <HowTo title="How to read this page">
@@ -306,6 +310,7 @@ export function AnalysisPage() {
             }
           />
         )}
+        {open.some((x) => x.condition_active) && <SimilarCases of={{ asset_id: id }} />}
         <Tabs
           label="Analysis"
           value={tab}
@@ -930,18 +935,20 @@ function DiagnosisTab({
         {cur?.mode.tasks.length ? (
           <div style={{ display: "flex", flexDirection: "column" }}>
             {cur.mode.tasks.map((t) => (
-              <label key={t} className="chk">
+              <label key={t.description} className="chk">
                 <input
                   type="checkbox"
-                  checked={done.has(t)}
+                  checked={done.has(t.description)}
                   onChange={() => {
                     const n = new Set(done);
-                    if (n.has(t)) n.delete(t);
-                    else n.add(t);
+                    if (n.has(t.description)) n.delete(t.description);
+                    else n.add(t.description);
                     setDone(n);
                   }}
                 />
-                {t}
+                <span>
+                  {t.description} <span className="meta whole">{taskText(t)}</span>
+                </span>
               </label>
             ))}
           </div>
