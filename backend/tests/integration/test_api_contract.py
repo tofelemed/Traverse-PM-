@@ -100,6 +100,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/reports/breakdown"): V,
     ("GET", "/api/v1/reports/repeated-findings"): V,
     ("GET", "/api/v1/reports/open-risk"): V,
+    ("GET", "/api/v1/criticality/proposal"): V,
     ("GET", "/api/v1/assets/{asset_id}"): V,
     ("PATCH", "/api/v1/assets/{asset_id}"): Permission.REGISTRY,
     ("GET", "/api/v1/tags"): V,
@@ -722,6 +723,17 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     added = call("POST", f"{v1}/equipment", 201, json={"asset": pump_9, "tags": [pump_tag]}).json()
     assert [(t["role"], t["alarm_lo"]) for t in added["tags"]] == [("flow", 5)]
     call("POST", f"{v1}/equipment", 409, json={"asset": pump_9, "tags": []})
+    severe = {"safety": "Low", "production": "High", "spare_installed": False}
+    proposal = f"{v1}/criticality/proposal"
+    assert call("GET", proposal, 200, params=severe).json() == {"criticality": "A"}
+    call("GET", proposal, 400, params={"safety": "Severe"})
+    pump_url = f"{v1}/assets/{added['asset']['id']}"
+    call("PATCH", pump_url, 400, json={"criticality_basis": severe})  # B needs its reason
+    explained = {"criticality_basis": severe, "criticality_reason": "Runs two days a month"}
+    stored = call("PATCH", pump_url, 200, json=explained).json()["criticality_basis"]
+    assert (stored["proposed"], stored["reason"]) == ("A", "Runs two days a month")
+    assert call("PATCH", pump_url, 200, json={"description": "Duty"}).json()["criticality_basis"]
+    call("PATCH", pump_url, 400, json={"criticality": "C"})  # the reason was for B
     call("GET", f"{v1}/assets/{site['id']}", 200)
     call("GET", f"{v1}/assets", 200, params={"tree": "true"})
     tag = call(

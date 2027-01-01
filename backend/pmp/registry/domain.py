@@ -46,6 +46,7 @@ class AssetLevel(IntEnum):
             raise RegistryError(f"Unknown level {value!r}; use one of: {allowed}") from None
 
 
+MAX_REASON = 200
 ROOT_LEVELS = frozenset({AssetLevel.ENTERPRISE, AssetLevel.SITE})
 
 
@@ -118,6 +119,81 @@ def check_criticality(level: AssetLevel, criticality: Criticality | None) -> Non
     """Equipment must have a criticality class (FR-REG-01); higher levels may omit it."""
     if level is AssetLevel.EQUIPMENT and criticality is None:
         raise RegistryError("Equipment needs a criticality class (A, B or C)")
+
+
+class Consequence(StrEnum):
+    """How severe a failure would be in one respect (consequence classes as in NORSOK Z-008)."""
+
+    HIGH = "High"
+    MEDIUM = "Medium"
+    LOW = "Low"
+
+    @classmethod
+    def parse(cls, value: str) -> Consequence:
+        try:
+            return cls(value.strip().capitalize())
+        except ValueError:
+            raise RegistryError(f"Unknown consequence {value!r}; use High, Medium or Low") from None
+
+
+CONSEQUENCES = ("safety", "environment", "production", "repair_cost")
+
+
+@dataclass(frozen=True)
+class CriticalityBasis:
+    """What a failure of the equipment would do: the reason for its class (ISO 17359 asks for
+    a criticality assessment). None: not answered."""
+
+    safety: Consequence | None = None
+    environment: Consequence | None = None
+    production: Consequence | None = None
+    repair_cost: Consequence | None = None
+    spare_installed: bool | None = None
+
+    @property
+    def consequences(self) -> dict[str, Consequence | None]:
+        return {c: getattr(self, c) for c in CONSEQUENCES}
+
+
+NO_BASIS = CriticalityBasis()
+
+
+def proposed_criticality(basis: CriticalityBasis) -> Criticality | None:
+    """The class the answers given so far lead to; None before the first consequence. A spare
+    nobody has confirmed counts as none, so the class is never too low for want of an answer."""
+    severe = {basis.safety, basis.environment}
+    if not any(basis.consequences.values()):
+        return None
+    high, medium = Consequence.HIGH, Consequence.MEDIUM
+    spare = bool(basis.spare_installed)
+    if high in severe or (basis.production is high and not spare):
+        return Criticality.A
+    if (
+        medium in severe
+        or basis.repair_cost is high
+        or basis.production is high
+        or (basis.production is medium and not spare)
+    ):
+        return Criticality.B
+    return Criticality.C
+
+
+def check_criticality_reason(
+    criticality: Criticality | None, basis: CriticalityBasis, reason: str | None
+) -> str | None:
+    """Whoever decides on another class than the proposed one says why, in one line. Returns
+    the reason to keep: none while the class is the proposed one, so none outlives its cause."""
+    proposed = proposed_criticality(basis)
+    if proposed is None or criticality is None or criticality is proposed:
+        return None
+    text = " ".join((reason or "").split())
+    if not text:
+        raise RegistryError(
+            f"The consequences lead to criticality {proposed}; give the reason for {criticality}"
+        )
+    if len(text) > MAX_REASON:
+        raise RegistryError(f"The reason for the criticality has at most {MAX_REASON} characters")
+    return text
 
 
 @dataclass(frozen=True)
