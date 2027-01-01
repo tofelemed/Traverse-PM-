@@ -162,7 +162,7 @@ def test_gzip_bodies_are_accepted(setup: dict[str, Any], client: TestClient) -> 
 
 
 def test_rate_limit_is_429_with_retry_after(setup: dict[str, Any]) -> None:
-    with _client(setup, rate=1.0) as client:
+    with _client(setup, rate=0.01) as client:  # one request in 100 s, however slow the machine
         headers = _auth(setup["ingest"].key)
         first = client.post(URL, json=_arc_batch(setup["now"]), headers=headers)
         second = client.post(URL, json=_arc_batch(setup["now"]), headers=headers)
