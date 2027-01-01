@@ -90,11 +90,13 @@ def try_advisory_lock(connection: Connection, key: LockKey) -> bool:
     return bool(acquired)
 
 
-def lock_for_transaction(session: Session, key: LockKey, item: int) -> None:
-    """Take a transaction-level advisory lock on (key, item), waiting until it is free.
-    PostgreSQL releases it at commit or rollback."""
+def lock_for_transaction(session: Session, key: LockKey, *items: int) -> None:
+    """Take a transaction-level advisory lock on (key, item) for each item, waiting until it
+    is free. Lower items go first, so that two who need several never wait for each other.
+    PostgreSQL releases them at commit or rollback."""
     session.execute(
-        text("SELECT pg_advisory_xact_lock(:key, :item)"), {"key": int(key), "item": item}
+        text("SELECT pg_advisory_xact_lock(:key, item) FROM unnest(CAST(:items AS int[])) item"),
+        {"key": int(key), "items": sorted(items)},
     )
 
 

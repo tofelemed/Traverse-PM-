@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from pmp.core import Database
 from pmp.dataquality import DEFAULTS, Rule, SensorReading
 from pmp.dataquality.domain import state_for
 from pmp.modelling import LoadedModel, MedianDetector, SensorScale
@@ -16,6 +17,7 @@ from pmp.scoring import (
     Band,
     Limits,
     RuntimeStatus,
+    Scheduler,
     SensorLimits,
     evaluate,
     latest_due_cycle,
@@ -172,6 +174,22 @@ def test_cycles_fall_on_the_clock_after_the_grace_period() -> None:
     later = datetime(2026, 10, 20, 9, 0, 20, tzinfo=UTC)
     assert latest_due_cycle(later, 60, 20) == datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
     assert latest_due_cycle(later, 5, 0).second % 10 == 0  # minimum cycle 10 s
+
+
+def test_the_scheduler_wakes_when_a_cycle_is_due() -> None:
+    """Not up to a second later: it is part of the time to the browser (NFR-PERF-02)."""
+    minute = datetime(2026, 10, 20, 9, 0, tzinfo=UTC)
+    now = minute
+    scheduler = Scheduler(Database("postgresql+psycopg://"), clock=lambda: now)
+    assert scheduler._pause() == 1.0  # no model yet
+    scheduler._rhythm = {(60, 3), (60, 20)}
+    for second, pause in ((0.5, 1.0), (2.75, 0.25), (3.0, 1.0), (19.9, 0.1)):
+        now = minute + timedelta(seconds=second)
+        assert scheduler._pause() == pytest.approx(pause, abs=0.005)
+        if pause < 1:
+            now += timedelta(seconds=scheduler._pause())
+            grace = 3 if second < 3 else 20
+            assert latest_due_cycle(now, 60, grace) == minute
 
 
 def test_training_statistics_become_data_quality_references() -> None:

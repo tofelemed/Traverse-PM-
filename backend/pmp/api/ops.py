@@ -33,6 +33,7 @@ from pmp.core import (
     authorize,
     last_backup,
     read_state,
+    series_of,
 )
 from pmp.ingestion import SourceHealth, refusal_text, server_now, source_health
 from pmp.modelling import list_active_versions
@@ -93,9 +94,12 @@ def _queue(session: Session, now: datetime) -> tuple[int, datetime | None]:
 
 def _sources(session: Session, now: datetime) -> list[SourceHealth] | None:
     """None while the time-series store cannot be read. What PostgreSQL knows is still shown
-    then: that is when it is needed."""
+    then: that is when it is needed. The store is only asked if it is there: counting the
+    samples of every tag for it took half a second with 5,000 tags, once a minute for every
+    page an administrator has open."""
     try:
-        return source_health(session, now)
+        series_of(session).check()
+        return source_health(session, now, rates=False)
     except TimeSeriesError as error:
         logger.warning("The time-series store cannot be read: %s", error)
         return None

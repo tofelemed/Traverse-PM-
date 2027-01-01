@@ -54,7 +54,7 @@ from pmp.modelling.lifecycle import (
     list_active_versions,
     list_shadow_versions,
 )
-from pmp.modelling.loading import LoadedModel, ModelCache, Settling, load_version
+from pmp.modelling.loading import LoadedModel, ModelCache, Settling, load_version, settling_at
 from pmp.modelling.maintenance import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -247,6 +247,7 @@ __all__ = [
     "save_draft",
     "save_template",
     "scale_with_floors",
+    "settling_at",
     "start_training",
     "start_value",
     "suggest_limits",

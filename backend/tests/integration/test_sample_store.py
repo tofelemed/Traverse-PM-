@@ -9,7 +9,14 @@ import pandas as pd
 import pytest
 from sqlalchemy import text
 
-from pmp.core import Actor, Database, JsonClient, TimeSeriesError, TimeSeriesStore
+from pmp.core import (
+    Actor,
+    Database,
+    JsonClient,
+    SeriesRows,
+    TimeSeriesError,
+    TimeSeriesStore,
+)
 from pmp.ingestion import Quality, SampleRow, TagCoverage, tag_coverage
 from pmp.ingestion.rollup import keep_rollup, refresh_rollup
 from pmp.ingestion.service import refresh_coverage
@@ -88,6 +95,47 @@ def test_the_last_samples_of_tags_with_different_rates(store: Samples, limit: in
         assert store.last(tag, T0, limit) == expected
     assert found[5] == [(T0 - timedelta(days=300), 7.0, G)]
     assert found[6] == store.last(6, T0, limit) == []
+    beside = store.last_side_by_side([6, 3, 1, 5, 4, 2], T0, limit)  # what the scoring reads
+    for tag, points in found.items():
+        row = beside.row_of[tag]
+        kept = slice(limit - int(beside.count[row]), None)  # the newest in the last column
+        ts = [
+            (t - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1) for t, *_ in points
+        ]
+        assert (beside.ts[row, kept] // 1000).tolist() == ts
+        assert beside.value[row, kept].tolist() == [v for _, v, _ in points]
+        assert beside.quality[row, kept].tolist() == [int(q) for *_, q in points]
+
+
+def test_the_last_samples_of_silent_and_new_tags_are_read_together(
+    store: Samples, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A gateway that stops makes all its tags silent: one question for each of them took 7 s
+    of every cycle with 5,000 tags."""
+    day = timedelta(days=1)
+    silent, new, daily = range(1, 31), range(31, 51), range(51, 54)
+    rows = [
+        _row(t, T0 - day - t * timedelta(seconds=1) - i * step, float(i))
+        for t in silent
+        for step in [timedelta(seconds=10) if t % 2 else 5 * MINUTE]
+        for i in range(8)
+    ]
+    rows += [_row(t, T0 - i * MINUTE, float(i), U) for t in new for i in range(t % 3 + 1)]
+    rows += [_row(t, T0 - i * day, float(i)) for t in daily for i in range(6)]
+    store.write(rows)
+    tags = [*silent, *new, *daily, 99]
+    expected = {t: store.last(t, T0, 5) for t in tags}
+    asked: list[str] = []
+    query = TimeSeriesStore.query
+
+    def counted(self: TimeSeriesStore, sql: str) -> SeriesRows:
+        asked.append(sql)
+        return query(self, sql)
+
+    monkeypatch.setattr(TimeSeriesStore, "query", counted)
+    assert store.last_many(tags, T0, 5) == expected
+    assert len(asked) < 20  # of 54 tags: only what sends rarely is read by itself
+    assert [len(expected[t]) for t in (1, 2, 31, 32, 33, 51, 99)] == [5, 5, 2, 3, 1, 5, 0]
 
 
 def test_counts_and_what_has_history(store: Samples) -> None:

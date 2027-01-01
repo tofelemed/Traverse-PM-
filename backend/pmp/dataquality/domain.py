@@ -27,7 +27,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import numpy.typing as npt
@@ -297,6 +297,7 @@ class Samples:
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND = timedelta(microseconds=1)
+_NS = 1_000_000_000
 
 
 def _epoch_ns(moments: Sequence[datetime]) -> npt.NDArray[np.int64]:
@@ -313,6 +314,10 @@ def _epoch_ns(moments: Sequence[datetime]) -> npt.NDArray[np.int64]:
 
 def to_ns(moments: Sequence[datetime] | datetime) -> npt.NDArray[np.int64]:
     return _epoch_ns([moments] if isinstance(moments, datetime) else list(moments))
+
+
+def moment_of(ns: int) -> datetime:
+    return _EPOCH + timedelta(microseconds=ns // 1000)
 
 
 # ------------------------------------------------------------------ evaluation
@@ -332,13 +337,16 @@ def evaluate_rules(
     §6.2). `excluded` marks cycles with an active manual exclusion, `overridden` cycles
     with an active override to Good (UC-14 1a; see OVERRIDABLE).
     """
-    codes = _evaluate(samples, config, params, cycle_ns, excluded)
+    return _overrule(_evaluate(samples, config, params, cycle_ns, excluded), overridden)
+
+
+def _overrule(
+    codes: npt.NDArray[np.integer[Any]], overridden: npt.NDArray[np.bool_] | None
+) -> npt.NDArray[np.int8]:
     if overridden is not None and overridden.any():
         allowed = np.array([rule in OVERRIDABLE for rule in RULE_ORDER])
-        codes = np.where(
-            overridden & allowed[codes], RULE_ORDER.index(Rule.OVERRIDE), codes
-        ).astype(np.int8)
-    return codes
+        codes = np.where(overridden & allowed[codes], RULE_ORDER.index(Rule.OVERRIDE), codes)
+    return codes.astype(np.int8)
 
 
 def _evaluate(
@@ -364,7 +372,7 @@ def _evaluate(
 
     no_data = ~has
     bad = has & (quality == _BAD)
-    stale = has & (age_ns > params.stale_factor * config.interval_s * 1_000_000_000)
+    stale = has & (age_ns > params.stale_factor * config.interval_s * _NS)
     out = has & ((value < config.range_lo) | (value > config.range_hi))
 
     window = params.flatline_window
@@ -445,6 +453,92 @@ def evaluate_sensor(
         samples, config, params, to_ns(at), np.array([excluded]), np.array([overridden])
     )[0]
     return state_for(RULE_ORDER[int(code)], params)
+
+
+class SideBySide(Protocol):
+    """The latest samples of many sensors: a row each, the newest sample in the last column.
+    Where a sensor has fewer samples than there are columns, the first hold no number."""
+
+    @property
+    def ts(self) -> npt.NDArray[np.int64]: ...
+    @property
+    def value(self) -> npt.NDArray[np.float64]: ...
+    @property
+    def quality(self) -> npt.NDArray[np.int8]: ...
+    @property
+    def count(self) -> npt.NDArray[np.int64]: ...
+
+
+def evaluate_latest(
+    samples: SideBySide,
+    configs: Sequence[SensorConfig],
+    params: Sequence[RuleParams],
+    at: datetime,
+    excluded: npt.NDArray[np.bool_],
+    overridden: npt.NDArray[np.bool_],
+) -> npt.NDArray[np.int8]:
+    """What `evaluate_rules` says of each sensor at one cycle time, for many sensors at once: a
+    scoring cycle judges thousands. All samples are from before `at`.
+
+    The two must agree (test_dq_properties.py). Only a sensor with a jump, a bad or an
+    out-of-range sample among its latest ones is looked at by itself, for spikes."""
+    size = samples.value.shape[1]
+    column = np.arange(size)
+    needed = np.array([p.samples_needed for p in params], dtype=np.int64)
+    count = np.minimum(samples.count, needed)
+    there = column >= size - count[:, None]
+    value = np.where(there, samples.value, np.nan)
+    quality = samples.quality
+    last, last_quality = value[:, -1], quality[:, -1]
+
+    low = np.array([c.range_lo for c in configs])
+    high = np.array([c.range_hi for c in configs])
+    width = np.array([c.range for c in configs])
+    hold_ns = np.array(
+        [p.stale_factor * c.interval_s * _NS for p, c in zip(params, configs, strict=True)]
+    )
+    stale = to_ns(at)[0] - samples.ts[:, -1] > hold_ns
+    out = (last < low) | (last > high)
+
+    spread = np.full(len(value), np.inf)
+    windows = np.array([p.flatline_window for p in params])
+    for window in np.unique(windows):
+        rows = np.flatnonzero((windows == window) & (count >= window))
+        if len(rows):
+            spread[rows] = value[rows, -window:].std(axis=1)
+    flat = spread < np.array([p.flatline_std_pct for p in params]) / 100 * width
+    guard = np.array([p.flatline_guard_pct for p in params]) / 100 * width
+    training_std = np.array([np.inf if c.training_std is None else c.training_std for c in configs])
+    flat &= training_std > guard
+
+    limit = np.maximum(
+        np.array([p.spike_pct for p in params]) / 100 * width,
+        SPIKE_SCATTER * np.array([c.scatter or 0.0 for c in configs]),
+    )
+    sound = (quality != _BAD) & (value >= low[:, None]) & (value <= high[:, None])
+    jumps = np.abs(np.diff(value, axis=1)) > limit[:, None]
+    spike = np.zeros(len(value), dtype=bool)
+    for row in np.flatnonzero(jumps.any(axis=1) | (there & ~sound).any(axis=1)).tolist():
+        own = slice(size - int(count[row]), None)
+        if count[row]:
+            one = Samples(samples.ts[row, own], value[row, own], quality[row, own])
+            spike[row] = _spikes(one, configs[row], params[row])[-1]
+
+    codes = np.select(
+        [
+            count == 0,
+            last_quality == _BAD,
+            stale & np.array([p.stale for p in params]),
+            excluded,
+            out & np.array([p.out_of_range for p in params]),
+            flat & np.array([p.flatline for p in params]),
+            spike & np.array([p.spike for p in params]),
+            (last_quality == _UNCERTAIN) & np.array([p.uncertain_quality for p in params]),
+        ],
+        [RULE_ORDER.index(Rule.STALE), *range(7)],
+        default=RULE_ORDER.index(Rule.NONE),
+    )
+    return _overrule(codes, overridden)
 
 
 # ------------------------------------------------------------------ coverage
