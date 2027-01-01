@@ -344,13 +344,15 @@ was done. Requests to tune a sensor's data-quality rules are on **Sensor health*
 close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
 
 **Failure modes** holds the library of failure modes per equipment type, with their
-symptoms and recommended tasks, and what closed cases have confirmed. **Data-quality
+symptoms and recommended tasks, and what closed cases have confirmed. **Parts and crew**, under **⋯**, sets the
+days a repair needs; the page compares them with the time from the first deviation to the failure
+in closed cases, and a new case of this failure mode starts with them.
+
+**Data-quality
 rules** (a tab of **Sensor health**) sets the checks run on every sample before any analytics. The stale, out-of-range
 and spike checks are always on; only their thresholds change. After a step to a new level the
 spike check leaves out three samples before it accepts it. A genuinely constant sensor
-can be kept in scoring despite the flatline rule, with a reason and an end date. **Parts and crew**, under **⋯**, sets the
-days a repair needs; the page compares them with the time from the first deviation to the failure
-in closed cases, and a new case of this failure mode starts with them.
+can be kept in scoring despite the flatline rule, with a reason and an end date.
 
 ## 9. Roles
 
