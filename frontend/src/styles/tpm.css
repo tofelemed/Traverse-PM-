@@ -1866,6 +1866,31 @@ button.idc {
 .login .in {
   height: 40px;
 }
+/* A password field with the eye that shows or hides it, inside its right end. */
+.reveal {
+  position: relative;
+}
+.reveal .in {
+  padding-right: 44px;
+}
+.reveal .in::-ms-reveal {
+  display: none; /* Edge draws an eye of its own */
+}
+.reveal button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 40px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--traverse-text-secondary);
+  cursor: pointer;
+}
+.reveal button:hover {
+  color: var(--traverse-text-primary);
+}
 
 /* ---------- drop zone ---------- */
 .drop {

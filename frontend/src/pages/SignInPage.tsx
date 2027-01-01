@@ -5,6 +5,8 @@ import { ApiError } from "../api/client";
 import { safeNext } from "../app/navigation";
 import { useMe, useSignIn } from "../app/session";
 import { type Theme, applyTheme, storedTheme } from "../app/theme";
+import { Icon } from "../components/icon";
+import { ICONS } from "../components/icons";
 import { SignInCover } from "./SignInCover";
 
 export function SignInPage() {
@@ -76,7 +78,7 @@ export function SignInPage() {
             </div>
             <div className="fld">
               <label htmlFor="lg-p">Password</label>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div className="reveal">
                 <input
                   id="lg-p"
                   className="in"
@@ -88,13 +90,13 @@ export function SignInPage() {
                   onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))}
                 />
                 <button
-                  className="btn btn-s"
                   type="button"
+                  aria-label="Show password"
                   aria-pressed={shown}
+                  title={shown ? "Hide password" : "Show password"}
                   onClick={() => setShown(!shown)}
-                  style={{ height: 44 }}
                 >
-                  {shown ? "Hide" : "Show"}
+                  <Icon d={shown ? ICONS.eyeOff : ICONS.eye} size={20} />
                 </button>
               </div>
               {caps && (
