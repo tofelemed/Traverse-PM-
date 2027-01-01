@@ -132,6 +132,11 @@ open the new pages.
   then to the end of the work. **The work changed what is normal** leaves out everything before it
   too and asks for a retrain. Closing a case as a true finding records its repair. The trends mark
   each piece of work.
+- **Compare** shows this machine beside up to three others of its type, those of the same unit
+  first: Health, and one measurement chosen by its role, over the period of the page. A line stops
+  while the machine was not in the operating mode of its model. The address of the page keeps the
+  choice, so it can be sent to a colleague. PMP draws no conclusion from the difference: two
+  machines may differ because they carry a different load.
 - **Request a model review**, under **⋯** at the top right, asks the model engineers to review
   the alert limits or retrain the model, with your reason (section 8).
 
@@ -294,6 +299,26 @@ e-mails about open alerts wait and are sent when it is back.
    the faults found, the warning time and the false alerts, as deployed and at equal false
    alerts, and the warning before each past fault of this equipment. An administrator runs a
    comparison on the server with `pmp compare` and a list of past faults.
+
+**Calculated values.** **Tags and mapping**, **Add a calculated value** makes a tag from other tags,
+such as the efficiency of a pump from its flow, pressures and power. Trends, models, alerts and
+forecasts then use it as any other tag.
+
+- Choose the equipment and what to calculate. PMP fills in the inputs by their role; a tag in a
+  unit the formula cannot use is named. Enter the constants from the data sheet, and the limit
+  above which the machine runs, in the unit of the running signal.
+- **Calculate the last 7 days** shows the result and how often there was none, and why. It is
+  needed before **Save**. An efficiency above 100 % means that a constant or a unit is wrong.
+- After saving, the past is calculated in the background, the newest first and at most two years
+  back; the list of tags shows the progress. New values follow at most once a minute.
+- There is no value while the machine does not run, while an input is missing or no longer comes,
+  or where the formula has no meaning (a pressure ratio close to 1). The quality is that of the
+  worst input. Samples that arrive late are taken in within a few minutes.
+- **⋯**, **Change the calculation** calculates all of it again and asks the models in service that
+  use it to retrain. **Remove** deletes it, as long as no model and no other calculated value uses
+  it.
+- A head or efficiency **against the design curve** needs that head or efficiency as a calculated
+  value first. The flow coefficient of a valve leaves out reducers and viscous liquids.
 
 **Importing the registry again** updates records by code. A blank optional cell, or an
 optional column left out, keeps what is stored; `-` clears it. The check lists every field

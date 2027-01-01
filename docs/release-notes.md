@@ -2,6 +2,17 @@
 
 ## Unreleased: maintenance
 
+- **New: calculated values** (migration 0054). **Tags and mapping**, **Add a calculated value** makes
+  a tag from other tags with a fixed library of formulas: head, hydraulic power and efficiency of a
+  pump, exponent, head and efficiency of a compressor, duty and UA of an exchanger or boiler, flow
+  coefficient of a control valve, and the deviation from a design curve. The last 7 days are shown
+  before it is saved; the past is then calculated by a job, and the worker adds the newest values
+  before each scoring (`/calculated-values`). Models, alerts and forecasts use it as any other tag.
+  The standard pump and compressor templates take the calculated efficiency as an optional sensor.
+  The source name `PMP-calculated` is reserved and takes no samples from outside.
+- **New: machines of the same type side by side.** The **Compare** tab of the equipment page shows
+  Health and one measurement of up to four machines over the same period
+  (`GET /assets/{id}/comparison`).
 - **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
   events, the failures announced and the open risks. **Open risk** lists the equipment with an
   active alert by criticality and by how soon a limit may be reached, with the latest date to act

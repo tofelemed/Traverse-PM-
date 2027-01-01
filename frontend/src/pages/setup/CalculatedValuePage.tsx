@@ -337,13 +337,15 @@ function Inputs({
                     <div className="meta">It is on equipment you may not see.</div>
                   )}
                   {first && onMake && (
-                    <button
-                      className="btn btn-g btn-sm"
-                      type="button"
-                      onClick={() => onMake(first.code)}
-                    >
-                      Calculate {lower(first.name)} first
-                    </button>
+                    <div>
+                      <button
+                        className="btn btn-g btn-sm"
+                        type="button"
+                        onClick={() => onMake(first.code)}
+                      >
+                        Calculate {lower(first.name)} first
+                      </button>
+                    </div>
                   )}
                   {other && (
                     <div className="meta">

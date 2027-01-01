@@ -38,8 +38,8 @@ Phase 1"). Status values:
 
 ## Not built and out of scope
 
-- Release 3: FR-MOD-09, -11, ALM-05, DIA-04, -05, PRG-03, ADV-02, CAS-04, NOT-02, -03,
-  VIS-04, -05, SEC-03, and the screen parts that depend on them (SCR-04 similar cases and
+- Release 3: FR-MOD-09, ALM-05, DIA-04, -05, PRG-03, ADV-02, CAS-04, NOT-02, -03,
+  VIS-05, SEC-03, and the screen parts that depend on them (SCR-04 similar cases and
   scheduled re-forecast, SCR-05 and SCR-12 library proposals, SCR-15 reports, UC-13 step 3
   proposal, UC-16 1a, UC-17 1a SSO). Release 4: FR-MOD-10, FR-CAS-05, C-15, C-26.
 
@@ -123,7 +123,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-MOD-08 | Must R2 | Create models for all assets of a type in one action, from an asset-type model template. | Met | plan 8.6 |
 | FR-MOD-09 | Should R3 | Provide a plug-in interface for custom Python algorithms (fit/predict contract). Plug-in models use all downst… | Out of scope (R3/R4) | On the stretch list |
 | FR-MOD-10 | Could R4 | Compare two model versions on the same period (champion / challenger). | Out of scope (R3/R4) | Release 4 |
-| FR-MOD-11 | Should R3 | Define calculated tags (soft sensors) with an expression engine for use as model inputs. | Out of scope (R3/R4) | On the stretch list |
+| FR-MOD-11 | Should R3 | Define calculated tags (soft sensors) with an expression engine for use as model inputs. | Built | `pmp/calculated/`, a fixed library of checked formulas instead of free expressions; `tests/unit/test_calculated_formulas.py` (worked examples, dimensions), `tests/unit/test_calculated_gain.py`, `tests/integration/test_calculated.py`, `tests/integration/test_api_calculated.py`, `calculatedValue.test.tsx` |
 | FR-RUN-01 | Must R1 | Score each deployed model at its configured cycle (default 60 s, minimum 10 s) using the latest valid samples. | Met | plan 4.1 |
 | FR-RUN-02 | Must R1 | For every sensor compute actual, predicted, residual, relative deviation q and standardised residual z. For th… | Met | plan 2.3, 4.1 |
 | FR-RUN-03 | Must R1 | Persist all outputs as time series for trends, reports and the API. | Met | plan 4.1, 5.4 |
@@ -156,7 +156,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-VIS-01 | Must R1 | Provide a fleet overview: hierarchy with health bands, KPI strip (models running, assets in Alert/Watch/Unknow… | Met | plan 6.2 |
 | FR-VIS-02 | Must R1 | Provide asset analysis: DI and Health trends with limits; actual vs predicted with expected band per sensor; c… | Met | plan 6.3 |
 | FR-VIS-03 | Must R1 | Update the live health dashboard automatically at least once per scoring cycle without page reload. | Met | plan 5.3, 6.1 |
-| FR-VIS-04 | Should R3 | Compare assets of the same type side by side (health, DI and residuals of a common role). | Out of scope (R3/R4) | On the stretch list |
+| FR-VIS-04 | Should R3 | Compare assets of the same type side by side (health, DI and residuals of a common role). | Built in part | Health and the measured value of a common role: `pmp/reporting/comparison.py`, `tests/integration/test_api_calculated.py`, `compare.test.tsx`. The DI itself and the residuals are not compared |
 | FR-VIS-05 | Should R3 | Produce reports: model performance, alert KPIs, case outcomes; export to PDF and CSV. | Out of scope (R3/R4) | On the stretch list |
 | FR-API-01 | Must R1 | Expose a documented REST API (OpenAPI 3.1) for hierarchy, models, health, outputs, alerts and cases. | Met | plan 5.2 |
 | FR-API-02 | Should R2 | Provide a read-only results interface for the gateway or plant systems to retrieve health, status and active a… | Met | plan 8.7; One call returns all models; since 9.4 the same key reads `GET /alerts?state=active` (G3). An API only, with no screen (R5). |
