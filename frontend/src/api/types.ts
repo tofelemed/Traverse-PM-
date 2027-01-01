@@ -13,12 +13,32 @@ export interface ModelHealth {
   since?: string | null; // when this status began
 }
 
+export type Consequence = "High" | "Medium" | "Low";
+
+/** What a failure of the equipment would do; null: not answered. */
+export interface ConsequenceAnswers {
+  safety: Consequence | null;
+  environment: Consequence | null;
+  production: Consequence | null;
+  repair_cost: Consequence | null;
+  spare_installed: boolean | null;
+}
+
+/** Why the equipment has its class. */
+export interface CriticalityBasis extends ConsequenceAnswers {
+  /** The class the answers lead to; null without a consequence. */
+  proposed: string | null;
+  /** Why the equipment has another class than proposed. */
+  reason: string | null;
+}
+
 export interface AssetNode {
   id: number;
   code: string;
   name: string;
   level: string;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   asset_type_name: string | null;
   open_alerts: number;
@@ -43,6 +63,7 @@ export interface AssetDetail {
   level: string;
   parent_id: number | null;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   description: string;
   ancestors: Crumb[];

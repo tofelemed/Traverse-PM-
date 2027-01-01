@@ -62,7 +62,8 @@ open the new pages.
   health, open alerts and cases, the Deviation Index of each piece of equipment and the open
   alerts over time.
 - **Equipment** lists every piece of equipment with its band, deviation, criticality, open
-  alerts and coverage; filter by type and criticality.
+  alerts and coverage; filter by type and criticality. Point at a class, or move to it with the
+  keyboard, to read why the equipment has it.
 - A unit, area or site takes the worst band beneath it and the lowest Health beneath it,
   so an alert on one pump is never hidden by healthy neighbours. A stopped spare does not
   change the band of its unit.
@@ -112,6 +113,8 @@ open the new pages.
 - **Diagnosis** ranks likely failure modes by how well the symptoms match, and by how much of
   the equipment's whole deviation those symptoms explain, and lists their
   recommended tasks. The score is a ranking, not a probability.
+- **Similar past cases** appear while an alert is active: closed cases in which its likely cause
+  was confirmed, on this equipment first and then on others of its type, with what was learnt.
 - Every open alert is **forecast by itself** when it is raised and every 6 hours after: a
   warning against the alert limit, an alert on its most important sensor that nears an alarm
   limit. When a warning grows into an alert, the forecast moves on to the alarm limit,
@@ -195,7 +198,11 @@ sensor puts it in Function check, out of every model, until the end you set.
    your entry; save again to apply it.
 3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
    record what was found and done; attach photos or reports; add the work order number.
+   **Plan** on an action sets its owner and date, who does the work, whether the equipment must be
+   running or stopped, the parts and the hours. Copied tasks bring these from the failure mode.
    An action's owner can mark it done even when the case is assigned to someone else.
+   **Similar past cases** lists closed cases of the same failure mode, with the lesson of each. It
+   follows the confirmed failure mode or, before there is one, the likely cause.
 4. When the work is done the case is under **Monitoring**. **Deviation before and after the work**
    shows whether it helped; 24 running hours are enough to tell, and closing earlier, or while an
    alert is still active, shows a warning. Only now can the case **Close**, with the outcome. Each outcome asks the model engineers for something:
@@ -218,7 +225,10 @@ Maintenance users see and work on the cases assigned to them.
 **Action plan** lists the open actions of all cases, the most pressing first: by due date or, if
 earlier, by the day to **Act by**. It shows the equipment and the owner of each. The figures at the top show those overdue,
 due in 7 days, without a date and without an owner; choose one to see only those. An action
-without a date of its own takes the date of its case. **Plan** sets the owner and the date;
+without a date of its own takes the date of its case. **Needs** lists only the work that needs the
+equipment running, or stopped, for example to prepare a stop; **By** lists the work of operators,
+maintenance or engineering. **Hours** at the top adds up the actions listed and says how many have
+no hours yet. **Plan** sets the owner, the date and these details;
 **Mark done** finishes the action; **Undo**, or **Reopen** on the case page, takes that back.
 
 **Performance** opens with the value of the findings, the avoided events, the failures announced
@@ -255,7 +265,13 @@ e-mails about open alerts wait and are sent when it is back.
 
 1. **Plant tree** (Plant and equipment): enterprise, site, area, unit and equipment positions (ISA-95).
 2. **Equipment**: add equipment with its type and criticality (A, B, C), or import the
-   register. Each piece of equipment takes a type from the **equipment library**: the
+   register. Say how serious a failure is for safety, environment, production and repair cost, and
+   whether a spare is installed, and PMP proposes the class: **A** when safety or environment is
+   high, or production is high without a spare; **B** when production is high with a spare or medium
+   without one, repair cost is high, or safety or environment is medium; otherwise **C**. Another
+   class needs a reason. The answers are optional. In the workbook they are the columns `safety`,
+   `environment`, `production`, `repair_cost` (High, Medium, Low), `spare` (yes, no) and
+   `criticality_reason`. Each piece of equipment takes a type from the **equipment library**: the
    types and their sensor roles PMP ships with, classified to ISO 14224 and the same at
    every site. **Equipment library** shows them, with the **Role catalogue** on its second tab; nobody
    adds, renames or deletes them, and a new one comes with a PMP release. Its third tab,
@@ -367,7 +383,8 @@ was done. Requests to tune a sensor's data-quality rules are on **Sensor health*
 close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
 
 **Failure modes** holds the library of failure modes per equipment type, with their
-symptoms and recommended tasks, and what closed cases have confirmed. **Parts and crew**, under **⋯**, sets the
+symptoms and recommended tasks, and what closed cases have confirmed. A task can say who does it,
+whether the equipment must be running or stopped, and its hours and parts. **Parts and crew**, under **⋯**, sets the
 days a repair needs; the page compares them with the time from the first deviation to the failure
 in closed cases, and a new case of this failure mode starts with them.
 

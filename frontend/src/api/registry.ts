@@ -1,6 +1,6 @@
 import { type Asset, type Page, fetchAllPages } from "./assets";
 import { api, apiUrl } from "./client";
-import type { Job, Tag } from "./types";
+import type { ConsequenceAnswers, Job, Tag } from "./types";
 
 /** Registry changes and imports (SCR-13; UC-02, UC-03, FR-REG-01 to -04, FR-ING-06). */
 
@@ -14,11 +14,23 @@ export interface AssetIn {
   level: Level;
   parent: string | null;
   criticality: string | null;
+  /** The reason for the class; the API keeps none where it is left out. */
+  criticality_basis?: ConsequenceAnswers | null;
+  /** Needed for another class than the consequences lead to. */
+  criticality_reason?: string | null;
   asset_type: string | null;
   description: string;
 }
 
 export type AssetPatch = Partial<Omit<AssetIn, "code" | "level">>;
+
+/** The class that these consequences lead to; null until one is given. */
+export function proposeCriticality(
+  answers: ConsequenceAnswers,
+  signal?: AbortSignal,
+): Promise<{ criticality: string | null }> {
+  return api("/criticality/proposal", { query: { ...answers }, signal });
+}
 
 /** Add a piece of equipment with its tags and their roles, all or nothing. */
 export function addEquipment(

@@ -13,6 +13,20 @@
 - **New: alert quality.** Performance lists the sources that raise the most alerts, those that come
   and go (back 3 times or more within 24 hours) and those active for more than 7 days, each with the
   way to its alert limits (`GET /reports/alert-quality`; ISA-18.2 monitoring).
+- **New: criticality with a reason, task details and similar past cases** (migration 0050).
+  Equipment can record the consequence of a failure for safety, environment, production and repair
+  cost, and whether a spare is installed. PMP proposes the class from the answers; another class
+  needs a reason. The class shows its reason on hover and focus. The registry workbook takes the
+  optional columns `safety`, `environment`, `production`, `repair_cost`, `spare` and
+  `criticality_reason`. Classes given before stay as they are.
+  A recommended task and a case's action say who does it, whether the equipment must be running or
+  stopped, the parts and the hours; the action plan filters on the first two and adds up the hours.
+  The tasks PMP ships with carry these details, offered under **Standard content** as an update.
+  A failure mode's `tasks` are now objects in the API and in the library and pack files (file
+  format 2); tasks written as plain texts are still read, but an earlier release does not read the
+  new files.
+  A case, and equipment with an active alert, list closed cases of the same failure mode with what
+  was learnt (`GET /cases/similar`).
 - **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
   events, the failures announced and the open risks. **Open risk** lists the equipment with an
   active alert by criticality and by how soon a limit may be reached, with the latest date to act

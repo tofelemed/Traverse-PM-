@@ -16,12 +16,15 @@ from sqlalchemy.orm import Session
 from pmp.alerting import get_alerts
 from pmp.api.common import (
     Page,
+    WorkDetailsBody,
     asset_for,
     bad_cursor,
     can_see,
     decode_cursor,
+    details_body,
     encode_cursor,
     not_found,
+    visible_asset,
     visible_scopes,
 )
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
@@ -57,6 +60,8 @@ from pmp.cases import (
     page_of_cases,
     reopen_action,
     report_failure,
+    similar_to_case,
+    similar_to_equipment,
     update_action,
     update_case,
     work_effect,
@@ -117,7 +122,7 @@ class ActivityOut(BaseModel):
     attachment_id: int | None
 
 
-class ActionOut(BaseModel):
+class ActionOut(WorkDetailsBody):
     id: int
     description: str
     owner_id: int | None
@@ -260,6 +265,7 @@ def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
                 status=a.status.value,
                 created_at=a.created_at,
                 done_at=a.done_at,
+                **details_body(a.details),
             )
             for a in c.actions
         ],
@@ -467,6 +473,7 @@ def get_actions(
                     status=p.action.status.value,
                     created_at=p.action.created_at,
                     done_at=p.action.done_at,
+                    **details_body(p.action.details),
                     overdue=p.action.status is ActionStatus.OPEN
                     and p.due is not None
                     and p.due < today,
@@ -492,6 +499,46 @@ def get_actions(
         # Stable: those of one day keep the order of their priority.
         out.sort(key=lambda a: min(a.due or date.max, a.act_by or date.max))
         return out
+
+
+class SimilarCaseOut(BaseModel):
+    id: int
+    number: str
+    asset_id: int
+    asset_code: str
+    closed_at: datetime
+    found: str = Field(description="the confirmed failure mode")
+    lessons: str | None
+
+
+@router.get(
+    "/cases/similar",
+    response_model=list[SimilarCaseOut],
+    summary="Closed cases that found the failure mode of a case or of equipment with an alert",
+)
+def get_similar_cases(
+    request: Request,
+    user: User,
+    case_id: Annotated[
+        int | None, Query(description="by its confirmed mode, or while open its likely cause")
+    ] = None,
+    asset_id: Annotated[
+        int | None, Query(description="by the likely cause of its active alerts")
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[SimilarCaseOut]:
+    """First on the same equipment, then on others of its type; the latest first."""
+    with database_of(request).session() as session:
+        within = assets_within(visible_scopes(user))
+        if case_id is not None and asset_id is None:
+            case = _visible_case(session, user, case_id)
+            found = similar_to_case(session, case, within, limit)
+        elif asset_id is not None and case_id is None:
+            asset = visible_asset(session, user, asset_id)
+            found = similar_to_equipment(session, asset, within, limit)
+        else:
+            raise ProblemError(400, "invalid_request", "Give either case_id or asset_id")
+        return [SimilarCaseOut(**asdict(c)) for c in found]
 
 
 @router.get("/cases/{case_id}", response_model=CaseDetailOut, summary="One case (SCR-05)")
@@ -661,7 +708,9 @@ class AlertsIn(BaseModel):
     alert_ids: list[int] = Field(min_length=1)
 
 
-class ActivityIn(BaseModel):
+class ActivityIn(WorkDetailsBody):
+    """A comment, or an action with what its work takes."""
+
     type: Literal["comment", "action"]
     body: str = Field(description="the comment, or the action's description")
     owner_id: int | None = Field(default=None, description="action: who does it")
@@ -806,7 +855,15 @@ def post_activity(request: Request, user: User, case_id: int, body: ActivityIn) 
         return _run(request, lambda s: add_comment(s, user.actor, case_id, body.body))
     return _run(
         request,
-        lambda s: add_action(s, user.actor, case_id, body.body, body.owner_id, body.due),
+        lambda s: add_action(
+            s,
+            user.actor,
+            case_id,
+            body.body,
+            body.owner_id,
+            body.due,
+            body.model_dump(include=set(WorkDetailsBody.model_fields)),
+        ),
     )
 
 
@@ -823,7 +880,9 @@ def post_tasks(request: Request, user: User, case_id: int, body: TasksIn) -> Cas
     return _run(request, lambda s: add_mode_tasks(s, user.actor, case_id, body.mode_id))
 
 
-class ActionPatch(BaseModel):
+class ActionPatch(WorkDetailsBody):
+    """Who does an action, by when, and what its work takes."""
+
     owner_id: int | None = Field(default=None, description="who does it; null: nobody yet")
     due: date | None = Field(default=None, description="by when; null: no date")
 
@@ -831,7 +890,7 @@ class ActionPatch(BaseModel):
 @router.patch(
     "/cases/{case_id}/actions/{action_id}",
     response_model=CaseDetailOut,
-    summary="Plan an action: its owner and date (only the fields sent change)",
+    summary="Plan an action: its owner, its date and what it takes (only the fields sent change)",
 )
 def patch_action(
     request: Request, user: User, case_id: int, action_id: int, body: ActionPatch
@@ -846,6 +905,7 @@ def patch_action(
             action_id,
             owner_id=body.owner_id if "owner_id" in given else UNSET,
             due=body.due if "due" in given else UNSET,
+            details=body.model_dump(include=given & set(WorkDetailsBody.model_fields)),
         ),
     )
 

@@ -77,7 +77,15 @@ from pmp.core import (
     plant_day,
     user_names,
 )
-from pmp.diagnostics import MAX_LEAD_DAYS, LibraryError, diagnose, mode_history
+from pmp.diagnostics import (
+    MAX_LEAD_DAYS,
+    NO_DETAILS,
+    LibraryError,
+    WorkDetails,
+    details_from,
+    diagnose,
+    mode_history,
+)
 from pmp.modelling import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -144,6 +152,7 @@ class ActionView:
     status: ActionStatus
     created_at: datetime
     done_at: datetime | None
+    details: WorkDetails = NO_DETAILS
 
 
 @dataclass(frozen=True)
@@ -380,6 +389,7 @@ def _actions(activities: Iterable[ActivityRow]) -> list[ActionView]:
                 status=ActionStatus(d.get("status", ActionStatus.OPEN.value)),
                 created_at=a.ts,
                 done_at=datetime.fromisoformat(d["done_at"]) if d.get("done_at") else None,
+                details=details_from(d),
             )
         )
     return out
@@ -921,6 +931,13 @@ def add_comment(
     return get_case(session, row.id)
 
 
+def _work_details(data: Mapping[str, Any]) -> WorkDetails:
+    try:
+        return details_from(data)
+    except LibraryError as error:
+        raise CaseError(str(error)) from None
+
+
 def add_action(
     session: Session,
     actor: Actor,
@@ -928,10 +945,11 @@ def add_action(
     description: str,
     owner_id: int | None = None,
     due: date | None = None,
+    details: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CaseDetail:
-    """UC-12 step 4: an action (description, owner, due date). Defining one under
-    investigation or monitoring makes the case Action required."""
+    """UC-12 step 4: an action (description, owner, due date, what the work
+    takes). Defining one under investigation or monitoring makes the case Action required."""
     now = _now(now)
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
     _require_open(row)
@@ -950,6 +968,7 @@ def add_action(
             "owner_id": owner_id,
             "due": due.isoformat() if due else None,
             "status": ActionStatus.OPEN.value,
+            **_work_details(details or {}).filled(),
         },
     )
     if row.status in (CaseStatus.INVESTIGATING.value, CaseStatus.MONITORING.value):
@@ -966,8 +985,8 @@ def add_mode_tasks(
     now: datetime | None = None,
 ) -> CaseDetail:
     """FR-ADV-01, UC-09 step 6 (plan 9.4): copy a failure mode's recommended tasks into
-    the case as actions, leaving out any the case already has. The days its repair takes to
-    prepare become the case's, unless it has its own."""
+    the case as actions with their details, leaving out any the case already has. The days
+    its repair takes to prepare become the case's, unless it has its own."""
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)  # authorise first
     _require_open(row)
     try:
@@ -981,9 +1000,11 @@ def add_mode_tasks(
     have = {a.description for a in get_case(session, case_id).actions}
     detail = get_case(session, case_id)
     for task in versions[0].spec.tasks:
-        if task not in have:
-            detail = add_action(session, actor, case_id, task, now=now)
-            have.add(task)
+        if task.description not in have:
+            detail = add_action(
+                session, actor, case_id, task.description, details=task.details.filled(), now=now
+            )
+            have.add(task.description)
     return detail
 
 
@@ -1082,9 +1103,11 @@ def update_action(
     *,
     owner_id: int | None = UNSET,
     due: date | None = UNSET,
+    details: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> CaseDetail:
-    """Plan an open action: who does it and by when. The case's log keeps the change."""
+    """Plan an open action: its owner, its due date and, of `details`, those given (by,
+    needs, parts, hours). The case's log keeps the change."""
     now = _now(now)
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
     _require_open(row)
@@ -1107,6 +1130,12 @@ def update_action(
         if day != action.data.get("due"):
             changes["due"] = day
             said.append(f"due {day or 'without a date'}")
+    after = _work_details({**action.data, **(details or {})}).filled()
+    for key in ("by", "needs", "parts", "hours"):
+        value = after.get(key)
+        if value != action.data.get(key):
+            changes[key] = value
+            said.append(f"{key} {'not known' if value is None else value}")
     if not changes:
         return get_case(session, row.id)
     action.data = {**action.data, **changes}
@@ -1613,16 +1642,18 @@ class ClosedCase:
         return round(hours, 2) if hours > 0 else None
 
 
-def _ranked_first(snapshot: dict[str, Any]) -> int | None:
-    """The likely cause the case showed: the first mode of a model's list, which is in the
-    order of the pages. A case from before `supported` was kept named the first mode with
-    enough evidence."""
+def named_causes(snapshot: Mapping[str, Any]) -> list[int]:
+    """The likely cause each model of the case showed: the first mode of its list, which is
+    in the order of the pages. A case from before `supported` was kept named the first mode
+    with enough evidence."""
+    causes = []
     for model in snapshot.get("models", []):
         for d in model.get("diagnosis", []):
             named = d.get("supported", not d.get("insufficient_evidence"))
             if d.get("score") is not None and named:
-                return int(d["mode_id"])
-    return None
+                causes.append(int(d["mode_id"]))
+                break
+    return causes
 
 
 def closed_cases(session: Session, start: datetime, end: datetime) -> list[ClosedCase]:
@@ -1650,6 +1681,7 @@ def _closed(session: Session, rows: Sequence[CaseRow], *, ranking: bool = True) 
     places = asset_places(session, {r.asset_id for r in rows})
     out = []
     for row in rows:
+        causes = named_causes(row.snapshot or {}) if ranking else []
         ids = alerts.get(row.id, ())
         times = [raised[i] for i in ids if i in raised]
         out.append(
@@ -1660,7 +1692,7 @@ def _closed(session: Session, rows: Sequence[CaseRow], *, ranking: bool = True) 
                 closed_at=row.closed_at or row.updated_at,
                 outcome=Outcome(str(row.outcome)),
                 confirmed_mode_id=row.confirmed_mode_id,
-                ranked_first=_ranked_first(row.snapshot or {}) if ranking else None,
+                ranked_first=causes[0] if causes else None,
                 first_alert_at=min(times) if times else None,
                 alert_ids=tuple(ids),
                 dcs_alarm_at=row.dcs_alarm_at,

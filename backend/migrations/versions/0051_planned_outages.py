@@ -2,7 +2,7 @@
 design while one lasts (ISA-18.2), and a model learns nothing from that time.
 
 Revision ID: 0051
-Revises: 0049
+Revises: 0050
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0051"
-down_revision: str | None = "0049"
+down_revision: str | None = "0050"
 branch_labels: str | None = None
 depends_on: str | None = None
 
@@ -29,9 +29,7 @@ def upgrade() -> None:
         ),
         sa.Column("created_by", sa.Integer()),
         sa.CheckConstraint("start_at < end_at", name="planned_outage_order"),
-        sa.CheckConstraint(
-            "end_at - start_at <= interval '90 days'", name="planned_outage_length"
-        ),
+        sa.CheckConstraint("end_at - start_at <= interval '90 days'", name="planned_outage_length"),
     )
     op.create_index("planned_outage_asset", "planned_outage", ["asset_id", "start_at"])
     op.create_index("planned_outage_end", "planned_outage", ["end_at"])

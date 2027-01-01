@@ -231,7 +231,7 @@ export function Conclusion({
           {cause && !returned && tasks.length > 0 && (
             <ul className="todo s13">
               {tasks.slice(0, 2).map((t) => (
-                <li key={t}>{t}</li>
+                <li key={t.description}>{t.description}</li>
               ))}
             </ul>
           )}

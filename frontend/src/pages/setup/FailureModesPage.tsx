@@ -229,12 +229,21 @@ export function FailureModesPage() {
               <thead>
                 <tr>
                   <th>Check</th>
+                  <th>By</th>
+                  <th>Needs</th>
+                  <th className="num">Hours</th>
                 </tr>
               </thead>
               <tbody>
                 {selected.tasks.map((t, i) => (
                   <tr key={i}>
-                    <td className="wn">{t}</td>
+                    <td className="wn">
+                      {t.description}{" "}
+                      <span className="meta whole">{t.parts && `Parts: ${t.parts}`}</span>
+                    </td>
+                    <td>{t.by ?? "—"}</td>
+                    <td>{t.needs ?? "—"}</td>
+                    <td className="num">{t.hours ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

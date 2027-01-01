@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.orm import Session
 
-from pmp.api.common import can_see, not_found, utc, visible_scopes
+from pmp.api.common import can_see, not_found, utc, visible_asset, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, authorize, user_names
@@ -28,7 +28,6 @@ from pmp.registry import (
     cancel_outage,
     end_outage,
     extend_outage,
-    get_asset_by_id,
     get_outage,
     list_outages,
     plan_outage,
@@ -86,15 +85,6 @@ def _seen(session: Session, user: SignedIn, views: list[OutageView]) -> list[Out
     return [v for v in views if can_see(user, v.asset_path) or str(v.asset_id) in above]
 
 
-def _visible(session: Session, user: SignedIn, asset_id: int) -> None:
-    try:
-        asset = get_asset_by_id(session, asset_id)
-    except RegistryError:
-        raise not_found("Asset") from None
-    if not can_see(user, asset.path):
-        raise not_found("Asset")
-
-
 def _visible_outage(session: Session, user: SignedIn, outage_id: int) -> None:
     try:
         view = get_outage(session, outage_id)
@@ -127,7 +117,7 @@ def get_outages(
     after = utc(since, "since") or datetime.now(UTC)
     with database_of(request).session() as session:
         if asset_id is not None:
-            _visible(session, user, asset_id)
+            visible_asset(session, user, asset_id)
         views = list_outages(session, after, covering=asset_id)
         return _outs(session, user, _seen(session, user, views))
 
@@ -141,7 +131,7 @@ def get_outages(
 def post_outage(request: Request, user: User, asset_id: int, body: OutageIn) -> OutageOut:
     try:
         with database_of(request).session() as session:
-            _visible(session, user, asset_id)
+            visible_asset(session, user, asset_id)
             spec = OutageSpec(body.start_at, body.end_at, body.reason)
             view = plan_outage(session, user.actor, asset_id, spec, now=datetime.now(UTC))
             return _outs(session, user, [view])[0]

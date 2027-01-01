@@ -76,7 +76,13 @@ export const ASSETS = [
   { id: 5, code: "SA-AMM", name: "Ammonia unit", level: "unit", parent_id: 3 },
   { id: 6, code: "K-101", name: "Syngas compressor K-101", level: "equipment", parent_id: 5 },
   { id: 7, code: "P-104A", name: "BFW pump P-104A", level: "equipment", parent_id: 5 },
-].map((a) => ({ criticality: null, asset_type: null, description: "", ...a }));
+].map((a) => ({
+  criticality: null,
+  criticality_basis: null,
+  asset_type: null,
+  description: "",
+  ...a,
+}));
 
 function node(
   id: number,
@@ -94,6 +100,7 @@ function node(
     name,
     level,
     criticality: null,
+    criticality_basis: null,
     asset_type: null,
     asset_type_name: null,
     open_alerts: 0,
@@ -389,6 +396,7 @@ export const QUIET: Record<string, Handler> = {
     status: 200,
     body: { total: 0, open: 0, action_required: 0, overdue: 0, closed_30d: 0 },
   }),
+  "GET /cases/similar": nothing,
   "GET /models/scores": nothing,
   "GET /sensors/health": noItems,
   "GET /model-reviews": nothing,
