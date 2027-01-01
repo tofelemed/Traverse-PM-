@@ -1190,6 +1190,18 @@ button.idc {
 .app button.idc:hover {
   text-decoration: underline;
 }
+/* A figure that filters the list below it. */
+.app button.pick {
+  min-width: 24px;
+  margin: -2px -6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-align: right;
+}
+.app button.pick[aria-pressed="true"] {
+  background: var(--traverse-surface-selected);
+  box-shadow: inset 0 0 0 1px var(--traverse-action-primary);
+}
 .diag {
   display: inline-grid;
   place-items: center;

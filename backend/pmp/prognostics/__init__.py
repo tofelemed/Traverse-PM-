@@ -21,7 +21,6 @@ from pmp.prognostics.domain import (
 )
 from pmp.prognostics.service import (
     DEFAULT_WINDOW_DAYS,
-    HORIZON_H,
     WINDOW_DAYS,
     ForecastRequest,
     ForecastView,
@@ -44,7 +43,6 @@ FORECAST_RECORDS = RetainedRecords("forecasts", "forecast", "created_at")
 __all__ = [
     "DEFAULT_WINDOW_DAYS",
     "FORECAST_RECORDS",
-    "HORIZON_H",
     "MIN_POINTS",
     "NOT_REACHED",
     "WINDOW_DAYS",

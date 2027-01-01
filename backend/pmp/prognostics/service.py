@@ -140,6 +140,13 @@ class ForecastView:
     def crossing_at(self) -> datetime | None:
         return None if self.median_h is None else self.at + timedelta(hours=self.median_h)
 
+    @property
+    def limit_at(self) -> datetime | None:
+        """The earliest the limit may be reached; None: not within the horizon, or no trend."""
+        if not self.valid or self.lower_h is None or self.lower_h > HORIZON_H:
+            return None
+        return self.at + timedelta(hours=self.lower_h)
+
 
 def _view(row: ForecastRow, *, light: bool = False, source_name: str | None = None) -> ForecastView:
     """`light`: without the curve, which is large; lists do not show it."""

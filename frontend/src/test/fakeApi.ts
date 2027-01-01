@@ -417,6 +417,7 @@ export const QUIET: Record<string, Handler> = {
   "GET /plant/currency": () => ({ status: 200, body: { currency: null } }),
   "GET /reports/breakdown": nothing,
   "GET /reports/repeated-findings": nothing,
+  "GET /reports/open-risk": nothing,
   "GET /reports/indicators": () => ({
     status: 200,
     body: {

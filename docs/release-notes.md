@@ -2,6 +2,11 @@
 
 ## Unreleased: maintenance
 
+- **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
+  events, the failures announced and the open risks. **Open risk** lists the equipment with an
+  active alert by criticality and by how soon a limit may be reached, with the latest date to act
+  and its case, and marks a limit ahead that has no case (`GET /reports/open-risk`; risk matrix,
+  ISO 31010).
 - **New: the latest date to act** (migration 0049). The action plan, the case and the equipment page
   give the day by which the work must start: the earliest end of the forecast, less the days for
   parts and crew. A case has its own number of days, or takes that of its failure mode (Failure

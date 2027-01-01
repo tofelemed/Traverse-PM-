@@ -207,13 +207,16 @@ due in 7 days, without a date and without an owner; choose one to see only those
 without a date of its own takes the date of its case. **Plan** sets the owner and the date;
 **Mark done** finishes the action; **Undo**, or **Reopen** on the case page, takes that back.
 
-**Performance** shows the indicators of PHI-001 from the case history, for the plant scope
-and a window you choose: false alerts per model-week (aim: at most one) with how many alerts were
-judged, warnings, early-warning lead time from the alert and from the first deviation, failures
-announced, alerted late and missed, diagnostic accuracy, case cycle time, avoided events and the
-value of the findings. A lead time "6 h late" means that the alert came after the DCS alarm or
-the failure. **Export CSV** saves the
-table with its scope and window. Below it, **Month by month** shows the last twelve calendar
+**Performance** opens with the value of the findings, the avoided events, the failures announced
+and the open risks. **Open risk** lists the equipment with an active alert by criticality and by how
+soon a limit may be reached; choose a figure to list only that equipment. A limit ahead without a
+case is marked.
+
+**Indicators** follow PHI-001, from the case history, for the plant scope and a window you choose: false alerts per model-week (aim: at most one) with how many alerts were
+judged, warnings, early-warning lead time from the alert and from the first deviation, diagnostic
+accuracy and case cycle time. A lead time "6 h late" means that the alert came after the DCS alarm or
+the failure. **Export CSV** saves all
+figures with their scope and window. Below, **Month by month** shows the last twelve calendar
 months, **Where it works** gives the same figures by unit, equipment type or month, and
 **Repeated findings** lists equipment on which the same failure mode was confirmed more than
 once, a candidate for a root cause analysis.

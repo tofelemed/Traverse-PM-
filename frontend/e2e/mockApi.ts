@@ -211,6 +211,24 @@ export async function mockApi(
       });
     }
     if (path === "/reports/repeated-findings") return json(route, []);
+    if (path === "/reports/open-risk")
+      return json(route, [
+        {
+          asset_id: 1,
+          asset_code: "P-1001",
+          asset_name: "Feed pump",
+          criticality: "A",
+          alert_id: 1,
+          priority: "P1",
+          raised_at: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+          urgency: "High",
+          limit_at: new Date(Date.now() + 5 * 86_400_000).toISOString(),
+          case_id: null,
+          case_number: null,
+          lead_days: null,
+          act_by: null,
+        },
+      ]);
     const indicators = (n: number) => ({
       start: "2026-01-01T00:00:00Z",
       end: "2026-04-01T00:00:00Z",
