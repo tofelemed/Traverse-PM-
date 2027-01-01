@@ -4,24 +4,90 @@
 # Start with `./pmpctl install` from a release, or `make up` from the source; users and the
 # gateway reach https://$PMP_HOSTNAME through the proxy. Each customer has an installation of
 # its own (ADR-0002): COMPOSE_PROJECT_NAME in .env keeps two on one host apart.
+#
+# A service receives the settings named here and no others, so a new one of pmp/core/config.py
+# needs its line (tests/unit/test_stack.py). A name without a value is taken from .env, and is
+# left out where .env does not set it.
 name: pmp
 
-x-database-url: &database-url postgresql+psycopg://pmp:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/pmp
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
 
+# PMP's own containers run as the user `pmp` of the image.
 x-app: &app
+  <<: *hardening
   image: ${PMP_IMAGE:-pmp:local}
-  env_file: .env
-  environment:
-    PMP_DATABASE_URL: *database-url
-  volumes:
-    - artefacts:/data/artefacts
-    - ./config:/config:ro
   restart: unless-stopped
+
+x-base-settings: &base-settings
+  PMP_LOG_LEVEL:
+  PMP_LOG_FORMAT:
+  PMP_RETENTION_MONTHS:
+  PMP_PLANT_TIMEZONE:
+  PMP_IOTDB_URL:
+  PMP_IOTDB_USERNAME:
+  PMP_IOTDB_PASSWORD:
+  PMP_IOTDB_DATABASE:
+  PMP_IOTDB_CA_FILE:
+  PMP_IOTDB_ALLOW_HTTP:
+
+# The application's account of the database. `migrate` makes it, with a password that only the
+# volume `account` holds.
+x-application-account: &application-account
+  PMP_DATABASE_URL: postgresql+psycopg://pmp_app@db:5432/pmp
+  PMP_DATABASE_PASSWORD_FILE: /data/account/database-password
+
+x-role-settings: &role-settings
+  <<: [*base-settings, *application-account]
+  PMP_ENVIRONMENT:
+  PMP_PUBLIC_URL:
+  PMP_MODEL_APPROVAL:
+  PMP_SCORING_GRACE_S:
+  PMP_LATE_DATA_DAYS:
+  PMP_ALERT_MAX_SHELVE_DAYS:
+  PMP_FORECAST_IMMEDIATE_H:
+  PMP_FORECAST_HIGH_H:
+  PMP_FORECAST_MEDIUM_H:
+  PMP_NOTIFY_PER_ALERT_MINUTES:
+  PMP_SMTP_HOST:
+  PMP_SMTP_PORT:
+  PMP_SMTP_USER:
+  PMP_SMTP_PASSWORD:
+  PMP_SMTP_FROM:
+  PMP_SMTP_STARTTLS:
+  PMP_SMTP_CA_FILE:
+  # web shows these connections, worker uses them: their passwords are in its own settings
+  PMP_MQTT_URL:
+  PMP_MQTT_FORMAT:
+  PMP_MQTT_TOPIC_PREFIX:
+  PMP_MQTT_TOPICS:
+  PMP_MQTT_IGNORE_ITEMS:
+  PMP_MQTT_USERNAME:
+  PMP_MQTT_CA_FILE:
+  PMP_MQTT_CLIENT_ID:
+  PMP_KAFKA_SERVERS:
+  PMP_KAFKA_SITE:
+  PMP_KAFKA_TOPICS:
+  PMP_KAFKA_GROUP:
+  PMP_KAFKA_SECURITY:
+  PMP_KAFKA_USERNAME:
+  PMP_KAFKA_SASL_MECHANISM:
+  PMP_KAFKA_CA_FILE:
+  PMP_HISTORY_FILE:
+
+# The owner of the tables, for the services that change or copy the database itself.
+x-owner-url: &owner-url postgresql+psycopg://pmp:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/pmp
 
 services:
   proxy:
-    # Pinned by version (pin by digest after the first pull, as the database image).
-    image: caddy:2.8.4-alpine
+    <<: *hardening
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # As root, because its volumes belong to root. DAC_OVERRIDE: it also reads the plant's key,
+    # whoever owns that file on the host.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    networks: [front]
     ports:
       - "${PMP_HTTP_PORT:-80}:80"
       - "${PMP_HTTPS_PORT:-443}:443"
@@ -35,14 +101,20 @@ services:
       - ./certs:/certs:ro
       - caddy-data:/data
       - caddy-config:/config
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: ${PMP_PROXY_MEMORY_LIMIT:-1g}
+    pids_limit: ${PMP_PROXY_PIDS_LIMIT:-512}
     depends_on:
       web:
         condition: service_healthy
     restart: unless-stopped
 
   db:
+    <<: *hardening
     # Same pinned image as compose.dev.yaml.
-    image: postgres:16.15-bookworm@sha256:5264710be20f409750ac6dc4e5706dcef929c87e241605463f0f9aefa932a8d9
+    image: postgres:16.16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+    user: postgres
+    networks: [data]
     # 15 connections for each of at most 8 web processes, and for the worker; some to spare.
     command:
       ["postgres", "-c", "shared_buffers=${PMP_DB_SHARED_BUFFERS:-512MB}", "-c", "max_connections=200"]
@@ -52,6 +124,10 @@ services:
       POSTGRES_DB: pmp
     volumes:
       - pgdata:/var/lib/postgresql/data
+    tmpfs: ["/tmp:size=64m", "/var/run/postgresql:size=1m,mode=1777"]
+    # Without a limit of its own: PMP_DB_SHARED_BUFFERS sets what it takes.
+    mem_limit: ${PMP_DB_MEMORY_LIMIT:-0}
+    pids_limit: ${PMP_DB_PIDS_LIMIT:-512}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pmp -d pmp"]
       interval: 2s
@@ -60,11 +136,17 @@ services:
     restart: unless-stopped
 
   iotdb:
+    <<: *hardening
     # The version of the acceptance tests, and the image of compose.dev.yaml. Started by the
     # profile in deploy/.env, so a site with its own IoTDB server leaves it out.
-    image: apache/iotdb:1.3.2-standalone@sha256:fedbedbf12b43ee857cc37dc41a1029adb9056994869373b89aea76d47db8ba8
+    # An older version cannot open a volume that a newer one has used: pmpctl keeps the newer
+    # one when it goes back to an earlier release.
+    image: apache/iotdb:1.3.7-standalone@sha256:faf0f6e476eae6f377d6f8921f676ab1180940b34553963bbc2c47b24711a076
     profiles: ["iotdb"]
     command: ["bash", "/iotdb-start.sh"]
+    # Its image is made for root, and its start writes the settings into the image's folders.
+    read_only: false
+    networks: [data]
     environment:
       enable_rest_service: "true"
       PMP_IOTDB_PASSWORD: ${PMP_IOTDB_PASSWORD:-}
@@ -72,6 +154,9 @@ services:
     volumes:
       - ./iotdb-start.sh:/iotdb-start.sh:ro
       - iotdb:/iotdb/data
+    # Without a limit of its own: it takes PMP_IOTDB_MEMORY and 1 GB more.
+    mem_limit: ${PMP_IOTDB_MEMORY_LIMIT:-0}
+    pids_limit: ${PMP_IOTDB_PIDS_LIMIT:-4096}
     healthcheck:
       # Healthy once PMP's password is accepted, not merely when the port answers.
       test:
@@ -86,20 +171,59 @@ services:
     stop_grace_period: 60s
     restart: unless-stopped
 
-  web:
+  # Runs at every start and ends: the database's migrations and the application's account.
+  migrate:
     <<: *app
-    command: ["web"]
+    command: ["migrate"]
+    restart: "no"
+    networks: [data, plant]
     environment:
-      PMP_DATABASE_URL: *database-url
-      FORWARDED_ALLOW_IPS: "*"  # only the proxy reaches it: trust its client address
-    expose:
-      - "8000"
-    depends_on:
+      <<: [*base-settings, *application-account]
+      PMP_OWNER_DATABASE_URL: *owner-url
+    volumes:
+      - account:/data/account
+      - ./config:/config:ro
+    tmpfs: ["/tmp:size=256m"]
+    mem_limit: ${PMP_BACKUP_MEMORY_LIMIT:-4g}
+    pids_limit: ${PMP_BACKUP_PIDS_LIMIT:-512}
+    depends_on: &databases
       db:
         condition: service_healthy
       iotdb:
         condition: service_healthy
         required: false
+
+  web:
+    <<: *app
+    command: ["web"]
+    networks: [front, data]
+    environment:
+      <<: *role-settings
+      PMP_WEB_WORKERS:
+      PMP_INGEST_RATE_LIMIT:
+      PMP_BACKFILL_MAX_MB:
+      PMP_UPLOAD_RESERVE_MB:
+      PMP_LOGIN_FAILURES_PER_MINUTE:
+      PMP_LOGIN_MAX_FAILURES:
+      PMP_LOGIN_LOCKOUT_MINUTES:
+      PMP_SESSION_IDLE_MINUTES:
+      PMP_SESSION_MAX_HOURS:
+      PMP_SESSION_COOKIE_SECURE:
+      PMP_API_DOCS:
+      FORWARDED_ALLOW_IPS: "*"  # only the proxy reaches it: trust its client address
+    expose:
+      - "8000"
+    volumes:
+      - artefacts:/data/artefacts
+      - account:/data/account:ro
+      - uploads:/tmp  # history files of PMP_BACKFILL_MAX_MB pass through: disk, not memory
+      - ./config:/config:ro
+    mem_limit: ${PMP_WEB_MEMORY_LIMIT:-6g}
+    pids_limit: ${PMP_WEB_PIDS_LIMIT:-2048}
+    depends_on:
+      <<: *databases
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test:
         - CMD
@@ -113,25 +237,65 @@ services:
   worker:
     <<: *app
     command: ["worker"]
+    networks: [data, plant]
+    environment:
+      <<: *role-settings
+      PMP_MQTT_PASSWORD:
+      PMP_KAFKA_PASSWORD:
+      # what password_env, token_env and url_env of history.toml may name
+      PMP_HISTORY_PI_PASSWORD:
+      PMP_HISTORY_IOTDB_PASSWORD:
+      PMP_HISTORY_SQL_URL:
+      PMP_HISTORY_SECRET_1:
+      PMP_HISTORY_SECRET_2:
+      PMP_HISTORY_SECRET_3:
+      PMP_HISTORY_SECRET_4:
+    volumes:
+      - artefacts:/data/artefacts
+      - account:/data/account:ro
+      - ./config:/config:ro
+    tmpfs: ["/tmp:size=1g"]
+    mem_limit: ${PMP_WORKER_MEMORY_LIMIT:-6g}
+    pids_limit: ${PMP_WORKER_PIDS_LIMIT:-2048}
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       web:
-        condition: service_healthy   # the web role has finished migrations
+        condition: service_healthy
     restart: always
 
   backup:
     <<: *app
     command: ["backup", "--at", "${PMP_BACKUP_AT:-02:30}"]
+    networks: [data, plant]
+    environment:
+      <<: *base-settings
+      PMP_DATABASE_URL: *owner-url
+      PMP_BACKUP_KEEP_DAILY:
+      PMP_BACKUP_KEEP_WEEKLY:
     volumes:
       - artefacts:/data/artefacts
       - backups:/data/backups
+      - ./config:/config:ro
+    tmpfs: ["/tmp:size=256m"]
+    mem_limit: ${PMP_BACKUP_MEMORY_LIMIT:-4g}
+    pids_limit: ${PMP_BACKUP_PIDS_LIMIT:-512}
     depends_on:
-      web:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+networks:
+  front:  # users and the gateway, through the proxy; web also reaches the mail relay by it
+  data:  # the databases: no way in or out
+    internal: true
+  plant:  # outwards only: broker, historian, mail relay, the plant's own IoTDB
 
 volumes:
   pgdata:
   iotdb:
+  account:
   artefacts:
+  uploads:
   backups:
   caddy-data:
   caddy-config:

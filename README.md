@@ -16,7 +16,7 @@ docs/       implementation plan and project documents
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (installs and manages Python 3.12)
-- Docker Desktop (PostgreSQL 16 and Apache IoTDB 1.3.2)
+- Docker Desktop (PostgreSQL 16 and Apache IoTDB 1.3.7)
 - Node.js (front end, from phase 6)
 
 ## Getting started
@@ -214,7 +214,7 @@ missed cycles are not filled in.
 
 ```
 make worker                                   # terminal 1: jobs and the scoring scheduler
-uv run pmp demo replay --key <key> --from -3m # terminal 2 (in backend/): live demo data
+PMP_REPLAY_KEY=<key> uv run pmp demo replay --from -3m # terminal 2 (in backend/): live demo data
 cd backend
 uv run pmp score status                       # each model's status, band, DI and Health
 uv run pmp score once K-101 main              # score the latest cycle by hand
@@ -388,7 +388,7 @@ cd backend
 uv run pmp registry import ../data/demo/registry/registry.xlsx
 uv run pmp demo history                       # 430 days through the history import
 uv run pmp apikey create --name "Demo gateway" --scope ingest
-uv run pmp demo replay --key <key> --from -2h # catch up 2 h quickly, then live every minute
+PMP_REPLAY_KEY=<key> uv run pmp demo replay --from -2h # catch up 2 h quickly, then live every minute
 ```
 
 History alone shows no health: only live cycles are scored. To open the screens on a running

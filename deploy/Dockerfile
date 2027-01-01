@@ -1,9 +1,10 @@
-# One image, three commands: `pmp web`, `pmp worker` and `pmp backup` (ARC-001 §2.2, §10.1,
+# One image for `pmp web`, `pmp worker`, `pmp backup` and `pmp migrate` (ARC-001 §2.2, §10.1,
 # ADR-01, NFR-PORT-01).
-# Build from the repository root: `make image`.
+# Build from the repository root: `make image`. The base images are pinned by digest: take the
+# newest when `make scan` reports something they have fixed.
 
 # ---------------------------------------------------------------- front-end build stage
-FROM node:22-bookworm-slim AS frontend
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS frontend
 
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
@@ -12,9 +13,9 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---------------------------------------------------------------- build stage
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS build
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.0@sha256:cdc6093146eb3ff6a40107b38f008b789e050e77ad87865e381d9917da55a168 /uv /usr/local/bin/uv
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -35,7 +36,7 @@ RUN chmod -R a+rX /app \
     && uv sync --frozen --no-dev
 
 # ---------------------------------------------------------------- runtime stage
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 
 # PostgreSQL 16 client tools for `pmp backup` and `pmp restore` (Debian's own are version 15,
 # which cannot dump a version 16 server), from the PostgreSQL project's signed repository.
@@ -53,8 +54,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin pmp \
-    && mkdir -p /data/artefacts /data/backups \
-    && chown pmp /data/artefacts /data/backups
+    && mkdir -p /data/artefacts /data/backups /data/account \
+    && chown pmp /data/artefacts /data/backups /data/account
 
 COPY --from=build /opt/venv /opt/venv
 COPY --from=build /app /app

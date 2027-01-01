@@ -21,7 +21,7 @@ All commands run on the PMP host, in the folder of the installation (deploy/READ
 
 | Task | Command |
 | ---- | ------- |
-| Status of every service | `$DC ps` (all `running`; web `healthy`) |
+| Status of every service | `$DC ps -a` (all `running`, web `healthy`; `migrate` `exited (0)`, because it only runs at the start) |
 | Start everything | `$DC up -d --wait` |
 | Stop everything | `$DC down` (data stays in the volumes) |
 | Restart one service | `$DC restart worker` (or `web`, `proxy`, `backup`) |
@@ -71,10 +71,13 @@ that action done.
 
 ## 5. API keys
 
-Issue one key per gateway and per reading system (Administration → API keys). To change a
+Issue one key per gateway and per reading system (Administration → API keys), and choose the
+gateway's own source for it. A key shown with **All sources** may send data in the name of every
+gateway: limit it with **Change sources** in its menu. To change a
 key without a gap: **Rotate** gives a replacement; give it to the gateway, check Ingestion
 health shows data still arriving, then **Revoke** the old one. Revoke at once if a key may
-have leaked. Key use is logged in the security log.
+have leaked. Key use is logged in the security log, and so are data
+refused because of the key's sources (`api_key_source_refused`; the gateway gets 403).
 
 ## 6. Data tasks
 
@@ -100,15 +103,29 @@ copies; copy them off the host as the site's policy requires.
 | ----- | ------------ |
 | Server settings | `enable_rest_service=true` (off by default). Use HTTPS (`enable_https=true`); plain HTTP needs `PMP_IOTDB_ALLOW_HTTP=true` and sends the password unencrypted |
 | Database | PMP's own (`PMP_IOTDB_DATABASE`). PMP deletes by age there, so never name a database that another application writes. |
-| Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. The web role logs it at start. |
+| Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. `$DC logs migrate` shows it after each start. |
 | Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are scored afterwards (section 6). |
 | Re-score | An hour of scores is replaced at a time. If the store fails in the middle of one, that hour is incomplete until the job runs again (three attempts). |
+| Version | 1.3; tested with 1.3.7, which the stack runs. A volume that a newer version has used cannot be opened by an older one: never set back the image in `compose.yaml`. |
 | Power failure | IoTDB confirms a write before its log reaches the disk (`wal_mode=ASYNC`, flushed within about a second). Set `wal_mode=SYNC` if that second matters. |
 | Backup | `pmp backup` copies PMP's database there with the rest, while the server runs ([deploy/README.md](../deploy/README.md)). A server the plant shares needs no other backup for PMP. |
 
+### Accounts of the database
+
+Web and worker sign in to PostgreSQL as `pmp_app`, an account that owns nothing and can only add to the
+audit log; `migrate` and `backup` use the owner, `pmp`. If web stops with "password authentication
+failed" or "permission denied", `$DC up -d --wait` runs `migrate` again, which sets the account's
+password and rights anew. To give it a new password: `$DC down`,
+`docker volume rm pmp-<name>_account`, `$DC up -d --wait`.
+Entries of the audit log older than 7 years are removed once a day by a function of the database, which
+refuses anything newer; no account of web or worker can change or remove others.
+
+A container that is killed for lack of memory (`docker inspect`: `OOMKilled`) has reached its limit:
+raise `PMP_WORKER_MEMORY_LIMIT` or `PMP_WEB_MEMORY_LIMIT` in `.env`, then `$DC up -d --wait`.
+
 ## 8. Monitoring from outside
 
-Prometheus can scrape `http://web:8000/metrics` from the stack's network (not through the
+Prometheus can scrape `http://web:8000/metrics` from the stack's network `front` (not through the
 proxy). The metric names and their meaning are in
 [deploy/README.md](../deploy/README.md#monitoring-arc-103). Alert on
 `pmp_ingest_source_stale == 1`, `time() - pmp_scoring_last_cycle_timestamp_seconds > 600`,

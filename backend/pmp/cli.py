@@ -157,6 +157,7 @@ from pmp.ingestion import (
     BACKFILL_JOB,
     HISTORY_JOB,
     MAX_GRACE_S,
+    SECRET_VARIABLES,
     BackfillError,
     BackfillOptions,
     BrokerConfig,
@@ -178,6 +179,7 @@ from pmp.ingestion import (
     run_backfill,
     run_history_import,
     set_source_grace,
+    withheld_secrets,
 )
 from pmp.library_backtest import backtest_library, format_backtest
 from pmp.loops import MessageError
@@ -929,6 +931,17 @@ def _run_upgrade_check(settings: Settings) -> int:
         print(f"Time series: {time_series_store(settings).check()}")
     except TimeSeriesError as error:
         problems.append(f"Time series: {error}")
+    try:
+        withheld = withheld_secrets(settings.history_file)
+    except HistoryError as error:
+        problems.append(str(error))
+    else:
+        if withheld:
+            problems.append(
+                f"The history connections name {', '.join(withheld)}, which the stack does not "
+                f"pass on. Rename them, in {settings.history_file} and in .env, to one of "
+                + ", ".join(SECRET_VARIABLES)
+            )
     for problem in problems:
         print(f"Error: {problem}", file=sys.stderr)
     return 1 if problems else 0

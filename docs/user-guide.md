@@ -464,6 +464,10 @@ all lock it everywhere. A password has at least 12 characters, and common words,
 repeated characters are refused: several unrelated words make a good one. Five wrong entries of
 your current password, when you change it, end the session.
 
+Administrators choose for each ingest key (**Administration**, **API keys**) the gateway sources it may
+send for; data for another source is refused. **Change sources** in the key's menu alters the list and
+the gateway keeps its key. **All sources** means no limit.
+
 ## 10. Help
 
 Something looks wrong (equipment stuck on Unknown, an alert that should not be there, a
