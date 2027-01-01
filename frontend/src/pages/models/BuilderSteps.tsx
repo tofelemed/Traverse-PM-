@@ -500,8 +500,13 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
     ? Math.min(...spans.map((c) => Date.parse(c.first_ts)))
     : now - 180 * DAY_MS;
   const to = spans.length ? Math.max(...spans.map((c) => Date.parse(c.last_ts))) : now;
+  const removed = leftOutOf(draft, work);
   const cycles = (p: DraftPeriod) => {
-    const ms = fromLocalInput(p.end).getTime() - fromLocalInput(p.start).getTime();
+    const [start, end] = [fromLocalInput(p.start).getTime(), fromLocalInput(p.end).getTime()];
+    const ms = removed.reduce(
+      (left, r) => left - Math.max(0, Math.min(r.to, end) - Math.max(r.from, start)),
+      end - start,
+    );
     return ms > 0 && draft.cycleS >= 1 ? Math.floor(ms / 1000 / draft.cycleS) : 0;
   };
   const trainCycles = draft.training.reduce((a, p) => a + cycles(p), 0);
