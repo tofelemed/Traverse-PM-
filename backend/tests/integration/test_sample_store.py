@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -220,6 +221,31 @@ def test_an_unreachable_store_is_told_apart_and_nothing_is_committed(
     with clean_ingestion.session() as s:
         found = s.scalar(text("SELECT count(*) FROM gateway_source WHERE code = 'gone'"))
     assert found == 0
+
+
+def test_a_new_database_takes_values_at_once(
+    store: Samples, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without a place to keep them yet, IoTDB refuses the first values (error 305)."""
+    new = TimeSeriesStore(store.series.client, f"{store.series.database}_new")
+    write, refusals = new.insert, iter([TimeSeriesError("IoTDB answered 305")])
+
+    def refused_once(*args: Any) -> None:
+        for refusal in refusals:
+            raise refusal
+        write(*args)
+
+    monkeypatch.setattr(new, "insert", refused_once)
+    monkeypatch.setattr("pmp.core.timeseries.time.sleep", lambda _: None)
+    try:
+        new.prepare()
+        Samples(new).write([_row(1, T0)])
+        assert new.query(f"count timeseries {new.database}.first_value.**").columns == {
+            "count(timeseries)": [0]
+        }
+        new.prepare()  # it is there: nothing is written to try it
+    finally:
+        new.execute(f"delete database {new.database}")
 
 
 def test_the_worker_keeps_the_roll_up_and_goes_on_after_an_outage(

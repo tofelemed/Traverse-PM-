@@ -24,13 +24,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from pmp.core import Settings, TimeSeriesError, time_series_store
+from pmp.core import Settings, time_series_store
 
 BACKEND = Path(__file__).resolve().parents[1]
 REFERENCE = BACKEND / "tests" / "reference_data"
@@ -49,21 +48,6 @@ MAX_BYTES = 300_000
 def _run(release: Path, *command: str, **variables: str) -> None:
     environment = {**os.environ, **variables, "PYTHONPATH": str(release)}
     subprocess.run([sys.executable, "-m", *command], cwd=release, env=environment, check=True)
-
-
-def _prepare(settings: Settings) -> None:
-    """A new IoTDB database refuses its first series until it has a place to keep them."""
-    store = time_series_store(settings)
-    store.prepare()
-    for seconds_left in reversed(range(30)):
-        try:
-            store.execute(f"create timeseries {store.database}.place.v1 double")
-            break
-        except TimeSeriesError:
-            if not seconds_left:
-                raise
-            time.sleep(1)
-    store.execute(f"delete timeseries {store.database}.**")
 
 
 def _rows(url: str) -> tuple[str, dict[str, int]]:
@@ -117,7 +101,7 @@ def keep(commit: str) -> Path:
         with tarfile.open(fileobj=io.BytesIO(source)) as tar:
             tar.extractall(root, filter="data")
         release, backup = root / "backend", root / "backup"
-        _prepare(settings)
+        time_series_store(settings).prepare()
         try:
             quiet = ("-q", "--no-cov", "-p", "no:cacheprovider", f"--basetemp={root / 'run'}")
             _run(release, "pytest", *quiet, FLOW)
