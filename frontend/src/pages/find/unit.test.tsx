@@ -35,6 +35,8 @@ describe("unit page", () => {
       body: [
         {
           model_id: 1,
+          start: ts[0],
+          end: ts[1],
           alert_limit: 30,
           raw: true,
           bucket_s: null,

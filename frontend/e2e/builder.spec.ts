@@ -1,10 +1,8 @@
-import { type Route, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
+import { alertRule, summaryOf } from "../src/test/answers";
+import { json } from "./answer";
 import { mockApi } from "./mockApi";
-
-function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-}
 
 /**
  * The model-building part of the web role, as a small state machine: a saved definition
@@ -24,6 +22,14 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
     range_hi: 200,
     interval_s: 60,
     role: `role_${i}`,
+    alarm_lo: null,
+    alarm_hi: null,
+    trip_lo: null,
+    trip_hi: null,
+    takes_zones: false,
+    zone_ab: null,
+    zone_bc: null,
+    zone_cd: null,
   }));
   const day = 86_400_000;
   const start = Date.now() - 120 * day;
@@ -52,6 +58,7 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
       training_periods: [],
       validation_period: null,
       mode_filters: [],
+      artefact_sha256: null,
       metrics:
         status === "Validated" || status === "Deployed"
           ? {
@@ -76,8 +83,8 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
       asset_code: asset,
       name: "bearings",
       description: "",
-      latest: v,
-      in_service: status === "Deployed" ? v : null,
+      latest: summaryOf(v),
+      in_service: status === "Deployed" ? summaryOf(v) : null,
       runtime: null,
       alerts_30d: 0,
       approval:
@@ -90,7 +97,7 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
               : "requested",
       approval_required: true,
       versions: [v],
-      alert_rules: [{ id: 1, kind: "di", tag_id: null, warning: 15, alert: 25, state: "Normal" }],
+      alert_rules: [alertRule({ id: 1, kind: "di", tag_id: null, warning: 15, alert: 25 })],
     };
   };
   await page.route("**/api/v1/**", async (route) => {
@@ -128,6 +135,8 @@ async function mockBuilder(page: Parameters<typeof mockApi>[0], asset: string) {
         multivariate_removed: 120,
         clusters: [70_000 - left, 49_700],
         blocked: null,
+        maintenance: [],
+        outages: [],
         sensors: tags.slice(0, 3).map((t) => ({
           source_name: t.source_name,
           description: t.description,

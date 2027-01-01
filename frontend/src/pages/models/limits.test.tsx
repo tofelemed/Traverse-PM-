@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ModelDetail, ModelSummary, VersionApproval, VersionDetail } from "../../api/types";
+import { NO_SCORES, alertRule, summaryOf } from "../../test/answers";
 import { fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { changedLimits } from "./modelsModel";
@@ -45,6 +46,7 @@ const IN_SERVICE: VersionDetail = {
   validation_period: { start: "2026-08-01T00:00:00Z", end: "2026-09-01T00:00:00Z" },
   mode_filters: [],
   metrics: null,
+  artefact_sha256: null,
 };
 const ASKED: VersionApproval = {
   rules: {
@@ -66,15 +68,15 @@ function live(change: Partial<ModelDetail> = {}, version = IN_SERVICE): ModelDet
     asset_code: "K-101",
     name: "main",
     description: "",
-    latest: version,
-    in_service: version,
+    latest: summaryOf(version),
+    in_service: summaryOf(version),
     runtime: null,
     alerts_30d: 0,
     approval_required: true,
     versions: [version],
     alert_rules: [
-      { id: 1, kind: "di", tag_id: null, warning: 12, alert: 20, state: "Normal" },
-      { id: 2, kind: "sensor", tag_id: 11, warning: 3, alert: 6, state: "Normal" },
+      alertRule({ id: 1, kind: "di", tag_id: null, warning: 12, alert: 20 }),
+      alertRule({ id: 2, kind: "sensor", tag_id: 11, warning: 3, alert: 6 }),
     ],
     ...change,
   };
@@ -86,7 +88,7 @@ function routesFor(model: () => ModelDetail) {
   routes["GET /versions/4/shadow"] = () => ({ status: 200, body: null });
   routes["GET /models/9/scores"] = () => ({
     status: 200,
-    body: { raw: true, bucket_s: null, source: "score", ts: [], min: {}, max: {} },
+    body: NO_SCORES,
   });
   routes["GET /models/9/status-periods"] = () => ({ status: 200, body: [] });
   routes["POST /versions/4/false-alerts"] = () => ({

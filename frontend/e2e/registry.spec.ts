@@ -1,10 +1,8 @@
-import { type Route, expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
+import { NO_BROKER, quietSource } from "../src/test/answers";
+import { json } from "./answer";
 import { mockApi } from "./mockApi";
-
-function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-}
 
 const ASSETS_CSV = "code,name,level,parent,criticality,asset_type,description\n";
 
@@ -24,6 +22,7 @@ test.describe("SCR-13 registry and import", () => {
           committed: false,
           dry_run: true,
           counts: {},
+          changes: [],
           problems: [
             { sheet: "tags", line: 3, column: "asset", message: "asset 'X-9' does not exist" },
           ],
@@ -82,7 +81,16 @@ test.describe("SCR-13 registry and import", () => {
     const polls: Record<number, number> = {};
     const steps: string[] = [];
     await page.route("**/api/v1/ingest/health", (route) =>
-      json(route, { sources: [{ source: "gw-site-a-01" }] }),
+      json(route, {
+        checked_at: new Date().toISOString(),
+        sources: [quietSource("gw-site-a-01")],
+        tags: [],
+        broker: NO_BROKER,
+        results: NO_BROKER,
+        topic_prefix: "pm/v1",
+        accepted_24h: 0,
+        rejected_24h: 0,
+      }),
     );
     await page.route("**/api/v1/ingest/backfill**", (route) => {
       const path = new URL(route.request().url()).pathname;

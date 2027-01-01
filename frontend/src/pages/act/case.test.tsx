@@ -2,43 +2,9 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import type { CaseDetail } from "../../api/cases";
-import { fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { CASE, NO_SCORES, assetPage } from "../../test/answers";
+import { ASSETS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
-
-const CASE = {
-  id: 6,
-  number: "C-0006",
-  title: "High bearing temperature",
-  asset_id: 6,
-  asset_code: "K-101",
-  asset_name: "Syngas compressor K-101",
-  status: "Monitoring",
-  priority: "P2",
-  priority_set: false,
-  assignee_id: null,
-  assignee: null,
-  due: null,
-  work_order: null,
-  overdue: false,
-  outcome: null,
-  review_requested: false,
-  alert_ids: [31],
-  created_at: "2026-10-20T08:00:00Z",
-  updated_at: "2026-10-20T08:00:00Z",
-  closed_at: null,
-  confirmed_mode_id: null,
-  value_estimate: null,
-  lessons: null,
-  dcs_alarm_at: null,
-  functional_failure_at: null,
-  cancel_reason: null,
-  created_by: 1,
-  snapshot: { taken_at: "2026-10-20T08:00:00Z", alerts: [], models: [] },
-  activities: [],
-  actions: [],
-  attachments: [],
-} as unknown as CaseDetail;
 
 const REFUSED = { status: 503, body: { status: 503, title: "The server is restarting" } };
 
@@ -47,7 +13,9 @@ function casePage() {
   const stored = { now: CASE };
   /** What the server does with a change. */
   const change = (next: object) => {
-    stored.now = { ...stored.now, ...next };
+    const { seen, ...changed } = next as { seen?: unknown }; // what the sender had read
+    void seen;
+    stored.now = { ...stored.now, ...changed };
     return { status: 200, body: stored.now };
   };
   routes["GET /cases/6"] = () => ({ status: 200, body: stored.now });
@@ -57,13 +25,16 @@ function casePage() {
     body: {
       first_done: null,
       last_done: null,
-      until: "",
+      until: "2026-10-21T08:00:00Z",
       models: [],
       active_alerts: [],
       watch_h: 24,
     },
   });
-  routes["GET /assets/6"] = () => ({ status: 200, body: { id: 6, asset_type: null } });
+  routes["GET /assets/6"] = () => ({
+    status: 200,
+    body: assetPage(ASSETS.find((a) => a.id === 6)!),
+  });
   const api = fakeApi(routes);
   return { ...api, routes, change, user: userEvent.setup(), ...renderApp("/cases/6") };
 }
@@ -94,8 +65,10 @@ describe("one case", () => {
   it("keeps an unsaved work order when a comment is added, and asks before leaving", async () => {
     const { routes, change, user, router } = casePage();
     // Another person raised the priority in the meantime.
-    routes["POST /cases/6/activities"] = () =>
-      change({ updated_at: "2026-10-21T08:00:00Z", priority: "P1" });
+    routes["POST /cases/6/activities"] = () => ({
+      ...change({ updated_at: "2026-10-21T08:00:00Z", priority: "P1" }),
+      status: 201,
+    });
     await user.type(await screen.findByLabelText("Work order"), "WO-77");
     await user.type(screen.getByLabelText("New entry"), "Seen on site{Enter}");
     await waitFor(() => expect(screen.getByLabelText("Priority")).toHaveValue("P1"));
@@ -173,6 +146,8 @@ describe("one case", () => {
           needs: "Stopped",
           parts: "Bearings",
           hours: 6,
+          created_at: "2026-10-20T08:00:00Z",
+          done_at: null,
         },
       ],
     });
@@ -186,7 +161,14 @@ describe("one case", () => {
   });
 
   it("shows whether the work helped, and warns before closing too early", async () => {
-    const done = { id: 1, description: "Clean the cooler", owner_id: null, owner: null, due: null };
+    const done = {
+      id: 1,
+      description: "Clean the cooler",
+      owner_id: null,
+      owner: null,
+      due: null,
+      created_at: "2026-10-20T08:00:00Z",
+    };
     const { change, routes, user, calls } = casePage();
     change({ actions: [{ ...done, status: "done", done_at: "2026-10-24T08:00:00Z" }] });
     routes["GET /cases/6/effect"] = () => ({
@@ -202,7 +184,7 @@ describe("one case", () => {
     });
     routes["GET /models/3/scores"] = () => ({
       status: 200,
-      body: { raw: true, bucket_s: null, ts: [], min: {}, max: {} },
+      body: NO_SCORES,
     });
     routes["POST /cases/6/close"] = () => ({ status: 200, body: { ...CASE, status: "Closed" } });
     const panel = await screen.findByRole("region", {

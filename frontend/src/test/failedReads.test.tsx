@@ -118,12 +118,15 @@ describe("a session that ends", () => {
   it("asks for the password and keeps what was typed", async () => {
     const { routes, calls } = plant();
     let signedIn = true;
-    routes["PUT /notifications/subscriptions"] = () => ({ status: 401, body: { status: 401 } });
+    routes["PUT /notifications/subscriptions"] = () => ({
+      status: 401,
+      body: { title: "Not signed in" },
+    });
     routes["POST /auth/password"] = () =>
       signedIn ? { status: 204 } : { status: 401, body: { status: 401, title: "Unauthorized" } };
     routes["POST /auth/login"] = (call) => {
       if ((call.body as { password: string }).password !== "right")
-        return { status: 401, body: { status: 401, code: "invalid_credentials" } };
+        return { status: 401, body: { title: "Sign-in failed", code: "invalid_credentials" } };
       signedIn = true;
       return routes["GET /auth/me"]!(call);
     };
@@ -160,7 +163,7 @@ describe("a page that fails to open", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { routes } = plant();
     // An answer the page cannot draw stands for any error while drawing.
-    routes["GET /cases"] = () => ({ status: 200, body: { not: "a list" } });
+    routes["GET /cases"] = () => ({ status: 200, body: {}, wrongOnPurpose: true });
     renderApp("/cases");
     expect(await screen.findByText("This page could not be opened")).toBeVisible();
     expect(screen.getByRole("navigation", { name: "Predictive Maintenance" })).toBeVisible();

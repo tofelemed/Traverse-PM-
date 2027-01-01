@@ -8,12 +8,12 @@ afterEach(() => setCsrfToken(null));
 describe("api client", () => {
   it("sends the CSRF token on changes only", async () => {
     const { calls } = fakeApi({
-      "GET /things": () => ({ status: 200, body: [] }),
-      "POST /things": () => ({ status: 201, body: { id: 1 } }),
+      "GET /asset-types": () => ({ status: 200, body: [] }),
+      "POST /auth/logout": () => ({ status: 204 }),
     });
     setCsrfToken("token-1");
-    await api("/things");
-    await api("/things", { method: "POST", body: { name: "x" } });
+    await api("/asset-types");
+    await api("/auth/logout", { method: "POST", body: { name: "x" } });
     expect(calls[0]?.headers["X-CSRF-Token"]).toBeUndefined();
     expect(calls[1]?.headers["X-CSRF-Token"]).toBe("token-1");
     expect(calls[1]?.body).toEqual({ name: "x" });

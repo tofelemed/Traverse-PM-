@@ -1,6 +1,8 @@
 import { vi } from "vitest";
 
 import type { User } from "../api/auth";
+import { NO_BROKER, NO_SCORES } from "./answers";
+import { offContract } from "./contract";
 
 /** A stand-in for the web role: routes `METHOD /path` to handlers and records requests. */
 export interface Call {
@@ -12,7 +14,9 @@ export interface Call {
 }
 
 /** What the server does: an answer, no answer yet, or a connection that fails. */
-type Handler = (call: Call) => { status: number; body?: unknown } | "waiting" | "cut";
+type Handler = (
+  call: Call,
+) => { status: number; body?: unknown; wrongOnPurpose?: boolean } | "waiting" | "cut";
 
 const VIEW = { view: "yes", own_subscriptions: "yes" } as const;
 const ANALYST = {
@@ -301,6 +305,7 @@ export const KPIS = {
   open_cases: 3,
   assets_by_band: { Alert: 2, Watch: 2, Unknown: 1, Healthy: 3 },
   open_alerts: { P1: 2 },
+  warnings: 1,
   unacknowledged_alerts: { P1: 2 },
   sensors_by_status: { Good: 55, Failure: 5 },
   models_by_status: { Running: 7 },
@@ -311,11 +316,14 @@ export const KPIS = {
 /** Requests no route answered. A page that turns "not found" into "none" would pass a test
  * that leaves them out, so setup.ts fails the test instead. */
 let missed: string[] = [];
+/** Answers the real API would not give, and requests it would not take. */
+let wrong: string[] = [];
 
-export function takeUnanswered(): string[] {
-  const found = [...new Set(missed)];
+export function takeMistakes(): string[] {
+  const found = [...missed.map((m) => `${m}: no answer`), ...wrong];
   missed = [];
-  return found;
+  wrong = [];
+  return [...new Set(found)];
 }
 
 export function fakeApi(routes: Record<string, Handler>) {
@@ -351,9 +359,23 @@ export function fakeApi(routes: Record<string, Handler>) {
       : { status: 404, body: { title: "Not found", status: 404 } };
     if (answer === "waiting") return new Promise<Response>(() => undefined);
     if (answer === "cut") return Promise.reject(new TypeError("Failed to fetch"));
-    const { status, body } = answer;
+    const { status } = answer;
+    let body = answer.body === undefined ? {} : answer.body;
+    // What every refusal of the API carries; a test names only what it is about.
+    if (status >= 400) body = { type: "about:blank", code: "refused", status, ...(body as object) };
+    if (handler && !answer.wrongOnPurpose)
+      wrong.push(
+        ...offContract({
+          method,
+          path,
+          query: url.searchParams,
+          sent: call.body instanceof FormData ? undefined : call.body,
+          status,
+          answer: JSON.parse(JSON.stringify(body)) as unknown,
+        }),
+      );
     return Promise.resolve(
-      new Response(status === 204 ? null : JSON.stringify(body === undefined ? {} : body), {
+      new Response(status === 204 ? null : JSON.stringify(body), {
         status,
         headers: { "Content-Type": "application/json" },
       }),
@@ -371,7 +393,7 @@ function modelRoutes(m: (typeof MODELS)[number]): Record<string, Handler> {
   return {
     [`GET /models/${m.id}`]: () => ({
       status: 200,
-      body: { ...m, versions: [], alert_rules: [] },
+      body: { ...m, versions: [], alert_rules: [], approval_required: false },
     }),
     [`GET /models/${m.id}/latest`]: () => ({
       status: 200,
@@ -379,11 +401,21 @@ function modelRoutes(m: (typeof MODELS)[number]): Record<string, Handler> {
     }),
     [`GET /models/${m.id}/scores`]: () => ({
       status: 200,
-      body: { raw: true, bucket_s: null, source: "score", ts: [], min: {}, max: {} },
+      body: NO_SCORES,
     }),
     [`GET /models/${m.id}/diagnostics`]: () => ({
       status: 200,
-      body: { model_id: m.id, asset_code: m.asset_code, note: "", cause: null, modes: [] },
+      body: {
+        model_id: m.id,
+        asset_code: m.asset_code,
+        asset_type: null,
+        version_id: m.id,
+        at: null,
+        note: "",
+        cause: null,
+        largest: null,
+        modes: [],
+      },
     }),
   };
 }
@@ -414,7 +446,8 @@ export const QUIET: Record<string, Handler> = {
       checked_at: "2026-10-21T08:16:00Z",
       sources: [],
       tags: [],
-      broker: { configured: false },
+      broker: NO_BROKER,
+      results: NO_BROKER,
       topic_prefix: "pm/v1",
       accepted_24h: 0,
       rejected_24h: 0,

@@ -2,7 +2,8 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { job } from "../../test/answers";
+import { ALERTS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
 const REPORT = {
@@ -55,9 +56,9 @@ describe("history connections", () => {
       [`POST ${base}/plant-pi/import`]: () => ({ status: 202, body: { job_id: 7, preview: true } }),
       "GET /jobs/7": () => ({
         status: 200,
-        body: { id: 7, status: "succeeded", progress: 100, result: REPORT, error: null },
+        body: job(7, "ingest.history", "succeeded", { progress: 100, result: REPORT }),
       }),
-      "GET /tags": () => ({ status: 200, body: [] }),
+      "GET /tags": () => ({ status: 200, body: { items: [], next_cursor: null } }),
     });
     renderApp("/setup/history?tab=connections");
     const user = userEvent.setup();
@@ -90,7 +91,7 @@ describe("priority matrix", () => {
     const { calls } = fakeApi({
       ...sessionRoutes(true),
       "GET /priority-matrix": () => ({ status: 200, body: cells }),
-      "PUT /priority-matrix": () => ({ status: 200, body: [{}, {}] }),
+      "PUT /priority-matrix": () => ({ status: 200, body: ALERTS }),
     });
     renderApp("/admin?tab=priority");
     const user = userEvent.setup();

@@ -118,6 +118,7 @@ describe("reports (PHI-001 §13.2)", () => {
       case_number: "C-0009",
       lead_days: 6,
       act_by: at(-2).slice(0, 10),
+      held_until: null,
     };
     fakeApi({
       ...sessionRoutes(true),

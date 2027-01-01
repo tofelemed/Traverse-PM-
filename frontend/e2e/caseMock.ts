@@ -1,5 +1,6 @@
-import type { Page, Route } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
+import { json } from "./answer";
 import type { mockApi } from "./mockApi";
 
 type Alerts = Awaited<ReturnType<typeof mockApi>>["alerts"];
@@ -8,11 +9,29 @@ const PEOPLE = [
   { id: 1, username: "ana", display_name: "Ana Analyst", roles: ["analyst"] },
   { id: 3, username: "max", display_name: "Max Maintenance", roles: ["maintenance"] },
 ];
-const MODE = { id: 26, name: "Seal leak" };
-
-function json(route: Route, body: unknown, status = 200) {
-  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-}
+const MODE = {
+  id: 26,
+  asset_type: "pump",
+  code: "seal_leak",
+  name: "Seal leak",
+  version: 1,
+  iso_code: null,
+  description: "",
+  symptoms: [],
+  tasks: [],
+  comment: "",
+  updated_at: "2026-10-01T00:00:00Z",
+  updated_by: null,
+  retired_at: null,
+};
+/** What a case adds to its row in the list. */
+const DETAIL = [
+  ...["priority_set", "confirmed_mode_id", "mode_other", "avoided", "baseline_changed"],
+  ...["value_estimate", "value_basis", "lessons", "dcs_alarm_at", "functional_failure_at"],
+  ...["cancel_reason", "created_by", "snapshot", "activities", "actions", "attachments"],
+];
+const row = (c: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(c).filter(([key]) => !DETAIL.includes(key)));
 
 /**
  * A stateful case back end for the browser journeys (plan 8.4c), on top of mockApi: the
@@ -87,7 +106,7 @@ export async function mockCases(page: Page, alerts: Alerts, { keepUser = false }
     }
     if (path === "/library") return json(route, [MODE]);
     if (path === "/cases" && method === "GET")
-      return json(route, { items: cases, next_cursor: null, total: cases.length });
+      return json(route, { items: cases.map(row), next_cursor: null, total: cases.length });
     if (path === "/cases/totals") {
       const open = cases.filter((c) => c.status !== "Closed").length;
       const closed = cases.length - open;
@@ -160,9 +179,18 @@ export async function mockCases(page: Page, alerts: Alerts, { keepUser = false }
         updated_at: now(),
         closed_at: null,
         priority_set: false,
+        lead_days: null,
+        limit_at: null,
+        act_by: null,
         confirmed_mode_id: null,
+        mode_other: null,
+        avoided: false,
+        baseline_changed: false,
         value_estimate: null,
+        value_basis: null,
         lessons: null,
+        dcs_alarm_at: null,
+        functional_failure_at: null,
         cancel_reason: null,
         created_by: 1,
         snapshot: {

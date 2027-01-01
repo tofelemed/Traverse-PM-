@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ModelDetail, Tag, TrainingData, VersionDetail } from "../../api/types";
+import { alertRule, job, summaryOf } from "../../test/answers";
 import { type Call, MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import {
@@ -90,6 +91,7 @@ function version(id: number, n: number, status: string): VersionDetail {
     validation_period: { start: "2026-08-01T00:00:00Z", end: "2026-09-01T00:00:00Z" },
     mode_filters: ["K101.TI2.PV > 10"],
     metrics: { training_cycles: 1000, training_retained: 900 },
+    artefact_sha256: null,
   };
 }
 
@@ -99,14 +101,15 @@ function detail(versions: ReturnType<typeof version>[]): ModelDetail {
     asset_code: "K-101",
     name: "main",
     description: "whole machine",
-    latest: versions[versions.length - 1]!,
+    latest: summaryOf(versions[versions.length - 1]!),
     in_service: null,
     runtime: null,
     alerts_30d: 0,
+    approval_required: false,
     versions,
     alert_rules: [
-      { id: 1, kind: "di", tag_id: null, warning: 12, alert: 20, state: "Normal" },
-      { id: 2, kind: "sensor", tag_id: 11, warning: 3, alert: 6, state: "Normal" },
+      alertRule({ id: 1, kind: "di", tag_id: null, warning: 12, alert: 20 }),
+      alertRule({ id: 2, kind: "sensor", tag_id: 11, warning: 3, alert: 6 }),
     ],
   };
 }
@@ -273,6 +276,7 @@ const PREVIEW: TrainingData = {
   retained: 7_800,
   mode_removed: 2_000,
   quality_removed: 150,
+  maintenance: [],
   outages: [
     {
       start: "2026-09-03T06:00:00Z",
@@ -400,7 +404,7 @@ describe("SCR-06 model builder", () => {
     routes["GET /models/9"] = () => ({ status: 200, body: saved });
     routes["GET /jobs/5"] = () => ({
       status: 200,
-      body: { id: 5, type: "model.train", status: "running", progress: 40 },
+      body: job(5, "model.train", "running", { progress: 40 }),
     });
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
@@ -600,7 +604,7 @@ describe("SCR-06 model builder", () => {
         days: 2.85,
         recommended_days: 7,
         enough: false,
-        alerts: { per_week: 2.3, rules: [{ ...rule, alerts: 1 }] },
+        alerts: { ...FEW_FALSE_ALERTS, per_week: 2.3, rules: [{ ...rule, alerts: 1 }] },
         in_service_alerts: 0,
       },
     });

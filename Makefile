@@ -12,7 +12,7 @@ TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" aquasec/trivy:0.58.1
 
 .PHONY: check check-unit lint format-check format types contracts test test-part coverage-gate test-unit audit \
-        sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
+        openapi sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
         fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
 
 check: lint format-check types contracts test fe-check
@@ -59,6 +59,10 @@ test-unit:
 
 audit:
 	$(UV) pip-audit --skip-editable
+
+# The API's description, which the front end's stand-in servers are checked against.
+openapi:
+	$(UV) python tools/openapi_document.py
 
 # ---- front end (frontend/) ----
 

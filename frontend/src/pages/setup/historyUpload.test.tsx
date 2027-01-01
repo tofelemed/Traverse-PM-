@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { job, storedTag } from "../../test/answers";
 import { fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { DEFAULT_SETTINGS, columnProblems, matchColumns } from "./profileForm";
@@ -38,13 +39,13 @@ describe("uploading history", () => {
     const routes = sessionRoutes(true);
     routes["GET /tags"] = () => ({
       status: 200,
-      body: { items: [{ id: 1, source: "gw-1", source_name: "T1" }], next_cursor: null },
+      body: { items: [storedTag({ id: 1, source_name: "T1" })], next_cursor: null },
     });
     routes["POST /ingest/backfill"] = () => ({
       status: 202,
       body: { job_id: 1, upload_id: "a", preview: true },
     });
-    routes["GET /jobs/1"] = () => ({ status: 200, body: { id: 1, status: "running" } });
+    routes["GET /jobs/1"] = () => ({ status: 200, body: job(1, "ingest.backfill", "running") });
     const { calls } = fakeApi(routes);
     const user = userEvent.setup();
     renderApp("/setup/history");

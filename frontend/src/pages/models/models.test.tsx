@@ -67,7 +67,7 @@ describe("SCR-10 model management", () => {
     });
     routes["POST /versions/1/pause"] = () => ({
       status: 200,
-      body: { ...MODELS[0], versions: [], alert_rules: [] },
+      body: { ...MODELS[0], versions: [], alert_rules: [], approval_required: false },
     });
     const { calls } = fakeApi(routes);
     renderApp("/models");
