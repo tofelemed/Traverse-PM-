@@ -29,6 +29,7 @@ services:
     environment:
       PMP_HOSTNAME: ${PMP_HOSTNAME:-localhost}
       PMP_TLS: ${PMP_TLS:-internal}
+      PMP_BACKFILL_MAX_MB: ${PMP_BACKFILL_MAX_MB:-2048}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./certs:/certs:ro

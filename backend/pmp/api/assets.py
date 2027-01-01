@@ -16,6 +16,7 @@ from pmp.api.common import (
     MAX_LIMIT,
     Page,
     after_id,
+    asset_for,
     can_see,
     encode_cursor,
     not_found,
@@ -39,7 +40,6 @@ from pmp.registry import (
     AssetView,
     RegistryError,
     TagView,
-    find_asset,
     get_asset_by_id,
     get_tags,
     list_ancestors,
@@ -195,8 +195,8 @@ def get_assets(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 500,
 ) -> list[AssetNodeOut] | Page[AssetOut]:
     with database_of(request).session() as session:
-        if root is not None and find_asset(session, root) is None:
-            raise not_found("Asset")
+        if root is not None:
+            asset_for(session, user, root)
         assets = list_subtree(session, root)
         if not tree:
             visible = [a for a in assets if can_see(user, a.path)]
@@ -256,7 +256,7 @@ def get_registered_tags(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 500,
 ) -> Page[TagOut]:
     with database_of(request).session() as session:
-        query = tags_within(visible_scopes(user), asset_id=_asset_id(session, asset))
+        query = tags_within(visible_scopes(user), asset_id=_asset_id(session, user, asset))
         tag = query.selected_columns[0]
         found = query.where(tag > after_id(cursor)).order_by(tag).limit(limit + 1)
         ids = list(session.scalars(found).all())
@@ -268,13 +268,8 @@ def get_registered_tags(
     )
 
 
-def _asset_id(session: Session, code: str | None) -> int | None:
-    if code is None:
-        return None
-    asset = find_asset(session, code)
-    if asset is None:
-        raise not_found("Asset")
-    return asset.id
+def _asset_id(session: Session, user: SignedIn, code: str | None) -> int | None:
+    return None if code is None else asset_for(session, user, code).id
 
 
 def tag_out(t: TagView, has_history: bool = False) -> TagOut:
@@ -417,11 +412,11 @@ def get_sensor_health(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 500,
 ) -> Page[SensorHealthOut]:
     with database_of(request).session() as session:
-        within = _asset_id(session, scope)
+        within = _asset_id(session, user, scope)
         tags = tags_within(
             visible_scopes(user),
             *([] if within is None else [within]),
-            asset_id=_asset_id(session, asset),
+            asset_id=_asset_id(session, user, asset),
         )
         items, more = page_of_sensors(session, tags, status, after_id(cursor), limit)
         ids = [v.tag_id for v in items]

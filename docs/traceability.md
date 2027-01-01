@@ -372,5 +372,5 @@ Moved here from the application, where it was a page until the menu was arranged
 | UC-15 | People receive e-mail about important alerts and cases | Everyone | R2 | My notifications | Subscriptions by scope and priority, immediate or daily digest, quiet hours, log |
 | UC-16 | Failure modes, symptoms and checks are maintained | Model engineer | R2 | Failure modes | Modes by type, ISO 14224 code, symptoms with weights, checks, versions |
 | UC-17 | Users, roles and machine keys are managed | Administrator | R1 | Administration (Users, API keys) | Five roles with scope, lockout, ingest and results-read keys shown once |
-| UC-18 | Plant systems read results through the API | Plant systems | R2 | Administration (Users, API keys) | Health, alerts and forecasts at /api/v1/results with a results-read key; OpenAPI description at /api/v1/docs |
+| UC-18 | Plant systems read results through the API | Plant systems | R2 | Administration (Users, API keys) | Health, alerts and forecasts at /api/v1/results with a results-read key; OpenAPI description at /api/v1/openapi.json |
 | UC-19 | Who changed what, and when, is looked up | Administrator | R1 | Administration (Audit log), Administration (Retention) | Filter by date, user and record; before and after; export; retention minimums |

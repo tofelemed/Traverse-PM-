@@ -68,6 +68,7 @@ from pmp.modelling import (
     ModelError,
     ReviewAction,
     ReviewSource,
+    asset_path,
     get_model_by_id,
     model_asset_code,
     request_review,
@@ -555,8 +556,10 @@ def create_case(
     except AlertError as error:
         authorize(actor, Permission.MANAGE_CASES, None, what="cases")
         raise CaseError(str(error).replace("not found", "does not exist")) from None
+    # Each asset before the message that names them: alert numbers are easy to guess.
+    for code in {model_asset_code(session, m) for m in {a.model_id for a in alerts}}:
+        authorize(actor, Permission.MANAGE_CASES, asset_path(session, code), what="cases")
     asset = _asset_of_alerts(session, alerts)
-    authorize(actor, Permission.MANAGE_CASES, asset.path, what=f"cases on {asset.code}")
     _check_unlinked(session, ids, None)
     tags = {t.id: t.source_name for t in get_tags(session, {a.tag_id for a in alerts if a.tag_id})}
     worst = min(alerts, key=lambda a: (a.priority or "P9", a.raised_at))

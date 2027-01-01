@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from pmp.api.common import not_found
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
+from pmp.core import Permission, authorize
 from pmp.ingestion import (
     ProfileError,
     ProfileView,
@@ -93,6 +94,7 @@ def _problem(error: ProfileError) -> ProblemError:
 
 @router.get("/import-profiles", response_model=list[ProfileOut], summary="Import profiles")
 def get_profiles(request: Request, user: User) -> list[ProfileOut]:
+    authorize(user.actor, Permission.REGISTRY, what="import profiles")
     with database_of(request).session() as session:
         return [_out(p) for p in list_profiles(session)]
 

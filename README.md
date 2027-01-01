@@ -37,7 +37,7 @@ make check                   # lint, format, types, import contracts, unit + int
 | `make check-unit` | All checks except the integration tests (no database needed) |
 | `make format` | Apply Ruff formatting and safe lint fixes |
 | `make migrate` | Upgrade the dev database to the latest migration |
-| `make web` | Run the web role on http://127.0.0.1:8000 (`/healthz`, `/api/v1/docs`) |
+| `make web` | Run the web role on http://127.0.0.1:8000 (`/healthz`; with `PMP_API_DOCS=true`, as in `.env.example`, also `/api/v1/docs`) |
 | `make worker` | Run the worker role (job queue) |
 | `make db-down` / `make db-reset` | Stop the database / wipe and restart it |
 
@@ -80,7 +80,9 @@ uv run pmp apikey rotate <id>     # replacement key; revoke the old one after sw
 uv run pmp apikey revoke <id>
 ```
 
-Interactive API documentation: http://127.0.0.1:8000/api/v1/docs (`make web`).
+Interactive API documentation, for development (`PMP_API_DOCS=true`):
+http://127.0.0.1:8000/api/v1/docs (`make web`). Its scripts come from a public server, so it is
+off unless set; the description itself is at `/api/v1/openapi.json` for anyone signed in.
 
 ## Loading history
 
@@ -307,13 +309,13 @@ Passwords are typed at a hidden prompt. Over the API: `POST /api/v1/auth/login` 
 cookie plus a CSRF token for the `X-CSRF-Token` header) or `POST /api/v1/auth/token` (bearer
 token), then `GET /api/v1/auth/me`. Administrators manage API keys at `/api/v1/api-keys` and
 search the audit trail at `/api/v1/audit` (CSV at `/api/v1/audit.csv`). Try them at
-`http://127.0.0.1:8000/api/v1/docs`. For plain-HTTP local development set
+`http://127.0.0.1:8000/api/v1/docs` (with `PMP_API_DOCS=true`). For plain-HTTP local development set
 `PMP_SESSION_COOKIE_SECURE=false` so the browser keeps the cookie.
 
 ## REST API
 
 Everything the screens show is read through `/api/v1` (OpenAPI document at
-`/api/v1/openapi.json`, interactive at `/api/v1/docs`). Sign in first (see above) and send the
+`/api/v1/openapi.json` once signed in). Sign in first (see above) and send the
 bearer token. Lists are paged with `cursor`/`next_cursor`; times are ISO 8601 with a time
 zone; errors are RFC 9457 problem details with a stable `code`.
 

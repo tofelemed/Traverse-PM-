@@ -2,7 +2,7 @@
 
 import type { LifecycleAction } from "../../api/models";
 import type { AlertRulesIn, ModelSummary, VersionSummary } from "../../api/types";
-import { toZoneInput } from "../../app/format";
+import { formatLimit, toZoneInput } from "../../app/format";
 
 export interface Choice {
   action: LifecycleAction;
@@ -89,6 +89,24 @@ export function sameLimits(a: AlertRulesIn, b: AlertRulesIn): boolean {
       r.sensors.map((s) => [s.tag, s.warning, s.alert]).sort(),
     ]);
   return key(a) === key(b);
+}
+
+/** What a request changes, rule by rule, in words. */
+export function changedLimits(
+  before: AlertRulesIn,
+  after: AlertRulesIn,
+): { name: string; before: string; after: string }[] {
+  const di = ({ di: r }: AlertRulesIn) =>
+    `${formatLimit(r.warning)} % and ${formatLimit(r.alert)} %, ${r.persistence_n ?? 3} of ${r.persistence_m ?? 5} cycles`;
+  const sensor = (rules: AlertRulesIn, tag: string) => {
+    const r = rules.sensors.find((s) => s.tag === tag);
+    return r ? `|z| ${formatLimit(r.warning)} and ${formatLimit(r.alert)}` : "No rule";
+  };
+  const tags = [...new Set([...before.sensors, ...after.sensors].map((s) => s.tag))];
+  return [
+    { name: "Deviation Index", before: di(before), after: di(after) },
+    ...tags.map((tag) => ({ name: tag, before: sensor(before, tag), after: sensor(after, tag) })),
+  ].filter((r) => r.before !== r.after);
 }
 
 /** "3.0" alerts a week, from those raised in 30 days. */

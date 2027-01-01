@@ -28,6 +28,7 @@ import { ageText, skewText, sourceState, tagsInView } from "../admin/ingestionMo
 import { canEditRegistry } from "../registry/registryModel";
 import { useUnmapped } from "../setup/setupModel";
 import { RegisterSourceDialog, SourceActions } from "./RegisterSource";
+import { downloadCsv } from "../../app/csv";
 import { formatDateTime, formatTime } from "../../app/format";
 import { useFirstRows } from "../../components/useFirstRows";
 import { unread } from "../../components/unread";
@@ -66,13 +67,7 @@ function exportRejects(rows: Reject[]) {
       r.reason,
       r.detail ?? "",
     ]);
-  const text = lines.map((l) => l.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "reject-log.csv";
-  a.click();
-  URL.revokeObjectURL(url);
+  downloadCsv("reject-log.csv", lines);
 }
 
 export function IngestionPage() {

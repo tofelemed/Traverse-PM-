@@ -96,6 +96,7 @@ export interface ModelSummary {
   open_reviews?: number;
   /** Of the latest version; null when it is not Validated or no approval is needed here. */
   approval?: ApprovalState | null;
+  limits_requested?: boolean; // new limits for the version in service wait for approval
   too_few_sensors?: boolean; // in service with fewer than 3 sensors (made before the minimum)
 }
 

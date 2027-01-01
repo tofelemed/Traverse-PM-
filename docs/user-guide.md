@@ -251,6 +251,10 @@ come together in one summary. Shelved alerts are not e-mailed.
    version, confirmed its training periods or made the request. Deploying sets exactly the
    approved limits; if you change a limit first, request approval again. An administrator
    can switch the step off for a plant with one model engineer (`PMP_MODEL_APPROVAL=false`).
+   The **limits of a version in service** change the same way: open the version, choose
+   **Change limits** and then **Request approval**. The second engineer sees each limit that
+   changes, and **Approve limits** puts them in force at once; **Decline** leaves them as
+   they are.
    The **Algorithm comparison** tab of a version shows, for each algorithm tried on this model,
    the faults found, the warning time and the false alerts, as deployed and at equal false
    alerts, and the warning before each past fault of this equipment. An administrator runs a
@@ -326,8 +330,11 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
 | Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |
 
-Access can be limited to part of the plant. Five failed sign-ins lock an account for 15
-minutes.
+Access can be limited to part of the plant: everything outside it answers as if it did not
+exist. Five failed sign-ins lock your account for 15 minutes at that computer, and twenty in
+all lock it everywhere. A password has at least 12 characters, and common words, sequences and
+repeated characters are refused: several unrelated words make a good one. Five wrong entries of
+your current password, when you change it, end the session.
 
 ## 10. Help
 

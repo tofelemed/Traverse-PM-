@@ -56,7 +56,7 @@ export function SetupOverviewPage() {
     enabled: seesSources,
   });
 
-  const waiting = unread([...reads, unmapped, library]);
+  const waiting = unread([...reads, ...(seesSources ? [unmapped] : []), library]);
   if (waiting) return waiting;
 
   const nodes = flatten(scope.tree);

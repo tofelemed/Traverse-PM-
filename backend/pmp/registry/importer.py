@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import csv
 import io
+import zipfile
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -75,6 +77,8 @@ SHEETS: dict[str, tuple[set[str], set[str]]] = {
 # Equipment types and roles come from the equipment library (G14); a file cannot add them.
 LIBRARY_SHEETS = ("role_catalogue", "asset_types", "roles")
 MAX_ROWS = 100_000
+MAX_IMPORT_BYTES = 20 * 1024 * 1024  # all files of one import together
+MAX_UNPACKED_BYTES = 200 * 1024 * 1024  # a workbook is a ZIP archive: what it may unpack to
 CLEAR = "-"  # in an optional cell: clear the stored value
 
 
@@ -182,26 +186,59 @@ def _rows_from_table(
     return rows
 
 
+class _UnreadableError(ValueError):
+    """A file that cannot be read as what its name says."""
+
+
 def read_csv(sheet: str, data: bytes) -> list[Row]:
-    text = data.decode("utf-8-sig")  # Excel adds a byte-order mark
+    try:
+        text = data.decode("utf-8-sig")  # Excel adds a byte-order mark
+    except UnicodeDecodeError as error:
+        line = data.count(b"\n", 0, error.start) + 1
+        raise _UnreadableError(
+            f"not UTF-8 text (first problem on line {line}); in Excel, save it as "
+            "'CSV UTF-8 (Comma delimited)'"
+        ) from None
     try:
         dialect: Any = csv.Sniffer().sniff(text.splitlines()[0] if text else ",", ",;\t")
     except csv.Error:
         dialect = csv.excel
-    table = list(csv.reader(io.StringIO(text), dialect))
+    # One row over the limit is enough to refuse the file (`_check_columns`).
+    try:
+        table = list(islice(csv.reader(io.StringIO(text), dialect), MAX_ROWS + 2))
+    except csv.Error as error:
+        raise _UnreadableError(f"not a valid CSV file: {error}") from None
     if not table:
         return []
     return _rows_from_table(sheet, list(table[0]), table[1:])
 
 
+def _check_archive(data: bytes) -> None:
+    """Refuse a workbook that unpacks to far more than any registry needs."""
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        unpacked = sum(entry.file_size for entry in archive.infolist())
+    if unpacked > MAX_UNPACKED_BYTES:
+        raise _UnreadableError(f"unpacks to more than {MAX_UNPACKED_BYTES // 1024**2} MB")
+
+
 def read_workbook(data: bytes) -> dict[str, list[Row]]:
+    try:
+        _check_archive(data)
+        return _read_workbook(data)
+    except _UnreadableError:
+        raise
+    except Exception:  # openpyxl raises many kinds for a damaged or renamed file
+        raise _UnreadableError("not a readable Excel workbook (.xlsx)") from None
+
+
+def _read_workbook(data: bytes) -> dict[str, list[Row]]:
     workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     sheets: dict[str, list[Row]] = {}
     for worksheet in workbook.worksheets:
         name = _normalise_header(worksheet.title)
         if name not in SHEETS and name not in LIBRARY_SHEETS:
             continue
-        table = list(worksheet.iter_rows(values_only=True))
+        table = list(islice(worksheet.iter_rows(values_only=True), MAX_ROWS + 2))
         if table:
             sheets[name] = _rows_from_table(name, list(table[0]), table[1:])
     workbook.close()
@@ -212,32 +249,42 @@ def read_files(paths: Iterable[Path]) -> tuple[dict[str, list[Row]], list[Proble
     """Read .xlsx workbooks and/or .csv files named after their sheet (e.g. assets.csv)."""
     sheets: dict[str, list[Row]] = {}
     problems: list[Problem] = []
-    for path in paths:
-        suffix = path.suffix.lower()
-        if suffix == ".xlsx":
-            found = read_workbook(path.read_bytes())
-        elif suffix == ".csv":
-            name = _normalise_header(path.stem)
-            if name not in SHEETS and name not in LIBRARY_SHEETS:
-                problems.append(
-                    Problem(
-                        path.name,
-                        0,
-                        "",
-                        f"unknown sheet; name the file one of: "
-                        f"{', '.join(f'{s}.csv' for s in SHEETS)}",
-                    )
-                )
-                continue
-            found = {name: read_csv(name, path.read_bytes())}
-        else:
-            problems.append(Problem(path.name, 0, "", "only .csv and .xlsx files are supported"))
-            continue
-        for name, rows in found.items():
-            if name in sheets:
-                problems.append(Problem(name, 0, "", f"sheet given more than once ({path.name})"))
-            sheets[name] = rows
+    files = list(paths)
+    if sum(path.stat().st_size for path in files) > MAX_IMPORT_BYTES:
+        limit = f"the files are larger than {MAX_IMPORT_BYTES // 1024**2} MB together"
+        return {}, [Problem("files", 0, "", limit)]
+    for path in files:
+        try:
+            _read_file(path, sheets, problems)
+        except _UnreadableError as error:
+            problems.append(Problem(path.name, 0, "", str(error)))
     return sheets, problems
+
+
+def _read_file(path: Path, sheets: dict[str, list[Row]], problems: list[Problem]) -> None:
+    suffix = path.suffix.lower()
+    if suffix == ".xlsx":
+        found = read_workbook(path.read_bytes())
+    elif suffix == ".csv":
+        name = _normalise_header(path.stem)
+        if name not in SHEETS and name not in LIBRARY_SHEETS:
+            problems.append(
+                Problem(
+                    path.name,
+                    0,
+                    "",
+                    f"unknown sheet; name the file one of: {', '.join(f'{s}.csv' for s in SHEETS)}",
+                )
+            )
+            return
+        found = {name: read_csv(name, path.read_bytes())}
+    else:
+        problems.append(Problem(path.name, 0, "", "only .csv and .xlsx files are supported"))
+        return
+    for name, rows in found.items():
+        if name in sheets:
+            problems.append(Problem(name, 0, "", f"sheet given more than once ({path.name})"))
+        sheets[name] = rows
 
 
 # ------------------------------------------------------------------ validation
@@ -891,6 +938,7 @@ def export_role_catalogue(session: Session) -> str:
 def import_files(
     session: Session, actor: Actor, paths: Iterable[Path], *, dry_run: bool = False
 ) -> ImportReport:
+    authorize(actor, Permission.REGISTRY, what="registry import")  # before reading anything
     sheets, problems = read_files(paths)
     if problems:
         return ImportReport(problems=problems)

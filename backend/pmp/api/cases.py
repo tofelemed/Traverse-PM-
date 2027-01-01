@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from pmp.alerting import get_alerts
 from pmp.api.common import (
     Page,
+    asset_for,
     bad_cursor,
     can_see,
     decode_cursor,
@@ -57,7 +58,7 @@ from pmp.cases import (
 )
 from pmp.core import active_people, user_names
 from pmp.prognostics import latest_for_alerts
-from pmp.registry import AssetLevel, assets_within, find_asset, list_subtree
+from pmp.registry import AssetLevel, assets_within, list_subtree
 
 router = APIRouter(prefix="/api/v1", tags=["cases"])
 User = Annotated[SignedIn, Depends(signed_in)]
@@ -283,10 +284,7 @@ def _assets(session: Session, user: SignedIn, code: str | None) -> Select[int]:
     """The assets the user may see; with `code`, of those at or below it."""
     if code is None:
         return assets_within(visible_scopes(user))
-    asset = find_asset(session, code)
-    if asset is None:
-        raise not_found("Asset")
-    return assets_within(visible_scopes(user), asset.id)
+    return assets_within(visible_scopes(user), asset_for(session, user, code).id)
 
 
 def _place(cursor: str | None) -> CaseKey | None:
@@ -403,9 +401,8 @@ def get_actions(
         assets = {a.id: a for a in list_subtree(session)}
         visible = {i for i, a in assets.items() if can_see(user, a.path)}
         if asset is not None:
-            if find_asset(session, asset) is None:
-                raise not_found("Asset")
-            visible &= {a.id for a in list_subtree(session, asset)}
+            within = asset_for(session, user, asset)
+            visible &= {a.id for a in list_subtree(session, within.code)}
         planned = list_actions(session, visible, None if status == "all" else ActionStatus(status))
         if mine:
             planned = [

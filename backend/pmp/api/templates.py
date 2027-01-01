@@ -9,14 +9,15 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
 from pmp.alerting import RuleKind, list_alert_rules, template_rules_setter
-from pmp.api.common import not_found
-from pmp.api.deps import SignedIn, database_of, signed_in
+from pmp.api.common import can_see, not_found
+from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.modelling import (
     AssetResult,
     ModelError,
     TemplateView,
     apply_template,
+    asset_path,
     delete_template,
     get_template,
     list_templates,
@@ -173,7 +174,9 @@ def post_apply(
                 now=datetime.now(UTC),
                 preview=body.preview,
                 confirmed_healthy=body.confirm_healthy,
-                on_created=template_rules_setter(user.actor),
+                on_created=template_rules_setter(
+                    user.actor, needs_approval=settings_of(request).model_approval
+                ),
             )
             return [_result(r) for r in results]
     except ModelError as error:
@@ -208,8 +211,10 @@ class TemplateDraftOut(BaseModel):
 def get_template_draft(request: Request, user: User, version_id: int) -> TemplateDraftOut:
     try:
         with database_of(request).session() as session:
-            draft = template_from_version(session, version_id)
             model = model_of_version(session, version_id)
+            if not can_see(user, asset_path(session, model.asset_code)):
+                raise not_found("Model version")
+            draft = template_from_version(session, version_id)
             (version,) = [v for v in model.versions if v.id == version_id]
             tag_roles = {
                 s.tag_id: draft.roles[s.source_name]

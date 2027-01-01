@@ -19,10 +19,12 @@ from datetime import datetime
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from pmp.api.deps import SignedIn
 from pmp.api.problems import ProblemError
 from pmp.core import Permission
+from pmp.registry import AssetView, find_asset, get_asset_by_id
 
 ItemT = TypeVar("ItemT")
 MAX_LIMIT = 1000
@@ -96,6 +98,21 @@ def can_see(user: SignedIn, asset_path: str | None) -> bool:
 def visible_scopes(user: SignedIn) -> list[int] | None:
     """`can_see` for a query: the assets at the top of what the user may see; None: all."""
     return user.session.principal.visible_scopes()
+
+
+def asset_for(session: Session, user: SignedIn | None, code: str) -> AssetView:
+    """The asset a list is narrowed to (no user: an API key, for the whole plant).
+
+    One outside the user's part of the plant answers as one that does not exist; those above
+    it, such as the site, may be named."""
+    asset = find_asset(session, code)
+    if asset is not None:
+        if user is None or can_see(user, asset.path):
+            return asset
+        for scope in visible_scopes(user) or ():
+            if str(asset.id) in get_asset_by_id(session, scope).path.split("."):
+                return asset
+    raise not_found("Asset")
 
 
 def not_found(what: str) -> ProblemError:

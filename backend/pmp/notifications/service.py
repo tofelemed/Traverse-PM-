@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import smtplib
+import ssl
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -127,7 +128,7 @@ def _sub_view(session: Session, row: SubscriptionRow) -> SubscriptionView:
 
 
 def _own(actor: Actor) -> int:
-    authorize(actor, Permission.OWN_SUBSCRIPTIONS, None, what="notification subscriptions")
+    authorize(actor, Permission.OWN_SUBSCRIPTIONS, what="notification subscriptions", anywhere=True)
     if actor.user_id is None:
         raise NotificationError("Subscriptions belong to a user")
     return actor.user_id
@@ -155,9 +156,13 @@ def save_subscription(
     spec.check()
     if spec.scope_asset_id is not None:
         try:
-            get_asset_by_id(session, spec.scope_asset_id)
+            path = get_asset_by_id(session, spec.scope_asset_id).path
         except RegistryError:
-            raise NotificationError(f"Asset {spec.scope_asset_id} does not exist") from None
+            path = None
+        # The same answer for equipment outside the user's part of the plant (ASVS 4.2.1).
+        principal = actor.principal
+        if path is None or (principal is not None and not principal.grant(Permission.VIEW, path)):
+            raise NotificationError(f"Asset {spec.scope_asset_id} does not exist")
     content = {
         "scope_asset_id": spec.scope_asset_id,
         "min_priority": spec.min_priority,
@@ -663,6 +668,10 @@ class SmtpSender:
         )
         self.sender = settings.smtp_from
         self.starttls = settings.smtp_starttls
+        # The relay's certificate and name are checked; without a context smtplib checks none.
+        self.tls = ssl.create_default_context(
+            cafile=str(settings.smtp_ca_file) if settings.smtp_ca_file else None
+        )
         self.timeout_s = timeout_s
 
     def send(self, to: str, subject: str, body: str) -> None:
@@ -673,7 +682,7 @@ class SmtpSender:
         message.set_content(body)
         with smtplib.SMTP(self.host, self.port, timeout=self.timeout_s) as smtp:
             if self.starttls:
-                smtp.starttls()
+                smtp.starttls(context=self.tls)
             if self.user and self.password:
                 smtp.login(self.user, self.password)
             smtp.send_message(message)

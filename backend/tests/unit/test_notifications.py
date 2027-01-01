@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ssl
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -99,7 +100,9 @@ def test_the_smtp_sender_uses_starttls_and_the_relay_login(
         def __exit__(self, *exc: object) -> None:
             calls.append("quit")
 
-        def starttls(self) -> None:
+        def starttls(self, context: ssl.SSLContext) -> None:
+            assert context.verify_mode is ssl.CERT_REQUIRED
+            assert context.check_hostname
             calls.append("starttls")
 
         def login(self, user: str, password: str) -> None:

@@ -413,7 +413,7 @@ export function TagMappingPage() {
     queryFn: ({ signal }) => fetchLatest(row!.model!.id, null, signal),
     enabled: !!row?.model?.in_service,
   });
-  const unreadYet = unread([...reads, unmapped]);
+  const unreadYet = unread(editable ? [...reads, unmapped] : reads);
   if (unreadYet) return unreadYet;
 
   const allTags = tags.data ?? [];

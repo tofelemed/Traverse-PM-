@@ -1,10 +1,13 @@
 """Users, sign-in and sessions (FR-SEC-01, UC-17, ARC §9.3).
 
-- Passwords are hashed with Argon2id (argon2-cffi defaults). Rules: 12 to 128
-  characters and not containing the username (decision 5.1, ASVS 2.1.2 in 9.2).
-- Sign-in fails with the same message whether the username is unknown, the password is
-  wrong or the account is locked or inactive, so usernames cannot be discovered. After 5
-  failures in a row the account is locked for 15 minutes.
+- Passwords are hashed with Argon2id (argon2-cffi defaults). The rules for new ones are in
+  pmp.core.passwords.
+- Sign-in fails with the same message, after the same work, whether the username is unknown,
+  the password is wrong or the account is locked or inactive, so usernames cannot be
+  discovered. After 5 failures in a row from one address the account is locked for that
+  address for 15 minutes: whoever guesses does not lock the operator out elsewhere. After
+  20 in a row from any addresses it is locked everywhere for 15 minutes.
+- A wrong current password when changing it is logged too; the fifth ends the session.
 - A session is a random token; only its SHA-256 hash is stored. It ends after 30 minutes
   without use (idle timeout) or 12 hours in all (decision 5.1), on sign-out, and for all
   of a user's sessions when the user is deactivated or their password is reset.
@@ -47,18 +50,23 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 from pmp.core.access import Permission, Principal, Role, RoleAssignment, authorize
 from pmp.core.audit import Actor, ActorType, audit_change, record_audit
 from pmp.core.db import Base
+from pmp.core.passwords import weakness
 
 security_log = logging.getLogger("pmp.security")
 _hasher = PasswordHasher()  # Argon2id
 _DUMMY_HASH = _hasher.hash("pmp-timing-equaliser")
 _USERNAME = re.compile(r"^[A-Za-z0-9._@-]{3,100}$")
-MIN_PASSWORD = 12
-MAX_PASSWORD = 128  # ASVS 2.1.2: at least 64 allowed, over 128 refused (plan 9.2)
+EVERYWHERE = 4  # times `max_failures`: failures from all addresses that lock the account
+MAX_WRONG_CURRENT = 5  # wrong current passwords in one session
 TOUCH_EVERY = timedelta(seconds=60)  # how often a session's last-seen time is written
 
 
 class UserError(ValueError):
     """A user administration request was refused."""
+
+
+class WrongPasswordError(UserError):
+    """The current password is wrong. It was counted: commit the transaction."""
 
 
 class SignInError(Exception):
@@ -110,6 +118,20 @@ class UserSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ip: Mapped[str | None] = mapped_column(INET)
+    wrong_passwords: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class SignInFailure(Base):
+    """Failed sign-ins in a row to one account from one address."""
+
+    __tablename__ = "sign_in_failure"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("app_user.id", ondelete="CASCADE"), primary_key=True
+    )
+    address: Mapped[str] = mapped_column(String(45), primary_key=True)  # "": not known
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 # ------------------------------------------------------------------ views and policy
@@ -164,6 +186,14 @@ def _assignments(session: Session, user_id: int) -> tuple[RoleAssignment, ...]:
     return tuple(RoleAssignment(Role(r.role), r.scope_asset_id) for r in rows)
 
 
+def _locked_until(session: Session, user: AppUser) -> datetime | None:
+    """Until when the account is locked, somewhere or everywhere."""
+    here = session.scalar(
+        select(func.max(SignInFailure.locked_until)).where(SignInFailure.user_id == user.id)
+    )
+    return max((t for t in (user.locked_until, here) if t is not None), default=None)
+
+
 def _view(session: Session, user: AppUser) -> UserView:
     return UserView(
         id=user.id,
@@ -172,7 +202,7 @@ def _view(session: Session, user: AppUser) -> UserView:
         email=user.email,
         active=user.active,
         assignments=_assignments(session, user.id),
-        locked_until=user.locked_until,
+        locked_until=_locked_until(session, user),
         last_login_at=user.last_login_at,
         must_change_password=user.must_change_password,
     )
@@ -208,14 +238,10 @@ def _snapshot(session: Session, user: AppUser) -> dict[str, object]:
 
 
 def check_password(username: str, password: str) -> None:
-    """Password rules (decision 5.1): 12 to 128 characters, not containing the
-    username. Length matters more than character classes (NIST SP 800-63B)."""
-    if len(password) < MIN_PASSWORD:
-        raise UserError(f"Passwords need at least {MIN_PASSWORD} characters")
-    if len(password) > MAX_PASSWORD:
-        raise UserError(f"Passwords may have at most {MAX_PASSWORD} characters")
-    if username.strip().lower() in password.lower():
-        raise UserError("A password may not contain the username")
+    """Refuse a new password that is too short or easy to guess (pmp.core.passwords)."""
+    reason = weakness(username, password)
+    if reason is not None:
+        raise UserError(reason)
 
 
 def hash_password(password: str) -> str:
@@ -342,6 +368,7 @@ def reset_password(session: Session, actor: Actor, username: str, password: str)
     user.must_change_password = True
     user.password_changed_at = func.now()
     user.failed_attempts, user.locked_until = 0, None
+    session.execute(delete(SignInFailure).where(SignInFailure.user_id == user.id))
     session.execute(delete(UserSession).where(UserSession.user_id == user.id))
     audit_change(session, actor, entity="user", entity_id=user.id, action="reset_password")
     return _view(session, user)
@@ -350,12 +377,13 @@ def reset_password(session: Session, actor: Actor, username: str, password: str)
 def change_own_password(
     session: Session, actor: Actor, current: str, new: str, keep_session_id: int | None = None
 ) -> None:
-    """A signed-in user changes their own password; their other sessions end."""
+    """A signed-in user changes their own password; their other sessions end. The caller
+    commits also when WrongPasswordError is raised, so that wrong guesses are counted."""
     if actor.user_id is None:
         raise UserError("Only a signed-in user can change their own password")
     user = session.get_one(AppUser, actor.user_id)
     if not _verify(user.password_hash, current):
-        raise UserError("The current password is wrong")
+        raise WrongPasswordError(_count_wrong_current(session, actor, user, keep_session_id))
     check_password(user.username, new)
     if _verify(user.password_hash, new):
         raise UserError("Choose a password different from the current one")
@@ -367,6 +395,27 @@ def change_own_password(
         query = query.where(UserSession.id != keep_session_id)
     session.execute(query)
     audit_change(session, actor, entity="user", entity_id=user.id, action="change_password")
+
+
+def _count_wrong_current(
+    session: Session, actor: Actor, user: AppUser, session_id: int | None
+) -> str:
+    """Someone at an unlocked screen must not be able to guess the password there."""
+    _sign_in_event(session, user, actor.ip, "password_check_failed", "wrong current password")
+    row = (
+        session.get(UserSession, session_id, with_for_update=True, populate_existing=True)
+        if session_id is not None
+        else None
+    )
+    if row is None:
+        return "The current password is wrong"
+    row.wrong_passwords += 1
+    if row.wrong_passwords < MAX_WRONG_CURRENT:
+        return "The current password is wrong"
+    session.delete(row)
+    reason = f"{MAX_WRONG_CURRENT} wrong current passwords"
+    _sign_in_event(session, user, actor.ip, "session_ended", reason)
+    return "The current password is wrong. You are signed out after too many attempts"
 
 
 def list_users(session: Session, actor: Actor) -> list[UserView]:
@@ -397,22 +446,22 @@ def sign_in(
     raised, so failed attempts are counted.
     """
     user = _find(session, username)
+    checked = user.password_hash if user is not None else _DUMMY_HASH
+    # Always the same work, also for an unknown or a locked account: the time tells nothing.
+    correct = _verify(checked, password)
     if user is None:
-        _verify(_DUMMY_HASH, password)  # same time as a real check: no username probing
         _log("sign_in_failed", username, ip, "unknown user")
         raise SignInError()
-    if user.locked_until is not None and user.locked_until > now:
+    # The attempts on an account are judged one at a time, so that attempts sent together
+    # do not all pass before the first failure is counted.
+    session.refresh(user, with_for_update=True)
+    here = session.get(SignInFailure, (user.id, ip or ""), populate_existing=True)
+    locks = (user.locked_until, here.locked_until if here is not None else None)
+    if any(t is not None and t > now for t in locks):
         _sign_in_event(session, user, ip, "sign_in_refused", "account locked")
         raise SignInError()
-    if not _verify(user.password_hash, password):
-        user.failed_attempts += 1
-        if user.failed_attempts >= policy.max_failures:
-            user.locked_until = now + policy.lockout
-            user.failed_attempts = 0
-            until = f"until {user.locked_until:%H:%M} UTC"
-            _sign_in_event(session, user, ip, "account_locked", until)
-        else:
-            _sign_in_event(session, user, ip, "sign_in_failed", "wrong password")
+    if not correct or user.password_hash != checked:
+        _count_failure(session, user, here, ip, now, policy)
         raise SignInError()
     if not user.active:
         _sign_in_event(session, user, ip, "sign_in_refused", "inactive account")
@@ -420,6 +469,8 @@ def sign_in(
     if _hasher.check_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
     user.failed_attempts, user.locked_until, user.last_login_at = 0, None, now
+    if here is not None:
+        session.delete(here)
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     session.add(
         UserSession(
@@ -434,6 +485,32 @@ def sign_in(
     session.flush()
     _sign_in_event(session, user, ip, "sign_in")
     return NewSession(token, csrf, _view(session, user))
+
+
+def _count_failure(
+    session: Session,
+    user: AppUser,
+    here: SignInFailure | None,
+    ip: str | None,
+    now: datetime,
+    policy: SignInPolicy,
+) -> None:
+    if here is None:
+        here = SignInFailure(user_id=user.id, address=ip or "", attempts=0)
+        session.add(here)
+    here.attempts += 1
+    user.failed_attempts += 1
+    until = now + policy.lockout
+    if user.failed_attempts >= EVERYWHERE * policy.max_failures:
+        user.failed_attempts, user.locked_until = 0, until
+        where = "from every address"
+    elif here.attempts >= policy.max_failures:
+        here.attempts, here.locked_until = 0, until
+        where = "from this address"
+    else:
+        _sign_in_event(session, user, ip, "sign_in_failed", "wrong password")
+        return
+    _sign_in_event(session, user, ip, "account_locked", f"{where} until {until:%H:%M} UTC")
 
 
 def resolve_session(

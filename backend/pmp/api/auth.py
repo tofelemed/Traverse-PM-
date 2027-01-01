@@ -7,6 +7,7 @@ POST /auth/token and send `Authorization: Bearer <token>`.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from pmp.api.deps import (
     signed_in,
 )
 from pmp.api.problems import ProblemError
+from pmp.api.ratelimit import RateLimiter, retry_after_header
 from pmp.core import (
     Grant,
     NewSession,
@@ -31,6 +33,7 @@ from pmp.core import (
     RoleAssignment,
     SignInError,
     UserError,
+    WrongPasswordError,
     change_own_password,
     get_user,
     grants_of,
@@ -38,6 +41,7 @@ from pmp.core import (
     sign_out,
 )
 
+security_log = logging.getLogger("pmp.security")
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 
 
@@ -99,18 +103,38 @@ def _session_out(request: Request, user: UserOut, csrf_token: str) -> SessionOut
 
 def _start(request: Request, body: Credentials) -> NewSession:
     """Sign in; failed attempts are committed (they count towards the lockout)."""
+    address = client_ip(request)
+    limiter: RateLimiter = request.app.state.sign_in_limiter
+    wait = limiter.acquire(address)
+    if wait > 0:
+        security_log.warning(
+            "Too many failed sign-ins from %s",
+            address,
+            extra={"event": "sign_in_limited", "ip": address},
+        )
+        seconds = retry_after_header(wait)
+        raise ProblemError(
+            429,
+            "rate_limited",
+            "Too many sign-in attempts",
+            f"Try again in {seconds} seconds.",
+            headers={"Retry-After": seconds},
+        )
     with database_of(request).session() as session:
         try:
-            return sign_in(
+            new = sign_in(
                 session,
                 body.username,
                 body.password,
                 datetime.now(UTC),
-                ip=client_ip(request),
+                ip=address,
                 policy=policy_of(request),
             )
         except SignInError as error:
             failure = error
+        else:
+            limiter.give_back(address)  # only failures count: a shift may share an address
+            return new
     raise ProblemError(401, "invalid_credentials", "Sign-in failed", str(failure))
 
 
@@ -187,13 +211,17 @@ def change_password(
 ) -> Response:
     try:
         with database_of(request).session() as session:
-            change_own_password(
-                session,
-                user.actor,
-                body.current_password,
-                body.new_password,
-                keep_session_id=user.session.session_id,
-            )
+            try:
+                change_own_password(
+                    session,
+                    user.actor,
+                    body.current_password,
+                    body.new_password,
+                    keep_session_id=user.session.session_id,
+                )
+                return Response(status_code=204)
+            except WrongPasswordError as error:
+                refused: UserError = error  # the count is committed
     except UserError as error:
-        raise ProblemError(400, "invalid_password", "Password not changed", str(error)) from None
-    return Response(status_code=204)
+        refused = error
+    raise ProblemError(400, "invalid_password", "Password not changed", str(refused))

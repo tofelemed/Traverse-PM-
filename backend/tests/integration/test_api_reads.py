@@ -198,7 +198,7 @@ def test_sensors_and_tags_by_page_within_a_scope(api: dict[str, Any]) -> None:
     assert len(_pages(api, sensors, "viewer", limit=2, scope="SITE-B", status="Good")) == 3
     assert _pages(api, sensors, "viewer", limit=2, scope="SITE-B", status="Failure") == []
     assert len(_pages(api, sensors, "viewer", limit=3, scope="SITE-A", status="Failure")) == 4
-    assert _pages(api, sensors, "bob", limit=2, scope="SITE-A") == []
+    assert get(api, sensors, user="bob", scope="SITE-A").status_code == 404  # outside their part
 
 
 def test_cases_by_page_keep_their_order_and_totals(api: dict[str, Any]) -> None:

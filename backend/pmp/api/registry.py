@@ -4,6 +4,7 @@ user's role and scope (ARC §9.2: Model Engineer or Administrator)."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from datetime import datetime
@@ -65,6 +66,7 @@ from pmp.registry import (
     upsert_tag,
 )
 
+_NOT_IN_A_NAME = re.compile(r"[\x00-\x1f/\\]")
 router = APIRouter(prefix="/api/v1", tags=["registry"])
 User = Annotated[SignedIn, Depends(signed_in)]
 LEVELS = {level.label: level for level in AssetLevel}
@@ -312,9 +314,12 @@ def post_import(
     folder = Path(tempfile.mkdtemp(prefix="pmp-import-"))
     try:
         paths = []
-        for upload in files:
-            name = Path(upload.filename or "upload").name
-            target = folder / name
+        for number, upload in enumerate(files):
+            # The name says which sheet it is; each file has a folder of its own, so two
+            # files of one name are both read, and refused as the same sheet given twice.
+            name = _NOT_IN_A_NAME.sub("_", upload.filename or "")[-100:].strip(" .") or "upload"
+            (folder / str(number)).mkdir()
+            target = folder / str(number) / name
             with target.open("wb") as out:
                 shutil.copyfileobj(upload.file, out)
             paths.append(target)
@@ -473,6 +478,7 @@ class SourceOut(BaseModel):
 
 @router.get("/gateway-sources", response_model=list[SourceOut], summary="Registered sources")
 def get_sources(request: Request, user: User) -> list[SourceOut]:
+    authorize(user.actor, Permission.REGISTRY, what="gateway sources")
     with database_of(request).session() as session:
         return [
             SourceOut(code=x.code, name=x.name, description=x.description, tags=x.tags)
@@ -548,6 +554,7 @@ def get_unmapped(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 500,
 ) -> Page[UnmappedOut]:
+    authorize(user.actor, Permission.REGISTRY, what="unregistered tags")
     with database_of(request).session() as session:
         rows = list_unmapped_tags(session, source)
     items, next_cursor = page(rows, lambda r: [r.source, r.source_name], cursor, limit)

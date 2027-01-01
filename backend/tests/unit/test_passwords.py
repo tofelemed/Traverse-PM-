@@ -15,6 +15,15 @@ from pmp.core.users import _verify, hash_password
         ("x" * 129, "at most 128"),  # ASVS 2.1.2
         ("xx-alice-pass-xx", "username"),
         ("XXALICEXXXXXXX", "username"),
+        ("x" * 128, "repeats itself"),
+        ("abcabcabcabcabc", "repeats itself"),
+        ("123456789012", "follows a sequence"),
+        ("qwertyuiop12", "follows a sequence"),
+        ("1qaz2wsx3edc", "follows a sequence"),
+        ("password1234", "common words"),
+        ("P@ssw0rd2026!", "common words"),
+        ("Welcome2026!!", "common words"),
+        ("the pump is my password", "common words"),
     ],
 )
 def test_weak_passwords_are_refused(password: str, problem: str) -> None:
@@ -22,9 +31,11 @@ def test_weak_passwords_are_refused(password: str, problem: str) -> None:
         check_password("alice", password)
 
 
-def test_a_long_passphrase_is_fine() -> None:
-    check_password("alice", "correct horse battery")
-    check_password("alice", "x" * 128)
+@pytest.mark.parametrize(
+    "password", ["correct horse battery", "Kettle-Orbit-71", "tk8#Lq0vR2m!", "mnbt" * 31 + "axyz"]
+)
+def test_a_long_or_random_password_is_fine(password: str) -> None:
+    check_password("alice", password)
 
 
 def test_hashes_are_argon2id_and_salted() -> None:

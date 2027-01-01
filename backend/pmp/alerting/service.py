@@ -91,9 +91,17 @@ def di_alert_limits(session: Session, model_ids: Iterable[int]) -> dict[int, flo
 
 
 def set_alert_rules(
-    session: Session, actor: Actor, model_id: int, rules: Sequence[AlertRuleSpec]
+    session: Session,
+    actor: Actor,
+    model_id: int,
+    rules: Sequence[AlertRuleSpec],
+    *,
+    needs_approval: bool = False,
 ) -> list[AlertRuleView]:
-    """Replace a model's rules: create, change or remove so they match `rules`."""
+    """Replace a model's rules: create, change or remove so they match `rules`.
+
+    `needs_approval` (PMP_MODEL_APPROVAL): the limits of a model in service change only with
+    a second engineer's approval (pmp.alerting.approval), so a change here is refused."""
     try:
         model = get_model_by_id(session, model_id)
     except ModelError as error:
@@ -119,6 +127,12 @@ def set_alert_rules(
         for r in session.scalars(select(AlertRule).where(AlertRule.model_id == model_id)).all()
     }
     wanted = {r.key: r for r in rules}
+    live = model.in_service
+    if needs_approval and live is not None and wanted != {k: _spec(r) for k, r in existing.items()}:
+        raise AlertRuleError(
+            f"Version {live.version} is in service: its alert limits change only with the "
+            "approval of a second engineer. Request it for that version"
+        )
 
     def audit(action: str, key: tuple[RuleKind, int | None], before: Any, after: Any) -> None:
         kind, tag_id = key
@@ -277,7 +291,7 @@ def rules_from_dict(raw: object, sensor_ids: Mapping[str, int]) -> list[AlertRul
 
 
 def template_rules_setter(
-    actor: Actor,
+    actor: Actor, needs_approval: bool = False
 ) -> Callable[[Session, int, Mapping[str, Any], Mapping[str, int]], None]:
     """Sets a model template's alert rules on each model it creates (UC-07 step 3); a
     refused rule is reported as a model error, so the asset is skipped."""
@@ -286,7 +300,13 @@ def template_rules_setter(
         session: Session, model_id: int, rules: Mapping[str, Any], tag_ids: Mapping[str, int]
     ) -> None:
         try:
-            set_alert_rules(session, actor, model_id, rules_from_dict(dict(rules), tag_ids))
+            set_alert_rules(
+                session,
+                actor,
+                model_id,
+                rules_from_dict(dict(rules), tag_ids),
+                needs_approval=needs_approval,
+            )
         except AlertRuleError as error:
             raise ModelError(f"alert rules: {error}") from None
 

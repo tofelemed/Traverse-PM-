@@ -44,6 +44,7 @@ from pmp.alerting import (
 from pmp.api.common import (
     MAX_LIMIT,
     Page,
+    asset_for,
     can_see,
     decode_cursor,
     encode_cursor,
@@ -75,7 +76,6 @@ from pmp.prognostics import latest_for_alerts
 from pmp.registry import (
     AssetView,
     assets_within,
-    find_asset,
     get_tags,
     list_subtree,
     tags_within,
@@ -313,9 +313,7 @@ def list_alert_page(
         models = visible_models(session, user)
         ids = set(models)
         if asset is not None:
-            if find_asset(session, asset) is None:
-                raise not_found("Asset")
-            subtree = {a.id for a in list_subtree(session, asset)}
+            subtree = {a.id for a in list_subtree(session, asset_for(session, user, asset).code)}
             ids = {m for m in ids if models[m].asset_id in subtree}
         if model_id is not None:
             ids &= {model_id}

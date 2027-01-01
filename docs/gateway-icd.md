@@ -2,7 +2,8 @@
 
 The interface between the client's OT gateway and PMP, from PMP's side, as built in
 release 0.1.0. Items marked **To confirm** are open until the gateway owner agrees them
-(PRD OI-01). The live API description is at `https://<pmp-host>/api/v1/docs`.
+(PRD OI-01). The live API description is at
+`https://<pmp-host>/api/v1/openapi.json`, for anyone signed in.
 
 ## 1. Connection
 
@@ -130,7 +131,7 @@ It is checked and imported as a background job; the answer gives a job ID, and
 | ----- | ------- | ------- |
 | `file` | | `.csv` or `.parquet`, up to `PMP_BACKFILL_MAX_MB` (2 GB). |
 | `layout` | detected | `long` (columns ts, tag, value, quality) or `wide` (ts and one column per tag). |
-| `mode` | `skip` | Where samples exist already: `skip` keeps them, `overwrite` replaces them. |
+| `mode` | `skip` | Where samples exist already: `skip` keeps them, `overwrite` replaces them. An API key may only use `skip`; replacing history needs a signed-in user. |
 | `preview` | false | Check and report only; import later with `POST /api/v1/ingest/backfill/{upload_id}/load`. |
 | `naive_as_utc` | false | Treat times without an offset as UTC (otherwise they are refused). |
 | `ts_column`, `tag_column`, `value_column`, `quality_column` | ts, tag, value, quality | Column names in a long file. |
