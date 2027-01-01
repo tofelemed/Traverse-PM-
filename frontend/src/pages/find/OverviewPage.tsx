@@ -1,4 +1,4 @@
-import { worstModel } from "../asset/assetModel";
+import { settlingOf, worstModel } from "../asset/assetModel";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -176,7 +176,9 @@ export function OverviewPage() {
                   const diag = causes[i]?.data;
                   const cause =
                     n.band === "Unknown"
-                      ? plainReason(worstModel(n.models)?.reason)
+                      ? settlingOf(n)
+                        ? "After a start"
+                        : plainReason(worstModel(n.models)?.reason)
                       : n.band === "Not running"
                         ? "Stopped with an open alert"
                         : diag?.cause
@@ -191,7 +193,7 @@ export function OverviewPage() {
                       onKeyDown={(e) => e.key === "Enter" && setPicked(n.id)}
                     >
                       <td>
-                        <BandPill band={n.band} />
+                        <BandPill band={n.band} settlingUntil={settlingOf(n)} />
                       </td>
                       <td>
                         <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}

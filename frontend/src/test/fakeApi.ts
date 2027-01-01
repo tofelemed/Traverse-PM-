@@ -500,11 +500,20 @@ export const unitRoutes: Record<string, Handler> = {
         code: "temperature",
         name: "Temperature",
         units: [
-          { symbol: "°C", name: "degree Celsius" },
-          { symbol: "°F", name: "degree Fahrenheit" },
+          { symbol: "°C", name: "degree Celsius", takes_zones: false },
+          { symbol: "°F", name: "degree Fahrenheit", takes_zones: false },
         ],
       },
-      { code: "current", name: "Electric current", units: [{ symbol: "A", name: "ampere" }] },
+      {
+        code: "current",
+        name: "Electric current",
+        units: [{ symbol: "A", name: "ampere", takes_zones: false }],
+      },
+      {
+        code: "vibration_velocity",
+        name: "Vibration velocity",
+        units: [{ symbol: "mm/s", name: "millimetre per second", takes_zones: true }],
+      },
     ],
   }),
 };

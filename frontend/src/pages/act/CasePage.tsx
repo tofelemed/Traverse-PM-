@@ -22,7 +22,7 @@ import { errorMessages } from "../../api/client";
 import { dayText, formatDateTime, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
-import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
+import { caseStatusTone, OUTCOME_LABEL, alertState, lowerFirst, shortTag } from "../../app/words";
 import { diZones } from "../../components/chartModel";
 import { Chart } from "../../components/Chart";
 import {
@@ -246,8 +246,10 @@ function OneCase({ id }: { id: number }) {
               <Badge>{a.priority ?? "—"}</Badge>
               <Link to={`/alerts?alert=${a.id}`}>A-{a.id}</Link>
               <span className="grow s13">
-                {a.kind === "di" ? "Deviation Index" : `${shortTag(a.tag ?? "")} residual`},{" "}
-                {a.severity.toLowerCase()}
+                {a.kind === "di"
+                  ? "Deviation Index"
+                  : `${shortTag(a.tag ?? "")}${a.limit ? `: ${lowerFirst(a.limit)}` : " residual"}`}
+                , {a.severity.toLowerCase()}
               </span>
               <Pill tone={alertState(c.alert_states?.[a.id] ?? a.state).tone}>
                 {alertState(c.alert_states?.[a.id] ?? a.state).label}

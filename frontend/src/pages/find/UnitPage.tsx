@@ -1,4 +1,4 @@
-import { worstModel } from "../asset/assetModel";
+import { settlingOf, worstModel } from "../asset/assetModel";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -250,7 +250,7 @@ function UnitRow({
       <span className="uln">
         <b>{node.code}</b> <span className="sec">{nameBeside(node.code, node.name)}</span>
       </span>
-      <BandPill band={node.band} />
+      <BandPill band={node.band} settlingUntil={settlingOf(node)} />
       <HealthBar health={node.health} band={node.band} />
       <svg
         className="spk"

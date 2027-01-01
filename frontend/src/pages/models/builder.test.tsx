@@ -57,6 +57,10 @@ function tag(id: number, name: string, role: string | null): Tag {
     alarm_hi: null,
     trip_lo: null,
     trip_hi: null,
+    takes_zones: false,
+    zone_ab: null,
+    zone_bc: null,
+    zone_cd: null,
     role,
   };
 }

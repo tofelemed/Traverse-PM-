@@ -61,6 +61,7 @@ from pmp.registry import (
     set_role_retired,
     set_type_retired,
     tags_within,
+    takes_zones,
     units_of,
     update_source,
     upsert_asset,
@@ -444,6 +445,9 @@ class CatalogueRoleOut(BaseModel):
 class UnitOut(BaseModel):
     symbol: str
     name: str
+    takes_zones: bool = Field(
+        description="Whether a tag in this unit can carry vibration zone boundaries"
+    )
 
 
 class QuantityOut(BaseModel):
@@ -543,7 +547,10 @@ def get_units(user: User) -> list[QuantityOut]:
         QuantityOut(
             code=q.code,
             name=q.name,
-            units=[UnitOut(symbol=u.symbol, name=u.name) for u in units_of(q.code)],
+            units=[
+                UnitOut(symbol=u.symbol, name=u.name, takes_zones=takes_zones(u))
+                for u in units_of(q.code)
+            ],
         )
         for q in QUANTITIES
     ]

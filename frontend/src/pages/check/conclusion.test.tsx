@@ -129,6 +129,81 @@ describe("the likely cause (one rule for every page)", () => {
   });
 });
 
+describe("limits beside the model", () => {
+  const SETTLING = {
+    id: 1,
+    in_service: { version: 1 },
+    runtime: { settling_until: "2026-07-01T14:00:00Z" },
+  } as unknown as ModelDetail;
+
+  it("says until when a started machine settles, and judges nothing before", async () => {
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      { model: SETTLING, band: "Unknown", health: null, alert: undefined },
+    );
+    expect(await screen.findByText("Settling until 01 Jul 14:00")).toBeVisible();
+    expect(screen.getAllByText("Not assessed while settling")).toHaveLength(2);
+    expect(screen.getByText("Nothing needed")).toBeVisible();
+    expect(calls()).toHaveLength(0);
+  });
+
+  it("gives the limit as the reason of an alert, without the cause of an older cycle", async () => {
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      {
+        model: SETTLING,
+        health: null,
+        alert: {
+          ...ALERT,
+          kind: "sensor",
+          tag: "K101.VI1012.PV",
+          conditions: [{ source: "zone", severity: "Alert", text: "Zone D, above 7.1 mm/s" }],
+        },
+        vibration: [
+          {
+            tag_id: 9,
+            source_name: "K101.VI1012.PV",
+            description: "",
+            unit: "mm/s",
+            actual: 8,
+            zone: "D",
+          },
+        ],
+      },
+    );
+    expect(await screen.findByText("VI-1012 zone D, above 7.1 mm/s")).toBeVisible();
+    expect(screen.getByText("Settling until 01 Jul 14:00")).toBeVisible();
+    expect(screen.queryByText(/^Vibration zone/)).not.toBeInTheDocument();
+    expect(screen.getByText("Check the readings")).toBeVisible();
+    expect(calls()).toHaveLength(0);
+  });
+
+  it("names the reading in the worst vibration zone", async () => {
+    const reading = (source_name: string, zone: string | null) => ({
+      tag_id: 1,
+      source_name,
+      description: "",
+      unit: "mm/s",
+      actual: 1,
+      zone,
+    });
+    show(
+      { cause: null, largest: null },
+      {
+        band: "Healthy",
+        health: 96,
+        alert: undefined,
+        vibration: [
+          reading("K101.VI1.PV", "A/B"),
+          reading("K101.VI2.PV", "B"),
+          reading("K101.TI3.PV", null),
+        ],
+      },
+    );
+    expect(await screen.findByText("Vibration zone B, VI-2")).toBeVisible();
+  });
+});
+
 describe("what to do", () => {
   it("asks for an acknowledgement once the readings returned, not for a case", async () => {
     show(

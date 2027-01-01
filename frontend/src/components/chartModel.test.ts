@@ -12,6 +12,8 @@ import {
   panWin,
   timeTicks,
   valueAt,
+  zoneLimits,
+  zoneRanges,
   zoomWin,
 } from "./chartModel";
 
@@ -150,5 +152,34 @@ describe("data gaps", () => {
   it("finds no gap in an even series", () => {
     const pts = run(0, 100);
     expect(dataGaps(pts, gapThreshold(pts))).toEqual([]);
+  });
+});
+
+describe("vibration zones", () => {
+  it("names the ranges between the boundaries that are given", () => {
+    const names = (z: Parameters<typeof zoneRanges>[0]) =>
+      zoneRanges(z).map((r) => [r.label, r.tone]);
+    expect(names({ zone_ab: 2, zone_bc: 4, zone_cd: 7 })).toEqual([
+      ["Zone A", "neutral"],
+      ["Zone B", "neutral"],
+      ["Zone C", "warning"],
+      ["Zone D", "danger"],
+    ]);
+    expect(names({ zone_cd: 7 })).toEqual([
+      ["A/B/C", "neutral"],
+      ["Zone D", "danger"],
+    ]);
+    expect(names({ zone_bc: 4 })).toEqual([
+      ["A/B", "neutral"],
+      ["C/D", "warning"],
+    ]);
+    expect(names({})).toEqual([]);
+  });
+
+  it("draws the boundary of zone C as the warning and of zone D as the alert", () => {
+    expect(zoneLimits({ zone_ab: null, zone_bc: 4, zone_cd: 7 })).toEqual([
+      { value: 4, cls: "lw", label: "Zone limit B/C" },
+      { value: 7, cls: "la", label: "Zone limit C/D" },
+    ]);
   });
 });

@@ -64,6 +64,9 @@ export interface TagIn {
   alarm_hi?: number | null;
   trip_lo?: number | null; // where the plant stops the equipment
   trip_hi?: number | null;
+  zone_ab?: number | null; // vibration zone boundaries, in `unit`
+  zone_bc?: number | null;
+  zone_cd?: number | null;
   role: string | null;
 }
 
@@ -174,7 +177,8 @@ export function deleteSource(code: string): Promise<void> {
 export interface Quantity {
   code: string;
   name: string;
-  units: { symbol: string; name: string }[];
+  /** `takes_zones`: a tag in this unit can carry vibration zone limits. */
+  units: { symbol: string; name: string; takes_zones: boolean }[];
 }
 
 /** The quantity of a role whose tags may use any unit, such as a loop's process value. */

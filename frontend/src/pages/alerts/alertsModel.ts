@@ -2,6 +2,7 @@
 
 import type { AlertFilter } from "../../api/alerts";
 import type { Alert } from "../../api/types";
+import { lowerFirst } from "../../app/words";
 
 export const STATES = [
   ["Active-Unacknowledged", "Active · unack"],
@@ -177,12 +178,18 @@ export function persistenceText(alert: Alert): string {
   return `${alert.persistence_n} of ${alert.persistence_m}`;
 }
 
-/** The model's version and the rule, for a list that names the equipment beside it. */
+const LIMIT_RULE = { alarm: "alarm limit", startup: "start-up range" } as const;
+
+/** The rule, and the version of the model when that raised it: "TI1012, model v3",
+ * "VI1012, zone D". For a list that names the equipment beside it. */
 export function ruleText(alert: Alert): string {
+  const worst = alert.conditions?.[0];
   const rule =
     alert.kind === "di"
       ? "DI"
       : (alert.tag ?? "sensor").replace(/^[^.]+\./, "").replace(/\.PV$/, "");
+  if (worst && worst.source !== "model")
+    return `${rule}, ${worst.source === "zone" ? lowerFirst(worst.text.split(",")[0]!) : LIMIT_RULE[worst.source]}`;
   return alert.version ? `${rule}, model v${alert.version}` : rule;
 }
 

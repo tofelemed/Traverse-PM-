@@ -98,6 +98,7 @@ from pmp.registry.units import (
     Unit,
     conversion,
     find_unit,
+    takes_zones,
     units_of,
 )
 
@@ -177,6 +178,7 @@ __all__ = [
     "sync_library",
     "tag_limits",
     "tags_within",
+    "takes_zones",
     "units_of",
     "update_role",
     "update_source",

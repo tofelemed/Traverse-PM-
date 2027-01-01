@@ -5,15 +5,14 @@ import { Link } from "react-router-dom";
 import type { CaseSummary } from "../../api/cases";
 import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Forecast } from "../../api/forecasts";
-import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
+import type { Alert, ModelDetail, ModelSummary, ZonedTag } from "../../api/types";
 import { type Deadline, deadlineOf } from "../../app/actBy";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
-import { alertState, causeName, shortTag } from "../../app/words";
+import { alertState, alertText, causeName, settlingText, shortTag } from "../../app/words";
 import type { Band } from "../../components/status";
-import { Pill } from "../../components/ui";
+import { BandPill } from "../../components/ui";
 import { ActBy } from "../../components/ActBy";
-import { bandTone } from "../../components/tones";
 import { known } from "../../components/readState";
 import { needsAck } from "../alerts/alertsModel";
 import { forecastLine } from "../diagnostics/forecastModel";
@@ -36,7 +35,23 @@ function Answer({
   );
 }
 
-const NOT_ASSESSED = { blind: "Cannot be assessed", stopped: "Not assessed while stopped" };
+const NOT_ASSESSED = {
+  blind: "Cannot be assessed",
+  settling: "Not assessed while settling",
+  stopped: "Not assessed while stopped",
+};
+
+/** A diagnosis made this much before the alert is about something else, such as the time
+ * before a stop when the alert came during the start that followed. */
+const SAME_EVENT_MS = 3_600_000;
+
+/** The reading in the worst vibration zone. Zones are compared from their lower end: "B/C"
+ * is at least B. */
+function worstZone(readings: readonly ZonedTag[]): ZonedTag | undefined {
+  return readings
+    .filter((s) => s.zone)
+    .sort((a, b) => b.zone!.charCodeAt(0) - a.zone!.charCodeAt(0))[0];
+}
 
 /** Keeps a number on the same line as its unit. */
 const together = (text: string) => text.replace(/(\d) (d|h)\b/g, "$1\u00a0$2");
@@ -59,6 +74,7 @@ export function Conclusion({
   openCase,
   forecast,
   forecastUnit,
+  vibration = [],
   facts,
   picker,
   loading,
@@ -81,6 +97,8 @@ export function Conclusion({
   openCase: CaseSummary | undefined;
   forecast: Forecast | undefined;
   forecastUnit?: string | null;
+  /** The readings now; those with vibration zones are named with the worst zone. */
+  vibration?: readonly ZonedTag[];
   facts: ReactNode;
   picker?: ReactNode;
 }) {
@@ -89,17 +107,25 @@ export function Conclusion({
   const blind = !model?.in_service || band === "Unknown" || band === null;
   const deviates = !!alert || band === "Alert" || band === "Watch";
   const stopped = band === "Not running" && !alert;
+  const settlingUntil = model?.runtime?.settling_until;
+  // A limit beside the model speaks while the model does not: its cause is not known.
+  const unscored = health === null && (band === "Alert" || band === "Watch");
+  const why = settlingUntil ? "settling" : stopped ? "stopped" : blind || unscored ? "blind" : null;
   // Of an alert that returned to normal, the cause is in the readings of its own moment.
   const returned = !!alert && !alert.condition_active;
   const at = returned ? alert.raised_at : null;
+  const diagnosed = !!model && deviates && (returned || (!settlingUntil && !unscored));
   const diagnosis = useQuery({
     queryKey: ["models", model?.id, "diagnosis", at ?? "latest"],
     queryFn: ({ signal }) => fetchDiagnosis(model!.id, at, signal),
-    enabled: !!model && deviates,
+    enabled: diagnosed,
   });
-  const cause = diagnosis.data?.cause;
-  const largest = diagnosis.data?.largest;
-  const repair = diagnosis.data?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode;
+  const found = diagnosis.data;
+  const stale = at && found?.at && Date.parse(at) - Date.parse(found.at) > SAME_EVENT_MS;
+  const seen = diagnosed && !stale ? found : undefined;
+  const cause = seen?.cause;
+  const largest = seen?.largest;
+  const repair = seen?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode;
   const tasks = repair?.tasks ?? [];
   const todo = () => {
     if (inPreparation) return `Model v${inPreparation.latest.version} is not yet in service`;
@@ -108,12 +134,16 @@ export function Conclusion({
       return may("alert_actions") ? "Acknowledge the returned alert" : "Awaits acknowledgement";
     if (cause && !returned)
       return may("manage_cases") ? "Check, then open a case" : "Check it on site, add what you see";
-    if (blind) return "Restore the readings the model needs";
+    if (blind && !settlingUntil) return "Restore the readings the model needs";
     return deviates && !returned ? "Check the readings" : "Nothing needed";
   };
   const deadline: Deadline = openCase ?? deadlineOf(forecast, repair?.lead_days);
   const inHand = openCase && `${openCase.number}, ${openCase.status.toLowerCase()}`;
-  const waiting = loading || (deviates && diagnosis.isPending && !!model);
+  const waiting = loading || (diagnosed && diagnosis.isPending);
+  const limit = alert?.condition_active
+    ? alert.conditions?.find((c) => c.source !== "model")
+    : undefined;
+  const zone = band === "Not running" ? undefined : worstZone(vibration);
   return (
     <section className="pnl" aria-label="Conclusion">
       {picker}
@@ -127,7 +157,7 @@ export function Conclusion({
               {band !== "Not running" && (
                 <span className="bigh">{health === null ? "n/a" : Math.round(health)}</span>
               )}
-              <Pill tone={bandTone(band)}>{band ?? "Not monitored"}</Pill>
+              <BandPill band={band} settlingUntil={settlingUntil} />
             </span>
           }
         >
@@ -156,6 +186,15 @@ export function Conclusion({
               )}
             </p>
           )}
+          {alert && limit && <p className="s13">{alertText({ ...alert, conditions: [limit] })}</p>}
+          {zone && limit?.source !== "zone" && (
+            <p className="s13">
+              Vibration zone {zone.zone}, {shortTag(zone.source_name)}
+            </p>
+          )}
+          {settlingUntil && band !== "Unknown" && (
+            <p className="s13">{settlingText(settlingUntil)}</p>
+          )}
           {band === "Not running" && stoppedAt && (
             <p className="s13">Since {formatDateTime(new Date(stoppedAt))}</p>
           )}
@@ -174,8 +213,8 @@ export function Conclusion({
                 ? cause.confirmed
                   ? causeName(cause)
                   : `Possibly ${causeName(cause).toLowerCase()}`
-                : blind || stopped
-                  ? NOT_ASSESSED[stopped ? "stopped" : "blind"]
+                : why
+                  ? NOT_ASSESSED[why]
                   : deviates
                     ? known(diagnosis, "No clear match")
                     : "None"
@@ -201,8 +240,8 @@ export function Conclusion({
               ? together(forecastLine(forecast, forecastUnit))
               : loading
                 ? "Loading…"
-                : blind || stopped
-                  ? NOT_ASSESSED[stopped ? "stopped" : "blind"]
+                : why
+                  ? NOT_ASSESSED[why]
                   : deviates
                     ? "No forecast to a plant limit"
                     : "No limit ahead"
