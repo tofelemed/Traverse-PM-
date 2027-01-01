@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { useCases } from "../../app/data";
+import { useOpenCases } from "../../app/data";
 import { locations } from "../../app/places";
 import { flatten, nodesOfLevel, useScope } from "../../app/scope";
 import { ReadError, Reads } from "../../components/Reads";
@@ -20,7 +20,7 @@ import { worstFirst } from "./unitModel";
 /** Every unit in scope, the one that needs attention first (ISA-101 level 2). */
 export function UnitsPage() {
   const scope = useScope();
-  const cases = useCases(true);
+  const cases = useOpenCases();
   const where = useMemo(() => locations(scope.tree), [scope.tree]);
   const units = worstFirst(nodesOfLevel(scope.node ? [scope.node] : scope.tree, "unit"));
   return (

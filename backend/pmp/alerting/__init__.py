@@ -60,6 +60,7 @@ from pmp.alerting.engine import AlertError, AlertState, Severity, replay
 from pmp.alerting.service import (
     DEPLOY_CHECKS,
     AlertRuleView,
+    di_alert_limits,
     estimate_rules,
     list_alert_rules,
     require_di_rule,
@@ -110,6 +111,7 @@ __all__ = [
     "approve_version",
     "cannot_approve",
     "cleared_times",
+    "di_alert_limits",
     "estimate_rules",
     "evaluate_cycle",
     "expire_shelves",

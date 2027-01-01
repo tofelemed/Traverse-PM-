@@ -131,6 +131,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/forecasts/{forecast_id}"): V,
     ("GET", "/api/v1/cases"): V,
     ("POST", "/api/v1/cases"): Permission.MANAGE_CASES,
+    ("GET", "/api/v1/cases/totals"): V,
     ("GET", "/api/v1/cases/{case_id}"): V,
     ("PATCH", "/api/v1/cases/{case_id}"): Permission.MANAGE_CASES,
     ("GET", "/api/v1/cases/{case_id}/people"): V,
@@ -175,6 +176,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/models"): V,
     ("POST", "/api/v1/models"): Permission.MODELS,
     ("GET", "/api/v1/models/{model_id}"): V,
+    ("GET", "/api/v1/models/scores"): V,
     ("GET", "/api/v1/models/{model_id}/scores"): V,
     ("GET", "/api/v1/models/{model_id}/outputs"): V,
     ("GET", "/api/v1/models/{model_id}/status-periods"): V,
@@ -687,6 +689,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     detail = call("GET", f"{v1}/models/{model['id']}", 200).json()
     period = {"from": LIVE.isoformat(), "to": (LIVE + timedelta(hours=1)).isoformat()}
     call("GET", f"{v1}/models/{model['id']}/scores", 200, params=period)
+    call("GET", f"{v1}/models/scores", 200, params={"under": "EQ-1", **period})
     call("GET", f"{v1}/models/{model['id']}/outputs", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/status-periods", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/latest", 200)
@@ -777,6 +780,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert forecast["alert_id"] == alert_id
     call("POST", f"{v1}/forecasts", 400, json={"model_id": model_id, "target": "actual"})
     call("GET", f"{v1}/forecasts", 200, params={"model_id": model_id})
+    light = call("GET", f"{v1}/forecasts", 200, params={"model_id": model_id, "series": "false"})
+    assert [f["series"] for f in light.json()] == [[]]
     call("GET", f"{v1}/forecasts/{forecast['id']}", 200)
     review = call(
         "POST", f"{v1}/models/{model_id}/reviews", 201, json={"reason": "Retrain after overhaul"}
@@ -833,13 +838,14 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("POST", f"{v1}/alerts/{alert_id}/ack", 200, json={"comment": "seen"})
     # all of a new case or nothing: this one names a failure mode that does not exist
     call("POST", f"{v1}/cases", 404, json={"alert_ids": [alert_id], "mode_id": 999999})
-    assert call("GET", f"{v1}/cases", 200).json() == []
+    assert call("GET", f"{v1}/cases", 200).json()["items"] == []
     body = {"alert_ids": [alert_id], "priority": "P1", "due": "2027-02-01"}
     case = call("POST", f"{v1}/cases", 201, json=body).json()
     assert (case["priority"], case["due"]) == ("P1", "2027-02-01")
     case_url = f"{v1}/cases/{case['id']}"
     call("POST", f"{v1}/cases", 409, json={"alert_ids": [alert_id]})
     call("GET", f"{v1}/cases", 200, params={"open_only": "true"})
+    assert call("GET", f"{v1}/cases/totals", 200).json()["open"] == 1
     (me,) = call("GET", f"{case_url}/people", 200).json()
     call("GET", f"{v1}/assets/{case['asset_id']}/people", 200)
 

@@ -162,6 +162,7 @@ def time_series_store(settings: Settings) -> TimeSeriesStore:
         password=password.get_secret_value() if password else None,
         ca_file=str(settings.iotdb_ca_file) if settings.iotdb_ca_file else None,
         allow_http=settings.iotdb_allow_http,
+        keep_open=True,
     )
     return TimeSeriesStore(client, settings.iotdb_database)
 

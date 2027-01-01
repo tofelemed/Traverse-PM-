@@ -12,7 +12,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from pmp.alerting import open_alerts_by_model
-from pmp.api.common import MAX_LIMIT, Page, can_see, not_found, page
+from pmp.api.common import (
+    MAX_LIMIT,
+    Page,
+    after_id,
+    can_see,
+    encode_cursor,
+    not_found,
+    page,
+    visible_scopes,
+)
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.dataquality import (
@@ -21,21 +30,22 @@ from pmp.dataquality import (
     ExclusionView,
     add_exclusion,
     end_exclusion,
-    get_sensor_statuses,
     list_exclusions,
+    page_of_sensors,
 )
 from pmp.ingestion import tags_with_history
-from pmp.modelling import VersionStatus, list_models, model_assets
+from pmp.modelling import model_assets, models_using
 from pmp.registry import (
     AssetView,
     RegistryError,
     TagView,
     find_asset,
     get_asset_by_id,
+    get_tags,
     list_ancestors,
     list_asset_types,
     list_subtree,
-    list_tags,
+    tags_within,
 )
 from pmp.scoring import ModelHealth, NodeHealth, health_tree
 
@@ -238,7 +248,7 @@ class TagOut(BaseModel):
 
 
 @router.get("/tags", response_model=Page[TagOut], summary="Registered tags")
-def get_tags(
+def get_registered_tags(
     request: Request,
     user: User,
     asset: Annotated[str | None, Query(description="asset code")] = None,
@@ -246,17 +256,25 @@ def get_tags(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 500,
 ) -> Page[TagOut]:
     with database_of(request).session() as session:
-        if asset is not None and find_asset(session, asset) is None:
-            raise not_found("Asset")
-        paths = {a.id: a.path for a in list_subtree(session)}
-        tags = [t for t in list_tags(session, asset) if can_see(user, paths.get(t.asset_id))]
-        tags.sort(key=lambda t: t.id)
-        items, next_cursor = page(tags, lambda t: t.id, cursor, limit)
-        history = tags_with_history(session, [t.id for t in items])
+        query = tags_within(visible_scopes(user), asset_id=_asset_id(session, asset))
+        tag = query.selected_columns[0]
+        found = query.where(tag > after_id(cursor)).order_by(tag).limit(limit + 1)
+        ids = list(session.scalars(found).all())
+        items = sorted(get_tags(session, ids[:limit]), key=lambda t: t.id)
+        history = tags_with_history(session, ids[:limit])
     return Page[TagOut](
         items=[tag_out(t, t.id in history) for t in items],
-        next_cursor=next_cursor,
+        next_cursor=encode_cursor(ids[limit - 1]) if len(ids) > limit else None,
     )
+
+
+def _asset_id(session: Session, code: str | None) -> int | None:
+    if code is None:
+        return None
+    asset = find_asset(session, code)
+    if asset is None:
+        raise not_found("Asset")
+    return asset.id
 
 
 def tag_out(t: TagView, has_history: bool = False) -> TagOut:
@@ -382,20 +400,6 @@ def _exclusion_out(v: ExclusionView) -> ExclusionOut:
     )
 
 
-def _models_using(session: Session) -> dict[int, list[str]]:
-    """Tag ID to the models whose version in service (Deployed or Paused) scores it."""
-    in_service = {VersionStatus.DEPLOYED, VersionStatus.PAUSED}
-    out: dict[int, list[str]] = {}
-    for model in list_models(session):
-        for version in model.versions:
-            if version.status in in_service:
-                for sensor in version.sensors:
-                    out.setdefault(sensor.tag_id, []).append(
-                        f"{model.asset_code} / {model.name} v{version.version}"
-                    )
-    return out
-
-
 @router.get(
     "/sensors/health",
     response_model=Page[SensorHealthOut],
@@ -413,28 +417,16 @@ def get_sensor_health(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = 500,
 ) -> Page[SensorHealthOut]:
     with database_of(request).session() as session:
-        if asset is not None and find_asset(session, asset) is None:
-            raise not_found("Asset")
-        within = find_asset(session, scope) if scope is not None else None
-        if scope is not None and within is None:
-            raise not_found("Asset")
-        paths = {a.id: a.path for a in list_subtree(session)}
-        tags = [
-            t
-            for t in list_tags(session, asset)
-            if can_see(user, paths.get(t.asset_id))
-            and (within is None or str(within.id) in (paths.get(t.asset_id) or "").split("."))
-        ]
-        statuses = get_sensor_statuses(session, [t.id for t in tags]) if tags else []
-        users = _models_using(session)
-        manual = {
-            e.tag_id: e
-            for e in list_exclusions(session, [t.id for t in tags], active_at=datetime.now(UTC))
-        }
-    statuses = sorted(
-        (v for v in statuses if status is None or v.status.value == status), key=lambda v: v.tag_id
-    )
-    items, next_cursor = page(statuses, lambda v: v.tag_id, cursor, limit)
+        within = _asset_id(session, scope)
+        tags = tags_within(
+            visible_scopes(user),
+            *([] if within is None else [within]),
+            asset_id=_asset_id(session, asset),
+        )
+        items, more = page_of_sensors(session, tags, status, after_id(cursor), limit)
+        ids = [v.tag_id for v in items]
+        users = models_using(session, ids)
+        manual = {e.tag_id: e for e in list_exclusions(session, ids, active_at=datetime.now(UTC))}
     return Page[SensorHealthOut](
         items=[
             SensorHealthOut(
@@ -452,7 +444,7 @@ def get_sensor_health(
             )
             for v in items
         ],
-        next_cursor=next_cursor,
+        next_cursor=encode_cursor(ids[-1]) if more else None,
     )
 
 
@@ -503,8 +495,7 @@ def post_end_exclusion(request: Request, user: User, exclusion_id: int) -> Exclu
 )
 def get_exclusions(request: Request, user: User, include_ended: bool = False) -> list[ExclusionOut]:
     with database_of(request).session() as session:
-        paths = {a.id: a.path for a in list_subtree(session)}
-        visible = [t.id for t in list_tags(session) if can_see(user, paths.get(t.asset_id))]
+        visible = session.scalars(tags_within(visible_scopes(user))).all()
         views = list_exclusions(
             session, visible, active_at=None if include_ended else datetime.now(UTC)
         )

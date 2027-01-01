@@ -18,7 +18,7 @@ from typing import Any
 
 import numpy as np
 import numpy.typing as npt
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, EventBus, Permission, audit_change, authorize
@@ -503,7 +503,9 @@ def get_sensor_statuses(
 ) -> list[SensorStatusView]:
     """Stored statuses: every sensor shows one category and the rule that set it."""
     tags = {t.id: t for t in _tags(session, tag_ids)}
-    rows = session.scalars(select(SensorStatus).where(SensorStatus.tag_id.in_(list(tags)))).all()
+    rows = session.scalars(
+        select(SensorStatus).where(SensorStatus.tag_id == func.any(list(tags)))
+    ).all()
     views = [
         SensorStatusView(
             tag_id=r.tag_id,
@@ -519,6 +521,34 @@ def get_sensor_statuses(
         for r in rows
     ]
     return sorted(views, key=lambda v: (v.asset_code, v.source_name))
+
+
+def count_sensor_statuses(session: Session, tags: Select[int]) -> dict[str, int]:
+    """Sensors per NE 107 status, of the tags this query gives."""
+    rows = session.execute(
+        select(SensorStatus.status, func.count())
+        .where(SensorStatus.tag_id.in_(tags))
+        .group_by(SensorStatus.status)
+    ).all()
+    return {status: int(n) for status, n in rows}
+
+
+def page_of_sensors(
+    session: Session, tags: Select[int], status: str | None, after: int, limit: int
+) -> tuple[list[SensorStatusView], bool]:
+    """The statuses of the next `limit` of these tags (in this status) after tag `after`, by
+    tag ID, and whether there are more."""
+    query = (
+        select(SensorStatus.tag_id)
+        .where(SensorStatus.tag_id.in_(tags), SensorStatus.tag_id > after)
+        .order_by(SensorStatus.tag_id)
+        .limit(limit + 1)
+    )
+    if status is not None:
+        query = query.where(SensorStatus.status == status)
+    ids = list(session.scalars(query).all())
+    views = get_sensor_statuses(session, ids[:limit]) if ids else []
+    return sorted(views, key=lambda v: v.tag_id), len(ids) > limit
 
 
 # ------------------------------------------------------------------ preview

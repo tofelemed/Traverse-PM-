@@ -21,7 +21,7 @@ result is always as of the latest cycle.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -208,6 +208,16 @@ def model_healths(session: Session) -> list[ModelHealth]:
             )
         )
     return healths
+
+
+def band_counts(session: Session, asset_ids: Collection[int] | None = None) -> Counter[Band]:
+    """Monitored assets by their own band, as the top of `health_tree` counts them; of these
+    assets, or of all."""
+    by_asset: dict[int, list[ModelHealth]] = defaultdict(list)
+    for model in model_healths(session):
+        if asset_ids is None or model.asset_id in asset_ids:
+            by_asset[model.asset_id].append(model)
+    return Counter(band for models in by_asset.values() if (band := _own(models)[0]) is not None)
 
 
 def health_tree(session: Session, asset_code: str | None = None) -> list[NodeHealth]:

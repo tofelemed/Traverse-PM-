@@ -268,6 +268,56 @@ def test_the_newest_cycle_and_counts(store: SeriesScores) -> None:
     assert store.outside_share(V1, T0 + 4 * MINUTE, T0 + HOUR) is None
 
 
+def test_running_cycles_from_the_roll_up_are_those_of_the_cycles(
+    store: SeriesScores, refresh: Callable[..., None]
+) -> None:
+    """Whole hours come from the roll-up, the ends and the newest hours from the cycles."""
+    step = timedelta(minutes=10)
+    for version, every in ((V1, 4), (V2, 7)):
+        records = [_score(T0 + i * step, version=version) for i in range(60)]
+        stops = [replace(_stopped(r.ts), version_id=version) for r in records[::every]]
+        records[::every] = stops
+        _fill(store, records)
+
+    def cycles(start: datetime, end: datetime) -> dict[int, int]:
+        span = range(60)
+        inside = [i for i in span if start <= T0 + i * step < end]
+        counts = {v: sum(i % n != 0 for i in inside) for v, n in ((V1, 4), (V2, 7))}
+        return {v: n for v, n in counts.items() if n}
+
+    periods = [
+        (T0, T0 + 10 * HOUR),
+        (T0 + 25 * MINUTE, T0 + 9 * HOUR + 35 * MINUTE),
+        (T0 + 5 * MINUTE, T0 + 50 * MINUTE),
+        (T0 + 8 * HOUR, T0 + 10 * HOUR),
+    ]
+    for start, end in periods:
+        assert store.running_cycles(start, end) == cycles(start, end), "before any roll-up"
+    refresh(T0 + 3 * HOUR, T0 + 7 * HOUR)
+    for start, end in periods:
+        assert store.running_cycles(start, end) == cycles(start, end), "some hours rolled up"
+    store.count_older_hours()
+    counted = store._counted_hours()
+    assert counted is not None
+    assert counted[0] == store.series.tick(T0)
+    for start, end in periods:
+        assert store.running_cycles(start, end) == cycles(start, end), "the older ones too"
+
+
+def test_what_a_failed_cycle_left_is_written_over(store: SeriesScores) -> None:
+    assert store.left_over(T0) == set()
+    _fill(store, [_score(T0, 5.0)])
+    _fill(store, [_score(T0 + MINUTE, version=V2)])
+    assert store.left_over(T0) == {V1}
+    again = replace(_score(T0, 7.0), outputs=(_output(2, 7.0),))
+    assert store.add(again, store.left_over(T0))
+    ((di, tags),) = [
+        (r["di"], [o.tag_id for o in store.outputs_at(V1, T0)])
+        for r in store.score_rows(MODEL, None, T0, T0 + MINUTE, None, False)
+    ]
+    assert (di, tags) == (7.0, [2])
+
+
 def test_a_detector_without_an_envelope_and_no_data_at_all(store: SeriesScores) -> None:
     """Fields that never held a value, and versions that were never scored."""
     assert store.outside_share(V1, T0, T0 + HOUR) is None

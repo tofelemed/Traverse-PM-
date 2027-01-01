@@ -21,10 +21,15 @@ export function useAnnounce(): (message: string) => void {
   return useContext(AnnounceContext);
 }
 
-/** Which cached reads an event makes stale, by the first part of their query keys. */
-export const INVALIDATES: Record<string, readonly string[]> = {
-  "score.updated": ["fleet", "assets", "models", "scores", "health", "sensors"],
-  "alert.changed": ["alerts", "fleet", "assets", "models"],
-  "case.changed": ["cases", "alerts"],
-  "job.progress": ["jobs", "models"],
-};
+/**
+ * Which cached reads an event makes stale, by the first part of their query keys. `now`: read
+ * again within a second. `settled`: once the events stop coming, as when all models of a cycle
+ * have been scored, and at the latest after ten seconds.
+ */
+export const INVALIDATES: Record<string, { now?: readonly string[]; settled?: readonly string[] }> =
+  {
+    "score.updated": { settled: ["fleet", "assets", "models", "scores", "health", "sensors"] },
+    "alert.changed": { now: ["alerts", "fleet", "assets", "models"] },
+    "case.changed": { now: ["cases", "alerts"] },
+    "job.progress": { now: ["jobs"], settled: ["models"] },
+  };

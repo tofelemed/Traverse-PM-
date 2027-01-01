@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { endExclusion } from "../../api/admin";
@@ -13,6 +13,7 @@ import { Reads } from "../../components/Reads";
 import { ScoringStale } from "../../components/ScoringStale";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { Empty, HowTo, Kpis, PageHeader, Panel, RecordLink } from "../../components/ui";
+import { useFirstRows } from "../../components/useFirstRows";
 import { ExcludeDialog } from "./ExcludeDialog";
 
 const ORDER = ["Failure", "Out of specification", "Function check", "Maintenance required", "Good"];
@@ -42,7 +43,8 @@ export function SensorHealthPage() {
   const scope = useScope();
   const mayExclude = useCan()("sensor_exclusion");
   const client = useQueryClient();
-  const health = useSensorHealth();
+  // null until the plant is read: the chosen scope is known by then
+  const health = useSensorHealth(scope.read.data ? scope.node?.code : null);
   const tags = useQuery({
     queryKey: ["tags", "all"],
     queryFn: ({ signal }) => fetchAllTags(signal),
@@ -67,11 +69,16 @@ export function SensorHealthPage() {
       }),
   });
 
-  const nodes = flatten(scope.tree);
-  const assetId = (code: string) => nodes.find((n) => n.code === code)?.id;
+  const assetIds = useMemo(
+    () => new Map(flatten(scope.tree).map((n) => [n.code, n.id])),
+    [scope.tree],
+  );
+  const descriptions = useMemo(
+    () => new Map((tags.data ?? []).map((t) => [t.id, t.description])),
+    [tags.data],
+  );
   const codes = new Set(scope.equipment.map((n) => n.code));
   const inScope = (health.data ?? []).filter((s) => scope.ids === null || codes.has(s.asset_code));
-  const desc = (id: number) => tags.data?.find((t) => t.id === id)?.description ?? "";
   const count = (st: string) => inScope.filter((s) => s.status === st).length;
   const rows = inScope
     .filter(
@@ -83,6 +90,7 @@ export function SensorHealthPage() {
     .sort(
       (a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.since.localeCompare(b.since),
     );
+  const list = useFirstRows(rows);
   const bad = inScope.filter((s) => s.status !== "Good");
   const affected = new Set(bad.flatMap((s) => s.models)).size;
   const equipmentCodes = [...new Set(inScope.map((s) => s.asset_code))].sort();
@@ -169,9 +177,9 @@ export function SensorHealthPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((s) => {
+                {list.shown.map((s) => {
                   const ne = NE107_CODE[s.status];
-                  const id = assetId(s.asset_code);
+                  const id = assetIds.get(s.asset_code);
                   const why = s.exclusion
                     ? `Manual: ${s.exclusion.reason}, until ${formatDateTime(new Date(s.exclusion.expires_at)).slice(0, 6)}`
                     : reason(s.rule, s.effect);
@@ -184,7 +192,9 @@ export function SensorHealthPage() {
                         </span>
                       </td>
                       <td>{shortTag(s.source_name)}</td>
-                      <td className="wn">{plainDescription(s.source_name, desc(s.tag_id))}</td>
+                      <td className="wn">
+                        {plainDescription(s.source_name, descriptions.get(s.tag_id) ?? "")}
+                      </td>
                       <td>
                         {id ? (
                           <RecordLink to={`/assets/${id}?tab=sensors`}>{s.asset_code}</RecordLink>
@@ -222,6 +232,7 @@ export function SensorHealthPage() {
             </table>
             {rows.length === 0 && <Empty>Every sensor in this scope is Good.</Empty>}
           </div>
+          {list.more}
         </Panel>
       </Reads>
       {excluding && (

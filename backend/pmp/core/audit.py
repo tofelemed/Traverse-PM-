@@ -55,6 +55,7 @@ class AuditLog(Base):
         Index("ix_audit_log_entity_entity_id", "entity", "entity_id"),
         Index("ix_audit_log_user_id", "user_id"),
         Index("ix_audit_log_ts", "ts"),
+        Index("ix_audit_log_action_id", "action", "id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)

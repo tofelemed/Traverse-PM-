@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from pmp.api import create_app
 
@@ -34,3 +35,17 @@ def test_openapi_document_is_published_under_api_v1() -> None:
     response = TestClient(create_app()).get("/api/v1/openapi.json")
     assert response.status_code == 200
     assert response.json()["openapi"].startswith("3.1")
+
+
+def test_no_free_database_connection_is_told_as_busy() -> None:
+    app = create_app()
+
+    @app.get("/slow")
+    def slow() -> None:
+        raise PoolTimeout("QueuePool limit of size 5 overflow 10 reached")
+
+    app.router.routes.insert(0, app.router.routes.pop())  # before the screens' catch-all
+    response = TestClient(app, raise_server_exceptions=False).get("/slow")
+    assert (response.status_code, response.json()["code"]) == (503, "busy")
+    assert response.headers["Retry-After"] == "5"
+    assert "QueuePool" not in response.text

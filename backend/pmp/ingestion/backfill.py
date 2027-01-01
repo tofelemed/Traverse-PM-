@@ -33,6 +33,7 @@ from pmp.ingestion.rollup import refresh_rollup
 from pmp.ingestion.service import (
     log_rejection,
     record_unmapped,
+    refresh_coverage,
     server_now,
 )
 from pmp.ingestion.store import store_of
@@ -503,6 +504,8 @@ def run_backfill(
     if not preview and report.loaded and report.first_ts and report.last_ts:
         # history lands behind the hourly aggregate's refresh window (ARC §6.3)
         refresh_rollup(database, report.first_ts, report.last_ts)
+        with database.session() as session:
+            refresh_coverage(session)
     if not preview:
         _keep_refusals(database, path.name, options.source, report)
     return report

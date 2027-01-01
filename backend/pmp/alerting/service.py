@@ -7,12 +7,12 @@ changed or removed rule is audited.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from pmp.alerting.alerts import close_rule_alerts
@@ -78,6 +78,16 @@ def list_alert_rules(session: Session, model_id: int) -> list[AlertRuleView]:
         .order_by(AlertRule.kind, AlertRule.tag_id)
     ).all()
     return [AlertRuleView(r.id, r.model_id, _spec(r)) for r in rows]
+
+
+def di_alert_limits(session: Session, model_ids: Iterable[int]) -> dict[int, float]:
+    """The alert limit of each model's Deviation Index; models without a rule are left out."""
+    rows = session.execute(
+        select(AlertRule.model_id, AlertRule.alert).where(
+            AlertRule.kind == RuleKind.DI.value, AlertRule.model_id == func.any(list(model_ids))
+        )
+    ).all()
+    return {int(m): float(limit) for m, limit in rows}
 
 
 def set_alert_rules(

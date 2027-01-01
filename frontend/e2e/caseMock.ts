@@ -85,7 +85,19 @@ export async function mockCases(page: Page, alerts: Alerts) {
       return json(route, { items, next_cursor: null });
     }
     if (path === "/library") return json(route, [MODE]);
-    if (path === "/cases" && method === "GET") return json(route, cases);
+    if (path === "/cases" && method === "GET")
+      return json(route, { items: cases, next_cursor: null, total: cases.length });
+    if (path === "/cases/totals") {
+      const open = cases.filter((c) => c.status !== "Closed").length;
+      const closed = cases.length - open;
+      return json(route, {
+        total: cases.length,
+        open,
+        action_required: 0,
+        overdue: 0,
+        closed_30d: closed,
+      });
+    }
     if (path === "/actions") {
       const a = alerts[0]!;
       return json(route, [

@@ -16,6 +16,7 @@ covers the sensor is saved, or by hand.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -26,9 +27,9 @@ from sqlalchemy.orm import Session
 from pmp.core import Actor, Permission, audit_change, authorize
 from pmp.dataquality import RuleScope, on_rule_set_saved
 from pmp.modelling.definitions import ModelError
-from pmp.modelling.models import ModelReview
+from pmp.modelling.models import Model, ModelReview
 from pmp.modelling.service import asset_path, get_model_by_id
-from pmp.registry import get_tags
+from pmp.registry import asset_codes, get_tags
 
 MAX_REASON = 2000
 
@@ -70,31 +71,43 @@ class ReviewView:
         return self.resolved_at is None
 
 
+def _views(session: Session, rows: Sequence[ModelReview]) -> list[ReviewView]:
+    models = {
+        m.id: m
+        for m in session.scalars(
+            select(Model).where(Model.id.in_({r.model_id for r in rows if r.model_id}))
+        )
+    }
+    codes = asset_codes(session, {m.asset_id for m in models.values()})
+    tags = {t.id: t for t in get_tags(session, {r.tag_id for r in rows if r.tag_id})}
+    out = []
+    for row in rows:
+        model, tag = models.get(row.model_id or 0), tags.get(row.tag_id or 0)
+        out.append(
+            ReviewView(
+                id=row.id,
+                model_id=row.model_id,
+                tag_id=row.tag_id,
+                asset_code=codes[model.asset_id] if model else tag.asset_code if tag else "",
+                model_name=model.name if model else None,
+                source_name=None if model or tag is None else tag.source_name,
+                action=ReviewAction(row.action),
+                source=ReviewSource(row.source),
+                case_id=row.case_id,
+                alert_id=row.alert_id,
+                reason=row.reason,
+                requested_at=row.requested_at,
+                requested_by=row.requested_by,
+                resolved_at=row.resolved_at,
+                resolved_by=row.resolved_by,
+                resolution=row.resolution,
+            )
+        )
+    return out
+
+
 def _view(session: Session, row: ModelReview) -> ReviewView:
-    if row.model_id is not None:
-        model = get_model_by_id(session, row.model_id)
-        asset_code, model_name, source_name = model.asset_code, model.name, None
-    else:
-        (tag,) = get_tags(session, [row.tag_id or 0])
-        asset_code, model_name, source_name = tag.asset_code, None, tag.source_name
-    return ReviewView(
-        id=row.id,
-        model_id=row.model_id,
-        tag_id=row.tag_id,
-        asset_code=asset_code,
-        model_name=model_name,
-        source_name=source_name,
-        action=ReviewAction(row.action),
-        source=ReviewSource(row.source),
-        case_id=row.case_id,
-        alert_id=row.alert_id,
-        reason=row.reason,
-        requested_at=row.requested_at,
-        requested_by=row.requested_by,
-        resolved_at=row.resolved_at,
-        resolved_by=row.resolved_by,
-        resolution=row.resolution,
-    )
+    return _views(session, [row])[0]
 
 
 def _text(value: str, what: str) -> str:
@@ -338,7 +351,7 @@ def list_reviews(
         query = query.where(ModelReview.tag_id.is_not(None))
     if open_only:
         query = query.where(ModelReview.resolved_at.is_(None))
-    return [_view(session, r) for r in session.scalars(query).all()]
+    return _views(session, session.scalars(query).all())
 
 
 def open_review_counts(session: Session) -> dict[int, int]:

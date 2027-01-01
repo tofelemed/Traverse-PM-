@@ -35,7 +35,7 @@ from pmp.modelling.service import (
     get_model,
     get_model_by_id,
 )
-from pmp.registry import asset_codes
+from pmp.registry import Criticality, asset_codes, asset_criticalities
 
 
 class Action(StrEnum):
@@ -226,6 +226,7 @@ class ActiveVersion:
     status: VersionStatus
     cycle_s: int
     asset_id: int
+    criticality: Criticality
 
 
 @dataclass(frozen=True)
@@ -263,22 +264,32 @@ def list_shadow_versions(session: Session) -> list[ShadowVersion]:
 def list_active_versions(session: Session) -> list[ActiveVersion]:
     """Every model's version in service, for the scoring scheduler."""
     rows = session.execute(
-        select(ModelVersion, Model)
+        select(
+            Model.id,
+            Model.asset_id,
+            Model.name,
+            ModelVersion.id,
+            ModelVersion.version,
+            ModelVersion.status,
+            ModelVersion.params,
+        )
         .join(Model, Model.id == ModelVersion.model_id)
         .where(ModelVersion.status.in_(ACTIVE))
         .order_by(Model.id)
     ).all()
-    codes = asset_codes(session, {model.asset_id for _, model in rows})
+    assets = {asset_id for _, asset_id, *_ in rows}
+    codes, classes = asset_codes(session, assets), asset_criticalities(session, assets)
     return [
         ActiveVersion(
-            model_id=model.id,
-            asset_code=codes[model.asset_id],
-            name=model.name,
-            version_id=version.id,
-            version=version.version,
-            status=VersionStatus(version.status),
-            cycle_s=int((version.params or {}).get("cycle_s", 60)),
-            asset_id=model.asset_id,
+            model_id=model_id,
+            asset_code=codes[asset_id],
+            name=name,
+            version_id=version_id,
+            version=version,
+            status=VersionStatus(status),
+            cycle_s=int((params or {}).get("cycle_s", 60)),
+            asset_id=asset_id,
+            criticality=classes[asset_id],
         )
-        for version, model in rows
+        for model_id, asset_id, name, version_id, version, status, params in rows
     ]

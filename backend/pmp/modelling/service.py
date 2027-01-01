@@ -21,7 +21,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from pmp.core import (
@@ -78,6 +78,7 @@ TRAINING, VALIDATION, EXCLUSION = "training", "validation", "exclusion"
 TRAIN_JOB = "model.train"
 DEFAULT_SEED = 42
 DEFAULT_CYCLE_S = 60
+IN_SERVICE = frozenset({VersionStatus.DEPLOYED, VersionStatus.PAUSED})
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,18 @@ class VersionView:
     created_by: int | None = None
     healthy_confirmed_by: int | None = None
 
+    @property
+    def head(self) -> VersionHead:
+        return VersionHead(
+            self.id,
+            self.version,
+            self.status,
+            self.algorithm,
+            self.created_at,
+            self.status_changed_at,
+            len(self.sensors),
+        )
+
 
 @dataclass(frozen=True)
 class ModelView:
@@ -122,6 +135,47 @@ class ModelView:
     @property
     def latest(self) -> VersionView:
         return self.versions[-1]
+
+    @property
+    def in_service(self) -> VersionView | None:
+        return next((v for v in self.versions if v.status in IN_SERVICE), None)
+
+    @property
+    def head(self) -> ModelHead:
+        current = self.in_service
+        return ModelHead(
+            self.id,
+            self.asset_code,
+            self.name,
+            self.description,
+            self.latest.head,
+            current.head if current else None,
+        )
+
+
+@dataclass(frozen=True)
+class VersionHead:
+    """What a list shows of a version."""
+
+    id: int
+    version: int
+    status: VersionStatus
+    algorithm: str
+    created_at: datetime
+    status_changed_at: datetime | None
+    sensors: int
+
+
+@dataclass(frozen=True)
+class ModelHead:
+    """What a list shows of a model; quicker to read than ModelView."""
+
+    id: int
+    asset_code: str
+    name: str
+    description: str
+    latest: VersionHead
+    in_service: VersionHead | None
 
 
 # ------------------------------------------------------------------ helpers
@@ -474,6 +528,64 @@ def list_models(session: Session, asset_code: str | None = None) -> list[ModelVi
         query = query.where(Model.asset_id == asset.id)
     models = session.scalars(query).all()
     return _model_views(session, models, asset_codes(session, {m.asset_id for m in models}))
+
+
+def list_model_heads(session: Session, asset_code: str | None = None) -> list[ModelHead]:
+    """Every model (of one asset), with its latest version and the one in service."""
+    query = select(Model.id, Model.asset_id, Model.name, Model.description).order_by(Model.id)
+    if asset_code is not None:
+        asset = find_asset(session, asset_code)
+        if asset is None:
+            raise ModelError(f"Asset {asset_code!r} does not exist")
+        query = query.where(Model.asset_id == asset.id)
+    models = session.execute(query).all()
+    codes = asset_codes(session, {m.asset_id for m in models})
+    v = ModelVersion
+    counted = (
+        select(func.count()).where(ModelSensor.version_id == v.id).correlate(v).scalar_subquery()
+    )
+    rows = session.execute(
+        select(
+            v.model_id, v.id, v.version, v.status, v.algorithm, v.created_at,
+            v.status_changed_at, counted,
+        )
+        .where(v.model_id == func.any([m.id for m in models]))
+        .order_by(v.model_id, v.version)
+    ).all()  # fmt: skip
+    versions: dict[int, list[VersionHead]] = {}
+    for model_id, number, version, status, *rest in rows:
+        head = VersionHead(number, version, VersionStatus(status), *rest)
+        versions.setdefault(model_id, []).append(head)
+    return [
+        ModelHead(
+            id=m.id,
+            asset_code=codes[m.asset_id],
+            name=m.name,
+            description=m.description,
+            latest=versions[m.id][-1],
+            in_service=next((h for h in versions[m.id] if h.status in IN_SERVICE), None),
+        )
+        for m in models
+    ]
+
+
+def models_using(session: Session, tag_ids: Iterable[int]) -> dict[int, list[str]]:
+    """Per tag, the models whose version in service scores it: "P-101 / Vibration v2"."""
+    rows = session.execute(
+        select(ModelSensor.tag_id, Model.asset_id, Model.name, ModelVersion.version)
+        .join(ModelVersion, ModelVersion.id == ModelSensor.version_id)
+        .join(Model, Model.id == ModelVersion.model_id)
+        .where(
+            ModelSensor.tag_id == func.any(list(tag_ids)),
+            ModelVersion.status.in_([s.value for s in IN_SERVICE]),
+        )
+        .order_by(Model.id, ModelVersion.version)
+    ).all()
+    codes = asset_codes(session, {r.asset_id for r in rows})
+    out: dict[int, list[str]] = {}
+    for tag_id, asset_id, name, version in rows:
+        out.setdefault(tag_id, []).append(f"{codes[asset_id]} / {name} v{version}")
+    return out
 
 
 # ------------------------------------------------------------------ training (3.2)
@@ -976,6 +1088,12 @@ def model_assets(session: Session) -> dict[int, tuple[int, str]]:
     """Every model's asset ID and name, by model ID (one query; for the health roll-up)."""
     rows = session.execute(select(Model.id, Model.asset_id, Model.name)).all()
     return {model_id: (asset_id, name) for model_id, asset_id, name in rows}
+
+
+def version_cycles(session: Session) -> list[tuple[int, int, int]]:
+    """Every version with its model and the length of its scoring cycle in seconds."""
+    rows = session.execute(select(ModelVersion.id, ModelVersion.model_id, ModelVersion.params))
+    return [(v, m, int((params or {}).get("cycle_s", DEFAULT_CYCLE_S))) for v, m, params in rows]
 
 
 def version_numbers(session: Session, version_ids: Iterable[int]) -> dict[int, int]:

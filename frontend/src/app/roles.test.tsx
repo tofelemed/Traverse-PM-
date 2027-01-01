@@ -136,7 +136,10 @@ describe("screens follow the role (ARC §9.2)", () => {
 describe("case filters", () => {
   it("are kept in the address", async () => {
     const routes = sessionRoutes(true);
-    routes["GET /cases"] = () => ({ status: 200, body: [] });
+    routes["GET /cases"] = () => ({
+      status: 200,
+      body: { items: [], next_cursor: null, total: 0 },
+    });
     fakeApi(routes);
     const { router } = renderApp("/cases?status=Investigating&overdue=1");
     const user = userEvent.setup();

@@ -59,11 +59,18 @@ export function runForecast(body: ForecastIn): Promise<Forecast> {
   return api<Forecast>("/forecasts", { method: "POST", body });
 }
 
-/** A model's forecasts, newest first. */
+/** A model's forecasts, newest first, without the readings they were fitted to (`series`). */
 export function fetchForecasts(
   modelId: number,
   limit: number,
   signal?: AbortSignal,
 ): Promise<Forecast[]> {
-  return api<Forecast[]>("/forecasts", { query: { model_id: modelId, limit }, signal });
+  return api<Forecast[]>("/forecasts", {
+    query: { model_id: modelId, limit, series: false },
+    signal,
+  });
+}
+
+export function fetchForecast(id: number, signal?: AbortSignal): Promise<Forecast> {
+  return api<Forecast>(`/forecasts/${id}`, { signal });
 }

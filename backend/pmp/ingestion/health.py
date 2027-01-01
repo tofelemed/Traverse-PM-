@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Permission, authorize
 from pmp.ingestion.domain import RejectReason
-from pmp.ingestion.service import IngestSource, read_last_samples_many
+from pmp.ingestion.service import IngestSource
 from pmp.ingestion.store import store_of
 from pmp.registry import TagView, list_tags
 
@@ -97,11 +97,17 @@ def _per_minute(session: Session, tags: Sequence[TagView], now: datetime) -> dic
     return rates
 
 
-def source_health(session: Session, now: datetime, *, rates: bool = True) -> list[SourceHealth]:
+def source_health(
+    session: Session,
+    now: datetime,
+    *,
+    rates: bool = True,
+    tags: Sequence[TagView] | None = None,
+) -> list[SourceHealth]:
     """Every source that has sent data or has registered tags, by name. No access check:
     the notifier calls it; people go through ingestion_health. Without `rates` the
-    time-series store is not read."""
-    tags = list_tags(session)
+    time-series store is not read; `tags` are the registered ones, if already at hand."""
+    tags = list_tags(session) if tags is None else tags
     intervals: dict[str, int] = {}
     counts: dict[str, int] = {}
     for tag in tags:
@@ -143,7 +149,7 @@ def ingestion_health(session: Session, actor: Actor, now: datetime) -> Ingestion
     """The live-data screen (SCR-14): those who map tags and administrators."""
     authorize(actor, Permission.REGISTRY, what="ingestion health")
     tags = list_tags(session)
-    last = read_last_samples_many(session, (t.id for t in tags), now, 1)
+    last = store_of(session).newest_by_tag()
     tag_health = [
         TagHealth(
             tag_id=t.id,
@@ -151,9 +157,9 @@ def ingestion_health(session: Session, actor: Actor, now: datetime) -> Ingestion
             source_name=t.source_name,
             asset_code=t.asset_code,
             interval_s=t.interval_s,
-            last_sample_ts=last[t.id][-1][0] if last.get(t.id) else None,
-            stale=_is_stale(last[t.id][-1][0] if last.get(t.id) else None, t.interval_s, now),
+            last_sample_ts=last.get(t.id),
+            stale=_is_stale(last.get(t.id), t.interval_s, now),
         )
         for t in sorted(tags, key=lambda t: (t.source, t.source_name))
     ]
-    return IngestionHealth(now, source_health(session, now), tag_health)
+    return IngestionHealth(now, source_health(session, now, tags=tags), tag_health)

@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import pmp
@@ -253,6 +254,16 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         return problem_response(
             ProblemError(503, "storage_unavailable", "The time-series store is not available")
         )
+
+    @app.exception_handler(PoolTimeout)
+    async def handle_busy(request: Request, error: PoolTimeout) -> Response:
+        logger.warning("No database connection was free for %s", request.url.path)
+        return problem_response(
+            ProblemError(
+                503, "busy", "The server is busy", "Try again in a moment.",
+                headers={"Retry-After": "5"},
+            )
+        )  # fmt: skip
 
     @app.exception_handler(Exception)
     async def handle_unexpected(_request: Request, error: Exception) -> Response:

@@ -44,6 +44,36 @@ describe("live events (ARC §7.4, PDS §6)", () => {
     });
   });
 
+  it("reads a new alert within a second, whatever else the server is doing", async () => {
+    const { stream, calls } = await signedInApp("/alerts");
+    act(() => stream.open());
+    const lists = () => calls.filter((c) => c.path === "/alerts").length;
+    await waitFor(() => expect(lists()).toBeGreaterThan(0));
+    const before = lists();
+    act(() => stream.emit("alert.changed", { type: "alert.changed", state: "Normal" }));
+    // a job that reports its progress all the time must not put the list off
+    for (let i = 0; i < 7; i++) {
+      act(() => stream.emit("job.progress", { type: "job.progress" }));
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    expect(lists()).toBeGreaterThan(before);
+  });
+
+  it("reads nothing while nobody sees the page, and catches up when it is seen", async () => {
+    const { stream, calls } = await signedInApp();
+    act(() => stream.open());
+    const reads = () => calls.filter((c) => c.path === "/fleet/kpis").length;
+    await waitFor(() => expect(reads()).toBe(1));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    act(() => stream.emit("alert.changed", { type: "alert.changed", state: "Normal" }));
+    await new Promise((done) => setTimeout(done, 1300));
+    expect(reads()).toBe(1);
+    hidden.mockReturnValue(false);
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(() => expect(reads()).toBe(2));
+    hidden.mockRestore();
+  });
+
   it("announces a new alert to screen readers", async () => {
     const { stream } = await signedInApp();
     act(() => stream.open());

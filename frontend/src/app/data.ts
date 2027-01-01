@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { fetchSensorHealth } from "../api/admin";
 import { fetchAllAlerts } from "../api/alerts";
-import { fetchCases } from "../api/cases";
+import { fetchAllCases } from "../api/cases";
 import { fetchModels } from "../api/models";
 
 /** Every alert that is not closed. */
@@ -18,17 +18,33 @@ export function useModels() {
   return useQuery({ queryKey: ["models", "all"], queryFn: ({ signal }) => fetchModels(signal) });
 }
 
-export function useCases(openOnly = false) {
+export function useOpenCases() {
   return useQuery({
-    queryKey: ["cases", openOnly ? "open" : "all"],
-    queryFn: ({ signal }) => fetchCases({ open_only: openOnly }, signal),
+    queryKey: ["cases", "open"],
+    queryFn: ({ signal }) => fetchAllCases({ open_only: true }, signal),
   });
 }
 
-export function useSensorHealth() {
+/** Every case of one equipment, open and ended. */
+export function useCasesOf(asset: { id: number; code: string } | undefined) {
   return useQuery({
-    queryKey: ["sensors", "health"],
-    queryFn: ({ signal }) => fetchSensorHealth(signal),
+    queryKey: ["cases", "asset", asset?.code],
+    queryFn: ({ signal }) => fetchAllCases({ asset: asset!.code }, signal),
+    enabled: !!asset,
+    select: (cases) => cases.filter((c) => c.asset_id === asset!.id), // not of what is below it
+  });
+}
+
+export const caseIsOpen = (c: { status: string }) =>
+  c.status !== "Closed" && c.status !== "Cancelled";
+
+/** Every sensor's status; with `scope` (an asset code), those at or below it. null: the asset
+ * is not known yet, so nothing is read. */
+export function useSensorHealth(scope?: string | null) {
+  return useQuery({
+    queryKey: scope === undefined ? ["sensors", "health"] : ["sensors", "health", "below", scope],
+    queryFn: ({ signal }) => fetchSensorHealth(signal, scope),
+    enabled: scope !== null,
   });
 }
 

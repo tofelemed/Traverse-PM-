@@ -25,6 +25,7 @@ from pmp.alerting import (
     apply_approval,
     approve_version,
     cannot_approve,
+    di_alert_limits,
     estimate_rules,
     list_alert_rules,
     request_approval,
@@ -45,22 +46,24 @@ from pmp.modelling import (
     FalseAlertEstimate,
     ModelCache,
     ModelError,
+    ModelHead,
     ModelView,
     SavedComparison,
+    VersionHead,
     VersionView,
     asset_path,
     change_status,
     definition_from_dict,
     get_model_by_id,
     list_comparisons,
-    list_models,
+    list_model_heads,
     model_of_version,
     open_review_counts,
     preview_training_data,
     save_draft,
     start_training,
 )
-from pmp.registry import get_tags, list_subtree
+from pmp.registry import find_asset, get_tags, list_subtree
 from pmp.scoring import (
     MAX_PX,
     SHADOW_DAYS,
@@ -75,6 +78,7 @@ from pmp.scoring import (
     output_trends,
     queue_rescore,
     score_trend,
+    score_trends,
     shadow_report,
     status_periods,
     unused_periods,
@@ -83,6 +87,7 @@ from pmp.scoring import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/models", tags=["models"])
 User = Annotated[SignedIn, Depends(signed_in)]
+MAX_TRENDS = 100  # models whose trends one request may ask for
 
 
 class RuntimeOut(BaseModel):
@@ -209,7 +214,7 @@ class ModelDetailOut(ModelOut):
     alert_rules: list[AlertRuleOut]
 
 
-def _summary(v: VersionView) -> VersionSummary:
+def _summary(v: VersionHead) -> VersionSummary:
     return VersionSummary(
         id=v.id,
         version=v.version,
@@ -235,11 +240,7 @@ def _runtime(r: RuntimeStatusView | None) -> RuntimeOut | None:
     )
 
 
-def _in_service(m: ModelView) -> VersionView | None:
-    return next((v for v in m.versions if v.status.value in ("Deployed", "Paused")), None)
-
-
-def _approval_state(m: ModelView, approvals: dict[int, ApprovalView]) -> Approval | None:
+def _approval_state(m: ModelHead, approvals: dict[int, ApprovalView]) -> Approval | None:
     if m.latest.status.value != "Validated":
         return None
     found = approvals.get(m.latest.id)
@@ -249,13 +250,13 @@ def _approval_state(m: ModelView, approvals: dict[int, ApprovalView]) -> Approva
 
 
 def _model_out(
-    m: ModelView,
+    m: ModelHead,
     runtime: RuntimeStatusView | None,
     alerts: int = 0,
     reviews: int = 0,
     approvals: dict[int, ApprovalView] | None = None,  # None: this installation needs none
 ) -> ModelOut:
-    current = _in_service(m)
+    current = m.in_service
     return ModelOut(
         approval=None if approvals is None else _approval_state(m, approvals),
         alerts_30d=alerts,
@@ -267,7 +268,7 @@ def _model_out(
         latest=_summary(m.latest),
         in_service=_summary(current) if current else None,
         runtime=_runtime(runtime),
-        too_few_sensors=current is not None and len(current.sensors) < MIN_SENSORS,
+        too_few_sensors=current is not None and current.sensors < MIN_SENSORS,
     )
 
 
@@ -368,7 +369,7 @@ def get_models(
 ) -> list[ModelOut]:
     with database_of(request).session() as session:
         try:
-            models = list_models(session, asset)
+            models = list_model_heads(session, asset)
         except ModelError:
             raise not_found("Asset") from None
         runtimes = {r.model_id: r for r in get_runtime_statuses(session)}
@@ -384,6 +385,80 @@ def get_models(
         _model_out(m, runtimes.get(m.id), rates.get(m.id, 0), reviews.get(m.id, 0), approvals)
         for m in models
         if can_see(user, paths[m.asset_code])
+    ]
+
+
+class TrendOut(BaseModel):
+    start: datetime
+    end: datetime
+    raw: bool = Field(description="True: every cycle; False: min and max per bucket")
+    bucket_s: float | None
+    source: str = Field(description="raw, or hourly (the hourly aggregates, above 30 days)")
+    ts: list[datetime]
+    min: dict[str, list[float | None]]
+    max: dict[str, list[float | None]]
+
+
+def _period(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
+    end = utc(end, "to") or datetime.now(UTC)
+    start = utc(start, "from") or end - timedelta(days=1)
+    return start, end
+
+
+def _trend_out(trend: Trend) -> dict[str, Any]:
+    return {
+        "start": trend.start,
+        "end": trend.end,
+        "raw": trend.raw,
+        "bucket_s": trend.bucket_s,
+        "source": trend.source,
+        "ts": trend.ts,
+        "min": trend.min,
+        "max": trend.max,
+    }
+
+
+Px = Annotated[int, Query(ge=1, le=MAX_PX, description="chart width: at most this many points")]
+From = Annotated[datetime | None, Query(alias="from", description="default: 1 day before `to`")]
+To = Annotated[datetime | None, Query(alias="to", description="default: now")]
+
+
+class ModelTrendOut(TrendOut):
+    model_id: int
+    alert_limit: float | None = Field(description="of the Deviation Index; null: no alert rule")
+
+
+@router.get(
+    "/scores",
+    response_model=list[ModelTrendOut],
+    summary="DI and Health trends of every model in service at or below an asset",
+)
+def get_scores_below(
+    request: Request,
+    user: User,
+    under: Annotated[str, Query(description="asset code, a unit for example")],
+    start: From = None,
+    end: To = None,
+    px: Px = 200,
+) -> list[ModelTrendOut]:
+    begin, finish = _period(start, end)
+    with database_of(request).session() as session:
+        root = find_asset(session, under)
+        if root is None or not can_see(user, root.path):
+            raise not_found("Asset")
+        below = {a.code for a in list_subtree(session, root.code)}
+        ids = [m.id for m in list_model_heads(session) if m.in_service and m.asset_code in below]
+        if len(ids) > MAX_TRENDS:
+            raise ProblemError(
+                400, "too_many_models", "Too many models", f"At most {MAX_TRENDS}: choose a unit."
+            )
+        try:
+            trends = score_trends(session, ids, begin, finish, px)
+        except TrendError as error:
+            raise ProblemError(400, "invalid_period", "Invalid trend request", str(error)) from None
+        limits = di_alert_limits(session, ids)
+    return [
+        ModelTrendOut(model_id=m, alert_limit=limits.get(m), **_trend_out(trends[m])) for m in ids
     ]
 
 
@@ -420,7 +495,7 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
 
     versions = [
         VersionOut(
-            **_summary(v).model_dump(),
+            **_summary(v.head).model_dump(),
             sensors=[
                 SensorOut(
                     tag_id=s.tag_id,
@@ -447,7 +522,7 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
         for v in model.versions
     ]
     return ModelDetailOut(
-        **_model_out(model, runtime, approvals=approvals if required else None).model_dump(),
+        **_model_out(model.head, runtime, approvals=approvals if required else None).model_dump(),
         approval_required=required,
         versions=versions,
         alert_rules=[
@@ -470,17 +545,6 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
     )
 
 
-class TrendOut(BaseModel):
-    start: datetime
-    end: datetime
-    raw: bool = Field(description="True: every cycle; False: min and max per bucket")
-    bucket_s: float | None
-    source: str = Field(description="raw, or hourly (the hourly aggregates, above 30 days)")
-    ts: list[datetime]
-    min: dict[str, list[float | None]]
-    max: dict[str, list[float | None]]
-
-
 class UnusedOut(BaseModel):
     start: datetime = Field(description="first cycle not used")
     end: datetime = Field(description="last cycle not used")
@@ -497,26 +561,6 @@ class SensorTrendOut(TrendOut):
     )
 
 
-def _period(start: datetime | None, end: datetime | None) -> tuple[datetime, datetime]:
-    end = utc(end, "to") or datetime.now(UTC)
-    start = utc(start, "from") or end - timedelta(days=1)
-    return start, end
-
-
-def _trend_out(trend: Trend) -> dict[str, Any]:
-    return {
-        "start": trend.start,
-        "end": trend.end,
-        "raw": trend.raw,
-        "bucket_s": trend.bucket_s,
-        "source": trend.source,
-        "ts": trend.ts,
-        "min": trend.min,
-        "max": trend.max,
-    }
-
-
-Px = Annotated[int, Query(ge=1, le=MAX_PX, description="chart width: at most this many points")]
 VersionNo = Annotated[
     int | None, Query(ge=1, description="only this version (number); default: every version")
 ]
@@ -529,10 +573,6 @@ def _version_id(model: ModelView, number: int | None) -> int | None:
     if found is None:
         raise not_found("Model version")
     return found
-
-
-From = Annotated[datetime | None, Query(alias="from", description="default: 1 day before `to`")]
-To = Annotated[datetime | None, Query(alias="to", description="default: now")]
 
 
 @router.get("/{model_id}/scores", response_model=TrendOut, summary="DI and Health trend")
@@ -705,7 +745,7 @@ def get_latest(
             scored = [(ts, v) for ts, v in found if ts is not None]
             chosen = max(scored)[1] if scored else None
         if chosen is None:
-            current = _in_service(model) or model.latest
+            current = model.in_service or model.latest
             chosen = current.id
         view = next(v for v in model.versions if v.id == chosen)
         ts = latest_cycle(session, chosen, at)
@@ -935,7 +975,7 @@ def post_training(
             )
     except ModelError as error:
         raise _model_problem(error) from None
-    return QueuedTraining(version=_summary(view), job_id=job_id)
+    return QueuedTraining(version=_summary(view.head), job_id=job_id)
 
 
 versions = APIRouter(prefix="/api/v1/versions", tags=["models"])

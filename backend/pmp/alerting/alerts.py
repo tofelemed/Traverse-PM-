@@ -538,16 +538,14 @@ def sync_out_of_service(
             row.shelved_until = row.shelve_reason = None
             changes.append(_apply(session, row, Trigger.OUT_OF_SERVICE, now, system))
 
-    memories = session.execute(
-        select(AlertRuleState, AlertRule.model_id).join(
-            AlertRule, AlertRule.id == AlertRuleState.rule_id
-        )
-    ).all()
-    for memory, model_id in memories:
-        absent = model_id not in deployed
-        if absent != memory.out_of_service:
-            memory.out_of_service = absent
-            memory.levels, memory.clear_count, memory.condition_since = [], 0, None
+    absent = AlertRule.model_id.not_in(deployed)
+    for memory, model_id in session.execute(
+        select(AlertRuleState, AlertRule.model_id)
+        .join(AlertRule, AlertRule.id == AlertRuleState.rule_id)
+        .where(AlertRuleState.out_of_service != absent)
+    ).all():
+        memory.out_of_service = model_id not in deployed
+        memory.levels, memory.clear_count, memory.condition_since = [], 0, None
     return changes
 
 
@@ -812,13 +810,15 @@ def cleared_times(session: Session, alert_ids: Iterable[int]) -> dict[int, datet
     return {int(a): t for a, t in rows}
 
 
-def alerts_raised_since(session: Session, since: datetime) -> dict[int, int]:
-    """Alerts raised per model since a time (the alert rate on the model list, SCR-10)."""
-    rows = session.execute(
-        select(Alert.model_id, func.count())
-        .where(Alert.raised_at >= since)
-        .group_by(Alert.model_id)
-    ).all()
+def alerts_raised_since(
+    session: Session, since: datetime, before: datetime | None = None
+) -> dict[int, int]:
+    """Alerts raised per model since a time (the alert rate on the model list, SCR-10), or
+    in a period (the performance figures)."""
+    query = select(Alert.model_id, func.count()).where(Alert.raised_at >= since)
+    if before is not None:
+        query = query.where(Alert.raised_at < before)
+    rows = session.execute(query.group_by(Alert.model_id)).all()
     return {int(m): int(n) for m, n in rows}
 
 

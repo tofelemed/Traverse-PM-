@@ -9,10 +9,19 @@ import pandas as pd
 import pytest
 from sqlalchemy import text
 
-from pmp.core import Database, JsonClient, TimeSeriesError, TimeSeriesStore
-from pmp.ingestion import Quality, SampleRow, TagCoverage
+from pmp.core import Actor, Database, JsonClient, TimeSeriesError, TimeSeriesStore
+from pmp.ingestion import Quality, SampleRow, TagCoverage, tag_coverage
 from pmp.ingestion.rollup import keep_rollup, refresh_rollup
+from pmp.ingestion.service import refresh_coverage
 from pmp.ingestion.store import Samples, store_of
+from pmp.registry import (
+    AssetLevel,
+    AssetSpec,
+    TagSpec,
+    resolve_tag_ids,
+    upsert_asset,
+    upsert_tag,
+)
 
 pytestmark = pytest.mark.integration
 T0 = datetime(2026, 9, 1, tzinfo=UTC)
@@ -109,6 +118,29 @@ def test_trend_and_coverage_come_from_whole_hours(
     (first, second, *_) = store.trend(1, T0, T0 + 9 * HOUR, 2)
     assert first[1] == pytest.approx((60 * 1.0 + 30 * 2.0) / 90)  # weighted by samples
     assert second[1] == 3.0
+
+
+def test_coverage_is_kept_and_a_new_tag_is_counted_at_once(clean_ingestion: Database) -> None:
+    actor = Actor.system()
+    with clean_ingestion.session() as s:
+        upsert_asset(s, actor, AssetSpec("P-1", "Pump", AssetLevel.SITE))
+        for name in ("A", "B"):
+            upsert_tag(s, actor, TagSpec("gw", name, "P-1", "bar", 0, 9, 60))
+        ids = [*resolve_tag_ids(s, "gw", ["A"]).values(), *resolve_tag_ids(s, "gw", ["B"]).values()]
+        store = store_of(s)
+        store.write([_row(ids[0], T0), _row(ids[0], T0 + MINUTE), _row(999, T0)])
+    refresh_rollup(clean_ingestion, T0, T0 + HOUR)
+    with clean_ingestion.session() as s:
+        refresh_coverage(s)  # the tag 999 is no longer registered
+    store.write([_row(ids[0], T0 + 2 * MINUTE), _row(ids[1], T0)])
+    refresh_rollup(clean_ingestion, T0, T0 + HOUR)
+    with clean_ingestion.session() as s:
+        first, second = tag_coverage(s, ids)
+        assert (first.tag_id, first.samples) == (ids[0], 2)  # as last counted
+        assert (second.tag_id, second.samples) == (ids[1], 1)  # counted now
+        assert tag_coverage(s, ids[1:]) == [second]
+        refresh_coverage(s)
+        assert tag_coverage(s, ids)[0].samples == 3
 
 
 def test_recalculating_keeps_hours_whose_samples_are_gone(

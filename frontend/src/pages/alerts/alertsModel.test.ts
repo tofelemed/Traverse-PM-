@@ -12,7 +12,9 @@ import {
   proposedDue,
   readFilter,
   storeSaved,
+  closedFilter,
   toApiFilter,
+  wantsClosed,
   shelveChoices,
   writeFilter,
 } from "./alertsModel";
@@ -44,7 +46,6 @@ describe("filters in the URL", () => {
     expect(written.has("closed")).toBe(false);
     expect(toApiFilter(filter)).toMatchObject({
       asset: "SA-AMM",
-      includeClosed: true,
       kind: "sensor",
       urgencies: ["High"],
       hasCase: false,
@@ -53,6 +54,23 @@ describe("filters in the URL", () => {
     expect(written.getAll("urgency")).toEqual(["High"]);
     expect(written.get("case")).toBe("no");
     expect(writeFilter(params, { ...filter, sort: "default" }).has("sort")).toBe(false);
+  });
+
+  it("asks for closed alerts apart, in an order that means something for them", () => {
+    const read = (query: string) => readFilter(new URLSearchParams(query));
+    expect(toApiFilter(read("closed=true")).includeClosed).toBeUndefined();
+    expect(wantsClosed(read("closed=true"))).toBe(true);
+    expect(wantsClosed(read(""))).toBe(false);
+    expect(wantsClosed(read("closed=true&state=Shelved"))).toBe(false); // none of them is closed
+    const closed = (query: string) => closedFilter(read(`closed=true&${query}`));
+    expect(closed("sort=urgency&priority=P1")).toMatchObject({
+      includeClosed: true,
+      states: ["Normal"],
+      priorities: ["P1"],
+      severities: ["Alert"],
+      sort: "newest",
+    });
+    expect(closed("sort=oldest").sort).toBe("oldest");
   });
 
   it("lists alerts, or on the watch list warnings", () => {

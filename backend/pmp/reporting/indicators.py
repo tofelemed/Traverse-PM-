@@ -26,11 +26,11 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from pmp.alerting import AlertQuery, search_alerts
+from pmp.alerting import alerts_raised_since
 from pmp.cases import ClosedCase, Outcome, closed_cases
 from pmp.core import plant_time_zone
-from pmp.modelling import asset_path, list_models
-from pmp.registry import AssetLevel, list_asset_types, list_subtree
+from pmp.modelling import model_assets, version_cycles
+from pmp.registry import AssetLevel, asset_places, list_asset_types, list_subtree
 from pmp.scoring import running_cycles
 
 WEEK_S = 7 * 86_400
@@ -107,25 +107,23 @@ class _Models:
     def __init__(self, session: Session) -> None:
         self.paths: dict[int, str] = {}
         self.versions: dict[int, tuple[str, int]] = {}
-        for model in list_models(session):
-            path = asset_path(session, model.asset_code) or ""
-            self.paths[model.id] = path
-            for v in model.versions:
-                self.versions[v.id] = (path, int(v.params.get("cycle_s", 60)))
+        on = model_assets(session)
+        places = asset_places(session, {asset_id for asset_id, _ in on.values()})
+        self.paths = {m: places[asset_id].path for m, (asset_id, _) in on.items()}
+        for version_id, model_id, cycle_s in version_cycles(session):
+            self.versions[version_id] = (self.paths[model_id], cycle_s)
 
 
 def _evidence(session: Session, models: _Models, start: datetime, end: datetime) -> _Evidence:
-    raised, _ = search_alerts(
-        session,
-        AlertQuery(open_only=False, raised_after=start, raised_before=end),
-        limit=1_000_000,
-    )
+    raised = alerts_raised_since(session, start, end)
     scored = []
     for version_id, count in running_cycles(session, start, end).items():
         path, cycle = models.versions[version_id]
         scored.append((path, float(count * cycle)))
     return _Evidence(
-        [models.paths[a.model_id] for a in raised], closed_cases(session, start, end), scored
+        [models.paths[m] for m, n in raised.items() for _ in range(n)],
+        closed_cases(session, start, end),
+        scored,
     )
 
 

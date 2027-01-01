@@ -42,7 +42,9 @@ services:
   db:
     # Same pinned image as compose.dev.yaml.
     image: postgres:16.15-bookworm@sha256:5264710be20f409750ac6dc4e5706dcef929c87e241605463f0f9aefa932a8d9
-    command: ["postgres", "-c", "shared_buffers=${PMP_DB_SHARED_BUFFERS:-512MB}"]
+    # 15 connections for each of at most 8 web processes, and for the worker; some to spare.
+    command:
+      ["postgres", "-c", "shared_buffers=${PMP_DB_SHARED_BUFFERS:-512MB}", "-c", "max_connections=200"]
     environment:
       POSTGRES_USER: pmp
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}

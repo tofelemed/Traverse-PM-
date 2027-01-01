@@ -1,3 +1,4 @@
+import { type Page, fetchAllPages } from "./assets";
 import { api } from "./client";
 
 export type CaseStatus =
@@ -158,22 +159,56 @@ export interface CaseFilter {
   mine?: boolean;
   overdue?: boolean;
   outcome?: Outcome | null;
+  asset?: string | null; // code: cases at or below it
   q?: string | null;
 }
 
-export function fetchCases(filter: CaseFilter, signal?: AbortSignal): Promise<CaseSummary[]> {
-  return api<CaseSummary[]>("/cases", {
+export interface CaseTotals {
+  total: number;
+  open: number;
+  action_required: number;
+  overdue: number;
+  closed_30d: number;
+}
+
+/** One page of the case list: open cases first, then priority, due date and newest. */
+export function fetchCases(
+  filter: CaseFilter,
+  signal?: AbortSignal,
+  cursor: string | null = null,
+  limit = 100,
+): Promise<Page<CaseSummary> & { total: number }> {
+  return api<Page<CaseSummary> & { total: number }>("/cases", {
     query: {
-      status: filter.status ?? null,
+      status: filter.status || null,
       open_only: filter.open_only || null,
-      priority: filter.priority ?? null,
+      priority: filter.priority || null,
       mine: filter.mine || null,
       overdue: filter.overdue || null,
-      outcome: filter.outcome ?? null,
+      outcome: filter.outcome || null,
+      asset: filter.asset || null,
       q: filter.q || null,
+      cursor,
+      limit,
     },
     signal,
   });
+}
+
+/** Every case matching the filter. */
+export function fetchAllCases(
+  filter: Pick<CaseFilter, "open_only" | "asset">,
+  signal?: AbortSignal,
+): Promise<CaseSummary[]> {
+  return fetchAllPages<CaseSummary>("/cases", signal, {
+    open_only: filter.open_only || null,
+    asset: filter.asset || null,
+  });
+}
+
+/** How many cases there are, in the whole plant or at and below `asset`. */
+export function fetchCaseTotals(asset: string | null, signal?: AbortSignal): Promise<CaseTotals> {
+  return api<CaseTotals>("/cases/totals", { query: { asset }, signal });
 }
 
 export function fetchCase(id: number, signal?: AbortSignal): Promise<CaseDetail> {

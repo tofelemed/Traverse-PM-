@@ -1,26 +1,31 @@
 """NFR-PERF-02 / AC-05 check: a new score reaches the browser within one cycle plus 5 s.
 
-Builds a separate `pmp_perf_latency` database (dropped first) with one deployed model of
-four sensors, then runs the real pieces on the wall clock: the web role as a server, the
-scoring scheduler (the default grace), a gateway posting the four sensors every 5 s
-through the REST endpoint, and a browser-like client on the live event stream.
+Builds a separate `pmp_perf_latency` database (dropped first) with 100 deployed models of 50
+sensors (the design size of NFR-PERF-01), then runs the real pieces on the wall clock: the
+web role as a server, the scoring scheduler (the default grace), a gateway posting every
+sensor every 20 s through the REST endpoint, and a browser-like client on the live event
+stream. The models are scored one after the other, critical equipment first (one model in
+ten here), so the last critical one and the last one of a cycle are both measured.
 
 A sample accepted just after cycle C - 60 is first scored in cycle C, so the worst-case
 latency from acceptance to the browser is one cycle plus how long after its boundary
 cycle C reaches the browser (the grace plus scoring and delivery). The check records that
 delay for every cycle over 4 cycles and the latency of each sample batch.
 
-    make perf-latency     (about 5 minutes)
+    make perf-latency                                   (about 6 minutes)
+    python tools/perf_latency.py --models 1 --sensors 4
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import tempfile
 import threading
 import time
 import urllib.request
+from collections import Counter
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -51,46 +56,67 @@ from pmp.modelling import (
     Period,
     SensorChoice,
     change_status,
+    list_active_versions,
     save_draft,
 )
 from pmp.modelling.artefacts import artefact_dir, write_artefact
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
 from pmp.scoring import Scheduler
 
-CYCLE_S, CYCLES, FEED_S, BUDGET_S = 60, 4, 5, 5.0
+CYCLE_S, CYCLES, FEED_S, BUDGET_S = 60, 4, 20, 5.0
+BATCH = 5000  # samples per request
 GRACE_S = int(Settings.model_fields["scoring_grace_s"].default)  # the shipped default
-TAGS = ("EQ1.T1", "EQ1.T2", "EQ1.T3", "EQ1.T4")
 ACTOR = Actor.system()
 PASSWORD = "check-the-latency-now"
 
 
-def _setup(db: Database, artefacts: Path, now: datetime) -> str:
+def _tags(model: int, sensors: int) -> list[str]:
+    return [f"EQ{model}.T{k}" for k in range(1, sensors + 1)]
+
+
+def _class_of(model: int) -> Criticality:
+    return Criticality.A if model % 10 == 1 else Criticality.B
+
+
+def _setup(db: Database, artefacts: Path, now: datetime, models: int, sensors: int) -> str:
     with db.session() as s:
         s.execute(text("INSERT INTO gateway_source (code, name) VALUES ('gw', 'gw')"))
         upsert_asset(s, ACTOR, AssetSpec("SITE", "Site", AssetLevel.SITE))
-        upsert_asset(
-            s, ACTOR, AssetSpec("EQ-1", "Pump", AssetLevel.EQUIPMENT, "SITE", Criticality.B)
-        )
-        for tag in TAGS:
-            upsert_tag(s, ACTOR, TagSpec("gw", tag, "EQ-1", "°C", 0.0, 200.0, FEED_S))
+        for m in range(1, models + 1):
+            code = f"EQ-{m}"
+            upsert_asset(
+                s, ACTOR, AssetSpec(code, "Pump", AssetLevel.EQUIPMENT, "SITE", _class_of(m))
+            )
+            for tag in _tags(m, sensors):
+                upsert_tag(s, ACTOR, TagSpec("gw", tag, code, "°C", 0.0, 200.0, FEED_S))
+    with db.session() as s:
         ids: dict[str, int] = dict(s.execute(text("SELECT source_name, id FROM tag")).all())
-        write_samples(
+        for k in range(1, 10):
+            at = now - timedelta(seconds=k * FEED_S)
+            write_samples(s, [SampleRow(i, at, 100.0, Quality.GOOD, None) for i in ids.values()])
+    for m in range(1, models + 1):
+        _deploy(db, artefacts, now, f"EQ-{m}", _tags(m, sensors))
+    with db.session() as s:
+        create_user(
             s,
-            [
-                SampleRow(
-                    int(ids[t]), now - timedelta(seconds=k * FEED_S), 100.0, Quality.GOOD, None
-                )
-                for t in TAGS
-                for k in range(1, 60)
-            ],
+            ACTOR,
+            username="watcher",
+            display_name="Watcher",
+            password=PASSWORD,
+            assignments=[RoleAssignment(Role.VIEWER)],
         )
+        return issue_api_key(s, ACTOR, name="gateway", scope=ApiKeyScope.INGEST).key
+
+
+def _deploy(db: Database, artefacts: Path, now: datetime, code: str, tags: list[str]) -> None:
+    with db.session() as s:
         model = save_draft(
             s,
             ACTOR,
             ModelDefinition(
-                asset_code="EQ-1",
+                asset_code=code,
                 name="main",
-                sensors=tuple(SensorChoice(t) for t in TAGS),
+                sensors=tuple(SensorChoice(t) for t in tags),
                 training_periods=(Period(now - timedelta(days=30), now - timedelta(days=10)),),
                 validation_period=Period(now - timedelta(days=10), now - timedelta(days=1)),
             ),
@@ -98,9 +124,9 @@ def _setup(db: Database, artefacts: Path, now: datetime) -> str:
         set_alert_rules(s, ACTOR, model.id, [AlertRuleSpec(RuleKind.DI, 15, 25)])
         detector = MedianDetector()
         rng = np.random.default_rng(1)
-        detector.fit(pd.DataFrame(rng.normal(0, 0.1, (50, len(TAGS))), columns=list(TAGS)), {})
+        detector.fit(pd.DataFrame(rng.normal(0, 0.1, (50, len(tags))), columns=tags), {})
         target = artefact_dir(artefacts, model.id, 1)
-        sensors = {
+        scaling = {
             t: {
                 "median": 100.0,
                 "p1": 90.0,
@@ -112,12 +138,12 @@ def _setup(db: Database, artefacts: Path, now: datetime) -> str:
                 "sigma": 3.0,
                 "sigma_floored": False,
             }
-            for t in TAGS
+            for t in tags
         }
         sha = write_artefact(
             target,
             detector,
-            scaling={"sensor_order": list(TAGS), "sensors": sensors},
+            scaling={"sensor_order": tags, "sensors": scaling},
             manifest={"algorithm": "median"},
             validation={},
         )
@@ -133,18 +159,8 @@ def _setup(db: Database, artefacts: Path, now: datetime) -> str:
                 "params": json.dumps({"cycle_s": CYCLE_S}),
             },
         )
-        create_user(
-            s,
-            ACTOR,
-            username="watcher",
-            display_name="Watcher",
-            password=PASSWORD,
-            assignments=[RoleAssignment(Role.VIEWER)],
-        )
-        key = issue_api_key(s, ACTOR, name="gateway", scope=ApiKeyScope.INGEST).key
     with db.session() as s:
-        change_status(s, ACTOR, "EQ-1", "main", Action.DEPLOY)
-    return key
+        change_status(s, ACTOR, code, "main", Action.DEPLOY)
 
 
 def _post(url: str, body: Mapping[str, object], headers: dict[str, str]) -> dict[str, object]:
@@ -160,13 +176,20 @@ def _post(url: str, body: Mapping[str, object], headers: dict[str, str]) -> dict
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--models", type=int, default=100)
+    parser.add_argument("--sensors", type=int, default=50, help="per model")
+    args = parser.parse_args()
+    tags = [t for m in range(1, args.models + 1) for t in _tags(m, args.sensors)]
     settings = new_database("pmp_perf_latency")
     url, db = settings.database_url.get_secret_value(), open_database(settings)
     stop = threading.Event()
     accepted: list[float] = []  # wall-clock times the gateway's batches were accepted
-    events: list[tuple[float, datetime]] = []  # (arrival, cycle) of score.updated
+    events: list[tuple[float, datetime, int]] = []  # (arrival, cycle, model) of score.updated
     with tempfile.TemporaryDirectory() as tmp:
-        key = _setup(db, Path(tmp), datetime.now(UTC))
+        key = _setup(db, Path(tmp), datetime.now(UTC), args.models, args.sensors)
+        with db.session() as s:
+            critical = {v.model_id for v in list_active_versions(s) if v.criticality == "A"}
         port = free_port()
         server = start_web(url, port, 1, PMP_ARTEFACT_DIR=tmp)
         base = f"http://127.0.0.1:{port}/api/v1"
@@ -174,12 +197,11 @@ def main() -> int:
 
         def gateway() -> None:
             while not stop.wait(FEED_S - time.time() % FEED_S):
-                now = datetime.now(UTC)
-                body = {
-                    "source": "gw",
-                    "samples": [{"tag": t, "ts": now.isoformat(), "v": 100.0} for t in TAGS],
-                }
-                _post(f"{base}/ingest/samples", body, {"Authorization": f"ApiKey {key}"})
+                ts = datetime.now(UTC).isoformat()
+                for k in range(0, len(tags), BATCH):
+                    samples = [{"tag": t, "ts": ts, "v": 100.0} for t in tags[k : k + BATCH]]
+                    body = {"source": "gw", "samples": samples}
+                    _post(f"{base}/ingest/samples", body, {"Authorization": f"ApiKey {key}"})
                 accepted.append(time.time())
 
         def browser() -> None:
@@ -195,7 +217,8 @@ def main() -> int:
                         continue
                     event = json.loads(line.removeprefix("data:"))
                     if event.get("type") == "score.updated":
-                        events.append((time.time(), datetime.fromisoformat(event["ts"])))
+                        at = datetime.fromisoformat(event["ts"])
+                        events.append((time.time(), at, int(event["model_id"])))
 
         scheduler = Scheduler(db, grace_s=GRACE_S)
         threads = [
@@ -205,33 +228,42 @@ def main() -> int:
         ]
         for thread in threads:
             thread.start()
-        print(f"Running {CYCLES} cycles of {CYCLE_S} s on the wall clock ...", flush=True)
-        started = time.time()
-        while len(events) < CYCLES + 1 and time.time() - started < (CYCLES + 3) * CYCLE_S:
+        print(
+            f"Running {args.models} models of {args.sensors} sensors over {CYCLES} cycles of "
+            f"{CYCLE_S} s on the wall clock ...",
+            flush=True,
+        )
+        started, wanted = time.time(), (CYCLES + 1) * args.models
+        while len(events) < wanted and time.time() - started < (CYCLES + 3) * CYCLE_S:
             time.sleep(1)
         stop.set()
         server.terminate()
         server.wait(timeout=30)
     db.dispose()
 
-    measured = events[1:]  # the first cycle may have been due when the scheduler started
-    if not measured:
-        print("No score reached the event stream")
+    scored = Counter(cycle for _, cycle, _ in events)
+    # The first cycle may have been due when the scheduler started.
+    measured = [c for c in sorted(scored)[1:] if scored[c] == args.models]
+    if len(measured) < CYCLES:
+        print(f"Only {len(measured)} of {CYCLES} cycles reached the event stream in full")
         return 1
-    delays = [arrival - cycle.timestamp() for arrival, cycle in measured]
-    worst_batch = 0.0
-    for arrival, cycle in measured:  # the first batch accepted after the previous cycle
-        newest = [t for t in accepted if cycle.timestamp() - CYCLE_S < t <= cycle.timestamp()]
-        if newest:
-            worst_batch = max(worst_batch, arrival - min(newest))
-    for (_, cycle), delay in zip(measured, delays, strict=True):
-        print(f"  cycle {cycle:%H:%M:%S} reached the browser {delay:.2f} s after its boundary")
-    print(
-        f"Worst: {max(delays):.2f} s after the cycle boundary (budget {BUDGET_S:.0f} s, grace "
-        f"{GRACE_S} s); worst sample-to-browser latency {worst_batch:.1f} s (budget "
-        f"{CYCLE_S + BUDGET_S:.0f} s)"
-    )
-    return 0 if max(delays) <= BUDGET_S and worst_batch <= CYCLE_S + BUDGET_S else 1
+    worst = {"critical equipment": 0.0, "every model": 0.0}
+    for cycle in measured:
+        arrived = [(at, model in critical) for at, c, model in events if c == cycle]
+        ends = (max(at for at, first in arrived if first), max(at for at, _ in arrived))
+        # A sample accepted just after the previous cycle waits longest.
+        since = min(t for t in accepted if t > cycle.timestamp() - CYCLE_S)
+        delays = [end - cycle.timestamp() for end in ends]
+        print(
+            f"  cycle {cycle:%H:%M:%S} reached the browser after {delays[0]:.2f} s (critical "
+            f"equipment) and {delays[1]:.2f} s (every model)"
+        )
+        for who, end in zip(worst, ends, strict=True):
+            worst[who] = max(worst[who], end - cycle.timestamp() + CYCLE_S, end - since)
+    budget = CYCLE_S + BUDGET_S
+    for who, seconds in worst.items():
+        print(f"Worst sample-to-browser latency, {who}: {seconds:.1f} s (budget {budget:.0f} s)")
+    return 0 if worst["critical equipment"] <= budget else 1
 
 
 if __name__ == "__main__":

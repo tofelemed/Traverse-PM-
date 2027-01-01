@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -74,9 +74,10 @@ from pmp.scoring.outputs import (
 )
 from pmp.scoring.recovery import queue_recovery
 from pmp.scoring.series import score_store
-from pmp.scoring.store import OutputRecord, ScoreRecord
+from pmp.scoring.store import LatestScore, OutputRecord, ScoreRecord
 
 logger = logging.getLogger(__name__)
+SENSORS_AT_ONCE = 500
 OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
 
 
@@ -277,25 +278,25 @@ def _set_runtime_status(
     status: RuntimeStatus,
     reason: str | None,
     cycle: datetime | None,
+    output: ModelOutput | None = None,
 ) -> None:
     row = session.get(RuntimeStatusRow, model_id)
     if row is None:
-        session.add(
-            RuntimeStatusRow(
-                model_id=model_id,
-                version_id=version_id,
-                status=status.value,
-                reason=reason,
-                last_cycle=cycle,
-                since=cycle or func.now(),
-            )
+        row = RuntimeStatusRow(
+            model_id=model_id,
+            version_id=version_id,
+            status=status.value,
+            reason=reason,
+            since=cycle or func.now(),
         )
-        return
+        session.add(row)
     if row.status != status.value or row.version_id != version_id:
         row.since = cycle or func.now()
     row.status, row.reason, row.version_id = status.value, reason, version_id
     if cycle is not None:
         row.last_cycle = cycle
+        row.band = (output.band if output else Band.UNKNOWN).value
+        row.di, row.health = (output.di, output.health) if output else (None, None)
 
 
 def _notify(session: Session, result: CycleResult) -> None:
@@ -361,14 +362,21 @@ def _write_result(
     result: CycleResult,
     cycle_s: int,
     readings: Mapping[int, SensorReading] | None = None,
+    left_over: Set[int] | None = None,
 ) -> bool:
     """Write one model's live cycle, with its runtime status in the caller's transaction.
     The cycles an outage left out before it are queued with it. False if already written."""
-    if not score_store(session).add(score_record(model, result, readings)):
+    if not score_store(session).add(score_record(model, result, readings), left_over):
         return False
     queue_recovery(session, result.model_id, result.version_id, result.ts, cycle_s)
     _set_runtime_status(
-        session, result.model_id, result.version_id, result.status, result.reason, result.ts
+        session,
+        result.model_id,
+        result.version_id,
+        result.status,
+        result.reason,
+        result.ts,
+        result.output,
     )
     _notify(session, result)
     return True
@@ -385,10 +393,12 @@ def score_models(
     *,
     bus: EventBus | None = None,
 ) -> list[CycleResult]:
-    """Score every Deployed version in `active` at `cycle`; record Paused ones."""
+    """Score every Deployed version in `active` at `cycle`; record Paused ones. The most
+    critical equipment comes first, a few models at a time, so its result does not wait for
+    the sensors of the whole plant (NFR-PERF-02)."""
     results: list[CycleResult] = []
     loaded: list[LoadedModel] = []
-    for version in sorted(active, key=lambda v: v.version_id):
+    for version in sorted(active, key=lambda v: (v.criticality.value, v.version_id)):
         if version.status.value == "Paused":
             with database.session() as session:
                 _set_runtime_status(
@@ -402,13 +412,15 @@ def score_models(
             results.append(_record_error(database, version, cycle, f"Cannot load model: {error}"))
 
     if loaded:
-        tag_ids = {t for m in loaded for t in (*m.tag_ids.values(), *m.filter_tag_ids.values())}
+        references = references_for(loaded)
         with database.session() as session:
-            readings = read_sensors(
-                session, cycle, tag_ids, references=references_for(loaded), bus=bus
-            )
-    for model in loaded:
-        results.append(_score_one(database, model, readings, cycle))
+            left_over = score_store(session).left_over(cycle)
+    readings: dict[int, SensorReading] = {}
+    for group in _groups(loaded):
+        tag_ids = {t for m in group for t in _tags_of(m)} - readings.keys()
+        with database.session() as session:
+            readings |= read_sensors(session, cycle, tag_ids, references=references, bus=bus)
+        results += [_score_one(database, m, readings, cycle, left_over) for m in group]
 
     if bus is not None:
         for result in results:
@@ -419,14 +431,33 @@ def score_models(
     return results
 
 
+def _tags_of(model: LoadedModel) -> list[int]:
+    return [*model.tag_ids.values(), *model.filter_tag_ids.values()]
+
+
+def _groups(models: Iterable[LoadedModel]) -> Iterator[list[LoadedModel]]:
+    """In the order given, each group with about as many sensors as one query reads."""
+    group: list[LoadedModel] = []
+    sensors = 0
+    for model in models:
+        group.append(model)
+        sensors += len(_tags_of(model))
+        if sensors >= SENSORS_AT_ONCE:
+            yield group
+            group, sensors = [], 0
+    if group:
+        yield group
+
+
 def _score_one(
     database: Database,
     model: LoadedModel,
     readings: Mapping[int, SensorReading],
     cycle: datetime,
+    left_over: Set[int],
 ) -> CycleResult:
     with log_context(model_id=str(model.model_id)):  # ARC §10.3
-        return _score_one_logged(database, model, readings, cycle)
+        return _score_one_logged(database, model, readings, cycle, left_over)
 
 
 def _score_one_logged(
@@ -434,6 +465,7 @@ def _score_one_logged(
     model: LoadedModel,
     readings: Mapping[int, SensorReading],
     cycle: datetime,
+    left_over: Set[int],
 ) -> CycleResult:
     try:
         with database.session() as session:
@@ -444,6 +476,8 @@ def _score_one_logged(
                 model.model_id, model.version_id, cycle, status, reason, output, False
             )
             lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
+            # Held here, or the session would read the row again at each use below.
+            row = session.get(RuntimeStatusRow, model.model_id)
             # Checked under the lock: alerts must never count a cycle twice.
             if not score_store(session).is_new(model.model_id, model.version_id, cycle):
                 return result
@@ -451,7 +485,8 @@ def _score_one_logged(
             if status is RuntimeStatus.RUNNING and output is not None:
                 changes, output = _alerts(session, model, readings, limits, output, cycle)
                 result = replace(result, output=output)
-            written = _write_result(session, model, result, model.cycle_s, readings)
+            written = _write_result(session, model, result, model.cycle_s, readings, left_over)
+            del row
         return replace(result, written=written, alerts=tuple(changes))
     except TimeSeriesError:
         raise  # nothing can be stored now: the scheduler tries the cycle again
@@ -580,19 +615,19 @@ class RuntimeStatusView:
 def get_runtime_statuses(session: Session) -> list[RuntimeStatusView]:
     """Each model's current runtime status with its latest score (FR-RUN-04)."""
     rows = session.scalars(select(RuntimeStatusRow).order_by(RuntimeStatusRow.model_id)).all()
-    scores = score_store(session).scores_at(
-        [
-            (r.model_id, r.version_id, r.last_cycle)
-            for r in rows
-            if r.version_id is not None and r.last_cycle is not None
-        ]
-    )
+    # A status from before 0043 has no score yet.
+    bare = [
+        (r.model_id, r.version_id, r.last_cycle)
+        for r in rows
+        if r.band is None and r.version_id is not None and r.last_cycle is not None
+    ]
+    scores = score_store(session).scores_at(bare) if bare else {}
     views = []
     for row in rows:
         score = (
             scores.get((row.version_id, row.last_cycle))
-            if row.version_id is not None and row.last_cycle is not None
-            else None
+            if row.band is None and row.version_id is not None and row.last_cycle is not None
+            else LatestScore(row.band or Band.UNKNOWN.value, row.di, row.health)
         )
         views.append(
             RuntimeStatusView(
