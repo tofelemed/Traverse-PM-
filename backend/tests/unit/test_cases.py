@@ -111,7 +111,7 @@ def test_priority_numbers_and_file_names() -> None:
 
 def test_diagnostic_accuracy_compares_with_the_cause_the_pages_named() -> None:
     """PHI-001 §13.2. The list of a snapshot is in the order of the pages."""
-    from pmp.cases.service import _ranked_first
+    from pmp.cases.service import named_causes
 
     snapshot: dict[str, Any] = {
         "models": [
@@ -124,12 +124,12 @@ def test_diagnostic_accuracy_compares_with_the_cause_the_pages_named() -> None:
             },
         ]
     }
-    assert _ranked_first(snapshot) == 1
+    assert named_causes(snapshot) == [1, 4]  # one per model
     del snapshot["models"][0]
-    assert _ranked_first(snapshot) == 4  # an older snapshot: the first with enough evidence
+    assert named_causes(snapshot) == [4]  # an older snapshot: the first with enough evidence
     snapshot["models"][0]["diagnosis"] = [
         {"mode_id": 5, "score": 0.0, "insufficient_evidence": False, "supported": False},
         {"mode_id": 6, "score": 90.0, "insufficient_evidence": True, "supported": True},
     ]
-    assert _ranked_first(snapshot) == 6
-    assert _ranked_first({"models": [{"diagnosis": []}]}) is None
+    assert named_causes(snapshot) == [6]
+    assert named_causes({"models": [{"diagnosis": []}]}) == []

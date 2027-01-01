@@ -73,6 +73,7 @@ from pmp.cases.service import (
     update_case,
     work_effect,
 )
+from pmp.cases.similar import SimilarCase, similar_to_case, similar_to_equipment
 from pmp.core import RetainedRecords
 
 # Closed and cancelled cases past their period, with their activity and attachments.
@@ -105,6 +106,7 @@ __all__ = [
     "ModelEffect",
     "Outcome",
     "PlannedAction",
+    "SimilarCase",
     "WorkEffect",
     "add_action",
     "add_attachment",
@@ -139,6 +141,8 @@ __all__ = [
     "reopen_action",
     "report_failure",
     "safe_filename",
+    "similar_to_case",
+    "similar_to_equipment",
     "take_snapshot",
     "update_action",
     "update_case",
