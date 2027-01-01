@@ -241,7 +241,10 @@ def test_cases_by_page_keep_their_order_and_totals(api: dict[str, Any]) -> None:
         "open": len(still),
         "action_required": sum(c["status"] == "Action required" for c in every),
         "overdue": sum(c["due"] is not None and c["due"] < today for c in still),
-        "closed_30d": sum(c["status"] == "Closed" and c["id"] * 3 <= 30 for c in every),
+        # Closed three days ago for each number in the title, whatever id the row got.
+        "closed_30d": sum(
+            c["status"] == "Closed" and int(c["title"].split()[-1]) * 3 < 30 for c in every
+        ),
     }
     theirs = _pages(api, path, "bob", limit=2)
     assert {c["asset_code"] for c in theirs} == {"SITE-B"}

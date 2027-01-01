@@ -26,11 +26,13 @@ from __future__ import annotations
 
 import logging
 import math
+from collections import deque
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
+from itertools import islice
 from typing import Any
 
 import numpy as np
@@ -98,6 +100,7 @@ from pmp.scoring.store import LatestScore, OutputRecord, ScoreRecord
 
 logger = logging.getLogger(__name__)
 SENSORS_AT_ONCE = 500
+READ_AHEAD = 2  # groups whose sensors are read at the same time
 MODELS_AT_ONCE = 50  # a group's alerts stay locked until it is written: keep that short
 OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
 OUTSIDE_MODE = "Outside the operating-mode filter"
@@ -509,7 +512,8 @@ def score_models(
     The models are taken in groups, the most critical equipment first, so its result does not
     wait for the sensors of the whole plant (NFR-PERF-02). A group is read, scored and written
     together: nearly all the time of a cycle used to be spent asking for each model what one
-    statement answers for twenty. While a group is scored, the sensors of the next are read.
+    statement answers for twenty. While a group is scored, the sensors of the next ones are
+    read: reading is mostly waiting for the databases, and takes longer than scoring.
     """
     results: list[CycleResult] = []
     loaded: list[LoadedModel] = []
@@ -549,12 +553,12 @@ def score_models(
         wanted.append(tag_ids - seen)
         seen |= tag_ids
     readings: dict[int, SensorReading] = {}
-    with ThreadPoolExecutor(1, thread_name_prefix="sensors") as reader:
-        reading = reader.submit(read, wanted[0])
-        for group, following in zip(groups, [*wanted[1:], None], strict=True):
-            readings |= reading.result()
-            if following is not None:
-                reading = reader.submit(read, following)
+    with ThreadPoolExecutor(READ_AHEAD, thread_name_prefix="sensors") as reader:
+        waiting = iter(wanted)
+        reading = deque(reader.submit(read, tags) for tags in islice(waiting, READ_AHEAD))
+        for group in groups:
+            readings |= reading.popleft().result()
+            reading.extend(reader.submit(read, tags) for tags in islice(waiting, 1))
             results += _score_group(shared, group, readings)
     return _published(results, bus)
 

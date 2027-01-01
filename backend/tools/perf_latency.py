@@ -226,6 +226,9 @@ def main() -> int:
                         at = datetime.fromisoformat(event["ts"])
                         events.append((time.time(), at, int(event["model_id"])))
 
+        # The first cycle loads every model. Started just before a minute it would hold up the
+        # next cycle, and the start would be measured instead of the running plant.
+        time.sleep((10 - time.time()) % CYCLE_S)
         scheduler = Scheduler(db, grace_s=GRACE_S)
         threads = [
             threading.Thread(target=gateway, daemon=True),
