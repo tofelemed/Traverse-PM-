@@ -88,7 +88,7 @@ RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE = "TEST-RIG", "TEST-LOOPS", "TEST-MACHIN
 VALVE_SOURCE = "TEST-VALVES"
 # A loop result is calculated, not measured: a jump from one hour to the next is a finding
 # and not a spike of an instrument.
-MAY_JUMP = 1_000_000.0
+MAY_JUMP = 1000.0  # the largest limit the rule accepts, in % of the range
 TEST_SOURCES = frozenset({RIG_SOURCE, LOOP_SOURCE, MACHINE_SOURCE, VALVE_SOURCE})
 RIG_ASSET = "TEST-P-1"
 RUN_GAP = timedelta(minutes=10)  # between two experiments put one after the other

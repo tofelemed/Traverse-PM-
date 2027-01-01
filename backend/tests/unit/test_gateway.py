@@ -161,6 +161,36 @@ def test_a_group_waits_for_the_storage_before_it_is_acknowledged(
     assert client.acked == [1, 2]
 
 
+@pytest.mark.parametrize("error", [OperationalError("x", {}, Exception()), ValueError("bad")])
+def test_a_batch_message_waits_or_is_refused_like_any_other(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    subscriber, client = _subscriber(monkeypatch)
+    subscriber.config = BrokerConfig(url="mqtt://broker.test")
+    refused: list[str] = []
+    failures = iter([error])
+
+    def store(*_a: object, **_k: object) -> tuple[int, int]:
+        if found := next(failures, None):
+            raise found
+        return 1, 0
+
+    def refuse(message: Any, _now: object, _error: object) -> bool:
+        refused.append(message.topic)
+        return True
+
+    monkeypatch.setattr(module, "handle_message", store)
+    monkeypatch.setattr(subscriber, "_refuse", refuse)
+    for message in _messages(1, 2):
+        subscriber._on_message(cast(Any, client), None, message)
+    for _ in range(2):  # each batch is a transaction by itself
+        group = subscriber._next_group()
+        assert len(group) == 1
+        subscriber._store(group)
+    assert client.acked == [1, 2]
+    assert refused == (["t1"] if isinstance(error, ValueError) else [])
+
+
 def test_one_bad_message_does_not_hold_up_its_group(monkeypatch: pytest.MonkeyPatch) -> None:
     subscriber, client = _subscriber(monkeypatch)
     refused: list[str] = []

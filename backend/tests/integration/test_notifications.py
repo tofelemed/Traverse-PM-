@@ -21,6 +21,7 @@ from pmp.core import (
     Principal,
     Role,
     RoleAssignment,
+    TimeSeriesError,
     create_user,
 )
 from pmp.notifications import (
@@ -109,10 +110,18 @@ def notifier(db: Database, mailbox: Mailbox, now: datetime) -> tuple[Notifier, C
     return Notifier(db, mailbox, "https://pmp.test", clock=clock), clock
 
 
-def raise_p1(db: Database) -> None:
+def written_live(db: Database) -> None:
+    """The scheduler of these tests has its own clock; the database writes the real time."""
+    with db.session() as s:
+        s.execute(text("UPDATE alert_event SET recorded_at = ts"))
+
+
+def raise_p1(db: Database, *, live: bool = True) -> None:
     """DI near 30 % against an alert limit of 20, raised on the second cycle: Alert, P1."""
     _rules(db, AlertRuleSpec(RuleKind.DI, 10, 20, persistence_n=2, persistence_m=2))
     _run(_scheduler(db), 2)
+    if live:
+        written_live(db)
 
 
 def test_a_p1_alert_emails_a_subscriber_within_2_minutes_once(db: Database) -> None:
@@ -158,6 +167,7 @@ def test_a_warning_is_told_only_when_it_becomes_an_alert(db: Database) -> None:
     with db.session() as s:
         s.execute(text("UPDATE alert_rule SET alert = 20"))
     _run(scheduler, 2)
+    written_live(db)
     clock.now += timedelta(minutes=2)
     assert worker.run_once().queued == 2  # one e-mail each
     assert {to for to, _, _ in mailbox.sent} == {"ana@plant.test", "max@plant.test"}
@@ -187,10 +197,50 @@ def test_shelved_alerts_and_history_are_not_notified(db: Database) -> None:
         s.execute(text("TRUNCATE notifier_cursor"))
         s.execute(text("TRUNCATE alert RESTART IDENTITY CASCADE"))
     late.run_once()
-    raise_p1(db)
-    late_clock.now = CYCLE + timedelta(hours=2)  # re-scored history, seen hours later
+    raise_p1(db, live=False)  # written long after its time: replayed history
+    late_clock.now = CYCLE + timedelta(seconds=30)
     assert late.run_once().queued == 0
     assert mailbox.sent == []
+
+
+@pytest.mark.parametrize("over", [False, True])
+def test_an_alert_is_still_told_after_an_interruption(db: Database, over: bool) -> None:
+    subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P4")
+    mailbox = Mailbox()
+    worker, clock = notifier(db, mailbox, CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    raise_p1(db)
+    if over:
+        with db.session() as s:
+            s.execute(text("UPDATE alert SET state = 'Normal', closed_at = now()"))
+    clock.now = CYCLE + timedelta(hours=2)
+    worker.run_once()
+    if over:
+        assert mailbox.sent == []
+        return
+    ((_, subject, body),) = mailbox.sent
+    assert "Alert raised" in subject
+    assert "This e-mail is late: notification was interrupted." in body
+
+
+def test_one_failing_step_does_not_hold_up_the_e_mails(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pmp.notifications.runner as runner
+
+    subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P4")
+    mailbox = Mailbox()
+    worker, clock = notifier(db, mailbox, CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    raise_p1(db)
+
+    def away(*_: object) -> int:
+        raise TimeSeriesError("cannot be reached")
+
+    monkeypatch.setattr(runner, "collect_sources", away)
+    clock.now = CYCLE + timedelta(seconds=30)
+    result = worker.run_once()
+    assert (result.queued, result.sent) == (1, 1)
 
 
 def test_the_hourly_cap_holds_then_summarises(db: Database) -> None:

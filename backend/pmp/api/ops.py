@@ -3,15 +3,18 @@
 GET /metrics               Prometheus text format. Not authenticated: the reverse proxy
                            does not pass it on, so only the internal network (a Prometheus
                            next to the stack) reaches it at web:8000/metrics.
-GET /api/v1/ops/alerts     the built-in operational alerts, for administrators: a source
-                           stale, a scoring cycle over half its length, the scheduler
-                           silent, a job waiting over 10 minutes, a failed or overdue backup.
+GET /api/v1/ops/alerts     the built-in operational alerts, for administrators: the time-series
+                           store away, a source stale, refused or with a wrong clock, a
+                           scoring cycle over half its length, the scheduler silent or
+                           ahead of time, a job waiting over 10 minutes, a failed or overdue
+                           backup.
 """
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
@@ -23,11 +26,19 @@ from sqlalchemy.orm import Session
 
 import pmp
 from pmp.api.deps import SignedIn, database_of, signed_in
-from pmp.core import SCORING_STATE, Permission, authorize, last_backup, read_state
-from pmp.ingestion import server_now, source_health
+from pmp.core import (
+    SCORING_STATE,
+    Permission,
+    TimeSeriesError,
+    authorize,
+    last_backup,
+    read_state,
+)
+from pmp.ingestion import SourceHealth, refusal_text, server_now, source_health
 from pmp.modelling import list_active_versions
 from pmp.scoring import OVERRUN_SHARE, get_runtime_statuses
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["operations"])
 User = Annotated[SignedIn, Depends(signed_in)]
 
@@ -35,10 +46,20 @@ JOB_WAIT = timedelta(minutes=10)  # ARC §10.3
 BACKUP_DUE = timedelta(hours=26)  # nightly, with two hours' slack
 SCHEDULER_SILENT = timedelta(minutes=10)
 
+CLOCK_AHEAD = timedelta(minutes=2)
 JOB_FAILED_WINDOW = timedelta(hours=24)
 
 Kind = Literal[
-    "source_stale", "cycle_overrun", "scheduler_silent", "job_queue", "job_failed", "backup_failed"
+    "store_away",
+    "source_stale",
+    "source_refused",
+    "source_clock",
+    "server_clock",
+    "cycle_overrun",
+    "scheduler_silent",
+    "job_queue",
+    "job_failed",
+    "backup_failed",
 ]
 
 
@@ -66,27 +87,82 @@ def _queue(session: Session, now: datetime) -> tuple[int, datetime | None]:
     return int(count), oldest
 
 
+def _sources(session: Session, now: datetime) -> list[SourceHealth] | None:
+    """None while the time-series store cannot be read. What PostgreSQL knows is still shown
+    then: that is when it is needed."""
+    try:
+        return source_health(session, now)
+    except TimeSeriesError as error:
+        logger.warning("The time-series store cannot be read: %s", error)
+        return None
+
+
+def _source_alerts(sources: list[SourceHealth], now: datetime) -> Iterator[OpsAlert]:
+    link = "/system/ingestion"
+    for s in sources:
+        if s.refused_since is not None:
+            yield OpsAlert(
+                kind="source_refused",
+                severity="critical",
+                text=f"Every sample of source {s.source} has been refused for "
+                f"{_minutes(now - s.refused_since)} ({refusal_text(s.refused_reason)}).",
+                since=s.refused_since,
+                link=link,
+            )
+        elif s.stale and s.last_received_at is not None:
+            yield OpsAlert(
+                kind="source_stale",
+                severity="critical",
+                text=f"Source {s.source} has sent nothing for "
+                f"{_minutes(now - s.last_received_at)}.",
+                since=s.last_received_at,
+                link=link,
+            )
+        elif s.skewed and s.skew_s is not None:
+            side = "behind" if s.skew_s > 0 else "ahead of"
+            yield OpsAlert(
+                kind="source_clock",
+                severity="warning",
+                text=f"The newest sample of source {s.source} is {abs(s.skew_s):.0f} s {side} "
+                "the server time: check the gateway clock.",
+                since=None,
+                link=link,
+            )
+
+
 def operational_alerts(session: Session, now: datetime) -> list[OpsAlert]:
     alerts: list[OpsAlert] = []
-    for source in source_health(session, now):
-        if source.stale and source.last_received_at is not None:
-            alerts.append(
-                OpsAlert(
-                    kind="source_stale",
-                    severity="critical",
-                    text=f"Source {source.source} has sent nothing for "
-                    f"{_minutes(now - source.last_received_at)}.",
-                    since=source.last_received_at,
-                    link="/system/ingestion",
-                )
+    sources = _sources(session, now)
+    if sources is None:
+        alerts.append(
+            OpsAlert(
+                kind="store_away",
+                severity="critical",
+                text="The time-series store cannot be read. Scoring waits until it is back.",
+                since=None,
+                link=None,
             )
+        )
+    else:
+        alerts.extend(_source_alerts(sources, now))
     scoring = read_state(session, SCORING_STATE)
     deployed = [v for v in list_active_versions(session) if v.status.value == "Deployed"]
     if scoring is not None:
         duration = float(scoring.data.get("duration_s", 0))
         cycle_s = int(scoring.data.get("cycle_s", 60))
         silent = now - scoring.updated_at
-        if deployed and silent > max(SCHEDULER_SILENT, timedelta(seconds=3 * cycle_s)):
+        if -silent > CLOCK_AHEAD:
+            alerts.append(
+                OpsAlert(
+                    kind="server_clock",
+                    severity="critical",
+                    text=f"The last scoring cycle is {_minutes(-silent)} in the future: check "
+                    "the clocks of the servers.",
+                    since=None,
+                    link=None,
+                )
+            )
+        elif deployed and silent > max(SCHEDULER_SILENT, timedelta(seconds=3 * cycle_s)):
             alerts.append(
                 OpsAlert(
                     kind="scheduler_silent",
@@ -211,7 +287,15 @@ def metrics_text(session: Session, now: datetime, sse_clients: int) -> str:
         "Always 1; the labels name the release and the commit that run.",
         [({"version": pmp.__version__, "revision": pmp.REVISION}, 1.0)],
     )
-    sources = source_health(session, now)
+    known = _sources(session, now)
+    _metric(
+        lines,
+        "pmp_time_series_store_up",
+        "gauge",
+        "1 while the time-series store can be read.",
+        [({}, float(known is not None))],
+    )
+    sources = known or []
     _metric(
         lines,
         "pmp_ingest_samples_accepted_total",
@@ -232,6 +316,13 @@ def metrics_text(session: Session, now: datetime, sse_clients: int) -> str:
         "gauge",
         "1 while a source has sent nothing for over 2 scan intervals.",
         (({"source": s.source}, float(s.stale)) for s in sources),
+    )
+    _metric(
+        lines,
+        "pmp_ingest_source_refused",
+        "gauge",
+        "1 while every sample of a source is refused.",
+        (({"source": s.source}, float(s.refused_since is not None)) for s in sources),
     )
     scoring = read_state(session, SCORING_STATE)
     if scoring is not None:

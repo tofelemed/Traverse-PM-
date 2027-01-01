@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import text
 
 from pmp.api.ops import metrics_text, operational_alerts
-from pmp.core import SCORING_STATE, Database, enqueue, record_state
+from pmp.core import SCORING_STATE, Database, TimeSeriesError, enqueue, record_state
 from pmp.ingestion import server_now
 from tests.integration.test_alerts import _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -53,6 +53,34 @@ def test_the_scheduler_records_its_duration_and_overruns_show(ops: Database) -> 
         # the daily drift check, which the first cycle queued
         "job_queue": "1 job waiting, the oldest for 11 min: is the worker running?",
     }
+
+
+def test_a_clock_that_was_ahead_shows(ops: Database) -> None:
+    with ops.session() as s:
+        ahead = server_now(s) + timedelta(hours=6, minutes=1)
+        record_state(s, SCORING_STATE, {"duration_s": 1, "cycle_s": 60, "models": 1}, ahead)
+    assert _kinds(ops) == {
+        "server_clock": "The last scoring cycle is 6 h in the future: check the clocks of the "
+        "servers."
+    }
+
+
+def test_the_alerts_and_metrics_do_not_need_the_time_series_store(
+    ops: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pmp.api.ops as module
+
+    def away(*_: object) -> object:
+        raise TimeSeriesError("cannot be reached")
+
+    with ops.session() as s:
+        enqueue(s, "scoring.rescore", {})
+    monkeypatch.setattr(module, "source_health", away)
+    assert list(_kinds(ops, timedelta(minutes=11))) == ["store_away", "job_queue"]
+    with ops.session() as s:
+        lines = metrics_text(s, server_now(s), sse_clients=0).splitlines()
+    assert "pmp_time_series_store_up 0" in lines
+    assert "pmp_jobs_queued 1" in lines
 
 
 def test_a_job_waiting_over_10_minutes_and_a_failed_backup_show(ops: Database) -> None:

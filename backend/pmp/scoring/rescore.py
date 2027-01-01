@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -221,6 +221,8 @@ def make_rescore_handler(
 
     def handle(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         request = RescoreRequest.from_payload(payload)
+        # A clock that was ahead for a while queues a recovery of cycles that are still to come.
+        request = replace(request, end=min(request.end, datetime.now(UTC)))
         return rescore_period(database, request, only_missing=only_missing).as_dict()
 
     return handle

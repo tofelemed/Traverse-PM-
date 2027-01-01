@@ -40,6 +40,7 @@ const REASON: Record<string, string> = {
   no_value: "No value",
   malformed: "Message not readable",
   source_mismatch: "Source differs from the topic",
+  not_stored: "Could not be stored",
 };
 
 function exportRejects(rows: Reject[]) {

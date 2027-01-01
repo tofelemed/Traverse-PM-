@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from pmp.alerting import AlertRuleSpec, RuleKind
+from pmp.api.ops import operational_alerts
 from pmp.core import AccessDeniedError, Actor, Database, JobRegistry, Role, Worker, get_job
 from pmp.ingestion import BatchIn, ingest_batch, ingestion_health, source_health
 from pmp.modelling import get_model
@@ -211,6 +212,23 @@ def test_the_stale_source_is_emailed_to_subscribed_administrators_once(plant: Da
     clock.now += timedelta(minutes=3)
     worker.run_once()
     assert len(mailbox.sent) == 2
+
+    for _ in range(4):  # it sends again, with a clock that is ahead: nothing is accepted
+        clock.now += timedelta(minutes=1)
+        _feed(plant, clock.now, lag=-timedelta(minutes=10))
+        worker.run_once()
+    ((_, subject, body),) = mailbox.sent[2:]
+    assert subject == "[PMP] Data source refused · gw-1"
+    assert "(time stamps in the future: check the gateway clock)" in body
+    with plant.session() as s:
+        (refused,) = source_health(s, clock.now)
+        assert (refused.stale, refused.refused_reason) == (False, "in_future")
+        assert refused.refused_since == clock.now - timedelta(minutes=3)
+        (alert,) = [a for a in operational_alerts(s, clock.now) if a.kind == "source_refused"]
+        assert "has been refused for 3 min" in alert.text
+    _feed(plant, clock.now)
+    with plant.session() as s:
+        assert source_health(s, clock.now)[0].refused_since is None
 
 
 def test_results_give_every_models_current_health_in_one_call(plant: Database) -> None:

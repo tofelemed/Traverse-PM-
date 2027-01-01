@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from pmp.core import Actor, EventBus, Permission, audit_change, authorize
 from pmp.dataquality.domain import (
+    MIN_SAMPLES,
     PREVIEW_WARN_SHARE,
     QUALITY_BAD,
     RULE_ORDER,
@@ -37,6 +38,7 @@ from pmp.dataquality.domain import (
     SensorStatusChanged,
     evaluate_rules,
     evaluate_sensor,
+    normal_scatter,
     parse_overrides,
     resolve_params,
     state_for,
@@ -281,6 +283,7 @@ class Reference:
 
     range: float | None  # P99 - P1 of cleansed training data; None: the instrument range
     std: float | None = None
+    scatter: float | None = None  # see normal_scatter
 
 
 def _config(tag: TagView, reference: Reference | None) -> SensorConfig:
@@ -290,6 +293,7 @@ def _config(tag: TagView, reference: Reference | None) -> SensorConfig:
         interval_s=tag.interval_s,
         reference_range=reference.range if reference else None,
         training_std=reference.std if reference else None,
+        scatter=reference.scatter if reference else None,
     )
 
 
@@ -338,7 +342,7 @@ def _reading(
     at: datetime,
 ) -> SensorReading:
     """One tag at cycle time `at`, from its samples up to then, oldest first."""
-    rows = rows[-params.flatline_window :]
+    rows = rows[-params.samples_needed :]
     samples = Samples.from_rows(rows)
     excluded, overridden = _masks(to_ns(at), exclusions)
     state = evaluate_sensor(
@@ -386,7 +390,7 @@ def read_sensors(
     readings: dict[int, SensorReading] = {}
     events: list[SensorStatusChanged] = []
     params_by_tag = {tag.id: _params_for(tag, rows) for tag in tags}
-    window = max((p.flatline_window for p in params_by_tag.values()), default=2)
+    window = max((p.samples_needed for p in params_by_tag.values()), default=MIN_SAMPLES)
     recent = read_last_samples_many(session, params_by_tag, at, window)
     stored_rows = {
         r.tag_id: r
@@ -463,7 +467,7 @@ def read_sensors_over(
     params = {tag.id: _params_for(tag, rows) for tag in tags}
     configs = {tag.id: _config(tag, refs.get(tag.id)) for tag in tags}
     excl = _exclusions(session, params, first, last)
-    window = max((p.flatline_window for p in params.values()), default=2)
+    window = max((p.samples_needed for p in params.values()), default=MIN_SAMPLES)
     samples = read_last_samples_many(session, params, first, window)
     for tag_id, later in read_samples_many(session, params, first, last).items():
         samples[tag_id] = samples[tag_id] + later
@@ -597,7 +601,7 @@ def _samples_for(
     """Samples in [start, end) plus enough before start for the stale, spike and flatline
     rules at the first cycle."""
     before = read_last_samples(
-        session, tag_id, start - timedelta(microseconds=1), params.flatline_window
+        session, tag_id, start - timedelta(microseconds=1), params.samples_needed
     )
     return Samples.from_rows(before + read_samples(session, tag_id, start, end))
 
@@ -668,12 +672,17 @@ class SeriesAssessment:
     reference: Reference | None = None  # the range and spread the rules were applied with
 
 
+def _good(samples: Samples) -> npt.NDArray[np.float64]:
+    good: npt.NDArray[np.float64] = samples.value[samples.quality != QUALITY_BAD]
+    return good
+
+
 def _period_std(samples: Samples) -> float | None:
     """Standard deviation of the period's good samples. Training has no training statistics
     yet, so the flatline guard (UCS §6.1: not applied to a sensor whose training standard
     deviation is under 1 % of its range) uses the period being assessed (decision 6.0).
     Without it every steady signal, like a rod-drop probe, would count as flatlined."""
-    good = samples.value[samples.quality != QUALITY_BAD]
+    good = _good(samples)
     return float(np.std(good)) if len(good) > 1 else None
 
 
@@ -682,7 +691,7 @@ def _period_range(samples: Samples) -> float | None:
     is the training data, so this is the training range the flatline and spike rules are
     defined on (UCS §6.2, PHI-001 §8.2); the instrument range would make every steady
     signal, such as a pressure at constant load, look flatlined."""
-    good = samples.value[samples.quality != QUALITY_BAD]
+    good = _good(samples)
     if len(good) < 2:
         return None
     p1, p99 = np.percentile(good, [1, 99])
@@ -731,19 +740,21 @@ def assess_series(
             span = _period_range(basis)
             if span is not None:
                 span = max(span, range_floor * (tag.range_hi - tag.range_lo))
-            reference = Reference(span, _period_std(basis)) if span else None
+            scatter = normal_scatter(_good(basis))
+            reference = Reference(span, _period_std(basis), scatter) if span else None
             config = replace(
                 config,
                 reference_range=reference.range if reference else None,
                 training_std=reference.std if reference else _period_std(basis),
+                scatter=scatter,
             )
         codes = evaluate_rules(
             samples, config, params, cycle_ns, *_masks(cycle_ns, excl.get(tag.id, []))
         )
         idx = np.searchsorted(samples.ts, cycle_ns, side="right") - 1
-        values = np.where(idx >= 0, samples.value[np.maximum(idx, 0)], np.nan)
-        if len(samples.value) == 0:
-            values = np.full(len(cycle_ns), np.nan)
+        values = np.full(len(cycle_ns), np.nan)  # a tag without any sample stays so
+        if len(samples.value):
+            values = np.where(idx >= 0, samples.value[np.maximum(idx, 0)], np.nan)
         usable_by_rule = np.array([state_for(r, params).usable for r in RULE_ORDER])
         result[tag.id] = SeriesAssessment(tag.id, values, usable_by_rule[codes], codes, reference)
     return result

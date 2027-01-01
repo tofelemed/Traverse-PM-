@@ -53,12 +53,17 @@ def map_quality(q: int | str | None) -> tuple[Quality, int | None]:
     return category, q
 
 
+# A tag or source name: no control characters, which a database cannot store or a screen
+# cannot show.
+_NAME = r"^[^\x00-\x1f\x7f]+$"
+
+
 class SampleIn(BaseModel):
     """One sample as sent by the gateway (ARC §7.1.1)."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    tag: Annotated[str, Field(min_length=1, max_length=200)]
+    tag: Annotated[str, Field(min_length=1, max_length=200, pattern=_NAME)]
     ts: AwareDatetime  # timestamps must carry an offset; stored in UTC (NFR-COMP-01)
     # None: no value (OPC UA servers send none with Bad quality). Such a sample is refused
     # on its own with a reason; the rest of the batch is stored (plan 6.7, AC-01).
@@ -87,7 +92,7 @@ class BatchIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    source: Annotated[str, Field(min_length=1, max_length=100)]
+    source: Annotated[str, Field(min_length=1, max_length=100, pattern=_NAME)]
     samples: list[SampleIn]
 
 
@@ -109,4 +114,10 @@ def check_window(ts: datetime, now: datetime, late_window: timedelta) -> RejectR
 
 
 def to_utc(ts: datetime) -> datetime:
-    return ts.astimezone(UTC)
+    """The time in UTC. In the first and last hours of the calendar, where a broken clock
+    may put a sample, there is none: the limit, so the sample is too old or in the future."""
+    try:
+        return ts.astimezone(UTC)
+    except OverflowError:
+        limit = datetime.min if ts.year == 1 else datetime.max
+        return limit.replace(tzinfo=UTC)

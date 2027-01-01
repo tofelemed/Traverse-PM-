@@ -17,6 +17,7 @@ from pmp.notifications import NOTIFICATION_RECORDS
 from pmp.prognostics import FORECAST_RECORDS
 from pmp.scoring import SCORE_TABLES
 
+REJECT_RECORDS = RetainedRecords("rejects", "reject_log", "received_at")
 AUDIT_RECORDS = RetainedRecords("audit", "audit_log", "ts")
 
 
@@ -39,6 +40,7 @@ def retention_plan(artefact_dir: Path) -> RetentionPlan:
             NOTIFICATION_RECORDS,
             LOOP_RESULT_RECORDS,
             INSTRUMENT_CONDITION_RECORDS,
+            REJECT_RECORDS,
             AUDIT_RECORDS,
         ),
         files=(RetainedFiles("uploads", Path(artefact_dir) / "uploads"),),

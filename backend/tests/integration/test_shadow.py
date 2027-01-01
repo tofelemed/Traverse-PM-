@@ -89,8 +89,8 @@ def test_shadow_scores_are_kept_apart_and_raise_nothing(waiting: tuple[Database,
 
     report = _report(db, version, RULES)
     assert report is not None
-    # The spike rule leaves out the cycle of the jump.
-    assert (report.start, report.cycles, report.running) == (LIVE, 110, 109)
+    # The spike rule leaves out three cycles until it accepts the new level.
+    assert (report.start, report.cycles, report.running) == (LIVE, 110, 107)
     assert (report.result.rules[0].alerts, report.in_service_alerts) == (1, 0)  # the fault
     assert not report.long_enough
     tag = _tag(db)

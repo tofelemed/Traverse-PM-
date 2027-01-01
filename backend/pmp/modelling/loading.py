@@ -56,6 +56,7 @@ class LoadedModel:
     # Median and P90 of the model's estimate over training, per sensor; None for artefacts
     # written before they were stored.
     estimate_reference: Mapping[str, tuple[float, float] | None] = field(default_factory=dict)
+    training_scatter: Mapping[str, float] = field(default_factory=dict)
     settle_s: int = 0  # cycles this soon after a start are not scored
     # The duty sensors' trained ranges: a cycle outside one is not scored.
     duty: Mapping[str, DutyRange] = field(default_factory=dict)
@@ -112,8 +113,12 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         for n in order
     }
     references: dict[str, tuple[float, float] | None] = {}
+    scatter: dict[str, float] = {}
     for n in order:
         stats = scaling["sensors"][n]
+        # A version trained before the scatter was stored: its residuals contain the noise.
+        noise = stats.get("scatter")
+        scatter[n] = float(stats["residual_sigma_raw"] if noise is None else noise)
         median, p90 = stats.get("estimate_median"), stats.get("estimate_p90")
         references[n] = None if median is None or p90 is None else (float(median), float(p90))
     asset_tags = {
@@ -136,6 +141,7 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         medians=medians,
         scales=scales,
         training_std=stds,
+        training_scatter=scatter,
         estimate_reference=references,
         mode_filters=view.mode_filters,
         filter_tag_ids={n: asset_tags[n] for n in filter_names if n in asset_tags},

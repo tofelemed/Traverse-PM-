@@ -7,11 +7,13 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from functools import partial
+from typing import Any, cast
 
 import pytest
 from confluent_kafka import Consumer, Producer, TopicPartition
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Database
@@ -477,6 +479,37 @@ def _read(db: Database, servers: str, until: Callable[[], bool], store: Store) -
     assert not thread.is_alive()
 
 
+class _Message:
+    def __init__(self, body: dict[str, Any]) -> None:
+        self.body = json.dumps(body).encode()
+
+    def topic(self) -> str:
+        return "results"
+
+    def value(self) -> bytes:
+        return self.body
+
+
+@pytest.mark.parametrize(
+    ("bad", "stored"),
+    [
+        ({"rmse": float("nan")}, True),  # no figure
+        ({"pmp_ext": {"valve_id": "V" * 500}}, False),
+        ({"recommendation": "a\x00b"}, False),
+    ],
+)
+def test_no_message_can_stop_the_reader(db: Database, bad: dict[str, Any], stored: bool) -> None:
+    store = partial(handle_message, site="S1")
+    reader = KafkaReader(db, KafkaConfig("x", ("results",), "g"), store)
+    group = [_Message(_result(**bad)), _Message(_result(loop_id="NEXT"))]
+    reader._keep(cast(Any, group))
+    with db.session() as s:
+        loops = set(s.scalars(text("SELECT loop_id FROM loop_result")))
+        refused = s.execute(text("SELECT reason, detail FROM reject_log")).all()
+    assert loops == ({LOOP.loop_id, "NEXT"} if stored else {"NEXT"})
+    assert len(refused) == (0 if stored else 1)
+
+
 def test_the_reader_stores_refuses_and_goes_on_where_it_stopped(
     db: Database, cluster: tuple[str, Producer]
 ) -> None:
@@ -486,7 +519,8 @@ def test_the_reader_stores_refuses_and_goes_on_where_it_stopped(
 
     def store(session: Session, topic: str, payload: bytes, now: datetime) -> object:
         if payload == b"last" and next(failures, False):
-            raise RuntimeError("the database went away")  # the whole group is tried again
+            # the whole group is tried again
+            raise OperationalError("insert", {}, Exception("server closed the connection"))
         if payload == b"nonsense":
             raise MessageError("not JSON")
         seen.append(payload)

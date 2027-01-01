@@ -45,6 +45,7 @@ from pmp.ingestion import SAMPLES, source_graces
 from pmp.modelling import ActiveVersion, LoadedModel, ModelCache, ModelError, list_active_versions
 from pmp.registry import get_tags, list_tags
 from pmp.scoring.drift import queue_drift_check
+from pmp.scoring.recovery import clock_was_ahead, forget_last_cycle
 from pmp.scoring.runtime import (
     CycleResult,
     last_cycles,
@@ -117,12 +118,25 @@ class Scheduler:
 
         graces = self._graces(active)
         due: dict[datetime, list[ActiveVersion]] = defaultdict(list)
+        ahead: list[int] = []
         for version in active:
             grace = graces.get(version.version_id, self.grace_s)
             cycle = latest_due_cycle(now, version.cycle_s, grace)
             previous = last.get(version.version_id)
+            if previous and clock_was_ahead(previous, cycle, version.cycle_s):
+                logger.warning(
+                    "Version %s was last scored at %s, which is in the future: the clock of "
+                    "this server was ahead. Scoring goes on with the present cycle.",
+                    version.version_id,
+                    previous,
+                )
+                ahead.append(version.version_id)
+                previous = None
             if previous is None or cycle > previous:
                 due[cycle].append(version)
+        if ahead:
+            with self.database.session() as session:
+                forget_last_cycle(session, ahead)
         results: list[CycleResult] = []
         started = time.monotonic()
         for cycle in sorted(due):

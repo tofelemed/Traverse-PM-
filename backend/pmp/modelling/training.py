@@ -110,6 +110,7 @@ class SensorStats:
     # optional higher-load reference.
     estimate_median: float | None = None
     estimate_p90: float | None = None
+    scatter: float | None = None  # between neighbouring samples, for the spike rule
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -117,6 +118,7 @@ class SensorStats:
             "p1": self.p1,
             "p99": self.p99,
             "std": self.std,
+            "scatter": self.scatter,
             "range": self.scale.range,
             "range_floored": self.scale.range_floored,
             "residual_sigma_raw": self.raw_sigma,
@@ -214,9 +216,10 @@ def train(
     training: Assembled,
     validation: Assembled,
     exclusions: Sequence[Period] = (),
+    scatter: Mapping[str, float | None] | None = None,
 ) -> TrainingResult:
     """Cleanse the training cycles, fit on what is kept and play back the validation
-    period."""
+    period. `scatter` is each sensor's normal scatter, kept with its statistics."""
     cleansing = cleanse(
         training.frame,
         training.in_mode,
@@ -301,6 +304,7 @@ def train(
             nrmse=float(np.sqrt(np.mean(residuals**2)) / r) if len(residuals) else 0.0,
             estimate_median=float(np.median(own)) if len(own) else None,
             estimate_p90=float(np.percentile(own, 90)) if len(own) else None,
+            scatter=(scatter or {}).get(sensor.name),
         )
     # Plan 7.3: the hold-out scored as runtime scores it, and the limits it suggests.
     ranges_used = {name: st.scale.range for name, st in stats.items()}

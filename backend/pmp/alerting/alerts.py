@@ -880,6 +880,7 @@ class AlertEventView:
     to_state: str
     severity: str
     priority: str
+    recorded_at: datetime  # when it was written
 
 
 def alert_events_since(
@@ -893,7 +894,9 @@ def alert_events_since(
         .limit(limit)
     ).all()
     return [
-        AlertEventView(r.id, r.alert_id, r.ts, r.action, r.to_state, r.severity, r.priority)
+        AlertEventView(
+            r.id, r.alert_id, r.ts, r.action, r.to_state, r.severity, r.priority, r.recorded_at
+        )
         for r in rows
     ]
 

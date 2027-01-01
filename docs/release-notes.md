@@ -20,6 +20,26 @@
 - **Alert list:** the most urgent alert stands for its equipment, a closed group is selected as a
   whole, and each action applies to the selected alerts that take it. A link to an alert opens the
   equipment on that alert. A case is due by priority, or before the forecast limit if earlier.
+- **Spike rule** (migration 0042). A sample is compared with the last accepted value and the
+  median of the five before it, so a burst of bad readings is set aside as a whole and the good
+  reading after it is kept; a new level is accepted after three samples. The limit is never below
+  six times the sensor's own noise, learnt in training, so a steady, noisy sensor no longer loses
+  10 to 40 % of its samples. `spike_pct` is at most 1000. Versions in service use their residual
+  noise until they are trained again.
+- **Data intake in faults.** One message that cannot be stored no longer stops the Kafka reader, and
+  an MQTT batch waits for the database instead of being left behind. Of several workers one
+  subscribes to MQTT, and the connection state is confirmed every 15 s. Samples of unregistered
+  tags are counted under Unregistered tags and no longer written to the reject log, which is now
+  kept for 30 days (retention, Reject log). A time at the end of the calendar refuses one sample
+  and not the batch.
+- **A source whose samples are all refused**, such as one with a wrong clock, is shown, raises a
+  critical operational alert and is e-mailed like a source that stopped. New operational alerts:
+  the time-series store cannot be read, a gateway clock and a server clock that is wrong. New
+  metrics: `pmp_time_series_store_up`, `pmp_ingest_source_refused`.
+- **Fixed:** a server clock that was ahead for a minute stopped scoring until real time caught up. An
+  alert raised just before the notifier was interrupted was never e-mailed; it is sent late now,
+  unless the alert has closed. A store that is away no longer holds up every e-mail or hides the
+  operational alerts.
 - **Less text.** Help texts, dialogs, empty states and table notes are about half as long, and what a
   page says twice is said once. The equipment page names the model and when it last scored; why a
   model is not scoring is shown only when it is not. Lists leave the equipment code out of the name

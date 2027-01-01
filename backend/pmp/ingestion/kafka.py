@@ -17,9 +17,10 @@ from pathlib import Path
 from typing import Any
 
 from confluent_kafka import Consumer, KafkaError, KafkaException, Message
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
-from pmp.core import Database, Settings
+from pmp.core import Database, Settings, TimeSeriesError
 from pmp.ingestion.service import log_rejection, set_transport_state
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,9 @@ TRANSPORT = "kafka"
 MAX_GROUP = 200
 STATE_EVERY = timedelta(seconds=15)
 RETRY_S = 5.0
+
+# The storage is away. Any other error comes from the message and would come again.
+_AWAY = (OperationalError, InterfaceError, TimeSeriesError)
 
 # (session, topic, payload, now): stores one message; ValueError: it cannot be used.
 Store = Callable[[Session, str, bytes, datetime], object]
@@ -132,7 +136,10 @@ class KafkaReader:
             self._error = None
             self._note(connected=True, message=True)
         elif self._noted is None or self.clock() - self._noted >= STATE_EVERY:
-            self._note(connected=self._error is None and bool(consumer.assignment()))
+            assigned = bool(consumer.assignment())
+            if assigned or self._error is not None:
+                self._note(connected=self._error is None)
+            # else another worker of the group reads the topics, and says so
 
     def _keep(self, messages: Sequence[Message]) -> None:
         """Store the group in one transaction; while the database is away, try again."""
@@ -151,14 +158,19 @@ class KafkaReader:
         try:
             with session.begin_nested():
                 self.store(session, topic, message.value() or b"", now)
-        except ValueError as error:
+        except _AWAY:
+            raise
+        except Exception as error:
+            known = isinstance(error, ValueError)
+            if not known:
+                logger.exception("Could not store a message of %s; it is refused", topic)
             log_rejection(
                 session,
-                source=topic[:100],
+                source=topic,
                 transport=TRANSPORT,
-                reason="malformed",
+                reason="malformed" if known else "not_stored",
                 now=now,
-                detail=str(error)[:500],
+                detail=str(error) if known else f"{type(error).__name__}: {error}",
             )
 
     def _on_assign(self, _consumer: Consumer, partitions: Sequence[object]) -> None:

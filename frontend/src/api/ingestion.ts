@@ -15,6 +15,8 @@ export interface SourceHealth {
   topic?: string | null; // where this source's messages arrive
   skew_s: number | null;
   skewed: boolean;
+  refused_since?: string | null; // sends, but every sample is refused
+  refused_reason?: string | null;
 }
 
 export interface TagHealth {
