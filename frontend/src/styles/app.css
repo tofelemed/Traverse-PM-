@@ -593,6 +593,9 @@ textarea.in {
 .chart .ev-case-open {
   fill: var(--traverse-status-info-fg, var(--traverse-action-primary));
 }
+.chart .ev-maintenance {
+  fill: var(--traverse-text-primary);
+}
 .chart .ev-deploy {
   fill: var(--traverse-chart-series-5);
 }
@@ -617,6 +620,9 @@ textarea.in {
 }
 .chart .ev-span {
   opacity: 0.3;
+}
+.chart .ev-span-maintenance {
+  fill: var(--traverse-text-primary);
 }
 .chart .ev-span-alert {
   fill: var(--traverse-status-danger-fg);

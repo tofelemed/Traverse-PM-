@@ -127,6 +127,11 @@ open the new pages.
   for example in manual, not that it is healthy. Each point of the evidence trend covers the
   12 hours before it and is not a probability of failure. A model engineer chooses the loops and
   instruments with **Link loops**.
+- **Maintenance** lists the work done on the equipment, and **Record maintenance** adds to it.
+  Enter since when the equipment was not normal, if a fault came first: models learn nothing from
+  then to the end of the work. **The work changed what is normal** leaves out everything before it
+  too and asks for a retrain. Closing a case as a true finding records its repair. The trends mark
+  each piece of work.
 - **Request a model review**, under **⋯** at the top right, asks the model engineers to review
   the alert limits or retrain the model, with your reason (section 8).
 
@@ -347,10 +352,10 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Role | Can |
 | ---- | --- |
 | Viewer | See everything in their part of the plant |
-| Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, and request model reviews |
+| Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, record maintenance, and request model reviews |
 | Manager | See everything in their part of the plant |
-| Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, request model reviews, create and work on cases |
-| Maintenance planner | See everything; work on cases assigned to them |
+| Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, record maintenance, request model reviews, create and work on cases |
+| Maintenance planner | See everything; record maintenance; work on cases assigned to them |
 | Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
 | Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |
 

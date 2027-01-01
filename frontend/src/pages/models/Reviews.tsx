@@ -17,6 +17,7 @@ const SOURCE: Record<ModelReview["source"], string> = {
   alert: "Alert",
   user: "User",
   drift: "Daily model check",
+  maintenance: "Maintenance",
 };
 
 /** What each request asks for (PHI-001 §13.2). */

@@ -12,6 +12,7 @@ import { formatDateTime } from "../app/format";
 import {
   gapThreshold,
   type ChartEvent,
+  CROSS,
   ChartGroupContext,
   type ChartGroupState,
   EVENT_LABEL,
@@ -301,6 +302,7 @@ function EventKey({ kind }: { kind: ChartEvent["kind"] }) {
   if (kind === "alert" || kind === "warning") return <path className={c} d="M0,-6L6,5L-6,5Z" />;
   if (kind === "case-open" || kind === "case-closed")
     return <rect className={c} x={-5} y={-5} width={10} height={10} rx={2} />;
+  if (kind === "maintenance") return <path className={c} d={CROSS} />;
   if (kind === "deploy") return <path className={c} d="M0,-6L6,0L0,6L-6,0Z" />;
   return <circle className={c} r={kind === "ack" ? 3.5 : 5} />;
 }

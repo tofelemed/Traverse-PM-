@@ -2,6 +2,15 @@
 
 ## Unreleased: maintenance
 
+- **New: maintenance of the equipment** (migration 0048). The equipment page records overhauls,
+  repairs, replaced parts, realignments and sensor changes (**Maintenance** tab,
+  `/assets/{id}/maintenance`), and every trend marks them. Training leaves out the time from the
+  fault to the end of the work, and everything before work that changed what is normal; the version
+  keeps what was left out (`maintenance_periods`). Such work asks for a retrain of the model in
+  service. Closing a case as a true finding records the repair, and the migration does so for the
+  cases already closed. New permission: `record_maintenance`.
+- **Fixed:** with several training periods, samples between them no longer enter a sensor's
+  reference range and scatter.
 - **New: trip limits** (migration 0047). A tag takes the limits at which the plant stops the
   equipment beside its DCS alarm limits (Tags and mapping, or the columns `trip_lo` and `trip_hi`
   of the workbook). Once the value is past the alarm limit, an alert's forecast gives the time to

@@ -25,6 +25,7 @@ import { useNavigate } from "react-router-dom";
 
 import { formatDateTime, formatIso } from "../app/format";
 import {
+  CROSS,
   type ChartEvent,
   EVENT_LABEL,
   type Win,
@@ -148,6 +149,8 @@ function EventMark({ kind, x, y }: { kind: ChartEvent["kind"]; x: number; y: num
       return <rect className={c} x={x - 5} y={y - 5} width={10} height={10} rx={2} />;
     case "deploy":
       return <path className={c} d={`M${x},${y - 6}L${x + 6},${y}L${x},${y + 6}L${x - 6},${y}Z`} />;
+    case "maintenance":
+      return <path className={c} d={CROSS} transform={`translate(${x},${y})`} />;
     default:
       return <circle className={c} cx={x} cy={y} r={4} />;
   }

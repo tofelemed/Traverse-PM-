@@ -19,6 +19,7 @@ const ANALYST = {
   ...VIEW,
   observe: "yes",
   alert_actions: "yes",
+  record_maintenance: "yes",
   run_forecasts: "yes",
   manage_cases: "yes",
   work_on_cases: "yes",
@@ -35,12 +36,13 @@ const ENGINEER = {
 /** The ARC §9.2 matrix per role, as /auth/me returns it. */
 const PERMISSIONS: Record<string, User["permissions"]> = {
   viewer: VIEW,
-  operator: { ...VIEW, observe: "yes", alert_actions: "yes" },
+  operator: { ...VIEW, observe: "yes", alert_actions: "yes", record_maintenance: "yes" },
   manager: VIEW,
   analyst: ANALYST,
   maintenance: {
     ...VIEW,
     observe: "assigned",
+    record_maintenance: "yes",
     manage_cases: "assigned",
     work_on_cases: "assigned",
   },
@@ -450,6 +452,7 @@ export const QUIET: Record<string, Handler> = {
   "GET /users": nothing,
   "GET /audit": noItems,
   "GET /library/coverage": () => ({ status: 200, body: { asset_type: null, modes: [] } }),
+  ...Object.fromEntries(ASSETS.map((a) => [`GET /assets/${a.id}/maintenance`, nothing])),
   ...MODELS.map(modelRoutes).reduce((all, routes) => ({ ...all, ...routes }), {}),
 };
 

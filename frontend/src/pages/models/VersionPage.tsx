@@ -211,6 +211,14 @@ export function VersionPage() {
                   "Validation period",
                   version.validation_period ? period(version.validation_period) : "—",
                 ],
+                ...(version.maintenance_periods?.length
+                  ? [
+                      [
+                        "Left out for maintenance",
+                        version.maintenance_periods.map(period).join("; "),
+                      ] as [string, string],
+                    ]
+                  : []),
                 ["Operating mode", (version.mode_filters ?? []).join(" and ") || "Always"],
                 ["Parameters", parametersText(version.params) || "—"],
                 ...cyclesKept(version),

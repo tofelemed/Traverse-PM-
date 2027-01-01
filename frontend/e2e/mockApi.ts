@@ -1,6 +1,7 @@
 import { type Page, type Route, expect } from "@playwright/test";
 
 import { loopChoices, loopsOf } from "./loopMock";
+import { maintenanceOf } from "./maintenanceMock";
 
 /** A fleet of `sites` x `units` x `perUnit` monitored assets, shaped like GET /assets?tree=true. */
 export function fleet(sites = 5, units = 10, perUnit = 10) {
@@ -86,6 +87,7 @@ const USER = {
     [
       "view",
       "alert_actions",
+      "record_maintenance",
       "run_forecasts",
       "manage_cases",
       "work_on_cases",
@@ -429,6 +431,7 @@ export async function mockApi(
         history: [],
       });
     }
+    if (/^\/assets\/\d+\/maintenance$/.test(path)) return json(route, maintenanceOf(Date.now()));
     const loopsMatch = /^\/assets\/(\d+)\/loops(\/choices)?$/.exec(path);
     if (loopsMatch) return json(route, loopsMatch[2] ? loopChoices : loopsOf(Date.now()));
     const assetMatch = /^\/assets\/(\d+)$/.exec(path);
