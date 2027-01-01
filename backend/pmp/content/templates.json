@@ -36,6 +36,9 @@
         },
         {
           "role": "nde_vibration"
+        },
+        {
+          "role": "pump_efficiency"
         }
       ],
       "training_periods": [
@@ -115,6 +118,9 @@
         },
         {
           "role": "seal_gas_dp"
+        },
+        {
+          "role": "polytropic_efficiency"
         }
       ],
       "training_periods": [

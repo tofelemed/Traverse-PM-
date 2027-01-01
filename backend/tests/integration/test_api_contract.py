@@ -779,7 +779,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"})
     heat = {}
     for name, unit in (("FLOW", "t/h"), ("IN", "degC"), ("OUT", "degC")):
-        made = {
+        sensor = {
             "source": "gw-1",
             "source_name": f"EQ1.{name}",
             "asset": "EQ-1",
@@ -788,7 +788,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
             "range_hi": 200,
             "interval_s": 60,
         }
-        heat[name] = call("POST", f"{v1}/tags", 201, json=made).json()["id"]
+        heat[name] = call("POST", f"{v1}/tags", 201, json=sensor).json()["id"]
     choices = call("GET", f"{v1}/calculated-values/choices", 200, params={"asset": "EQ-1"}).json()
     assert set(heat.values()) <= {t["id"] for t in choices["tags"]}
     setup: dict[str, object] = {
