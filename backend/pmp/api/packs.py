@@ -28,7 +28,14 @@ from pmp.api.common import differences, not_found, trimmed
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import AccessDeniedError, Actor, Permission, authorize
-from pmp.dataquality import DataQualityError, RuleScope, ScopeKind, get_rule_set, save_rule_set
+from pmp.dataquality import (
+    DataQualityError,
+    RuleScope,
+    ScopeKind,
+    get_rule_set,
+    get_rule_sets,
+    save_rule_set,
+)
 from pmp.diagnostics import LibraryError, list_modes, mode_from_dict, mode_to_dict, save_mode
 from pmp.modelling import ModelError, list_templates, save_template
 from pmp.registry import (
@@ -105,11 +112,12 @@ def export_pack(request: Request, user: User, asset_type: str) -> Pack:
             kind = get_asset_type(session, asset_type)
         except RegistryError:
             raise not_found("Asset type") from None
-        rules = []
-        for role in kind.roles:
-            rule_set = get_rule_set(session, _role_scope(kind.code, role.code))
-            if rule_set.overrides:
-                rules.append({"role": role.code, "overrides": rule_set.overrides})
+        rule_sets = get_rule_sets(session, [_role_scope(kind.code, r.code) for r in kind.roles])
+        rules = [
+            {"role": role.code, "overrides": rule_set.overrides}
+            for role, rule_set in zip(kind.roles, rule_sets, strict=True)
+            if rule_set.overrides
+        ]
         return Pack(
             exported_at=datetime.now(UTC),
             asset_type={

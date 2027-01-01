@@ -182,6 +182,12 @@ def get_rule_set(session: Session, scope: RuleScope) -> RuleSetView:
     return _view(scope, row)
 
 
+def get_rule_sets(session: Session, scopes: Sequence[RuleScope]) -> list[RuleSetView]:
+    """`get_rule_set` for each of `scopes`, in one query."""
+    rows = _current_rows(session)
+    return [_view(scope, rows.get((scope.kind.value, scope.key))) for scope in scopes]
+
+
 def list_rule_versions(session: Session, scope: RuleScope) -> list[RuleSetView]:
     """Every saved version for a scope, newest first."""
     rows = session.scalars(

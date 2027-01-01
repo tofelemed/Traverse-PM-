@@ -532,22 +532,32 @@ def upsert_asset_type(
 
 
 def _role_view(session: Session, role: Role) -> RoleView:
-    types = session.scalars(
-        select(AssetType.code)
-        .join(TypeRole, TypeRole.asset_type_id == AssetType.id)
-        .where(TypeRole.role_id == role.id)
+    return _role_views(session, [role])[0]
+
+
+def _role_views(session: Session, roles: Sequence[Role]) -> list[RoleView]:
+    """With the types that have them, in one query for all of them."""
+    types: dict[int, list[str]] = {r.id: [] for r in roles}
+    for role_id, code in session.execute(
+        select(TypeRole.role_id, AssetType.code)
+        .join(AssetType, TypeRole.asset_type_id == AssetType.id)
+        .where(TypeRole.role_id.in_(types))
         .order_by(AssetType.code)
-    ).all()
-    return RoleView(
-        id=role.id,
-        code=role.code,
-        name=role.name,
-        quantity=role.quantity,
-        unit=role.unit,
-        description=role.description,
-        retired=role.retired_at is not None,
-        types=tuple(types),
-    )
+    ):
+        types[role_id].append(code)
+    return [
+        RoleView(
+            id=role.id,
+            code=role.code,
+            name=role.name,
+            quantity=role.quantity,
+            unit=role.unit,
+            description=role.description,
+            retired=role.retired_at is not None,
+            types=tuple(types[role.id]),
+        )
+        for role in roles
+    ]
 
 
 def _find_role(session: Session, code: str) -> Role | None:
@@ -559,7 +569,7 @@ def list_roles(session: Session, *, include_retired: bool = False) -> list[RoleV
     query = select(Role).order_by(Role.code)
     if not include_retired:
         query = query.where(Role.retired_at.is_(None))
-    return [_role_view(session, r) for r in session.scalars(query).all()]
+    return _role_views(session, session.scalars(query).all())
 
 
 def get_role(session: Session, code: str) -> RoleView:
@@ -688,27 +698,35 @@ def upsert_role(session: Session, actor: Actor, type_code: str, role: RoleSpec) 
 
 
 def get_asset_type(session: Session, code: str) -> AssetTypeView:
-    asset_type = _require_type(session, code)
-    roles = session.scalars(
-        select(Role)
-        .join(TypeRole, TypeRole.role_id == Role.id)
-        .where(TypeRole.asset_type_id == asset_type.id)
-        .order_by(Role.code)
-    ).all()
-    return AssetTypeView(
-        id=asset_type.id,
-        code=asset_type.code,
-        name=asset_type.name,
-        description=asset_type.description,
-        roles=tuple(RoleSpec(r.code, r.name, r.unit, r.quantity) for r in roles),
-        iso_class=asset_type.iso_class,
-        retired=asset_type.retired_at is not None,
-    )
+    return _type_views(session, [_require_type(session, code)])[0]
 
 
 def list_asset_types(session: Session) -> list[AssetTypeView]:
-    types = session.scalars(select(AssetType).order_by(AssetType.code)).all()
-    return [get_asset_type(session, t.code) for t in types]
+    return _type_views(session, session.scalars(select(AssetType).order_by(AssetType.code)).all())
+
+
+def _type_views(session: Session, types: Sequence[AssetType]) -> list[AssetTypeView]:
+    """With their roles, in one query for all of them: every page reads the types."""
+    roles: dict[int, list[RoleSpec]] = {t.id: [] for t in types}
+    for type_id, role in session.execute(
+        select(TypeRole.asset_type_id, Role)
+        .join(Role, TypeRole.role_id == Role.id)
+        .where(TypeRole.asset_type_id.in_(roles))
+        .order_by(Role.code)
+    ):
+        roles[type_id].append(RoleSpec(role.code, role.name, role.unit, role.quantity))
+    return [
+        AssetTypeView(
+            id=t.id,
+            code=t.code,
+            name=t.name,
+            description=t.description,
+            roles=tuple(roles[t.id]),
+            iso_class=t.iso_class,
+            retired=t.retired_at is not None,
+        )
+        for t in types
+    ]
 
 
 # ------------------------------------------------------------------ assets

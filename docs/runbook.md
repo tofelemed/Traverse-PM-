@@ -32,6 +32,10 @@ All commands run on the PMP host, in the folder of the installation (deploy/READ
 The worker runs scoring, jobs (training, imports, re-scores, retention) and e-mails. Only
 one worker leads scoring, sends e-mails and subscribes to MQTT at a time, so a second worker
 is safe but does not score more; it takes over when the first one stops.
+One process scores all models, and there is nothing to set: on 4 vCPU a cycle of 100 models with
+50 sensors each takes about 2 s, 500 models with 10 sensors each about 2 s, and up to 4 s when all
+of them raise alerts at once. Only the first cycle after a start, which loads the models, takes
+longer (4 s for 100 models, 10 s for 500).
 Logs are JSON, one line per event, with the request ID, user and model.
 
 ## 3. Operational alerts and what to do
@@ -44,7 +48,7 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | The last scoring cycle is N min in the future | The clock of the worker's host was or is ahead | Correct the host's NTP. Scoring goes on with the present cycle by itself. |
 | The time-series store cannot be read | IoTDB stopped, disk full, or the network to it | `$DC ps`; the IoTDB log. Nothing is lost: senders keep their data, and missed cycles are scored afterwards (section 6). |
 | No scoring cycle for N min | Worker stopped or stuck | `$DC ps worker`; `$DC logs --tail 200 worker`; `$DC restart worker`. Missed cycles are added by themselves (section 6). |
-| Scoring took N s, over half the cycle | Host overloaded, many models, slow disk | Check `docker stats` and disk I/O. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
+| Scoring took N s, over half the cycle | Host overloaded or short of memory, slow disk; seldom the number of models (section 2) | Check `docker stats`, the free memory and disk I/O: most of a cycle is waiting for IoTDB and PostgreSQL. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
 | N jobs waiting over 10 min | Worker stopped, or long jobs (big import, 30-day re-score, cycles missed in a long outage) ahead of them | `$DC ps worker`; the jobs' progress is in the screen that started them. Restart the worker if it is down; jobs resume. |
 | N background jobs failed in the last 24 h; the latest (type): reason | A job that cannot succeed: a file it cannot read, a model that cannot train, or a defect | The reason names the cause. Fix the input and start it again from the screen that started it. A job that keeps failing for the same reason is a defect: send the reason and `$DC logs --tail 200 worker`. The worker keeps running after any failure. |
 | N e-mails of the last 24 h could not be sent: reason | The mail relay is down, refuses PMP, or its certificate is not trusted | The reason names the cause: check `PMP_SMTP_*` and the relay, then **Send a test e-mail** (My notifications). E-mails about open alerts are sent once it answers. |

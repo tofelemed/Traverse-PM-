@@ -1,11 +1,12 @@
 """NFR-PERF-02 / AC-05 check: a new score reaches the browser within one cycle plus 5 s.
 
 Builds a separate `pmp_perf_latency` database (dropped first) with 100 deployed models of 50
-sensors (the design size of NFR-PERF-01), then runs the real pieces on the wall clock: the
-web role as a server, the scoring scheduler (the default grace), a gateway posting every
+sensors (the design size of NFR-PERF-01), each with the alert rules a model gets by default
+(one on the Deviation Index and one on every sensor), then runs the real pieces on the wall
+clock: the web role as a server, the scoring scheduler (the default grace), a gateway posting every
 sensor every 20 s through the REST endpoint, and a browser-like client on the live event
-stream. The models are scored one after the other, critical equipment first (one model in
-ten here), so the last critical one and the last one of a cycle are both measured.
+stream. The models are scored in groups, critical equipment first (one model in ten here), so
+the last critical one and the last one of a cycle are both measured, and both must be in time.
 
 A sample accepted just after cycle C - 60 is first scored in cycle C, so the worst-case
 latency from acceptance to the browser is one cycle plus how long after its boundary
@@ -121,7 +122,11 @@ def _deploy(db: Database, artefacts: Path, now: datetime, code: str, tags: list[
                 validation_period=Period(now - timedelta(days=10), now - timedelta(days=1)),
             ),
         )
-        set_alert_rules(s, ACTOR, model.id, [AlertRuleSpec(RuleKind.DI, 15, 25)])
+        rules = [AlertRuleSpec(RuleKind.DI, 15, 25)]
+        rules += [
+            AlertRuleSpec(RuleKind.SENSOR, 3, 5, tag_id=c.tag_id) for c in model.latest.sensors
+        ]
+        set_alert_rules(s, ACTOR, model.id, rules)
         detector = MedianDetector()
         rng = np.random.default_rng(1)
         detector.fit(pd.DataFrame(rng.normal(0, 0.1, (50, len(tags))), columns=tags), {})
@@ -179,9 +184,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--models", type=int, default=100)
     parser.add_argument("--sensors", type=int, default=50, help="per model")
+    parser.add_argument("--database", default="pmp_perf_latency", help="dropped first")
     args = parser.parse_args()
     tags = [t for m in range(1, args.models + 1) for t in _tags(m, args.sensors)]
-    settings = new_database("pmp_perf_latency")
+    settings = new_database(args.database)
     url, db = settings.database_url.get_secret_value(), open_database(settings)
     stop = threading.Event()
     accepted: list[float] = []  # wall-clock times the gateway's batches were accepted
@@ -263,7 +269,7 @@ def main() -> int:
     budget = CYCLE_S + BUDGET_S
     for who, seconds in worst.items():
         print(f"Worst sample-to-browser latency, {who}: {seconds:.1f} s (budget {budget:.0f} s)")
-    return 0 if worst["critical equipment"] <= budget else 1
+    return 0 if max(worst.values()) <= budget else 1
 
 
 if __name__ == "__main__":

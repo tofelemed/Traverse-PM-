@@ -79,8 +79,9 @@ _BINS_FROM = datetime(2000, 1, 1, tzinfo=UTC)  # where multi-hour trend bins are
 _ROWS = 20_000  # rows sent in one request
 _TAGS = 500  # tags named in one statement
 # How far back to look for the last samples, per sample asked for: enough for a tag every
-# 10 s, then every minute, then every 6 minutes. Slower or silent tags are read one by one.
+# 10 s, then every minute, then every 6 minutes.
 _REACH = (timedelta(seconds=10), timedelta(minutes=1), timedelta(minutes=6))
+_ORDINARY = _REACH[1]  # what has fewer samples than asked for so far back is slow, silent or new
 _READERS = 8
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MICROSECOND = timedelta(microseconds=1)
@@ -238,27 +239,53 @@ class Samples:
         high = self.series.tick(at)
         short = list(tag_ids)
         for reach in _REACH:
-            low = self.series.tick(at - limit * reach)
+            since = at - limit * reach
             for ids in _chunks(short, _TAGS):
                 rows = self.series.query(
                     f"select value, quality from {self._devices(ids)} "
-                    f"where time > {low} and time <= {high} align by device"
+                    f"where time > {self.series.tick(since)} and time <= {high} align by device"
                 )
                 for tag_id, points in self._grouped(rows).items():
                     result[tag_id] = points[-limit:]
             short = [t for t in short if len(result[t]) < limit]
+            if reach == _ORDINARY:
+                short = self._begun_before(short, since)
             if not short:
                 return result
-        return result | self._last_each(short, at, limit)
+        return result | self._last_apart(short, at, limit)
 
-    def _last_each(
+    def _begun_before(self, tag_ids: Sequence[int], since: datetime) -> list[int]:
+        """Those that have samples from `since` or before. New ones, and those that never had a
+        sample (registered, not yet connected), have no more than what was read after it."""
+        begins = self.first(tag_ids)
+        return [t for t in tag_ids if t in begins and begins[t] <= since]
+
+    def _last_apart(
         self, tag_ids: Sequence[int], at: datetime, limit: int
     ) -> dict[int, list[Point]]:
-        """`last` for tags that send rarely, one by one. Tags that never had a sample are
-        common (registered, not yet connected) and are left out."""
-        slow = [t for ids in _chunks(tag_ids, _TAGS) for t in self._latest(ids, at)]
+        """`last` for tags that are silent or slow. A gateway that stops makes all its tags
+        silent at once, so they are looked for together, back from the last sample each of them
+        has; only what sends rarely is read one by one."""
+        newest = {
+            t: points[0][0]
+            for ids in _chunks(tag_ids, _TAGS)
+            for t, points in self._latest(ids, at).items()
+        }
+        short = sorted(newest, key=lambda t: newest[t])
+        found: dict[int, list[Point]] = {}
+        for reach in _REACH if len(short) > _READERS else ():
+            for ids in _near(short, newest, limit * reach):
+                rows = self.series.query(
+                    f"select value, quality from {self._devices(ids)} "
+                    f"where time > {self.series.tick(newest[ids[0]] - limit * reach)} "
+                    f"and time <= {self.series.tick(newest[ids[-1]])} align by device"
+                )
+                found |= {t: points[-limit:] for t, points in self._grouped(rows).items()}
+            short = [t for t in short if len(found.get(t, ())) < limit]
         with ThreadPoolExecutor(_READERS) as pool:
-            return dict(zip(slow, pool.map(lambda t: self.last(t, at, limit), slow), strict=True))
+            return found | dict(
+                zip(short, pool.map(lambda t: self.last(t, at, limit), short), strict=True)
+            )
 
     def last_side_by_side(self, tag_ids: Sequence[int], at: datetime, limit: int) -> LatestSamples:
         """The same as `last_many`, without an object for each sample."""
@@ -273,19 +300,21 @@ class Samples:
         high = self.series.tick(at)
         short = list(tag_ids)
         for reach in _REACH:
-            low = self.series.tick(at - limit * reach)
+            since = at - limit * reach
             for ids in _chunks(short, _TAGS):
                 self._put_latest(
                     found,
                     self.series.query(
                         f"select value, quality from {self._devices(ids)} "
-                        f"where time > {low} and time <= {high} align by device"
+                        f"where time > {self.series.tick(since)} and time <= {high} align by device"
                     ),
                 )
             short = [t for t in short if found.count[found.row_of[t]] < limit]
+            if reach == _ORDINARY:
+                short = self._begun_before(short, since)
             if not short:
                 return found
-        for tag_id, points in self._last_each(short, at, limit).items():
+        for tag_id, points in self._last_apart(short, at, limit).items():
             row, n = found.row_of[tag_id], len(points)
             if n:
                 found.ts[row, -n:] = [(t - _EPOCH) // _MICROSECOND * 1000 for t, _, _ in points]
@@ -512,3 +541,17 @@ def _hour(moment: datetime) -> datetime:
 def _chunks(items: Sequence[int], size: int) -> Iterator[Sequence[int]]:
     for first in range(0, len(items), size):
         yield items[first : first + size]
+
+
+def _near(
+    tag_ids: Sequence[int], newest: Mapping[int, datetime], within: timedelta
+) -> Iterator[Sequence[int]]:
+    """Runs of two and more tags, given by their newest sample, whose newest samples lie
+    `within` of each other: one period that is not much longer than what each of them needs."""
+    first = 0
+    for i, tag_id in enumerate([*tag_ids, None]):
+        full = i - first == _TAGS
+        if tag_id is None or full or newest[tag_id] - newest[tag_ids[first]] > within:
+            if i - first > 1:
+                yield tag_ids[first:i]
+            first = i

@@ -8,8 +8,16 @@ import pytest
 from sqlalchemy import text
 
 from pmp.api.ops import metrics_text, operational_alerts
-from pmp.core import SCORING_STATE, Database, TimeSeriesError, enqueue, record_state
+from pmp.core import (
+    SCORING_STATE,
+    Database,
+    TimeSeriesError,
+    TimeSeriesStore,
+    enqueue,
+    record_state,
+)
 from pmp.ingestion import server_now
+from pmp.ingestion.store import Samples
 from tests.integration.test_alerts import _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     LIVE,
@@ -68,19 +76,32 @@ def test_a_clock_that_was_ahead_shows(ops: Database) -> None:
 def test_the_alerts_and_metrics_do_not_need_the_time_series_store(
     ops: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import pmp.api.ops as module
-
     def away(*_: object) -> object:
         raise TimeSeriesError("cannot be reached")
 
     with ops.session() as s:
         enqueue(s, "scoring.rescore", {})
-    monkeypatch.setattr(module, "source_health", away)
+    monkeypatch.setattr(TimeSeriesStore, "query", away)
     assert list(_kinds(ops, timedelta(minutes=11))) == ["store_away", "job_queue"]
     with ops.session() as s:
         lines = metrics_text(s, server_now(s), sse_clients=0).splitlines()
     assert "pmp_time_series_store_up 0" in lines
     assert "pmp_jobs_queued 1" in lines
+
+
+def test_no_sample_is_counted_for_the_alerts_and_metrics(
+    ops: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every page of an administrator asks once a minute: counting those of 5,000 tags each
+    time took half a second."""
+
+    def read(*_: object) -> object:
+        raise AssertionError("the samples were read")
+
+    monkeypatch.setattr(Samples, "counts", read)
+    assert _kinds(ops) == {}
+    with ops.session() as s:
+        assert "pmp_time_series_store_up 1" in metrics_text(s, server_now(s), 0).splitlines()
 
 
 def test_a_job_waiting_over_10_minutes_and_a_failed_backup_show(ops: Database) -> None:
