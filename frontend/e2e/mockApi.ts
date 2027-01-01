@@ -89,6 +89,7 @@ const USER = {
       "view",
       "alert_actions",
       "record_maintenance",
+      "plan_outage",
       "run_forecasts",
       "manage_cases",
       "work_on_cases",
@@ -213,6 +214,9 @@ export async function mockApi(
       });
     }
     if (path === "/reports/repeated-findings") return json(route, []);
+    if (path === "/outages") return json(route, []);
+    if (path === "/reports/alert-quality")
+      return json(route, { alerts: 0, frequent: [], returning: [], standing: [] });
     if (path === "/reports/open-risk")
       return json(route, [
         {

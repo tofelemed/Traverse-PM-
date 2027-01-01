@@ -12,7 +12,14 @@ from datetime import UTC, date, datetime
 
 from sqlalchemy.orm import Session
 
-from pmp.alerting import AlertQuery, AlertState, AlertView, Severity, search_alerts
+from pmp.alerting import (
+    AlertQuery,
+    AlertState,
+    AlertView,
+    Severity,
+    held_alerts,
+    search_alerts,
+)
 from pmp.cases import CaseQuery, CaseSummary, deadlines, list_cases
 from pmp.modelling import model_assets
 from pmp.prognostics import Urgency, latest_for_alerts
@@ -35,10 +42,12 @@ class OpenRisk:
     limit_at: datetime | None  # the earliest
     case: CaseSummary | None
     act_by: date | None  # of the case
+    held_until: datetime | None  # in a planned outage: no limit is ahead while it lasts
 
 
-def open_risks(session: Session, visible: Visible) -> list[OpenRisk]:
+def open_risks(session: Session, visible: Visible, now: datetime | None = None) -> list[OpenRisk]:
     """The most critical equipment first, then the nearest limit."""
+    now = now or datetime.now(UTC)
     assets = {a.id: a for a in list_subtree(session) if visible(a.path)}
     on = {m: asset_id for m, (asset_id, _) in model_assets(session).items()}
     found, _ = search_alerts(session, AlertQuery(severities=(Severity.ALERT,)), limit=1_000_000)
@@ -49,11 +58,12 @@ def open_risks(session: Session, visible: Visible) -> list[OpenRisk]:
         and a.state is not AlertState.OUT_OF_SERVICE
         and on[a.model_id] in assets
     ]
-    forecasts = latest_for_alerts(session, [a.id for a in alerts])
+    held = held_alerts(session, alerts, now)
+    forecasts = latest_for_alerts(session, [a.id for a in alerts if a.id not in held])
     cases: dict[int, CaseSummary] = {}
     for case in list_cases(session, CaseQuery(open_only=True, assets=sorted(assets))):
         cases.setdefault(case.asset_id, case)  # the highest priority comes first
-    planned = deadlines(session, cases.values())
+    planned = deadlines(session, cases.values(), now)
 
     def entry(asset: AssetView, alert: AlertView) -> OpenRisk:
         ahead = forecasts.get(alert.id)
@@ -72,6 +82,7 @@ def open_risks(session: Session, visible: Visible) -> list[OpenRisk]:
             limit_at=limit_at,
             case=case,
             act_by=deadline.act_by if deadline else None,
+            held_until=held.get(alert.id),
         )
 
     worst: dict[int, OpenRisk] = {}

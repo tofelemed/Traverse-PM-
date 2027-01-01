@@ -160,6 +160,10 @@ class PeriodOut(BaseModel):
     end: datetime
 
 
+class OutagePeriodOut(PeriodOut):
+    reason: str
+
+
 class AlertRulesIn(BaseModel):
     """{"di": {"warning": 15, "alert": 25, ...}, "sensors": [{"tag": ..., ...}]}"""
 
@@ -190,6 +194,9 @@ class VersionOut(VersionSummary):
     exclusion_periods: list[PeriodOut] = Field(default_factory=list)
     maintenance_periods: list[PeriodOut] = Field(
         default_factory=list, description="left out of training and validation for maintenance"
+    )
+    outage_periods: list[PeriodOut] = Field(
+        default_factory=list, description="left out of them for a planned outage"
     )
     params: dict[str, Any]
     metrics: dict[str, Any] | None
@@ -528,6 +535,7 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
             maintenance_periods=[
                 PeriodOut(start=p.start, end=p.end) for p in v.maintenance_periods
             ],
+            outage_periods=[PeriodOut(start=p.start, end=p.end) for p in v.outage_periods],
             params=dict(v.params),
             metrics=dict(v.metrics) if v.metrics else None,
             error=v.error,
@@ -899,6 +907,9 @@ class TrainingDataOut(BaseModel):
     maintenance: list[PeriodOut] = Field(
         description="left out for maintenance of the equipment, before any other rule"
     )
+    outages: list[OutagePeriodOut] = Field(
+        description="left out for planned outages of it or of what it is part of"
+    )
     excluded_removed: int = Field(description="cycles inside the periods excluded on the trend")
     outlier_removed: int = Field(description="cycles with a sensor at |robust z| > 4")
     multivariate_removed: int = Field(
@@ -944,6 +955,10 @@ def post_training_data(
         outlier_removed=preview.outlier_removed,
         multivariate_removed=preview.multivariate_removed,
         maintenance=[PeriodOut(start=p.start, end=p.end) for p in preview.maintenance],
+        outages=[
+            OutagePeriodOut(start=o.start_at, end=o.end_at, reason=o.reason)
+            for o in preview.outages
+        ],
         clusters=[c.cycles for c in preview.clusters],
         blocked=preview.blocked,
         sensors=[

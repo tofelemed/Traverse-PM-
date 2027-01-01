@@ -11,6 +11,7 @@ export type Permission =
   | "observe"
   | "alert_actions"
   | "record_maintenance"
+  | "plan_outage"
   | "run_forecasts"
   | "manage_cases"
   | "work_on_cases"

@@ -13,7 +13,8 @@ Error or not scored yet, and while it runs but cannot be judged: settling after 
 a duty it was not trained on (UCS §6.5). Outside its operating mode it is Not running. A
 retired model (Out of service) counts as Unknown only while its asset has no other model in
 service, so a decommissioned model never greys out an asset that is monitored by another
-(decision 4.4).
+(decision 4.4). During a planned outage every model on what it covers is Not running, from the
+moment it begins and whatever the model's own state.
 Models never deployed count for nothing: an asset with no counting model has no band and
 no Health ("no model"), and so has a parent with only such assets beneath it.
 
@@ -25,15 +26,15 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
 from pmp.modelling import list_active_versions, model_assets
-from pmp.registry import AssetLevel, AssetView, Criticality, list_subtree
+from pmp.registry import AssetLevel, AssetView, Criticality, list_subtree, outage_plan
 from pmp.scoring.outputs import WORST_FIRST, Band, RuntimeStatus
-from pmp.scoring.runtime import get_runtime_statuses
+from pmp.scoring.runtime import PLANNED_OUTAGE, get_runtime_statuses, outage_reason
 
 RANK = {b: i for i, b in enumerate(reversed(WORST_FIRST))}
 
@@ -57,6 +58,8 @@ class ModelHealth:
         """Why there is no score, in words: the status, plus its detail if any."""
         if self.band not in (Band.UNKNOWN, Band.NOT_RUNNING):
             return None
+        if self.reason and self.reason.startswith(PLANNED_OUTAGE):
+            return self.reason  # says it all
         status = self.status.value if self.status else "Not scored yet"
         return f"{status}: {self.reason}" if self.reason else status
 
@@ -149,8 +152,30 @@ def roll_up(assets: Sequence[AssetView], models: Iterable[ModelHealth]) -> list[
     return [build(root) for root in roots]
 
 
-def model_healths(session: Session) -> list[ModelHealth]:
+def model_healths(session: Session, now: datetime | None = None) -> list[ModelHealth]:
     """Every counting model at its latest cycle (see the module docstring)."""
+    now = now or datetime.now(UTC)
+    outages = outage_plan(session, now)
+    reasons = {
+        asset_id: outage_reason(session, until)
+        for asset_id in outages.by_asset
+        if (until := outages.until(asset_id, now)) is not None
+    }
+    return [
+        replace(
+            m,
+            band=Band.NOT_RUNNING,
+            health=None,
+            status=RuntimeStatus.NOT_IN_OPERATING_MODE,
+            reason=reasons[m.asset_id],
+        )
+        if m.asset_id in reasons
+        else m
+        for m in _latest_healths(session)
+    ]
+
+
+def _latest_healths(session: Session) -> list[ModelHealth]:
     statuses = {v.model_id: v for v in get_runtime_statuses(session)}
     active = list_active_versions(session)
     in_service_assets = {v.asset_id for v in active}

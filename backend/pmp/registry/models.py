@@ -1,4 +1,5 @@
-"""Registry tables (ARC-001 §6.2): asset, tag, asset_type, role, type_role, tag_role_map.
+"""Registry tables (ARC-001 §6.2): asset, tag, asset_type, role, type_role, tag_role_map,
+planned_outage.
 
 Roles are one plant-wide catalogue: a role (main_bearing_temp, say) means the same
 measurement, in the same quantity, on every equipment type that uses it, so failure modes
@@ -136,6 +137,26 @@ class Asset(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class PlannedOutage(Base):
+    """A time an area, a unit or an equipment is out by plan, with all beneath it."""
+
+    __tablename__ = "planned_outage"
+    __table_args__ = (
+        CheckConstraint("start_at < end_at", name="planned_outage_order"),
+        CheckConstraint("end_at - start_at <= interval '90 days'", name="planned_outage_length"),
+        Index("planned_outage_asset", "asset_id", "start_at"),
+        Index("planned_outage_end", "end_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(Integer)
 
 
 class Tag(Base):

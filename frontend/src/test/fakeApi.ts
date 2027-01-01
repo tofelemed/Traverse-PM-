@@ -20,6 +20,7 @@ const ANALYST = {
   observe: "yes",
   alert_actions: "yes",
   record_maintenance: "yes",
+  plan_outage: "yes",
   run_forecasts: "yes",
   manage_cases: "yes",
   work_on_cases: "yes",
@@ -36,7 +37,13 @@ const ENGINEER = {
 /** The ARC §9.2 matrix per role, as /auth/me returns it. */
 const PERMISSIONS: Record<string, User["permissions"]> = {
   viewer: VIEW,
-  operator: { ...VIEW, observe: "yes", alert_actions: "yes", record_maintenance: "yes" },
+  operator: {
+    ...VIEW,
+    observe: "yes",
+    alert_actions: "yes",
+    record_maintenance: "yes",
+    plan_outage: "yes",
+  },
   manager: VIEW,
   analyst: ANALYST,
   maintenance: {
@@ -426,6 +433,11 @@ export const QUIET: Record<string, Handler> = {
   "GET /reports/breakdown": nothing,
   "GET /reports/repeated-findings": nothing,
   "GET /reports/open-risk": nothing,
+  "GET /reports/alert-quality": () => ({
+    status: 200,
+    body: { alerts: 0, frequent: [], returning: [], standing: [] },
+  }),
+  "GET /outages": nothing,
   "GET /reports/indicators": () => ({
     status: 200,
     body: {

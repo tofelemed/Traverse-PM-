@@ -48,7 +48,7 @@ def test_core_tables_exist(database: Database) -> None:
 def test_database_is_at_the_latest_revision(database: Database) -> None:
     with database.session() as session:
         version = session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0050"
+    assert version == "0051"
 
 
 def test_running_migrations_again_is_harmless(database_url: str) -> None:
@@ -122,6 +122,7 @@ def test_pending_migrations_are_listed_oldest_first(
         "0048",
         "0049",
         "0050",
+        "0051",
     ]
 
 

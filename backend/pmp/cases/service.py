@@ -41,6 +41,7 @@ from pmp.alerting import (
     alert_reached,
     get_alerts,
     get_priority_matrix,
+    held_alerts,
     judge_with_case,
     list_alert_rules,
 )
@@ -1779,13 +1780,17 @@ def _summaries(session: Session, rows: list[CaseRow]) -> list[CaseSummary]:
 BEFORE_THE_WORK = (CaseStatus.OPEN, CaseStatus.INVESTIGATING, CaseStatus.ACTION_REQUIRED)
 
 
-def deadlines(session: Session, cases: Iterable[CaseSummary]) -> dict[int, Deadline]:
+def deadlines(
+    session: Session, cases: Iterable[CaseSummary], now: datetime | None = None
+) -> dict[int, Deadline]:
     """By case, for those whose work is not done: only alerts still active have a limit ahead,
-    and only a limit within the forecast horizon gives a date."""
+    and only a limit within the forecast horizon gives a date. An equipment in a planned
+    outage is not running towards a limit."""
     waiting = [c for c in cases if c.status in BEFORE_THE_WORK]
     ids = {i for c in waiting for i in c.alert_ids}
-    active = {a.id for a in get_alerts(session, sorted(ids)) if a.condition_active}
-    forecasts = latest_for_alerts(session, active)
+    active = [a for a in get_alerts(session, sorted(ids)) if a.condition_active]
+    held = held_alerts(session, active, now or datetime.now(UTC))
+    forecasts = latest_for_alerts(session, [a.id for a in active if a.id not in held])
     out = {}
     for case in waiting:
         ahead = [

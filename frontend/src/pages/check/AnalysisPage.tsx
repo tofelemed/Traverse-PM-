@@ -30,6 +30,7 @@ import { taskText } from "../../app/work";
 import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
+import { outageLine, useOutagesOver } from "../../app/outages";
 import { useCan } from "../../app/permissions";
 import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
@@ -76,7 +77,7 @@ import {
   openingForecast,
   statedForecast,
 } from "../diagnostics/forecastModel";
-import { RequestReviewMenu } from "../models/Reviews";
+import { AssetMenu } from "../asset/AssetMenu";
 import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
@@ -151,6 +152,7 @@ export function AnalysisPage() {
   });
   const loops = useAssetLoops(id, from);
   const maintenance = useMaintenance(id);
+  const outages = useOutagesOver(id);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
   const a = asset.data;
@@ -160,6 +162,7 @@ export function AnalysisPage() {
   const told = [alerts, cases, forecasts]; // what the conclusion is drawn from
 
   const m = model.data;
+  const outage = outageLine(outages.data ?? []);
   const loadingModel = !!modelId && model.isPending;
   const unack = open.filter(needsAck);
   // What is wrong now comes before what is over but not acknowledged: the button counts those.
@@ -209,6 +212,7 @@ export function AnalysisPage() {
               .filter(Boolean)
               .join(". ")}{" "}
             {a.criticality ? <Criticality of={a} /> : "not classified"}
+            {outage && `. ${outage.text}`}
           </>
         }
         actions={
@@ -235,10 +239,11 @@ export function AnalysisPage() {
                 </button>
               )
             )}
-            {m && <RequestReviewMenu modelId={m.id} asset={a.code} />}
+            <AssetMenu place={a} modelId={m?.id} />
           </>
         }
       />
+      <ReadError reads={[outages]} />
       <ChartGroup from={from} to={now}>
         {failedReads(told).length ? (
           <ReadError reads={told} />
@@ -253,7 +258,8 @@ export function AnalysisPage() {
             others={open.length - (shownAlert ? 1 : 0)}
             alertsUrl={`/alerts?scope=${encodeURIComponent(a.code)}`}
             closedAlert={closedAlert}
-            stoppedAt={m?.runtime?.since}
+            // still running when it was last scored: the outage has only just begun
+            stoppedAt={m?.runtime?.status === "Running" ? null : m?.runtime?.since}
             openCase={openCase}
             forecast={forecast}
             forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
@@ -293,7 +299,7 @@ export function AnalysisPage() {
                     ? ". Not deployed"
                     : m.runtime.status !== "Running" &&
                       `. ${m.runtime.status} since ${formatDateTime(new Date(m.runtime.since))}`}
-                  {m.runtime?.reason && (
+                  {m.runtime?.reason && !(outage?.current && byOutage(m.runtime.reason)) && (
                     <span title={m.runtime.reason}>: {shortList(m.runtime.reason)}</span>
                   )}
                   {(m.open_reviews ?? 0) > 0 && ". Review requested"}
@@ -380,6 +386,9 @@ export function AnalysisPage() {
     </>
   );
 }
+
+/** The page's header says it already. */
+const byOutage = (reason: string) => reason.startsWith("Planned outage");
 
 /** A reason that lists many tags, cut after the third; the whole is in its title. */
 function shortList(reason: string): string {

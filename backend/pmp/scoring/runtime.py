@@ -1,6 +1,7 @@
 """One scoring cycle (FR-RUN-01 to -04, UCS §6.2 and Figure 5, ARC §5.1).
 
-For every deployed model at cycle time T:
+For every deployed model at cycle time T (during a planned outage only step 1 and 6, with the
+status "Not in operating mode" and the outage as its reason):
 
 1. Read each sensor's latest sample at or before T (sample-and-hold) and run the
    data-quality rules with the model's training statistics (pmp.dataquality).
@@ -25,7 +26,7 @@ import logging
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -48,6 +49,7 @@ from pmp.core import (
     lock_for_transaction,
     log_context,
     notify,
+    plant_zone,
 )
 from pmp.dataquality import MIN_COVERAGE, Reference, Rule, SensorReading, read_sensors
 from pmp.modelling import (
@@ -59,6 +61,7 @@ from pmp.modelling import (
     outside_duty,
     parse_expression,
 )
+from pmp.registry import OutagePlan, outage_plan
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.outputs import (
     Band,
@@ -81,6 +84,10 @@ logger = logging.getLogger(__name__)
 SENSORS_AT_ONCE = 500
 OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
 OUTSIDE_MODE = "Outside the operating-mode filter"
+PLANNED_OUTAGE = "Planned outage"  # how the reason of a cycle during one begins
+# How long an outage that is over is still read: its equipment may stay stopped after the
+# planned end, and then settles and has its alerts judged again. Longer than any settling time.
+OUTAGE_REMEMBERED = timedelta(days=30)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -209,6 +216,27 @@ def _stopped(model: LoadedModel, readings: Mapping[int, SensorReading]) -> str |
     return None
 
 
+def outage_reason(session: Session, until: datetime) -> str:
+    return f"{PLANNED_OUTAGE} until {until.astimezone(plant_zone(session)):%d %b %H:%M}"
+
+
+@dataclass(frozen=True)
+class OutageAt:
+    """What the planned outages make of one cycle of a model."""
+
+    reason: str | None  # None: no outage covers the cycle
+    settling: bool  # an outage ended less than the model's settling time ago
+
+
+def outage_at(session: Session, plan: OutagePlan, model: LoadedModel, cycle: datetime) -> OutageAt:
+    until = plan.until(model.asset_id, cycle)
+    ended = plan.last_end(model.asset_id, cycle)
+    return OutageAt(
+        outage_reason(session, until) if until else None,
+        ended is not None and cycle - ended < timedelta(seconds=model.settle_s),
+    )
+
+
 def evaluate(
     model: LoadedModel,
     readings: Mapping[int, SensorReading],
@@ -216,10 +244,11 @@ def evaluate(
     *,
     settling: bool = False,
     sensor_alerts: Mapping[str, Severity] | None = None,
+    outage: str | None = None,
 ) -> tuple[RuntimeStatus, str | None, ModelOutput]:
     """Steps 2 to 4 for one model. Pure: no database. `settling`: the cycle is within the
     settling time after a start and is not scored (pmp.modelling.settling). `sensor_alerts`:
-    see compute_outputs."""
+    see compute_outputs. `outage`: the reason of the planned outage that covers the cycle."""
     by_name = {name: readings.get(tag_id) for name, tag_id in model.tag_ids.items()}
     usable = {name: _usable_value(r) for name, r in by_name.items()}
 
@@ -236,11 +265,11 @@ def evaluate(
         ]
         return compute_outputs(inputs, model.scales, limits, status)
 
-    if stopped:
+    if outage or stopped:
         # Before the data is judged: the sensors of a stopped machine do not move.
         return (
             RuntimeStatus.NOT_IN_OPERATING_MODE,
-            f"{OUTSIDE_MODE}: {stopped}",
+            outage or f"{OUTSIDE_MODE}: {stopped}",
             replace(plain(RuntimeStatus.NOT_IN_OPERATING_MODE), band=Band.NOT_RUNNING),
         )
     if missing or share < MIN_COVERAGE:
@@ -446,12 +475,13 @@ def score_models(
         references = references_for(loaded)
         with database.session() as session:
             left_over = score_store(session).left_over(cycle)
+            outages = outage_plan(session, cycle - OUTAGE_REMEMBERED)
     readings: dict[int, SensorReading] = {}
     for group in _groups(loaded):
         tag_ids = {t for m in group for t in _tags_of(m)} - readings.keys()
         with database.session() as session:
             readings |= read_sensors(session, cycle, tag_ids, references=references, bus=bus)
-        results += [_score_one(database, m, readings, cycle, left_over) for m in group]
+        results += [_score_one(database, m, readings, cycle, left_over, outages) for m in group]
 
     if bus is not None:
         for result in results:
@@ -486,9 +516,10 @@ def _score_one(
     readings: Mapping[int, SensorReading],
     cycle: datetime,
     left_over: Set[int],
+    outages: OutagePlan,
 ) -> CycleResult:
     with log_context(model_id=str(model.model_id)):  # ARC §10.3
-        return _score_one_logged(database, model, readings, cycle, left_over)
+        return _score_one_logged(database, model, readings, cycle, left_over, outages)
 
 
 def _score_one_logged(
@@ -497,12 +528,16 @@ def _score_one_logged(
     readings: Mapping[int, SensorReading],
     cycle: datetime,
     left_over: Set[int],
+    outages: OutagePlan,
 ) -> CycleResult:
     try:
         with database.session() as session:
             limits = limits_for(session, model)
-            settling = cycle in model.settling(session, [cycle])
-            status, reason, output = evaluate(model, readings, limits, settling=settling)
+            outage = outage_at(session, outages, model, cycle)
+            settling = outage.settling or cycle in model.settling(session, [cycle])
+            status, reason, output = evaluate(
+                model, readings, limits, settling=settling, outage=outage.reason
+            )
             result = CycleResult(
                 model.model_id, model.version_id, cycle, status, reason, output, False
             )
@@ -514,7 +549,8 @@ def _score_one_logged(
                 return result
             changes: list[AlertChanged] = []
             if status is RuntimeStatus.RUNNING and output is not None:
-                changes, output = _alerts(session, model, readings, limits, output, cycle)
+                ended = outages.last_end(model.asset_id, cycle)
+                changes, output = _alerts(session, model, readings, limits, output, cycle, ended)
                 result = replace(result, output=output)
             written = _write_result(session, model, result, model.cycle_s, readings, left_over)
             del row
@@ -566,6 +602,7 @@ def _alerts(
     limits: Limits,
     output: ModelOutput,
     cycle: datetime,
+    outage_ended: datetime | None = None,
 ) -> tuple[list[AlertChanged], ModelOutput]:
     """Run the alert engine for a Running cycle, then set the band from the DI limits and
     the active sensor alerts (not the raw |z|, UCS §6.5)."""
@@ -583,6 +620,7 @@ def _alerts(
         di=output.di,
         z=z,
         trace=_trace(model, readings, output),
+        outage_ended=outage_ended,
     )
     names = {tag_id: name for name, tag_id in model.tag_ids.items()}
     usable = {s.tag for s in output.sensors if s.usable}
