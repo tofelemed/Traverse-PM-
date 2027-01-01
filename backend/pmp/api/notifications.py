@@ -216,7 +216,7 @@ def remove_subscription(request: Request, user: User, subscription_id: int) -> R
 def get_log(
     request: Request,
     user: User,
-    status: Literal["pending", "sent", "failed", "held", "summarised"] | None = None,
+    status: Literal["pending", "sent", "failed", "held", "digest", "summarised"] | None = None,
     user_id: int | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
 ) -> list[NotificationOut]:

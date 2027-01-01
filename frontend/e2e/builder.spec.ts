@@ -219,10 +219,10 @@ test.describe("SCR-06 model builder", () => {
     await page.goto("/models");
     await page.getByRole("link", { name: "New model" }).click();
 
-    // 1 Asset and sensors
-    await page.getByRole("combobox", { name: "Asset", exact: true }).selectOption("S0U0E1");
+    // 1 Equipment and sensors
+    await page.getByRole("combobox", { name: "Equipment", exact: true }).selectOption("S0U0E1");
     await page.getByLabel("Model name").fill("bearings");
-    await page.getByRole("button", { name: /Apply asset-type template \(3 tags\)/ }).click();
+    await page.getByRole("button", { name: /Apply equipment-type template \(3 tags\)/ }).click();
     await page.getByRole("checkbox", { name: "S0U0E1.TI1.PV required" }).check();
     await page.getByRole("button", { name: "Next" }).click();
 

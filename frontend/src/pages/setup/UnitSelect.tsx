@@ -41,8 +41,8 @@ export function UnitSelect({
     >
       {!listed && (
         <option value={value}>
-          {value || "None"}
-          {units.isSuccess && " (not in the units list)"}
+          {value || "Choose unit"}
+          {value && units.isSuccess && " (not in the units list)"}
         </option>
       )}
       {choices.map((q) => (

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 
 import {
   type Group,
@@ -80,7 +80,8 @@ const GROUPINGS: { value: Grouping; label: string }[] = [
 
 /** Where does it work, and where not? */
 export function BreakdownPanel({ scope, days }: { scope: string | null; days: number }) {
-  const [by, setBy] = useState<Grouping>("unit");
+  const [params, setParams] = useSearchParams();
+  const by = GROUPINGS.find((g) => g.value === params.get("by"))?.value ?? "unit";
   const found = useQuery({
     queryKey: ["reports", "breakdown", by, scope, days],
     queryFn: ({ signal }) => fetchBreakdown(by, scope, days, signal),
@@ -94,7 +95,10 @@ export function BreakdownPanel({ scope, days }: { scope: string | null; days: nu
           all={null}
           value={by}
           options={GROUPINGS}
-          onChange={(v) => setBy(v as Grouping)}
+          onChange={(v) => {
+            params.set("by", v);
+            setParams(params, { replace: true });
+          }}
         />
       }
     >

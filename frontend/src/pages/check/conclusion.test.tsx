@@ -5,7 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
-import type { Alert, ModelDetail } from "../../api/types";
+import type { User } from "../../api/auth";
+import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
 import { ALERTS, fakeApi } from "../../test/fakeApi";
 import { Conclusion } from "./Conclusion";
 
@@ -21,8 +22,10 @@ const CAUSE: LikelyCause = {
 function show(
   diagnosis: Pick<Diagnosis, "cause" | "largest">,
   props: Partial<ComponentProps<typeof Conclusion>> = {},
+  permissions: User["permissions"] = { alert_actions: "yes", manage_cases: "yes", models: "yes" },
 ) {
   const { calls } = fakeApi({
+    "GET /auth/me": () => ({ status: 200, body: { user: { permissions }, csrf_token: "c" } }),
     "GET /models/1/diagnostics": () => ({
       status: 200,
       body: {
@@ -51,7 +54,7 @@ function show(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return calls;
+  return () => calls.filter((c) => c.path !== "/auth/me");
 }
 
 describe("the likely cause (one rule for every page)", () => {
@@ -75,7 +78,7 @@ describe("the likely cause (one rule for every page)", () => {
     expect(await screen.findByText("Not running")).toBeVisible();
     expect(screen.getByText(/^Since 01 Jul 06:00/)).toBeVisible();
     expect(screen.getAllByText("Not assessed while stopped")).toHaveLength(2);
-    expect(calls).toHaveLength(0);
+    expect(calls()).toHaveLength(0);
   });
 
   it("names none without a clear symptom, and says what deviates most", async () => {
@@ -108,7 +111,7 @@ describe("the likely cause (one rule for every page)", () => {
       { alert: { ...ALERT, condition_active: false, state: "RTN-Unacknowledged" }, others: 2 },
     );
     expect(await screen.findByText("Likely cause when raised")).toBeVisible();
-    expect(calls[0]!.query.get("at")).toBe(ALERT.raised_at);
+    expect(calls()[0]!.query.get("at")).toBe(ALERT.raised_at);
     expect(screen.getByRole("link", { name: "2 more open" })).toHaveAttribute(
       "href",
       "/alerts?scope=K-101",
@@ -123,5 +126,51 @@ describe("the likely cause (one rule for every page)", () => {
     expect(await screen.findByRole("link", { name: "Warning A-53" })).toBeVisible();
     expect(screen.getByText(/closes by itself, raised/)).toBeVisible();
     expect(screen.queryByText(/unacknowledged/)).not.toBeInTheDocument();
+  });
+});
+
+describe("what to do", () => {
+  it("asks for an acknowledgement once the readings returned, not for a case", async () => {
+    show(
+      { cause: CAUSE, largest: null },
+      { alert: { ...ALERT, condition_active: false, state: "RTN-Unacknowledged" } },
+    );
+    expect(await screen.findByText("Acknowledge the returned alert")).toBeVisible();
+    expect(screen.queryByText("Inspect the bearing")).not.toBeInTheDocument();
+  });
+
+  it("asks each user for what the role may do", async () => {
+    show({ cause: CAUSE, largest: null }, {}, { observe: "yes" });
+    expect(await screen.findByText("Check it on site, add what you see")).toBeVisible();
+  });
+
+  it("offers to build a model only to those who may", async () => {
+    show(
+      { cause: null, largest: null },
+      { model: undefined, band: null, health: null, alert: undefined },
+      { view: "yes" },
+    );
+    expect(await screen.findByText("Ask a model engineer for a model")).toBeVisible();
+  });
+
+  it("names the model that is not yet in service", async () => {
+    show(
+      { cause: null, largest: null },
+      {
+        model: undefined,
+        band: null,
+        health: null,
+        alert: undefined,
+        inPreparation: {
+          id: 7,
+          latest: { version: 1, status: "Validated" },
+        } as unknown as ModelSummary,
+      },
+    );
+    expect(await screen.findByText("Model v1 is not yet in service")).toBeVisible();
+    expect(screen.getByRole("link", { name: "v1, validated" })).toHaveAttribute(
+      "href",
+      "/models/7/versions/1",
+    );
   });
 });

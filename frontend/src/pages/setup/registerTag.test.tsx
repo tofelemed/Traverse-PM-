@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { fakeApi } from "../../test/fakeApi";
+import { fakeApi, unitRoutes } from "../../test/fakeApi";
 import type { EquipmentSetup } from "./setupModel";
 import { RegisterDialog } from "./TagMappingPage";
 
@@ -19,6 +19,7 @@ const ROWS = [
 
 function open() {
   const { calls } = fakeApi({
+    ...unitRoutes,
     "GET /gateway-sources": () => ({
       status: 200,
       body: [{ code: "gw-1", name: "Plant OPC", description: "", tags: 4 }],
@@ -50,6 +51,7 @@ describe("register a tag", () => {
     await user.type(screen.getByLabelText("Tag name, as the gateway sends it"), "P101.TI2.PV");
     await user.selectOptions(screen.getByLabelText("Equipment"), "P-101");
     await user.selectOptions(screen.getByLabelText("Role"), "de_bearing_temp");
+    await user.type(screen.getByLabelText("DCS alarm, high"), "95");
     await user.clear(screen.getByLabelText("Sample interval (s)"));
     await user.type(screen.getByLabelText("Sample interval (s)"), "10");
     await user.click(screen.getByRole("button", { name: "Register tag" }));
@@ -59,6 +61,8 @@ describe("register a tag", () => {
       source_name: "P101.TI2.PV",
       asset: "P-101",
       unit: "°C",
+      alarm_lo: null,
+      alarm_hi: 95,
       interval_s: 10,
       role: "de_bearing_temp",
     });

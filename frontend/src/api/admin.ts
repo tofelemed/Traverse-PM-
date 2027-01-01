@@ -46,7 +46,13 @@ export function createUser(user: {
 
 export function changeUser(
   id: number,
-  patch: { roles?: RoleGrant[]; active?: boolean; password?: string },
+  patch: {
+    display_name?: string;
+    email?: string; // blank: no address
+    roles?: RoleGrant[];
+    active?: boolean;
+    password?: string;
+  },
 ): Promise<AdminUser> {
   return api<AdminUser>(`/users/${id}`, { method: "PATCH", body: patch });
 }
@@ -111,6 +117,8 @@ export interface RulePreview {
   start: string;
   end: string;
   excluded_share: number;
+  /** The same with the rules as they are saved. */
+  excluded_share_now: number;
   warning: boolean;
   tags: {
     tag_id: number;

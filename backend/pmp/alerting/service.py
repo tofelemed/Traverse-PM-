@@ -35,6 +35,7 @@ from pmp.modelling import (
     get_model_by_id,
     require_acceptance,
     suggest_limits,
+    up_to_three_figures,
 )
 
 _FIELDS = (
@@ -218,7 +219,7 @@ def suggest_rules(
         if warning == spec.warning:
             out.append(spec)
             continue
-        alert = max(spec.alert, round(warning * spec.alert / spec.warning, 3))
+        alert = max(spec.alert, up_to_three_figures(warning * spec.alert / spec.warning))
         out.append(replace(spec, warning=warning, alert=alert))
     return out, suggestion
 

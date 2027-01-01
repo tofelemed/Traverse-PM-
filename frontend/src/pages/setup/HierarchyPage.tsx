@@ -446,7 +446,11 @@ export function HierarchyPage() {
             const items = renderTree(null, 0);
             return Array.isArray(items) && items.length === 0 ? (
               <p className="sec s13">
-                {q.trim() ? "Nothing matches the search." : "No sites yet. Add one to start."}
+                {q.trim()
+                  ? "Nothing matches the search."
+                  : me.data?.roles.some((r) => r.scope_asset_id === null)
+                    ? "No sites yet. Add one to start."
+                    : "Nothing in your part of the plant."}
               </p>
             ) : (
               <div role="group" aria-label="Plant hierarchy" style={{ fontSize: 13 }}>

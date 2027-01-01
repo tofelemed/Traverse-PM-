@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 
 import { Announcer } from "../app/Announcer";
@@ -17,9 +17,21 @@ export function AppShell() {
   const narrow = useNarrow();
   const { pathname, search } = useLocation();
   useEffect(() => rememberVisit(pathname, search), [pathname, search]);
-  useEffect(() => {
+  // Before the effects of the page, which puts the name of a record here (PageHeader).
+  useLayoutEffect(() => {
     document.title = screen ? `${screen.title} · Traverse PM` : "Traverse PM";
   }, [screen]);
+  // The second press of a double-click would send a form twice.
+  useEffect(() => {
+    const once = (e: MouseEvent) => {
+      if (e.detail > 1 && e.target instanceof Element && e.target.closest(".btn-p, .btn-d")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    document.addEventListener("click", once, true);
+    return () => document.removeEventListener("click", once, true);
+  }, []);
   return (
     <Announcer>
       <LiveEvents>

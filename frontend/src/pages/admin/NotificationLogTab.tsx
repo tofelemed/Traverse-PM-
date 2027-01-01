@@ -1,4 +1,3 @@
-import { sentence } from "../../app/sentence";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -10,7 +9,16 @@ import { FilterSelect, FilterBar, Count } from "../../components/filters";
 import { Empty, Panel } from "../../components/ui";
 import { unread } from "../../components/unread";
 
-const STATUSES: Delivery["status"][] = ["pending", "sent", "failed", "held", "summarised"];
+const STATUS: Record<Delivery["status"], string> = {
+  pending: "Waiting",
+  sent: "Sent",
+  failed: "Failed",
+  held: "Held for a summary",
+  digest: "Held for the digest",
+  summarised: "Sent in a summary",
+};
+/** Held messages have no time of their own: they go out with the next summary or digest. */
+const HELD: Delivery["status"][] = ["held", "digest", "summarised"];
 
 /** The delivery log (plan 8.5, administrators): every notification with its recipient,
  * state, attempts and last error, and a test e-mail through the relay. */
@@ -28,7 +36,7 @@ export function NotificationLogTab() {
           <FilterSelect
             label="Status"
             value={status}
-            options={STATUSES.map((v) => ({ value: v, label: sentence(v) }))}
+            options={Object.entries(STATUS).map(([value, label]) => ({ value, label }))}
             onChange={(v) => setStatus(v as Delivery["status"] | "")}
           />
         </FilterBar>
@@ -61,14 +69,13 @@ export function NotificationLogTab() {
                   <td>{d.recipient}</td>
                   <td>{d.subject}</td>
                   <td className={d.status === "failed" ? "overdue" : undefined}>
-                    {sentence(d.status)}
-                    {d.summary_id ? ` (in summary ${d.summary_id})` : ""}
+                    {STATUS[d.status]}
                   </td>
                   <td className="num">{d.attempts}</td>
                   <td>
                     {d.sent_at
                       ? formatDateTime(new Date(d.sent_at))
-                      : d.next_attempt_at
+                      : d.next_attempt_at && !HELD.includes(d.status)
                         ? `Next ${formatDateTime(new Date(d.next_attempt_at))}`
                         : "—"}
                   </td>

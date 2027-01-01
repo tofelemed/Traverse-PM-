@@ -257,8 +257,12 @@ def _columns(path: Path, delimiter: str = ",") -> list[str]:
             return [str(c) for c in header.columns]
         if suffix == ".parquet":
             return list(pq.ParquetFile(path).schema_arrow.names)
+    except pd.errors.EmptyDataError:
+        raise BackfillError("The file is empty") from None
     except (OSError, ValueError, pd.errors.ParserError) as error:
-        raise BackfillError(f"Cannot read {path.name}: {error}") from None
+        # Without the name of the stored copy, which nobody has seen.
+        reason = str(error).replace(str(path), "it").replace(path.name, "it")
+        raise BackfillError(f"The file cannot be read: {reason}") from None
     raise BackfillError("Only .csv and .parquet files can be imported")
 
 

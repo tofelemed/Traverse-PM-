@@ -16,11 +16,11 @@ import smtplib
 import ssl
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from typing import Protocol
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from pmp.alerting import (
@@ -41,6 +41,7 @@ from pmp.cases import (
 )
 from pmp.core import (
     Actor,
+    Database,
     Permission,
     Person,
     Settings,
@@ -48,6 +49,7 @@ from pmp.core import (
     audit_change,
     authorize,
     configure_default_zone,
+    plant_day,
     plant_time_zone,
     plant_zone,
 )
@@ -84,6 +86,7 @@ logger = logging.getLogger(__name__)
 ALERT_ACTIONS = {"raise": EventKind.ALERT_RAISED, "escalate": EventKind.ALERT_ESCALATED}
 SILENT_STATES = {AlertState.SHELVED, AlertState.OUT_OF_SERVICE}
 BATCH = 100
+FAILURES_A_PASS = 3  # so many in a row: the relay is away
 
 
 # ------------------------------------------------------------------ subscriptions
@@ -170,6 +173,15 @@ def save_subscription(
         "enabled": spec.enabled,
         "delivery": spec.delivery,
     }
+    same = select(SubscriptionRow).where(
+        SubscriptionRow.user_id == user_id,
+        SubscriptionRow.scope_asset_id.is_not_distinct_from(spec.scope_asset_id),
+        SubscriptionRow.min_priority == spec.min_priority,
+        SubscriptionRow.delivery == spec.delivery,
+    )
+    twins = [r.id for r in session.scalars(same) if set(r.events) == set(spec.events)]
+    if twins and subscription_id not in twins:
+        raise NotificationError("You already have this subscription")
     if subscription_id is None:
         row = SubscriptionRow(user_id=user_id, channel="email", **content)
         session.add(row)
@@ -399,6 +411,12 @@ def _queue(
 # ------------------------------------------------------------------ content
 
 
+def _clock(session: Session, at: datetime) -> str:
+    """As every screen shows it: "1 Jan 2027 13:05 (Asia/Dubai)"."""
+    local = at.astimezone(plant_zone(session))
+    return f"{local.day} {local:%b %Y %H:%M} ({plant_time_zone(session)})"
+
+
 def _path_label(session: Session, asset: AssetView) -> str:
     names = []
     for part in asset.path.split("."):
@@ -448,7 +466,7 @@ def _alert_content(
         f"Health:    {health}",
         "Top contributors: "
         + contributors_text((names.get(o.tag_id, str(o.tag_id)), o.contribution) for o in outputs),
-        f"Time:      {event_time.isoformat()}",
+        f"Time:      {_clock(session, event_time)}",
         "",
         f"Open the alert: {public_url.rstrip('/')}/assets/{asset.id}?alert={alert.id}",
     ]
@@ -507,10 +525,16 @@ def collect_alerts(session: Session, now: datetime, public_url: str) -> int:
     return queued
 
 
-def collect_cases(session: Session, now: datetime, public_url: str) -> int:
+def collect_cases(
+    session: Session, now: datetime, public_url: str, settle: timedelta = timedelta(0)
+) -> int:
     cursor = _cursor(session, "case_activity", last_case_event_id(session))
     events = case_events_since(
-        session, cursor.position, [ActivityType.ASSIGNMENT, ActivityType.CLOSURE], BATCH
+        session,
+        cursor.position,
+        [ActivityType.ASSIGNMENT, ActivityType.CLOSURE],
+        BATCH,
+        settle=settle,
     )
     queued = 0
     for ev in events:
@@ -562,10 +586,10 @@ def collect_cases(session: Session, now: datetime, public_url: str) -> int:
     return queued
 
 
-def collect_overdue(session: Session, now: datetime, public_url: str, today: date) -> int:
-    """Once a day: each open case past its due date reminds its assignee."""
-    cursor = _cursor(session, "overdue", 0)
-    if cursor.checked_at is not None and cursor.checked_at.date() >= today:
+def collect_overdue(session: Session, now: datetime, public_url: str) -> int:
+    """Once a day at the plant: each open case past its due date reminds its assignee."""
+    cursor, today = _cursor(session, "overdue", 0), plant_day(session, now)
+    if cursor.checked_at is not None and plant_day(session, cursor.checked_at) >= today:
         return 0
     cursor.checked_at = now
     queued = 0
@@ -635,9 +659,9 @@ def collect_sources(session: Session, now: datetime, public_url: str) -> int:
                 "Models scoring its sensors will show Insufficient data.",
                 "",
                 "Last received:  "
-                + (source.last_received_at.isoformat() if source.last_received_at else "—"),
+                + (_clock(session, source.last_received_at) if source.last_received_at else "—"),
                 "Newest sample:  "
-                + (source.last_sample_ts.isoformat() if source.last_sample_ts else "—"),
+                + (_clock(session, source.last_sample_ts) if source.last_sample_ts else "—"),
                 *([f"Clock skew:     {skew}"] if source.refused_since is None else []),
                 "",
                 f"Live data: {public_url.rstrip('/')}/system/ingestion",
@@ -841,45 +865,90 @@ def set_quiet_hours(
     if pref is None:
         pref = NotificationPrefRow(user_id=user_id)
         session.add(pref)
+    before = {"quiet_start": pref.quiet_start, "quiet_end": pref.quiet_end}
     pref.quiet_start, pref.quiet_end = start, end
     session.flush()
+    audit_change(
+        session,
+        actor,
+        entity="notification_preference",
+        entity_id=user_id,
+        action="update",
+        before=before,
+        after={"quiet_start": start, "quiet_end": end},
+    )
     return get_preferences(session, actor)
 
 
-def deliver(session: Session, sender: Sender, now: datetime) -> tuple[int, int]:
-    """Send what is due; a failure is retried with back-off for up to an hour."""
-    due = session.scalars(
-        select(NotificationRow)
-        .where(
-            NotificationRow.status == Status.PENDING.value,
-            NotificationRow.next_attempt_at <= now,
-        )
-        .order_by(NotificationRow.id)
-        .limit(BATCH)
-        .with_for_update(skip_locked=True)
-    ).all()
-    sent = failed = 0
-    for row in due:
-        row.attempts += 1
-        try:
-            sender.send(row.recipient, row.subject, row.body)
-        except Exception as error:
-            row.last_error = f"{type(error).__name__}: {error}"[:500]
-            retry = next_attempt(row.created_at, row.attempts, now)
-            if retry is None:
-                row.status = Status.FAILED.value
-                row.next_attempt_at = None
-                failed += 1
-                logger.warning("Notification %s to %s failed for good", row.id, row.recipient)
+def _due(session: Session, now: datetime) -> Select[int]:
+    return select(NotificationRow.id).where(
+        NotificationRow.status == Status.PENDING.value, NotificationRow.next_attempt_at <= now
+    )
+
+
+def _still_open(session: Session, alert_id: int | None) -> bool:
+    return alert_id is not None and any(
+        a.closed_at is None for a in get_alerts(session, [alert_id])
+    )
+
+
+def deliver(database: Database, sender: Sender, now: datetime) -> tuple[int, int]:
+    """Send what is due, each e-mail in its own transaction, so that what was sent is never
+    sent again. A failure is retried with back-off for up to an hour, and for as long as its
+    alert is open. After some failures in a row the rest waits for the next pass: the relay is
+    away, and each attempt can take as long as its time-out."""
+    with database.session() as session:
+        ids = session.scalars(_due(session, now).order_by(NotificationRow.id).limit(BATCH)).all()
+    sent = failed = in_a_row = 0
+    for i in ids:
+        with database.session() as session:
+            row = session.scalars(
+                select(NotificationRow)
+                .where(NotificationRow.id.in_(_due(session, now)), NotificationRow.id == i)
+                .with_for_update(skip_locked=True)
+            ).one_or_none()
+            if row is None:
+                continue
+            row.attempts += 1
+            try:
+                sender.send(row.recipient, row.subject, row.body)
+            except Exception as error:
+                in_a_row += 1
+                row.last_error = f"{type(error).__name__}: {error}"[:500]
+                row.next_attempt_at = next_attempt(
+                    row.created_at, row.attempts, now, _still_open(session, row.alert_id)
+                )
+                if row.next_attempt_at is None:
+                    row.status = Status.FAILED.value
+                    failed += 1
+                    logger.warning("Notification %s to %s failed for good", row.id, row.recipient)
             else:
-                row.next_attempt_at = retry
-            continue
-        row.status = Status.SENT.value
-        row.sent_at = now
-        row.next_attempt_at = None
-        row.last_error = None
-        sent += 1
+                in_a_row = 0
+                row.status = Status.SENT.value
+                row.sent_at = now
+                row.next_attempt_at = None
+                row.last_error = None
+                sent += 1
+        if in_a_row == FAILURES_A_PASS:
+            break
     return sent, failed
+
+
+def undelivered(session: Session, since: datetime) -> tuple[int, datetime | None, str | None]:
+    """E-mails that failed for good since then or wait for another attempt: how many, when the
+    oldest was written and the latest error."""
+    row = NotificationRow
+    stuck = or_(
+        row.status == Status.FAILED.value,
+        and_(row.status == Status.PENDING.value, row.last_error.is_not(None)),
+    )
+    count, oldest = session.execute(
+        select(func.count(), func.min(row.created_at)).where(row.created_at > since, stuck)
+    ).one()
+    error = session.scalar(
+        select(row.last_error).where(row.created_at > since, stuck).order_by(row.id.desc()).limit(1)
+    )
+    return int(count), oldest, error
 
 
 def send_test(sender: Sender, to: str, public_url: str) -> None:

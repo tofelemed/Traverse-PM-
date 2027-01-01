@@ -38,9 +38,13 @@ export function wallTime(at: number, timeZone = displayTimeZone()): number {
 
 /** The moment at which a clock in the zone shows `wall`; the earlier one when it does so twice. */
 export function momentAt(wall: number, timeZone = displayTimeZone()): number {
-  const offset = (at: number) => wallTime(at, timeZone) - at;
-  const at = wall - offset(wall);
-  return wall - offset(at); // once more, for a moment across a daylight-saving change
+  const day = 86_400_000;
+  // The zone's offsets before and after a daylight-saving change near this time.
+  const [before, after] = [wall - day, wall + day].map(
+    (at) => wall - (wallTime(at, timeZone) - at),
+  );
+  const shown = [before!, after!].filter((at) => wallTime(at, timeZone) === wall);
+  return shown.length ? Math.min(...shown) : before!; // none: the hour that the clock skips
 }
 
 /** "21 Oct 14:05" in the display time zone. */

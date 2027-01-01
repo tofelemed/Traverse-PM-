@@ -36,6 +36,7 @@ from pmp.core import (
 )
 from pmp.ingestion import SourceHealth, refusal_text, server_now, source_health
 from pmp.modelling import list_active_versions
+from pmp.notifications import undelivered
 from pmp.scoring import OVERRUN_SHARE, get_runtime_statuses
 
 logger = logging.getLogger(__name__)
@@ -48,6 +49,7 @@ SCHEDULER_SILENT = timedelta(minutes=10)
 
 CLOCK_AHEAD = timedelta(minutes=2)
 JOB_FAILED_WINDOW = timedelta(hours=24)
+MAIL_FAILED_WINDOW = timedelta(hours=24)
 
 Kind = Literal[
     "store_away",
@@ -59,6 +61,7 @@ Kind = Literal[
     "scheduler_silent",
     "job_queue",
     "job_failed",
+    "mail_failed",
     "backup_failed",
 ]
 
@@ -214,6 +217,18 @@ def operational_alerts(session: Session, now: datetime) -> list[OpsAlert]:
                 f"{last.last_error or 'no reason recorded'}",
                 since=last.finished_at,
                 link=None,
+            )
+        )
+    stuck, oldest_mail, reason = undelivered(session, now - MAIL_FAILED_WINDOW)
+    if stuck:
+        alerts.append(
+            OpsAlert(
+                kind="mail_failed",
+                severity="critical",
+                text=f"{stuck} e-mail{'s' if stuck != 1 else ''} of the last 24 h could not be "
+                f"sent: {reason or 'no reason recorded'}",
+                since=oldest_mail,
+                link="/admin?tab=notification-log",
             )
         )
     backup = last_backup(session)

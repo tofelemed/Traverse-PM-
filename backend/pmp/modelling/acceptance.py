@@ -204,7 +204,8 @@ class LimitSuggestion:
         return self.after.accepted
 
 
-def _up_to_three_figures(value: float) -> float:
+def up_to_three_figures(value: float) -> float:
+    """Limits are typed and read by people: 184, not 183.918. Never below the value."""
     if value <= 0:
         return value
     step = 10.0 ** (math.floor(math.log10(value)) - 2)
@@ -215,7 +216,7 @@ def _steps(start: float) -> list[float]:
     found, value = [start], start
     while value < start * CEILING:
         value *= STEP
-        rounded = _up_to_three_figures(value)
+        rounded = up_to_three_figures(value)
         if rounded > found[-1]:
             found.append(rounded)
     return found

@@ -13,6 +13,7 @@ from pmp.api.common import can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import ModeEvidence, mode_evidence
+from pmp.core import user_names
 from pmp.diagnostics import (
     Direction,
     LibraryError,
@@ -63,6 +64,7 @@ class ModeOut(BaseModel):
     comment: str
     updated_at: datetime
     updated_by: int | None
+    updated_by_name: str | None = None
     retired_at: datetime | None
     confirmed_cases: int = Field(
         default=0, description="closed cases that confirmed this mode as a true finding"
@@ -185,9 +187,14 @@ def get_mode_versions(request: Request, user: User, mode_id: int) -> list[ModeOu
     try:
         with database_of(request).session() as session:
             versions = mode_history(session, mode_id)
+            people = {v.updated_by for v in versions if v.updated_by is not None}
+            names = user_names(session, people)
     except LibraryError as error:
         raise _problem(error) from None
-    return [_out(m) for m in versions]
+    return [
+        _out(v).model_copy(update={"updated_by_name": names.get(v.updated_by or 0)})
+        for v in versions
+    ]
 
 
 @router.put(

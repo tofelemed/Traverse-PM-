@@ -428,9 +428,13 @@ export function CaseDialog({
             id="ca-d"
             className="in"
             type="date"
+            min={toZoneInput(new Date()).slice(0, 10)}
             value={due}
             onChange={(e) => setDue(e.target.value)}
           />
+          {due && due < toZoneInput(new Date()).slice(0, 10) && (
+            <span className="form-warning">This date has passed.</span>
+          )}
         </div>
       </div>
       {cause && (

@@ -63,11 +63,14 @@ export function OverviewPage() {
     if (a.severity !== "Warning" && p < (priority.get(a.asset_id) ?? "P9"))
       priority.set(a.asset_id, p);
   });
+  // One poor cycle makes a machine Unknown; with an open alert it keeps its place.
+  const rank = (n: AssetNode) =>
+    BANDS.indexOf(n.band === "Unknown" && priority.has(n.id) ? "Alert" : n.band!);
   const attention = monitored
     .filter((n) => (n.band === "Not running" ? priority.has(n.id) : n.band !== "Healthy"))
     .sort(
       (a, b) =>
-        BANDS.indexOf(a.band!) - BANDS.indexOf(b.band!) ||
+        rank(a) - rank(b) ||
         (priority.get(a.id) ?? "P9").localeCompare(priority.get(b.id) ?? "P9") ||
         (a.health ?? 101) - (b.health ?? 101),
     );
@@ -115,7 +118,7 @@ export function OverviewPage() {
       label: "Unacknowledged",
       value: unack,
       tone: tone(unack, "warning"),
-      to: "/alerts",
+      to: "/alerts?q=unack",
     },
   ];
 

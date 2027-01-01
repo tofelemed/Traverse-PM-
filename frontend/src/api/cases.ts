@@ -245,6 +245,8 @@ export interface CasePatch {
   assignee_id?: number | null;
   due?: string | null;
   work_order?: string | null;
+  /** What the changed fields held when the person began: refused if it is no longer so. */
+  seen?: Omit<CasePatch, "title" | "seen">;
 }
 
 export function updateCase(id: number, patch: CasePatch): Promise<CaseDetail> {
@@ -288,6 +290,11 @@ export function addModeTasks(id: number, modeId: number): Promise<CaseDetail> {
 
 export function completeAction(id: number, actionId: number): Promise<CaseDetail> {
   return api<CaseDetail>(`/cases/${id}/actions/${actionId}/done`, { method: "POST" });
+}
+
+/** Take back that an action is done. */
+export function reopenAction(id: number, actionId: number): Promise<CaseDetail> {
+  return api<CaseDetail>(`/cases/${id}/actions/${actionId}/reopen`, { method: "POST" });
 }
 
 /** One line of the action plan: an action with its case, equipment and time to limit. */

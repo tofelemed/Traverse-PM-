@@ -57,6 +57,7 @@ from pmp.registry import (
     list_roles,
     list_sources,
     register_source,
+    remove_tag,
     set_role_retired,
     set_type_retired,
     tags_within,
@@ -270,6 +271,23 @@ def patch_tag(request: Request, user: User, tag_id: int, body: TagPatch) -> TagO
                 confirm_unit_change=body.confirm_unit_change,
             )
             return _tag_by_id(session, tag_id)
+    except RegistryError as error:
+        raise _refused(error) from None
+
+
+@router.delete(
+    "/tags/{tag_id}",
+    status_code=204,
+    summary="Remove a tag registered by mistake: without stored history or a model",
+)
+def delete_tag(request: Request, user: User, tag_id: int) -> None:
+    authorize(user.actor, Permission.REGISTRY, what="tags", anywhere=True)
+    try:
+        with database_of(request).session() as session:
+            found = get_tags(session, [tag_id])
+            if not found or not can_see(user, get_asset_by_id(session, found[0].asset_id).path):
+                raise not_found("Tag")
+            remove_tag(session, user.actor, tag_id)
     except RegistryError as error:
         raise _refused(error) from None
 

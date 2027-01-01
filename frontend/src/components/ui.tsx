@@ -4,7 +4,15 @@
  */
 import * as RadixDialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
-import { useId, type ReactNode, createContext, useContext, useRef, useState } from "react";
+import {
+  useId,
+  type ReactNode,
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link } from "react-router-dom";
 
 import { BackLink } from "./BackLink";
@@ -130,6 +138,11 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   const tabs = useContext(PageTabsContext);
+  // A record names its browser tab; a page of the menu has its title from the shell.
+  const record = parent && !tabs && typeof title === "string" ? title : null;
+  useEffect(() => {
+    if (record) document.title = `${record} · Traverse PM`;
+  }, [record]);
   return (
     <>
       <div className="phd">
@@ -373,6 +386,16 @@ export function Steps({ steps, label }: { steps: StepItem[]; label: string }) {
   );
 }
 
+const FIRST_FIELD =
+  ".dlgb :is(input:not([type=hidden], [readonly]), select, textarea):not(:disabled)";
+
+/** The button behind a dialog: of a choice in a row menu, the button of that menu. */
+function openedFrom(active: Element | null): HTMLElement | null {
+  const menu = active?.closest('[role="menu"]');
+  const button = menu && document.getElementById(menu.getAttribute("aria-labelledby") ?? "");
+  return button ?? (active instanceof HTMLElement ? active : null);
+}
+
 const focusOnShow = (button: HTMLButtonElement | null) => button?.focus();
 
 /** Typed text, a date or a chosen file: what would have to be entered again. */
@@ -407,6 +430,7 @@ export function Dialog({
   keepsTyping?: boolean;
 }) {
   const typed = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
   const change = (next: boolean) => {
     if (!next && typed.current && keepsTyping) return setAsking(!asking);
@@ -425,9 +449,18 @@ export function Dialog({
             className={`dlg${wide ? " wide" : ""}`}
             aria-describedby={description ? undefined : undefined}
             style={{ fontFamily: "var(--app-font)", fontSize: 14, lineHeight: 1.5 }}
-            onOpenAutoFocus={() => {
+            onOpenAutoFocus={(e) => {
               typed.current = false;
               setAsking(false);
+              opener.current = openedFrom(document.activeElement);
+              const first = (e.target as HTMLElement).querySelector<HTMLElement>(FIRST_FIELD);
+              if (!first) return;
+              e.preventDefault();
+              first.focus();
+            }}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (opener.current?.isConnected) opener.current.focus();
             }}
             onInput={(e) => {
               if (isTyping(e.target)) typed.current = true;

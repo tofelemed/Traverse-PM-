@@ -118,6 +118,7 @@ def clean_registry(database: Database) -> Database:
         session.execute(text(f"TRUNCATE {REGISTRY_TABLES} RESTART IDENTITY CASCADE"))
         clear_samples(session)  # tag ids restart, so old history must go
         session.execute(text("DELETE FROM plant_setting"))  # the installation's default zone
+        session.execute(text("TRUNCATE api_key RESTART IDENTITY"))  # names are unique
         for source in TEST_SOURCES:
             session.execute(
                 text("INSERT INTO gateway_source (code, name) VALUES (:c, :c)"), {"c": source}
@@ -134,7 +135,7 @@ def equipment_library(clean_registry: Database) -> Database:
     return clean_registry
 
 
-INGESTION_TABLES = "unmapped_tag, ingest_source, api_key"
+INGESTION_TABLES = "unmapped_tag, ingest_source"
 
 
 @pytest.fixture

@@ -12,11 +12,14 @@ import {
   createTag,
   fetchSources,
   promoteUnmapped,
+  removeTag,
 } from "../../api/registry";
 import type { Tag } from "../../api/types";
 import { Dialog, HowTo, PageHeader, Panel, Pill, Problems, Empty } from "../../components/ui";
 import { EditTagDialog } from "./EditTagDialog";
 import { UnitSelect } from "./UnitSelect";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { RowMenu } from "../../components/RowMenu";
 import {
   defaultRange,
   type EquipmentSetup,
@@ -219,6 +222,12 @@ export function RegisterDialog({
   };
   const problems: string[] = [];
   const range = rangeOf([lo, hi], problems);
+  const [alarmLo, setAlarmLo] = useState("");
+  const [alarmHi, setAlarmHi] = useState("");
+  const alarm = [
+    numberField(alarmLo, "low alarm", problems, true),
+    numberField(alarmHi, "high alarm", problems, true),
+  ] as const;
   const intervalS = item ? 60 : numberField(intervalText, "sample interval", problems);
   if (!item && !source) problems.push("Choose the gateway source.");
   if (!item && !sourceName.trim()) problems.push("Give the tag name as the gateway sends it.");
@@ -238,6 +247,8 @@ export function RegisterDialog({
         range_hi: range![1],
         interval_s: intervalS!,
         description,
+        alarm_lo: alarm[0],
+        alarm_hi: alarm[1],
         role: roleCode || null,
       };
       return item ? promoteUnmapped(tag) : createTag(tag);
@@ -357,7 +368,7 @@ export function RegisterDialog({
         </div>
         <div className="fld">
           <label htmlFor="rg-u">Unit</label>
-          <input id="rg-u" className="in" value={unit} onChange={(e) => setUnit(e.target.value)} />
+          <UnitSelect id="rg-u" value={unit} onChange={setUnit} />
         </div>
         <div className="fld">
           <label htmlFor="rg-lo">Range, low and high</label>
@@ -378,6 +389,23 @@ export function RegisterDialog({
             />
           </span>
         </div>
+        {(
+          [
+            ["rg-alo", "low", alarmLo, setAlarmLo],
+            ["rg-ahi", "high", alarmHi, setAlarmHi],
+          ] as const
+        ).map(([id, side, text, set]) => (
+          <div key={id} className="fld">
+            <label htmlFor={id}>DCS alarm, {side}</label>
+            <input
+              id={id}
+              className="in num"
+              placeholder="None"
+              value={text}
+              onChange={(e) => set(e.target.value)}
+            />
+          </div>
+        ))}
         {!item && (
           <div className="fld">
             <label htmlFor="rg-i">Sample interval (s)</label>
@@ -414,7 +442,9 @@ export function TagMappingPage() {
   const [missing, setMissing] = useState(false);
   const [choose, setChoose] = useState<Role | null>(null);
   const [register, setRegister] = useState<Unmapped | "new" | null>(null);
+  const client = useQueryClient();
   const [editing, setEditing] = useState<Tag | null>(null);
+  const [removing, setRemoving] = useState<Tag | null>(null);
   const selectedId = Number(params.get("asset")) || rows[0]?.node.id;
   const row = rows.find((r) => r.node.id === selectedId) ?? rows[0];
   const latest = useQuery({
@@ -465,6 +495,15 @@ export function TagMappingPage() {
   const required = new Set(row?.template?.required_roles ?? []);
   const extra = row ? row.tags.filter((t) => !t.role || !roles.some((r) => r.code === t.role)) : [];
   const waiting = unmapped.data ?? [];
+  const menu = (t: Tag) => (
+    <RowMenu
+      of={t.source_name}
+      actions={[
+        // History and the sensors of a model belong to the record: such a tag stays.
+        !t.has_history && { label: "Remove", danger: true, onSelect: () => setRemoving(t) },
+      ]}
+    />
+  );
   const tagName = (t: Tag) =>
     editable ? (
       <button
@@ -587,6 +626,7 @@ export function TagMappingPage() {
                   <th>Tag</th>
                   <th className="num">Latest value</th>
                   <th>Alarm limits</th>
+                  {editable && <th aria-label="Actions" />}
                 </tr>
               </thead>
               <tbody>
@@ -619,6 +659,7 @@ export function TagMappingPage() {
                       </td>
                       <td className="num">{tag ? value(tag.id) : "—"}</td>
                       <td>{tag ? alarmText(tag) : "—"}</td>
+                      {editable && <td className="r">{tag && menu(tag)}</td>}
                     </tr>
                   );
                 })}
@@ -629,6 +670,7 @@ export function TagMappingPage() {
                     <td>{tagName(t)}</td>
                     <td className="num">{value(t.id)}</td>
                     <td>{alarmText(t)}</td>
+                    {editable && <td className="r">{menu(t)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -649,6 +691,20 @@ export function TagMappingPage() {
           item={register === "new" ? null : register}
           rows={rows}
           onClose={() => setRegister(null)}
+        />
+      )}
+      {removing && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setRemoving(null)}
+          title={`Remove ${removing.source_name}?`}
+          consequence="Samples with this name are not stored until it is registered again."
+          confirmLabel="Remove"
+          onConfirm={async () => {
+            await removeTag(removing.id);
+            await client.invalidateQueries({ queryKey: ["tags"] });
+            void client.invalidateQueries({ queryKey: ["sensors"] });
+          }}
         />
       )}
       {editing && <EditTagDialog tag={editing} onClose={() => setEditing(null)} />}

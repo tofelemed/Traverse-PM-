@@ -655,22 +655,28 @@ class FleetKpis(BaseModel):
 
 
 @router.get("/fleet/kpis", response_model=FleetKpis, summary="Fleet overview figures (SCR-01)")
-def get_kpis(request: Request, user: User) -> FleetKpis:
+def get_kpis(
+    request: Request,
+    user: User,
+    asset: Annotated[str | None, Query(description="asset code: it and what is below it")] = None,
+) -> FleetKpis:
     now = datetime.now(UTC)
     with database_of(request).session() as session:
         scopes = visible_scopes(user)
-        ids = set(session.scalars(assets_within(scopes)).all())
+        under = [] if asset is None else [asset_for(session, user, asset).id]
+        ids = set(session.scalars(assets_within(scopes, *under)).all())
         models = {m for m, (asset_id, _) in model_assets(session).items() if asset_id in ids}
         bands = {b.value: n for b, n in band_counts(session, ids).items()}
         counts = alert_counts(session, sorted(models))
-        sensors = count_sensor_statuses(session, tags_within(scopes))
+        sensors = count_sensor_statuses(session, tags_within(scopes, *under))
         runtimes = {r.model_id: r for r in get_runtime_statuses(session)}
         deployed = [
             v
             for v in list_active_versions(session)
             if v.model_id in models and v.status.value == "Deployed"
         ]
-        open_cases = count_cases(session, CaseQuery(open_only=True, assets=assets_within(scopes)))
+        mine = CaseQuery(open_only=True, assets=assets_within(scopes, *under))
+        open_cases = count_cases(session, mine)
     statuses = Counter(
         runtimes[v.model_id].status.value if v.model_id in runtimes else "Not scored yet"
         for v in deployed

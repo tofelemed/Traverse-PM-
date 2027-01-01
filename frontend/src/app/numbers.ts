@@ -20,6 +20,9 @@ export function readNumber(text: string): number | null {
   return /^-?(\d+(\.\d*)?|\.\d+)$/.test(t) ? Number(t) : null;
 }
 
+/** `readNumber` for a comparison: NaN when the text is not a number. */
+export const toNumber = (text: string): number => readNumber(text) ?? NaN;
+
 /** A number field of a form: adds to `problems` what is wrong. Blank is allowed if `optional`. */
 export function numberField(
   text: string,

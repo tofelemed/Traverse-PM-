@@ -53,6 +53,10 @@ def di_rule(**overrides: Any) -> AlertRuleSpec:
         (S.SHELVED, Trigger.EXPIRE_ACTIVE, S.ACTIVE_UNACK),
         (S.SHELVED, Trigger.EXPIRE_NORMAL, S.NORMAL),
         (S.OUT_OF_SERVICE, Trigger.RETURN_TO_SERVICE, S.NORMAL),
+        # beside Figure 6: a warning asks nobody to respond, and a rule can go
+        (S.ACTIVE_UNACK, Trigger.WARNING_OVER, S.NORMAL),
+        (S.ACTIVE_ACK, Trigger.WARNING_OVER, S.NORMAL),
+        *((s, Trigger.RULE_REMOVED, S.NORMAL) for s in S if s is not S.NORMAL),
     ],
 )
 def test_figure_6_transitions(state: AlertState, trigger: Trigger, target: AlertState) -> None:
@@ -74,6 +78,8 @@ def test_any_state_goes_out_of_service(state: AlertState) -> None:
         (S.SHELVED, Trigger.ACK),
         (S.OUT_OF_SERVICE, Trigger.ACK),
         (S.ACTIVE_UNACK, Trigger.RAISE),
+        (S.RTN_UNACK, Trigger.WARNING_OVER),
+        (S.NORMAL, Trigger.RULE_REMOVED),
     ],
 )
 def test_other_transitions_are_refused(state: AlertState, trigger: Trigger) -> None:

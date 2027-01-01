@@ -2,6 +2,7 @@ import { ROLES } from "../../api/admin";
 import type { User } from "../../api/auth";
 import { can } from "../../app/permissions";
 import type { AuditEntry } from "../../api/types";
+import { toNumber } from "../../app/numbers";
 
 /** ARC §9.2: users, keys, retention and the audit log are for Administrators. */
 export function isAdministrator(user: User | null | undefined): boolean {
@@ -46,15 +47,25 @@ export interface RuleParam {
  * and spike checks are always on (PHI-001 §15): only their thresholds are set here.
  */
 export const RULE_PARAMS: readonly RuleParam[] = [
-  { name: "stale_factor", label: "Stale after", kind: "number", unit: "× the interval" },
+  {
+    name: "stale_factor",
+    label: "Stale after",
+    kind: "number",
+    unit: "× the tag's interval without a sample",
+  },
   { name: "flatline", label: "Flatline check", kind: "switch" },
   { name: "flatline_window", label: "Flatline window", kind: "number", unit: "samples" },
-  { name: "flatline_std_pct", label: "Flatline below", kind: "number", unit: "% of range (std)" },
+  {
+    name: "flatline_std_pct",
+    label: "Flatline below",
+    kind: "number",
+    unit: "% of range, spread over the window",
+  },
   {
     name: "flatline_guard_pct",
-    label: "Flatline guard",
+    label: "No flatline check below",
     kind: "number",
-    unit: "% of range (training std)",
+    unit: "% of range, spread in training",
   },
   { name: "flatline_used", label: "Keep flatlined sensors in scoring", kind: "switch" },
   { name: "spike_pct", label: "Spike above", kind: "number", unit: "% of range per sample" },
@@ -78,14 +89,14 @@ export function overridesOf(form: RuleForm): Record<string, number | boolean> {
   for (const p of RULE_PARAMS) {
     const v = form[p.name] ?? "";
     if (v === "") continue;
-    out[p.name] = p.kind === "switch" ? v === "true" : Number(v);
+    out[p.name] = p.kind === "switch" ? v === "true" : toNumber(String(v));
   }
   return out;
 }
 
 export function ruleProblems(form: RuleForm): string[] {
   return RULE_PARAMS.filter((p) => p.kind === "number" && form[p.name] !== "")
-    .filter((p) => !(Number(form[p.name]) > 0))
+    .filter((p) => !(toNumber(String(form[p.name])) > 0))
     .map((p) => `${p.label} must be a number above 0`);
 }
 
@@ -98,7 +109,6 @@ export const RULE_LABELS: Record<string, string> = {
   spike: "Spike",
   uncertain_quality: "Uncertain quality",
   override: "Overridden to Good",
-  none: "—",
 };
 
 // ------------------------------------------------------------------ audit

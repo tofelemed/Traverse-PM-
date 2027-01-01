@@ -1,5 +1,6 @@
 /** The model template editor's form: read from a definition, checked, written back. */
 import type { AssetType } from "../../api/registry";
+import { toNumber } from "../../app/numbers";
 
 export type Use = "off" | "optional" | "required";
 
@@ -86,13 +87,14 @@ const MODEL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
 
 function periodProblem(p: Period, label: string): string | null {
   if (!WHOLE.test(p.start) || !WHOLE.test(p.end)) return `${label}: enter whole numbers of days.`;
-  if (Number(p.start) <= Number(p.end)) return `${label}: the start is further back than the end.`;
+  if (toNumber(p.start) <= toNumber(p.end))
+    return `${label}: the start is further back than the end.`;
   return null;
 }
 
 function limitsProblem(l: Limits, label: string): string | null {
   if (!NUMBER.test(l.warning) || !NUMBER.test(l.alert)) return `${label}: enter numbers.`;
-  if (!(0 < Number(l.warning) && Number(l.warning) < Number(l.alert)))
+  if (!(0 < toNumber(l.warning) && toNumber(l.warning) < toNumber(l.alert)))
     return `${label}: the warning limit is above 0 and below the alert limit.`;
   return null;
 }
@@ -152,13 +154,13 @@ export function definitionFrom(
       .map((l) => l.trim())
       .filter(Boolean),
     alert_rules: {
-      di: { warning: Number(f.di.warning), alert: Number(f.di.alert) },
+      di: { warning: toNumber(f.di.warning), alert: toNumber(f.di.alert) },
       sensors: used
         .filter((r) => f.sensorRules[r]?.on)
         .map((role) => ({
           role,
-          warning: Number(f.sensorRules[role]!.warning),
-          alert: Number(f.sensorRules[role]!.alert),
+          warning: toNumber(f.sensorRules[role]!.warning),
+          alert: toNumber(f.sensorRules[role]!.alert),
         })),
     },
   };

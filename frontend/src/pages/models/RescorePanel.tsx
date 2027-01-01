@@ -46,7 +46,8 @@ export function RescorePanel({ model, version }: { model: ModelDetail; version: 
   const end = fromZoneInput(to);
   const valid = !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && start < end;
   const running = job.data ? !["succeeded", "failed"].includes(job.data.status) : jobId !== null;
-  const result = job.data?.result as { cycles?: number; end?: string } | null | undefined;
+  const result = job.data?.result as
+    { cycles?: number; kept?: number; end?: string } | null | undefined;
 
   return (
     <>
@@ -122,7 +123,7 @@ export function RescorePanel({ model, version }: { model: ModelDetail; version: 
             {job.data?.status === "succeeded"
               ? `Done: ${result?.cycles ?? 0} cycles re-scored up to ${
                   result?.end ? formatDateTime(new Date(result.end)) : "the end"
-                }.`
+                }.${result?.kept ? ` ${result.kept} without stored samples kept their scores.` : ""}`
               : job.data?.status === "failed"
                 ? `Failed: ${job.data.error ?? "unknown error"}`
                 : `Re-scoring… ${Math.round(job.data?.progress ?? 0)} %`}

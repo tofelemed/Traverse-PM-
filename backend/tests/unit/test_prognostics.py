@@ -13,6 +13,7 @@ import pytest
 from pmp.prognostics import (
     MIN_POINTS,
     NOT_REACHED,
+    Forecast,
     ForecastError,
     Method,
     Urgency,
@@ -41,6 +42,45 @@ def test_a_linear_ramp_crosses_at_the_analytical_time() -> None:
     assert f.upper_h is not None
     assert f.lower_h <= f.median_h <= f.upper_h
     assert f.urgency is Urgency.MEDIUM  # lower bound between 7 and 30 days
+
+
+def drawn(f: Forecast, days: float) -> float:
+    """The curve as the page draws it from the stored parameters."""
+    assert f.fit is not None
+    p = f.fit.params
+    u = max(1 + days / p["age_days"], 0.0)
+    if f.fit.method is Method.EXPONENTIAL:
+        grown = np.expm1(p["rate"] * u) / np.expm1(p["rate"])
+    else:
+        grown = u ** p["rate"]
+    return float(p["level"] + p["size"] * grown)
+
+
+def test_the_drawn_curve_goes_through_the_present_value_and_the_limit() -> None:
+    ramp = forecast(T, 50 + 2.0 * T + noise(0.5), 80)
+    assert [drawn(ramp, d) for d in (0, 15)] == pytest.approx([50, 80], rel=0.01)
+    falling = forecast(T, 50 - 2.0 * T + noise(0.5), 20)
+    assert [drawn(falling, d) for d in (0, 15)] == pytest.approx([50, 20], rel=0.02)
+    # Started 5 days ago, grows with the square of time and reaches 1 on day 8.
+    faster = forecast(T, np.clip((T + 5) / 8, 0, None) ** 2 + noise(0.02), 1.0)
+    assert faster.median_h is not None
+    assert drawn(faster, 0) == pytest.approx((5 / 8) ** 2, abs=0.02)
+    assert drawn(faster, faster.median_h / 24) == pytest.approx(1, abs=0.06)
+
+
+def test_close_to_the_limit_the_interval_has_the_width_of_the_noise() -> None:
+    """12 hours ahead the curve is known, so the errors of its level and size decide: half or
+    twice those errors would give a median width of 9 or 17 hours."""
+    widths, held, cases = [], 0, 120
+    for seed in range(cases):
+        f = forecast(T, 50 + 2.0 * T + noise(2.0, seed), 51)
+        if f.lower_h is None or f.upper_h is None:  # the noise hides the trend: no forecast
+            continue
+        held += f.lower_h <= 12 <= f.upper_h
+        widths.append(f.upper_h - f.lower_h)
+    assert len(widths) > 0.75 * cases
+    assert 9.5 < np.median(widths) < 13.5
+    assert 0.72 < held / cases < 0.95
 
 
 def test_the_trend_starts_at_the_change_not_at_the_start_of_the_window() -> None:

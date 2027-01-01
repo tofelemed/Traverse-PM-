@@ -12,7 +12,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,9 @@ from pmp.notifications.service import (
 
 logger = logging.getLogger(__name__)
 INTERVAL_S = 15.0
+# Case changes are read once they are this old: of two made at the same moment, the one with
+# the lower number may be committed last, and the cursor would pass it.
+SETTLE = timedelta(seconds=5)
 
 
 @dataclass
@@ -48,12 +51,14 @@ class Notifier:
         public_url: str,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         interval_s: float = INTERVAL_S,
+        settle: timedelta = SETTLE,
     ) -> None:
         self.database = database
         self.sender = sender
         self.public_url = public_url
         self.clock = clock
         self.interval_s = interval_s
+        self.settle = settle
 
     def run_once(self) -> PassResult:
         now, url = self.clock(), self.public_url
@@ -62,16 +67,15 @@ class Notifier:
                 self._step(step)
                 for step in (
                     lambda s: collect_alerts(s, now, url),
-                    lambda s: collect_cases(s, now, url),
-                    lambda s: collect_overdue(s, now, url, now.date()),
+                    lambda s: collect_cases(s, now, url, self.settle),
+                    lambda s: collect_overdue(s, now, url),
                     lambda s: collect_sources(s, now, url),
                 )
             ),
             summaries=self._step(lambda s: summarise(s, now, url))
             + self._step(lambda s: send_digests(s, now, url)),
         )
-        with self.database.session() as session:
-            result.sent, result.failed = deliver(session, self.sender, now)
+        result.sent, result.failed = deliver(self.database, self.sender, now)
         return result
 
     def _step(self, step: Callable[[Session], int]) -> int:

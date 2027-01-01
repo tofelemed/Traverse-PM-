@@ -45,6 +45,7 @@ export function UnitPage() {
 
   if (!scope.read.data) return <Reads of={[scope.read]}>{null}</Reads>;
   if (!unit) return <Navigate to="/units" replace />;
+  if (unit.level === "equipment") return <Navigate to={`/assets/${unit.id}`} replace />;
 
   const equipment = flatten([unit]).filter((n) => n.level === "equipment");
   const ids = new Set(equipment.map((n) => n.id));

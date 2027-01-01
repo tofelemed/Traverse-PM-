@@ -1,7 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { type FormEvent, useState } from "react";
 
-import { formatDateTime, fromZoneInput, toZoneInput } from "../app/format";
+import { formatDate, formatDateTime, formatTime, fromZoneInput, toZoneInput } from "../app/format";
 import { PRESETS, PRESET_LABELS, type Preset, timeZoneLabel, useTimeRange } from "../app/timeRange";
 import { Icon } from "./icon";
 
@@ -18,6 +18,14 @@ const SHORT: Record<Preset, string> = {
   "90d": "90 d",
 };
 
+/** With its year when that is not this one. */
+function moment(at: Date): string {
+  const text = formatDateTime(at);
+  return formatDate(at).endsWith(formatDate(new Date()).slice(-4))
+    ? text
+    : `${formatDate(at)} ${formatTime(at)}`;
+}
+
 /**
  * The page's time range (PDS §2.2, §5): presets 1 h to 90 d or a custom range, always
  * labelled with the time zone. It lives in the URL, so a link opens the same period, and
@@ -32,7 +40,7 @@ export function TimeRangePicker() {
   const zone = timeZoneLabel();
   const label = range.preset
     ? PRESET_LABELS[range.preset]
-    : `${formatDateTime(range.from)} to ${formatDateTime(range.to)}`;
+    : `${moment(range.from)} to ${moment(range.to)}`;
 
   const onOpenChange = (next: boolean) => {
     if (next) {

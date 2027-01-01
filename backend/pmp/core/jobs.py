@@ -202,7 +202,7 @@ def fail(
     job = session.get_one(Job, job_id, with_for_update=True)
     if not _owned(job, worker):
         return JobStatus(job.status)
-    job.last_error = error
+    job.last_error = error.replace("\x00", "")  # PostgreSQL stores no NUL
     job.locked_by = None
     job.locked_at = None
     if retry and job.attempts < job.max_attempts:
@@ -449,7 +449,8 @@ class Worker:
 
         try:
             safe = json_safe(result) if result is not None else None
-            json.dumps(safe)
+            if "\\u0000" in json.dumps(safe, allow_nan=False):
+                raise ValueError("it holds a NUL character")
         except (TypeError, ValueError) as exc:
             # The work is done but its outcome cannot be recorded. Running it again would
             # repeat the work and fail the same way, so the job fails now.

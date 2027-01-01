@@ -7,12 +7,13 @@ an Alert (P1); the notifier runs on the cycle's clock.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
 
 from pmp.alerting import AlertRuleSpec, RuleKind, shelve
+from pmp.api.ops import operational_alerts
 from pmp.cases import Outcome, add_action, close_case, complete_action, create_case, update_case
 from pmp.core import (
     Actor,
@@ -23,6 +24,7 @@ from pmp.core import (
     RoleAssignment,
     TimeSeriesError,
     create_user,
+    plant_day,
 )
 from pmp.notifications import (
     EventKind,
@@ -30,9 +32,12 @@ from pmp.notifications import (
     Notifier,
     Status,
     SubscriptionSpec,
+    collect_cases,
+    collect_overdue,
     list_deliveries,
     list_subscriptions,
     save_subscription,
+    undelivered,
 )
 from tests.integration.test_alerts import _rules, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -107,7 +112,7 @@ def subscribe(db: Database, username: str, *events: EventKind, minimum: str = "P
 
 def notifier(db: Database, mailbox: Mailbox, now: datetime) -> tuple[Notifier, Clock]:
     clock = Clock(now)
-    return Notifier(db, mailbox, "https://pmp.test", clock=clock), clock
+    return Notifier(db, mailbox, "https://pmp.test", clock=clock, settle=timedelta(0)), clock
 
 
 def written_live(db: Database) -> None:
@@ -295,18 +300,69 @@ def test_a_failed_relay_is_retried_with_back_off(db: Database) -> None:
         (logged,) = list_deliveries(s, ACTOR)
     assert (logged.status, logged.attempts, logged.last_error) == (Status.SENT, 3, None)
 
-    always = Mailbox(failures=100)
-    give_up, give_up_clock = notifier(db, always, start)
-    with db.session() as s:
-        s.execute(text("UPDATE notification_log SET status = 'pending', attempts = 0, "
-                       "next_attempt_at = created_at"))  # fmt: skip
-    for minutes in (0, 1, 3, 7, 15, 31):
-        give_up_clock.now = start + timedelta(minutes=minutes)
-        give_up.run_once()
+
+@pytest.mark.parametrize("still_open", [True, False])
+def test_an_open_alert_is_told_however_long_the_relay_is_away(
+    db: Database, still_open: bool
+) -> None:
+    subscribe(db, "ana", EventKind.ALERT_RAISED, minimum="P1")
+    worker, clock = notifier(db, Mailbox(failures=7), CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    raise_p1(db)
+    start = CYCLE + timedelta(seconds=30)
+    clock.now = start
+    worker.run_once()
+    if not still_open:
+        with db.session() as s:
+            s.execute(text("UPDATE alert SET closed_at = raised_at, state = 'Normal'"))
+    for minutes in (1, 3, 7, 15, 31):
+        clock.now = start + timedelta(minutes=minutes)
+        worker.run_once()
     with db.session() as s:
         (logged,) = list_deliveries(s, ACTOR)
-    assert logged.status is Status.FAILED
-    assert logged.last_error == "ConnectionRefusedError: relay down"
+        stuck, _, error = undelivered(s, CYCLE - timedelta(hours=1))
+        told = [a.text for a in operational_alerts(s, clock.now) if a.kind == "mail_failed"]
+    assert (stuck, error) == (1, "ConnectionRefusedError: relay down")
+    assert told == [f"1 e-mail of the last 24 h could not be sent: {error}"]
+    if not still_open:
+        assert logged.status is Status.FAILED
+        return
+    assert logged.next_attempt_at == start + timedelta(minutes=61)
+    clock.now = start + timedelta(minutes=61)
+    worker.run_once()  # the seventh failure
+    clock.now = start + timedelta(minutes=91)
+    assert worker.run_once().sent == 1
+    with db.session() as s:
+        assert undelivered(s, CYCLE - timedelta(hours=1))[0] == 0
+
+
+def test_what_was_sent_stays_sent_when_the_next_e_mail_breaks_the_worker(db: Database) -> None:
+    for name in ("ana", "max", "moe"):
+        subscribe(db, name, EventKind.ALERT_RAISED, minimum="P1")
+    mailbox = Mailbox()
+    worker, clock = notifier(db, mailbox, CYCLE - timedelta(minutes=5))
+    worker.run_once()
+    raise_p1(db)
+    clock.now = CYCLE + timedelta(seconds=30)
+    send = mailbox.send
+    sent: list[str] = []
+
+    def dies_at_the_third(to: str, subject: str, body: str) -> None:
+        if len(sent) == 2:
+            raise KeyboardInterrupt
+        sent.append(to)
+        send(to, subject, body)
+
+    mailbox.send = dies_at_the_third  # type: ignore[method-assign]
+    with pytest.raises(KeyboardInterrupt):
+        worker.run_once()
+    mailbox.send = send  # type: ignore[method-assign]
+    assert worker.run_once().sent == 1
+    assert sorted(to for to, _, _ in mailbox.sent) == [
+        "ana@plant.test",
+        "max@plant.test",
+        "moe@plant.test",
+    ]
 
 
 def test_case_assignment_and_a_false_alert_review(db: Database) -> None:
@@ -334,12 +390,49 @@ def test_case_assignment_and_a_false_alert_review(db: Database) -> None:
     }
 
 
+def test_a_case_change_is_read_once_it_has_settled(db: Database) -> None:
+    """Of two changes at the same moment the lower number can be committed last."""
+    subscribe(db, "max", EventKind.CASE_ASSIGNED, minimum="P4")
+    raise_p1(db)
+    now = datetime.now(UTC)
+    with db.session() as s:
+        collect_cases(s, now, "https://pmp.test")  # the cursor starts here
+    ana, max_ = actor(db, "ana"), actor(db, "max")
+    with db.session() as s:
+        alert_id = s.execute(text("SELECT max(id) FROM alert")).scalar_one()
+        case = create_case(s, ana, [alert_id], "Pump bearing", now)
+        update_case(s, ana, case.id, assignee_id=max_.user_id, now=now)
+    with db.session() as s:
+        assert collect_cases(s, now, "https://pmp.test", timedelta(hours=1)) == 0
+        assert collect_cases(s, now, "https://pmp.test", timedelta(0)) == 1
+
+
+def test_overdue_follows_the_date_at_the_plant(db: Database) -> None:
+    """22:00 UTC on the last day of the year is New Year's morning in Dubai."""
+    subscribe(db, "max", EventKind.CASE_OVERDUE, minimum="P4")
+    raise_p1(db)
+    ana, max_ = actor(db, "ana"), actor(db, "max")
+    due = date(2026, 12, 31)
+    with db.session() as s:
+        alert_id = s.execute(text("SELECT max(id) FROM alert")).scalar_one()
+        case = create_case(s, ana, [alert_id], "Pump bearing", CYCLE)
+        update_case(s, ana, case.id, assignee_id=max_.user_id, due=due, now=CYCLE)
+    evening = datetime(2026, 12, 31, 19, 0, tzinfo=UTC)
+    with db.session() as s:
+        assert plant_day(s, evening + timedelta(hours=3)) == date(2027, 1, 1)
+        assert collect_overdue(s, evening, "https://pmp.test") == 0
+        assert collect_overdue(s, evening + timedelta(hours=3), "https://pmp.test") == 1
+        assert collect_overdue(s, evening + timedelta(hours=20), "https://pmp.test") == 0
+
+
 def test_subscriptions_are_ones_own(db: Database) -> None:
     ana, vic = actor(db, "ana"), actor(db, "vic")
     with db.session() as s:
         mine = save_subscription(s, ana, SubscriptionSpec("P2", (EventKind.ALERT_RAISED,)))
         with pytest.raises(NotificationError, match="does not exist"):
             save_subscription(s, vic, SubscriptionSpec("P1", (EventKind.ALERT_RAISED,)), mine.id)
+        with pytest.raises(NotificationError, match="already have"):
+            save_subscription(s, ana, SubscriptionSpec("P2", (EventKind.ALERT_RAISED,)))
         assert list_subscriptions(s, vic) == []
         assert [x.id for x in list_subscriptions(s, ana)] == [mine.id]
 

@@ -16,7 +16,16 @@ from sqlalchemy import text
 
 from pmp.alerting import AlertRuleSpec, RuleKind
 from pmp.api.ops import operational_alerts
-from pmp.core import AccessDeniedError, Actor, Database, JobRegistry, Role, Worker, get_job
+from pmp.core import (
+    AccessDeniedError,
+    Actor,
+    Database,
+    JobRegistry,
+    Role,
+    Worker,
+    get_job,
+    series_of,
+)
 from pmp.ingestion import BatchIn, ingest_batch, ingestion_health, source_health
 from pmp.modelling import get_model
 from pmp.notifications import EventKind, Notifier
@@ -104,6 +113,23 @@ def test_a_rescore_replaces_the_versions_outputs_and_nothing_else(plant: Databas
 
     again = rescore_period(plant, RescoreRequest(version, LIVE - timedelta(hours=1), LIVE))
     assert (again.cycles, again.replaced) == (60, 60)  # repeatable: a retried job is safe
+
+
+def test_cycles_whose_samples_are_gone_keep_their_scores(plant: Database) -> None:
+    """Raw samples are kept for a shorter time than scores."""
+    version, start, gone = _version(plant), LIVE - timedelta(hours=4), LIVE - timedelta(minutes=90)
+    rescore_period(plant, RescoreRequest(version, start, LIVE))
+    before = {r.ts: (r.status, r.di) for r in stored_scores(plant)}
+    with plant.session() as s:
+        series = series_of(s)
+        series.execute(f"delete from {series.database}.sample.** where time < {series.tick(gone)}")
+    again = rescore_period(plant, RescoreRequest(version, start, LIVE))
+    after = {r.ts: (r.status, r.di) for r in stored_scores(plant)}
+    assert after.keys() == before.keys()
+    assert {ts: v for ts, v in after.items() if ts < gone} == {
+        ts: v for ts, v in before.items() if ts < gone
+    }
+    assert (again.kept, again.cycles) == (150, 90)
 
 
 def test_a_rescored_cycle_takes_no_band_from_a_single_reading(plant: Database) -> None:

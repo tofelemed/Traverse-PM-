@@ -74,6 +74,8 @@ def _run_jobs(db: Database) -> None:
     registry = JobRegistry()
     registry.register(RECOVER_JOB, make_rescore_handler(db, only_missing=True))
     with db.session() as s:
+        # The scheduler can have queued others, such as its daily drift check.
+        s.execute(text("DELETE FROM job WHERE type <> :t"), {"t": RECOVER_JOB})
         s.execute(text("UPDATE job SET run_after = now() WHERE status = 'queued'"))
     assert Worker(db, registry, name="t").run_once()
 

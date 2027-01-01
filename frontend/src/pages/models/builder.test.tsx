@@ -8,14 +8,17 @@ import { renderApp } from "../../test/renderApp";
 import {
   alertRules,
   applyTemplate,
+  changed,
   draftFromModel,
   dutyMovedByFaults,
+  fromLocalInput,
   furthestStep,
   newDraft,
   stepProblems,
   toDefinition,
   trainingTrend,
   validationReport,
+  withinHistory,
   withProposedLimits,
 } from "./builderModel";
 
@@ -114,10 +117,30 @@ const FEW_FALSE_ALERTS = {
 };
 
 describe("builder rules (UC-05)", () => {
+  it("asks again whether the equipment was healthy when the periods change", () => {
+    const confirmed = { ...newDraft("K-101", NOW), healthyConfirmed: true };
+    expect(changed(confirmed, { ...confirmed, name: "bearings" }).healthyConfirmed).toBe(true);
+    const later = [{ start: "2026-06-01T00:00", end: "2026-07-01T00:00" }];
+    expect(changed(confirmed, { ...confirmed, training: later }).healthyConfirmed).toBe(false);
+  });
+
+  it("proposes periods inside the stored history, and never moves chosen ones", () => {
+    const draft = newDraft("K-101", NOW);
+    const last = NOW.getTime() - 5 * 86_400_000;
+    const first = last - 60 * 86_400_000;
+    const inside = withinHistory(draft, first, last);
+    const at = (text: string) => fromLocalInput(text).getTime();
+    expect(at(inside.training[0]!.start)).toBeGreaterThanOrEqual(first);
+    expect(at(inside.validation.end)).toBeLessThanOrEqual(last + 60_000);
+    expect(inside.training[0]!.end).toBe(inside.validation.start);
+    const chosen = { ...draft, periodsUnchosen: false };
+    expect(withinHistory(chosen, first, last)).toBe(chosen);
+  });
+
   it("checks each step before Next", () => {
     const draft = newDraft("", NOW);
     expect(stepProblems(1, draft)).toEqual([
-      "Choose the asset",
+      "Choose the equipment",
       "Select at least 3 sensors: the model estimates each sensor from the others",
     ]);
     const overlapping = {
@@ -375,7 +398,9 @@ describe("SCR-06 model builder", () => {
         "Select at least 3 sensors: the model estimates each sensor from the others",
       ),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Apply asset-type template \(1 tags\)/ }));
+    await user.click(
+      screen.getByRole("button", { name: /Apply equipment-type template \(1 tags\)/ }),
+    );
     await user.click(screen.getByRole("checkbox", { name: "K101.TI1.PV required" }));
     await user.click(screen.getByRole("checkbox", { name: "Use K101.TI2.PV" }));
     await user.click(screen.getByRole("checkbox", { name: "Use K101.TI3.PV" }));

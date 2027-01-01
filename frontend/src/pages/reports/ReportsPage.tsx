@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { type Indicators, fetchIndicators } from "../../api/reports";
 import { useScope } from "../../app/scope";
@@ -79,7 +79,8 @@ function rows(i: Indicators): { name: string; value: string; detail: string; aim
 /** PHI-001 §13.2: what the case history says about how well monitoring works. */
 export function ReportsPage() {
   const scope = useScope();
-  const [days, setDays] = useState<number>(90);
+  const [params, setParams] = useSearchParams();
+  const days = WINDOWS.find((d) => String(d) === params.get("window")) ?? 90;
   const code = scope.node?.code ?? null;
   const found = useQuery({
     queryKey: ["reports", "indicators", code, days],
@@ -103,7 +104,10 @@ export function ReportsPage() {
               all={null}
               value={String(days)}
               options={WINDOWS.map((d) => ({ value: String(d), label: `${d} days` }))}
-              onChange={(v) => setDays(Number(v))}
+              onChange={(v) => {
+                params.set("window", v);
+                setParams(params, { replace: true });
+              }}
             />
             <button
               className="btn btn-s"

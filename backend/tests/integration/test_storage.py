@@ -106,6 +106,9 @@ def test_only_administrators_change_retention(db: Database) -> None:
     with db.session() as s:
         policy = set_retention(s, Actor.system(), raw_months=12, aggregate_months=36)
     assert (policy.raw_months, policy.aggregate_months) == (12, 36)
+    assert (policy.days["raw"], policy.days["hourly"]) == (365, 1096)
+    with db.session() as s, pytest.raises(RetentionError, match="at least 90 days"):
+        set_retention(s, Actor.system(), raw_months=1, aggregate_months=36)
 
 
 def test_long_trends_read_the_hourly_aggregates(db: Database) -> None:

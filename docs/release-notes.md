@@ -152,13 +152,46 @@
   is. On the equipment page the tabs are the only way to the evidence and the forecast, the period
   stands beside them, and a request for a model review is under **⋯**. Buttons that cannot be used
   are left out. The unit page no longer shows zero alerts while they are being read.
+- **Records are kept clean.** Finished jobs, the backup log, ended sessions and the files of removed
+  imports go after 90 days (Administration, Retention: Finished jobs, backup log and ended
+  sessions). Shortening the raw history by command obeys the same limits as the page. Changed quiet
+  hours are in the audit log.
+- **E-mails.** Each is sent in its own transaction, so none goes out twice when the next one fails. An
+  e-mail about an alert that is still open is tried until the relay answers, and e-mails that could
+  not be sent raise an operational alert (`mail_failed`). The time in an e-mail is the plant's. The
+  same subscription cannot be added twice.
+- **Re-scoring keeps what it cannot compute again:** cycles whose samples are past their retention
+  period keep their scores, and the page says how many.
+- **The equipment page says what to do next in more cases:** a model that is being prepared, a
+  returned alert that waits for acknowledgement, equipment without a model, and a review that was
+  already requested. What your role cannot do is worded as a request to the role that can.
+- **Search** in the top bar also finds tags, cases (C-0006) and alerts (A-49), and ignores dashes,
+  spaces and accents.
+- **Cases and actions.** A done action can be reopened (`POST /cases/{id}/actions/{action}/reopen`).
+  When someone else changed the case meanwhile, the page says what changed and keeps your entry.
+- **Model builder.** The proposed periods lie inside the stored history. "The equipment was healthy"
+  is asked again when the periods change. A new version starts from the limits proposed for it, not
+  from those of the version in service, and each limit says whether it is as proposed.
+- **Administration.** A user's name and e-mail can be edited; a new user starts as Viewer; deactivating
+  asks first. Two active API keys cannot have the same name, and the revoke question shows which key
+  it is. After a rotation the old key works until it is revoked, as the page now says.
+- **Tags.** The DCS alarm limits can be given when a tag is registered. A tag registered by mistake can
+  be removed while it has no stored history and no model uses it (`DELETE /tags/{id}`).
+- **Filters stay in the link** on Performance, and the menu's figures follow the plant scope
+  (`GET /fleet/kpis?asset=`).
+- **Smaller corrections:** times entered on the day the clocks change; decimal commas in limits and
+  templates; empty and unreadable history files are named as such; the second press of a double-click
+  no longer sends a form twice; a link to a unit under the equipment address, or to a record that
+  does not exist, leads to the right page; a dialog starts in its first field and returns to the
+  button that opened it; the browser tab carries the name of the record; a table wider than its
+  place fades at the edge; a chart without samples says "No data".
 - **Control loop** on the equipment page (migration 0041): what the plant's control loop
   performance application concludes about the loop, and the NE 107 condition of its instruments
   with their history, beside PMP's own model. PMP reads both from Kafka
   ([gateway-icd.md](gateway-icd.md) §6, `PMP_KAFKA_SERVERS`), or from files (`pmp loops load`). A model
   engineer links loops and instruments to equipment. They are kept for 24 months (retention,
   Loop results and instrument conditions). `pmp testdata valves` makes them for the simulated valves.
-- **Standard content** (migration 0040): 25 failure modes and 3 model templates (centrifugal pump,
+- **Standard content** (migration 0040): 27 failure modes and 3 model templates (centrifugal pump,
   centrifugal compressor, control valve) ship with the release. A new installation starts with
   them. An upgrade never changes what a plant has: a model engineer takes over or declines what is
   new on Equipment library, Standard content (`GET` and `POST /standard-content`,

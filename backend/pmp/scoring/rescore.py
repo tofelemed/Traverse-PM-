@@ -8,7 +8,8 @@ the same lock as the live cycle, which waits for that at most.
 A re-score changes no alert, sends no notification and leaves the live runtime status
 alone: the alert rules are not evaluated, so a re-scored band follows the DI limits only.
 The version's latest live cycle and everything after it are never replaced, so the
-current band and Health stay those of the live cycle (decision 8.7).
+current band and Health stay those of the live cycle (decision 8.7). A cycle whose samples
+are gone, as when they are past their retention period, keeps the score it has.
 
 The same work adds the cycles an outage left out (pmp.scoring.recovery), but only those.
 """
@@ -16,7 +17,7 @@ The same work adds the cycles an outage left out (pmp.scoring.recovery), but onl
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -34,9 +35,10 @@ from pmp.core import (
     lock_for_transaction,
     report_progress,
 )
-from pmp.dataquality import read_sensors_over
+from pmp.dataquality import SensorReading, read_sensors_over
 from pmp.modelling import LoadedModel, ModelCache, ModelError, asset_path, model_of_version
 from pmp.scoring.models import RuntimeStatusRow
+from pmp.scoring.outputs import RuntimeStatus
 from pmp.scoring.runtime import CycleResult, evaluate, limits_for, references_for, score_record
 from pmp.scoring.series import refresh_scores, score_store
 
@@ -90,6 +92,7 @@ class RescoreResult:
     end: datetime  # the end actually used: never past the latest live cycle
     cycles: int
     replaced: int  # score rows removed before the period was scored again
+    kept: int = 0  # cycles without samples, left as they were
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -98,6 +101,7 @@ class RescoreResult:
             "end": self.end.isoformat(),
             "cycles": self.cycles,
             "replaced": self.replaced,
+            "kept": self.kept,
         }
 
 
@@ -141,6 +145,26 @@ def _cycles(start: datetime, end: datetime, cycle_s: int) -> list[datetime]:
     return out
 
 
+def _without_samples(
+    status: RuntimeStatus, readings: Mapping[int, SensorReading], cycle: datetime
+) -> bool:
+    return status is RuntimeStatus.INSUFFICIENT_DATA and not any(
+        r.sample_ts is not None and r.sample_ts > cycle - CHUNK for r in readings.values()
+    )
+
+
+def _parts(
+    start: datetime, end: datetime, left_out: Iterable[datetime], cycle_s: int
+) -> Iterator[tuple[datetime, datetime]]:
+    """[start, end) without the cycles that are left alone."""
+    for cycle in left_out:
+        if cycle > start:
+            yield start, cycle
+        start = cycle + timedelta(seconds=cycle_s)
+    if start < end:
+        yield start, end
+
+
 def _live_end(session: Session, model: LoadedModel, end: datetime) -> datetime:
     row = session.get(RuntimeStatusRow, model.model_id)
     if row is None or row.version_id != model.version_id or row.last_cycle is None:
@@ -169,12 +193,14 @@ def rescore_period(
     references = references_for([model])
     tag_ids = {*model.tag_ids.values(), *model.filter_tag_ids.values()}
     cycles = _cycles(request.start, end, model.cycle_s)
-    replaced = done = passed = 0
+    version = (model.model_id, model.version_id)
+    replaced = done = passed = kept = 0
     chunk_start = request.start
     while chunk_start < end:
         chunk_end = min(chunk_start + CHUNK, end)
         with database.session() as session:
             store, records = score_store(session, shadow=shadow), []
+            no_samples: list[datetime] = []
             wanted = [c for c in cycles if chunk_start <= c < chunk_end]
             passed += len(wanted)
             if only_missing:
@@ -187,21 +213,25 @@ def rescore_period(
                 status, reason, output = evaluate(
                     model, readings, limits, settling=cycle in settling, sensor_alerts={}
                 )
+                if not only_missing and _without_samples(status, readings, cycle):
+                    no_samples.append(cycle)
+                    continue
                 result = CycleResult(
                     model.model_id, model.version_id, cycle, status, reason, output, False
                 )
                 records.append(score_record(model, result, readings))
             lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
-            period = (model.model_id, model.version_id, chunk_start, chunk_end)
             if only_missing:
-                done += store.fill(*period, records)
+                done += store.fill(*version, chunk_start, chunk_end, records)
             else:
-                replaced += store.replace(*period, records)
+                for a, b in _parts(chunk_start, chunk_end, no_samples, model.cycle_s):
+                    part = [r for r in records if a <= r.ts < b]
+                    replaced += store.replace(*version, a, b, part)
                 done += len(records)
+                kept += len(no_samples)
         progress(100 * passed / max(len(cycles), 1), cycles=done)
         chunk_start = chunk_end
     if end > request.start:
-        version = (model.model_id, model.version_id)
         refresh_scores(database, request.start, end, version, shadow=shadow)
     logger.info(
         "%s version %s from %s to %s: %s cycles",
@@ -211,7 +241,7 @@ def rescore_period(
         end,
         done,
     )
-    return RescoreResult(model.version_id, request.start, end, done, replaced)
+    return RescoreResult(model.version_id, request.start, end, done, replaced, kept)
 
 
 def make_rescore_handler(

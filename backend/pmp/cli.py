@@ -1269,6 +1269,7 @@ def _run_retention(settings: Settings, args: argparse.Namespace) -> int:
                         scores=plan.scores,
                         records=plan.records,
                         files=plan.files,
+                        folders=plan.folders,
                         kept=plan.kept(session),
                     )
                 )

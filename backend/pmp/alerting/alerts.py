@@ -24,6 +24,7 @@ from pmp.alerting.engine import (
     RuleMemory,
     Severity,
     Trigger,
+    clearing,
     step,
     transition,
 )
@@ -271,11 +272,7 @@ def evaluate_cycle(
         elif result.cleared and alert is not None:
             alert.condition_active = False
             if alert.state in (AlertState.ACTIVE_UNACK, AlertState.ACTIVE_ACK):
-                # A warning is on the watch list and asks nobody to respond (ISA-18.2), so it
-                # does not wait for an acknowledgement either.
-                over = alert.severity == Severity.WARNING.value
-                trigger = Trigger.WARNING_OVER if over else Trigger.CLEAR
-                changes.append(_apply(session, alert, trigger, ts, system))
+                changes.append(_apply(session, alert, clearing(alert.severity), ts, system))
     return changes
 
 
@@ -624,6 +621,27 @@ def close_rule_alerts(
     return changes
 
 
+def close_ruleless_alerts(session: Session, now: datetime) -> list[AlertChanged]:
+    """Close open alerts whose rule is off or gone. A cycle that is being scored while a rule
+    is switched off can raise one that `close_rule_alerts` does not see yet, and nothing else
+    would ever clear it."""
+    on = select(AlertRule.id).where(AlertRule.enabled)
+    rows = session.scalars(
+        select(Alert)
+        .where(Alert.state.in_(_OPEN), or_(Alert.rule_id.is_(None), Alert.rule_id.not_in(on)))
+        .order_by(Alert.id)
+        .with_for_update()
+    ).all()
+    changes = []
+    for row in rows:
+        row.condition_active = False
+        row.shelved_until = row.shelve_reason = None
+        changes.append(
+            _apply(session, row, Trigger.RULE_REMOVED, now, Actor.system(), "alert rule is off")
+        )
+    return changes
+
+
 def rule_states(session: Session, model_id: int) -> dict[int, AlertState]:
     """Each of a model's rules in Figure 6 terms: its open alert's state, Out of service
     while the model is not in service, otherwise Normal."""
@@ -851,6 +869,9 @@ def persistence(session: Session, alert_ids: Iterable[int]) -> dict[int, tuple[i
     return out
 
 
+_RETURNED = (Trigger.CLEAR.value, Trigger.WARNING_OVER.value)
+
+
 def cleared_times(session: Session, alert_ids: Iterable[int]) -> dict[int, datetime]:
     """When each alert's condition last returned to normal (the end of its bar on a trend,
     SCR-03). Only meaningful while the condition is inactive."""
@@ -859,7 +880,7 @@ def cleared_times(session: Session, alert_ids: Iterable[int]) -> dict[int, datet
         return {}
     rows = session.execute(
         select(AlertEvent.alert_id, func.max(AlertEvent.ts))
-        .where(AlertEvent.alert_id.in_(ids), AlertEvent.action == Trigger.CLEAR.value)
+        .where(AlertEvent.alert_id.in_(ids), AlertEvent.action.in_(_RETURNED))
         .group_by(AlertEvent.alert_id)
     ).all()
     return {int(a): t for a, t in rows}

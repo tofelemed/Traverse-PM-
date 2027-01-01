@@ -14,8 +14,9 @@ import type {
   VersionSummary,
 } from "./types";
 
-export function fetchModels(signal?: AbortSignal): Promise<ModelSummary[]> {
-  return api<ModelSummary[]>("/models", { signal });
+/** Every model, or those of one equipment. */
+export function fetchModels(signal?: AbortSignal, asset?: string): Promise<ModelSummary[]> {
+  return api<ModelSummary[]>("/models", { query: { asset }, signal });
 }
 
 export interface ModelTrend extends Trend {

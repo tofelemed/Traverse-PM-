@@ -33,6 +33,7 @@ from pmp.cases import (
     list_actions,
     list_cases,
     open_cases_for_alerts,
+    reopen_action,
     update_action,
     update_case,
 )
@@ -320,6 +321,43 @@ def test_the_action_owner_marks_their_own_action_done(db: Database) -> None:
         done = complete_action(s, max_, case.id, owned.id, now=NOW)
     assert [a.status for a in done.actions] == [ActionStatus.DONE, ActionStatus.OPEN]
     assert done.status is not CaseStatus.MONITORING  # one action is still open
+
+
+def test_an_action_marked_done_by_mistake_is_opened_again(db: Database) -> None:
+    alert_id = _raise_one(db)
+    ana, max_ = actor(db, "ana"), actor(db, "max")
+    with db.session() as s:
+        case = create_case(s, ana, [alert_id], now=NOW)
+        update_case(s, ana, case.id, assignee_id=ana.user_id, now=NOW)
+        acting = add_action(s, ana, case.id, "Take an oil sample", owner_id=max_.user_id, now=NOW)
+        (action,) = acting.actions
+        done = complete_action(s, max_, case.id, action.id, now=NOW)
+        assert (acting.status, done.status) == (CaseStatus.ACTION_REQUIRED, CaseStatus.MONITORING)
+    with db.session() as s:
+        opened = reopen_action(s, max_, case.id, action.id, now=NOW)
+    (again,) = opened.actions
+    assert (again.status, again.done_at) == (ActionStatus.OPEN, None)
+    assert opened.status is CaseStatus.ACTION_REQUIRED
+    assert "Action reopened: Take an oil sample" in [a.body for a in opened.activities]
+    with db.session() as s, pytest.raises(CaseConflictError, match="not done"):
+        reopen_action(s, max_, case.id, action.id, now=NOW)
+
+
+def test_a_change_made_meanwhile_is_not_replaced_without_notice(db: Database) -> None:
+    alert_id = _raise_one(db)
+    ana, eng = actor(db, "ana"), actor(db, "ana")
+    with db.session() as s:
+        case = create_case(s, ana, [alert_id], now=NOW)
+        update_case(s, eng, case.id, work_order="WO-1", now=NOW)
+    with (
+        db.session() as s,
+        pytest.raises(CaseConflictError, match="Work order was changed meanwhile, to: WO-1"),
+    ):
+        update_case(s, ana, case.id, work_order="WO-2", seen={"work_order": None}, now=NOW)
+    with db.session() as s:
+        seen = {"work_order": "WO-1"}
+        saved = update_case(s, ana, case.id, work_order="WO-2", seen=seen, now=NOW)
+    assert (saved.work_order, saved.activities[-1].body) == ("WO-2", "Work order WO-2")
 
 
 def test_the_action_plan_lists_open_actions_by_date_and_ends_with_the_case(db: Database) -> None:

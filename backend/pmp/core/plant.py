@@ -10,7 +10,7 @@ The currency: the value of a finding is kept as a plain number and read in this 
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from sqlalchemy import CheckConstraint, DateTime, Integer, String, func
@@ -62,6 +62,11 @@ def plant_time_zone(session: Session) -> str:
 
 def plant_zone(session: Session) -> ZoneInfo:
     return ZoneInfo(plant_time_zone(session))
+
+
+def plant_day(session: Session, now: datetime) -> date:
+    """The date at the plant: what is overdue follows it, not the date in UTC."""
+    return now.astimezone(plant_zone(session)).date()
 
 
 def set_plant_time_zone(session: Session, actor: Actor, zone: str) -> str:

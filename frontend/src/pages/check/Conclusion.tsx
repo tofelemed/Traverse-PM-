@@ -5,13 +5,15 @@ import { Link } from "react-router-dom";
 import type { CaseSummary } from "../../api/cases";
 import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Forecast } from "../../api/forecasts";
-import type { Alert, ModelDetail } from "../../api/types";
+import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
 import { formatDateTime } from "../../app/format";
+import { useCan } from "../../app/permissions";
 import { alertState, causeName, shortTag } from "../../app/words";
 import type { Band } from "../../components/status";
 import { Pill } from "../../components/ui";
 import { bandTone } from "../../components/tones";
 import { known } from "../../components/readState";
+import { needsAck } from "../alerts/alertsModel";
 import { forecastLine } from "../diagnostics/forecastModel";
 
 function Answer({
@@ -44,6 +46,7 @@ const together = (text: string) => text.replace(/(\d) (d|h)\b/g, "$1\u00a0$2");
  */
 export function Conclusion({
   model,
+  inPreparation,
   health,
   band,
   alert,
@@ -59,6 +62,8 @@ export function Conclusion({
   loading,
 }: {
   model: ModelDetail | undefined;
+  /** Of an equipment without a model in service: the one that is being made. */
+  inPreparation?: ModelSummary;
   /** The model is still being read: nothing can be said yet, not even that there is none. */
   loading: boolean;
   health: number | null;
@@ -77,6 +82,7 @@ export function Conclusion({
   facts: ReactNode;
   picker?: ReactNode;
 }) {
+  const may = useCan();
   // Without a score nothing may be said about cause or time (NE 107: no false "good").
   const blind = !model?.in_service || band === "Unknown" || band === null;
   const deviates = !!alert || band === "Alert" || band === "Watch";
@@ -92,6 +98,17 @@ export function Conclusion({
   const cause = diagnosis.data?.cause;
   const largest = diagnosis.data?.largest;
   const tasks = diagnosis.data?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode.tasks ?? [];
+  const todo = () => {
+    if (inPreparation) return `Model v${inPreparation.latest.version} is not yet in service`;
+    if (!model) return may("models") ? "Build a model" : "Ask a model engineer for a model";
+    if (returned && needsAck(alert))
+      return may("alert_actions") ? "Acknowledge the returned alert" : "Awaits acknowledgement";
+    if (cause && !returned)
+      return may("manage_cases") ? "Check, then open a case" : "Check it on site, add what you see";
+    if (blind) return "Restore the readings the model needs";
+    return deviates && !returned ? "Check the readings" : "Nothing needed";
+  };
+  const inHand = openCase && `${openCase.number}, ${openCase.status.toLowerCase()}`;
   const waiting = loading || (deviates && diagnosis.isPending && !!model);
   return (
     <section className="pnl" aria-label="Conclusion">
@@ -187,25 +204,15 @@ export function Conclusion({
                     : "No limit ahead"
           }
         />
-        <Answer
-          label="What to do"
-          value={
-            openCase
-              ? `${openCase.number}, ${openCase.status.toLowerCase()}`
-              : loading
-                ? "Loading…"
-                : cause
-                  ? "Check, then open a case"
-                  : blind
-                    ? model
-                      ? "Restore the readings the model needs"
-                      : "Build a model"
-                    : deviates
-                      ? "Check the readings"
-                      : "Nothing needed"
-          }
-        >
-          {cause && tasks.length > 0 && (
+        <Answer label="What to do" value={inHand ?? (waiting ? "Loading…" : todo())}>
+          {inPreparation && (
+            <p className="s13">
+              <Link to={`/models/${inPreparation.id}/versions/${inPreparation.latest.version}`}>
+                v{inPreparation.latest.version}, {inPreparation.latest.status.toLowerCase()}
+              </Link>
+            </p>
+          )}
+          {cause && !returned && tasks.length > 0 && (
             <ul className="todo s13">
               {tasks.slice(0, 2).map((t) => (
                 <li key={t}>{t}</li>

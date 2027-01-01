@@ -5,7 +5,7 @@ import {
   Suspense,
   lazy,
 } from "react";
-import { Navigate, type RouteObject, useLocation } from "react-router-dom";
+import { Navigate, type RouteObject, useLocation, useParams } from "react-router-dom";
 
 import { AppShell } from "../layout/AppShell";
 import { ErrorPage } from "../pages/ErrorPage";
@@ -58,8 +58,12 @@ const PAGES: Record<string, Page> = {
 function Allowed({ screen, children }: { screen: Screen; children: ReactNode }) {
   const may = useCan();
   const { pathname, search } = useLocation();
+  const params = useParams();
   const moved = movedTo(pathname, search);
   if (moved) return <Navigate to={moved} replace />;
+  // "/assets/abc": an address nobody was given by the application.
+  if (Object.values(params).some((v) => v && v !== "new" && !/^\d+$/.test(v)))
+    return <NotFoundPage />;
   return screen.needs && !may(screen.needs) ? <NotAllowedPage screen={screen} /> : children;
 }
 

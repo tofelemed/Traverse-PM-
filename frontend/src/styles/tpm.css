@@ -1018,6 +1018,11 @@ a.kpi:hover {
   border-color: var(--traverse-border-subtle);
   color: var(--traverse-text-muted);
 }
+.form-warning {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--traverse-status-warning-fg);
+}
 .err {
   font-size: 12px;
   color: var(--traverse-status-danger-fg);
@@ -1218,6 +1223,27 @@ button.idc {
   position: relative; /* keeps screen-reader-only text inside the scroll area */
   overflow: auto;
   min-width: 0;
+}
+/* A table wider than its place fades at the right edge until it is scrolled to the end. */
+@property --tw-edge {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+@supports (animation-timeline: scroll()) {
+  .tw {
+    mask-image: linear-gradient(to left, rgb(0 0 0 / var(--tw-edge)), #000 40px);
+    animation: tw-edge linear;
+    animation-timeline: scroll(self inline);
+  }
+  @keyframes tw-edge {
+    from {
+      --tw-edge: 0.15;
+    }
+    to {
+      --tw-edge: 1;
+    }
+  }
 }
 .tb {
   width: 100%;

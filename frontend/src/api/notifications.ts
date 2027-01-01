@@ -44,7 +44,7 @@ export interface Delivery {
   case_id: number | null;
   recipient: string;
   subject: string;
-  status: "pending" | "sent" | "failed" | "held" | "summarised";
+  status: "pending" | "sent" | "failed" | "held" | "digest" | "summarised";
   attempts: number;
   next_attempt_at: string | null;
   last_error: string | null;

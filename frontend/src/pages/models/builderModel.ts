@@ -16,7 +16,7 @@ import { fromZoneInput, toZoneInput } from "../../app/format";
  */
 
 export const STEPS = [
-  "Asset and sensors",
+  "Equipment and sensors",
   "Training period",
   "Cleanse data",
   "Train and validate",
@@ -78,6 +78,8 @@ export interface BuilderDraft {
   sensorRules: SensorRule[];
   /** The training job started from this page, so its progress can be followed. */
   jobId: number | null;
+  /** The periods are still those a new model starts with: they are fitted to the history. */
+  periodsUnchosen?: boolean;
   /** The engineer confirmed the equipment was healthy in the training periods (PHI-001 §7.2). */
   healthyConfirmed?: boolean;
   /** The version whose proposed limits were last put in `di` (plan 7.3). */
@@ -122,7 +124,36 @@ export function newDraft(asset = "", now = new Date()): BuilderDraft {
     di: { ...DEFAULT_DI, ...DEFAULT_PERSISTENCE },
     sensorRules: [],
     jobId: null,
+    periodsUnchosen: true,
   };
+}
+
+const SHORTEST_SPAN = 4 * 3_600_000;
+
+/** The periods of a new model inside the stored history: the last quarter of it validates,
+ * 30 days at most. */
+export function withinHistory(draft: BuilderDraft, first: number, last: number): BuilderDraft {
+  if (!draft.periodsUnchosen) return draft;
+  const start = Math.max(fromLocalInput(draft.training[0]!.start).getTime(), first);
+  const end = Math.min(fromLocalInput(draft.validation.end).getTime(), last);
+  if (end - start < SHORTEST_SPAN) return { ...draft, periodsUnchosen: false };
+  const split = end - Math.min(30 * DAY, (end - start) / 4);
+  const text = (t: number) => toLocalInput(new Date(Math.ceil(t / 60_000) * 60_000));
+  return {
+    ...draft,
+    training: [{ start: text(start), end: text(split) }],
+    validation: { start: text(split), end: text(end) },
+    periodsUnchosen: false,
+  };
+}
+
+/** The draft after a change by the engineer. "The equipment was healthy" was said of the
+ * periods as they were, so it is asked again when they change. */
+export function changed(before: BuilderDraft, after: BuilderDraft): BuilderDraft {
+  const periods = (d: BuilderDraft) =>
+    JSON.stringify([d.asset, d.training, d.validation, d.exclusions]);
+  if (periods(before) === periods(after)) return after;
+  return { ...after, healthyConfirmed: false };
 }
 
 function periodInput(p: { start: string; end: string }): DraftPeriod {
@@ -135,8 +166,16 @@ export function draftFromModel(model: ModelDetail, now = new Date()): BuilderDra
   const base = newDraft(model.asset_code, now);
   const names = new Map(latest?.sensors.map((s) => [s.tag_id, s.source_name]) ?? []);
   const di = model.alert_rules.find((r) => r.kind === "di");
-  return {
+  const live = inService(model);
+  // Limits saved for this version are the engineer's choice, which a proposal never replaces.
+  // Those of the version in service, and the ones every model starts with, are not.
+  const chosen =
+    !!di &&
+    (!live || live.id === latest?.id) &&
+    !(di.warning === DEFAULT_DI.warning && di.alert === DEFAULT_DI.alert);
+  const draft: BuilderDraft = {
     ...base,
+    periodsUnchosen: false,
     name: model.name,
     description: model.description,
     sensors: latest?.sensors.map((s) => ({ tag: s.source_name, required: s.required })) ?? [],
@@ -162,8 +201,20 @@ export function draftFromModel(model: ModelDetail, now = new Date()): BuilderDra
     sensorRules: model.alert_rules
       .filter((r) => r.kind === "sensor" && r.tag_id !== null && names.has(r.tag_id))
       .map((r) => ({ tag: names.get(r.tag_id!)!, warning: r.warning, alert: r.alert })),
-    // Saved limits are the engineer's choice: a proposal never replaces them.
-    proposedFor: di ? (latest?.id ?? null) : null,
+    proposedFor: chosen ? (latest?.id ?? null) : null,
+  };
+  const sent = latest?.status === "Validated" ? latest.approval?.rules : undefined;
+  if (!sent) return draft;
+  return {
+    ...draft,
+    di: {
+      warning: sent.di.warning,
+      alert: sent.di.alert,
+      n: sent.di.persistence_n ?? draft.di.n,
+      m: sent.di.persistence_m ?? draft.di.m,
+    },
+    sensorRules: sent.sensors,
+    proposedFor: latest!.id,
   };
 }
 
@@ -198,7 +249,7 @@ function overlaps(a: DraftPeriod, b: DraftPeriod): boolean {
 export function stepProblems(step: number, draft: BuilderDraft): string[] {
   const problems: string[] = [];
   if (step === 1) {
-    if (!draft.asset) problems.push("Choose the asset");
+    if (!draft.asset) problems.push("Choose the equipment");
     if (!NAME.test(draft.name.trim()))
       problems.push("Model name: 1 to 100 letters, digits, spaces, '.', '_' or '-'");
     if (draft.sensors.length < 3)

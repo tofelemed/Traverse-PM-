@@ -482,6 +482,7 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
         people = {u for a in approvals.values() for u in (a.requested_by, a.approved_by)}
         names = user_names(session, {u for u in people if u is not None})
         path = asset_path(session, model.asset_code)
+        reviews = open_review_counts(session).get(model_id, 0)
     may_approve = user.session.principal.grant(Permission.MODELS, path)
 
     def approval_out(v: VersionView) -> ApprovalOut | None:
@@ -530,7 +531,12 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
         for v in model.versions
     ]
     return ModelDetailOut(
-        **_model_out(model.head, runtime, approvals=approvals if required else None).model_dump(),
+        **_model_out(
+            model.head,
+            runtime,
+            reviews=reviews,
+            approvals=approvals if required else None,
+        ).model_dump(),
         approval_required=required,
         versions=versions,
         alert_rules=[

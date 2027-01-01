@@ -197,6 +197,10 @@ class LoopExtra(BaseModel):
     valve_id: str | None = None
 
 
+FINDINGS = ("SUSPECTED_", "CONFIRMED_")
+SYMPTOMS = ("DETECTED_", "CLASSIFIED_")
+
+
 class LoopResult(BaseModel):
     """One window of one loop. A number that is null was not evaluated; it is never 0."""
 
@@ -249,13 +253,25 @@ class LoopResult(BaseModel):
         return "AUTO" if self.auto_pct >= 0.95 else "MIXED"
 
     @property
+    def understood(self) -> bool:
+        """The verdict is a word this version knows."""
+        return not self.judged or self.diagnosis.startswith(("NO_CALL", *FINDINGS, *SYMPTOMS))
+
+    @property
     def grade(self) -> str:
+        """Acceptable is only said of the verdict "no call". Sticking is judged by its
+        hypothesis, so a qualified one is at least a symptom; an unknown verdict is no fault
+        found, with limits (gateway ICD, section 6)."""
         if not self.judged:
             return "NOT_ASSESSABLE"
-        if self.diagnosis.startswith(("SUSPECTED_", "CONFIRMED_")):
+        if self.diagnosis.startswith(FINDINGS):
             return "FINDING"
-        if self.diagnosis.startswith(("DETECTED_", "CLASSIFIED_")):
+        stiction = self.hypotheses.get("STICTION")
+        sticks = stiction is not None and stiction.state.upper() == "QUALIFIED"
+        if sticks or self.diagnosis.startswith(SYMPTOMS):
             return "SYMPTOM_ONLY"
+        if not self.understood:
+            return "NO_FAULT_LIMITED"
         within = (
             (self.auto_pct or 0) >= 0.95
             and self.saturation_pct is not None

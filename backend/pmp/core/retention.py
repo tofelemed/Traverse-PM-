@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import calendar
 import logging
+import shutil
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -49,12 +50,13 @@ class RetainedTable:
 class RetainedRecords:
     """Rows of one kind of record, named by the module that owns them: removed once the
     timestamp column is older than the kind's period (and `condition` holds, for example
-    only closed alerts)."""
+    only closed alerts). The rows of `children`, as (table, column with the ID), go first."""
 
     kind: str
     table: str
     ts_column: str
     condition: str = ""
+    children: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,15 @@ class RetainedFiles:
 
     kind: str
     directory: Path
+
+
+@dataclass(frozen=True)
+class RetainedFolders:
+    """A directory with a folder for each row of a table, named by its ID: removed once the
+    row is gone, so with the run after the one that removed it."""
+
+    directory: Path
+    table: str
 
 
 @dataclass(frozen=True)
@@ -88,6 +99,7 @@ class RetentionPlan:
     scores: Sequence[RetainedTable] = ()  # scores and sensor outputs and their roll-ups
     records: Sequence[RetainedRecords] = ()
     files: Sequence[RetainedFiles] = ()
+    folders: Sequence[RetainedFolders] = ()
     kept: Callable[[Session], Sequence[KeptPeriod]] = _nothing
 
 
@@ -102,6 +114,7 @@ class Period:
 
 
 YEAR = 365
+MONTH = 30.44  # days
 _NOTE_RAW = "1-minute values per tag; the training data of models in service stays"
 _NOTE_ALERTS = "ISA-18.2 record keeping; only closed alerts are removed"
 _NOTE_CASES = "Only closed and cancelled cases; they feed the failure-mode library"
@@ -118,6 +131,7 @@ PERIODS: tuple[Period, ...] = (
     Period("uploads", "Uploaded history files", 90, 30, "days", "Imported samples stay stored"),
     Period("notifications", "Notification log", 180, 30, "days", ""),
     Period("rejects", "Reject log", 30, 7, "days", "Refused samples and messages"),
+    Period("work", "Finished jobs, backup log and ended sessions", 90, 30, "days", ""),
     Period("audit", "Audit log", 10 * YEAR, 7 * YEAR, "years", "Cannot be edited or removed early"),
 )
 PERIOD = {p.kind: p for p in PERIODS}
@@ -155,9 +169,9 @@ def _days(row: RetentionPolicyRow) -> dict[str, int]:
     stored = dict(row.periods or {})
     out = {p.kind: int(stored.get(p.kind, p.default_days)) for p in PERIODS}
     if "raw" not in stored:
-        out["raw"] = round(row.raw_months * 30.44)
+        out["raw"] = round(row.raw_months * MONTH)
     if "hourly" not in stored:
-        out["hourly"] = round(row.aggregate_months * 30.44)
+        out["hourly"] = round(row.aggregate_months * MONTH)
     if "scores" not in stored:
         out["scores"] = max(out["raw"], PERIOD["scores"].min_days)
     return out
@@ -210,8 +224,8 @@ def set_retention_days(
         raise RetentionError("Hourly roll-ups are kept at least as long as raw samples")
     before = {"days": current}
     row.periods = new
-    row.raw_months = max(1, round(new["raw"] / 30.44))
-    row.aggregate_months = max(row.raw_months, round(new["hourly"] / 30.44))
+    row.raw_months = max(1, round(new["raw"] / MONTH))
+    row.aggregate_months = max(row.raw_months, round(new["hourly"] / MONTH))
     row.updated_at = func.now()
     audit_change(
         session,
@@ -283,24 +297,9 @@ def set_retention(
     aggregate_months: int,
     default_raw_months: int = 24,
 ) -> RetentionPolicy:
-    """Administrators only (ARC §9.2). Shortening it deletes data at the next run."""
-    authorize(actor, Permission.ADMINISTRATION, what="retention")
-    if raw_months < 1 or aggregate_months < raw_months:
-        raise RetentionError("Raw data needs at least 1 month, and aggregates at least as long")
-    row = _row(session, default_raw_months)
-    before = {"raw_months": row.raw_months, "aggregate_months": row.aggregate_months}
-    row.raw_months, row.aggregate_months = raw_months, aggregate_months
-    row.updated_at = func.now()
-    audit_change(
-        session,
-        actor,
-        entity="retention_policy",
-        entity_id=1,
-        action="update",
-        before=before,
-        after={"raw_months": raw_months, "aggregate_months": aggregate_months},
-    )
-    return _view(row)
+    """Raw samples and roll-ups in months: the same periods as `set_retention_days`."""
+    days = {"raw": round(raw_months * MONTH), "hourly": round(aggregate_months * MONTH)}
+    return set_retention_days(session, actor, days, default_raw_months)
 
 
 def months_before(now: datetime, months: int) -> datetime:
@@ -340,6 +339,20 @@ def _delete_before(
     return len(names & set(spans))
 
 
+def _remove_folders(session: Session, folders: RetainedFolders) -> int:
+    """The folders of rows that an earlier run removed, and committed."""
+    if not folders.directory.is_dir():
+        return 0
+    there = {int(p.name): p for p in folders.directory.iterdir() if p.name.isdigit()}
+    known = session.scalars(
+        text(f'SELECT id FROM "{folders.table}" WHERE id = ANY(:ids)'), {"ids": list(there)}
+    ).all()
+    gone = there.keys() - set(known)
+    for i in gone:
+        shutil.rmtree(there[i], ignore_errors=True)
+    return len(gone)
+
+
 def apply_retention(
     session: Session,
     now: datetime,
@@ -349,6 +362,7 @@ def apply_retention(
     scores: Sequence[RetainedTable] = (),
     records: Sequence[RetainedRecords] = (),
     files: Sequence[RetainedFiles] = (),
+    folders: Sequence[RetainedFolders] = (),
     kept: Sequence[KeptPeriod] = (),
 ) -> str:
     """Remove what is older than its period: raw samples and their roll-ups (`tables`),
@@ -370,14 +384,22 @@ def apply_retention(
             if in_use:
                 still.append(f"{name}: {in_use} series")
         removed.append(table.raw)
+    for folder in folders:
+        count += _remove_folders(session, folder)
     # Lets the audit log's append-only trigger accept deletes of rows past their minimum.
     session.execute(text("SELECT set_config('pmp.retention', 'on', true)"))
     for rec in records:
-        where = f" AND ({rec.condition})" if rec.condition else ""
-        result = session.execute(
-            text(f'DELETE FROM "{rec.table}" WHERE {rec.ts_column} < :cutoff{where}'),
-            {"cutoff": cutoff[rec.kind]},
-        )
+        where = f"{rec.ts_column} < :cutoff" + (f" AND ({rec.condition})" if rec.condition else "")
+        at = {"cutoff": cutoff[rec.kind]}
+        for child, column in rec.children:
+            session.execute(
+                text(
+                    f'DELETE FROM "{child}" WHERE {column} IN '
+                    f'(SELECT id FROM "{rec.table}" WHERE {where})'
+                ),
+                at,
+            )
+        result = session.execute(text(f'DELETE FROM "{rec.table}" WHERE {where}'), at)
         n = int(result.rowcount)  # type: ignore[attr-defined]
         count += n
         if n:

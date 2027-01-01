@@ -12,6 +12,7 @@ export interface FleetKpis {
   open_cases?: number; // cases not closed or cancelled (8.4)
 }
 
-export function fetchFleetKpis(signal?: AbortSignal): Promise<FleetKpis> {
-  return api<FleetKpis>("/fleet/kpis", { signal });
+/** Of the whole plant, or of one place in it. */
+export function fetchFleetKpis(signal?: AbortSignal, asset?: string): Promise<FleetKpis> {
+  return api<FleetKpis>("/fleet/kpis", { query: { asset }, signal });
 }

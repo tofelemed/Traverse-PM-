@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 
 import pytest
-from sqlalchemy import inspect, text
+from alembic import command
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 
 from pmp import cli
 from pmp.core import (
@@ -15,6 +17,8 @@ from pmp.core import (
     pending_migrations,
     run_migrations,
 )
+from pmp.core.migrate import alembic_config
+from tests.integration.conftest import ADMIN_URL, TEST_DB
 
 pytestmark = pytest.mark.integration
 
@@ -49,6 +53,40 @@ def test_database_is_at_the_latest_revision(database: Database) -> None:
 
 def test_running_migrations_again_is_harmless(database_url: str) -> None:
     run_migrations(database_url)
+
+
+@pytest.fixture
+def old_url() -> Iterator[str]:
+    """A database as a release before the register of gateway sources left it."""
+    name = f"{TEST_DB}_old"
+    admin = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+        connection.execute(text(f"CREATE DATABASE {name}"))
+    url = make_url(ADMIN_URL).set(database=name).render_as_string(hide_password=False)
+    command.upgrade(alembic_config(url), "0027")
+    yield url
+    with admin.connect() as connection:
+        connection.execute(text(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+    admin.dispose()
+
+
+def test_gateway_sources_that_differ_only_in_capitals_are_listed(old_url: str) -> None:
+    engine = create_engine(old_url)
+    heard = "INSERT INTO ingest_source (source, last_received_at) VALUES (:s, now())"
+    with engine.begin() as connection:
+        for source in ("GW-1", "gw-1", "GW-2"):
+            connection.execute(text(heard), {"s": source})
+    with pytest.raises(RuntimeError, match=r"gateway sources: (GW-1, gw-1|gw-1, GW-1)"):
+        command.upgrade(alembic_config(old_url), "0028")
+
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM ingest_source WHERE source = 'gw-1'"))
+    run_migrations(old_url)
+    with engine.connect() as connection:
+        found = connection.execute(text("SELECT code FROM gateway_source ORDER BY code")).scalars()
+        assert list(found) == ["GW-1", "GW-2"]
+    engine.dispose()
 
 
 @pytest.fixture

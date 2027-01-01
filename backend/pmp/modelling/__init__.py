@@ -16,6 +16,7 @@ from pmp.modelling.acceptance import (
     estimate_false_alerts,
     require_acceptance,
     suggest_limits,
+    up_to_three_figures,
 )
 from pmp.modelling.algorithms.checks import ContractReport, check_detector
 from pmp.modelling.algorithms.contract import Detector, DetectorError
@@ -225,6 +226,7 @@ __all__ = [
     "template_from_dict",
     "template_from_version",
     "training_data_in_service",
+    "up_to_three_figures",
     "version_cycles",
     "version_numbers",
 ]

@@ -256,7 +256,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
               disabled={!!problems.length || preview.isPending}
               onClick={() => preview.mutate()}
             >
-              Preview
+              {preview.isPending ? "Reading the data…" : "Preview"}
             </button>
             <button
               type="button"
@@ -273,7 +273,8 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
             <div className="registry-report">
               <p role="status">
                 With these rules, <strong>{share(report.excluded_share, 1)}</strong> of the scope's
-                data over the last {days} days would be excluded.
+                data over the last {days} days would be left out, now{" "}
+                {share(report.excluded_share_now, 1)}.
               </p>
               {needsConfirm && (
                 <div role="alert" className="key-once">
@@ -293,7 +294,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
                 <thead>
                   <tr>
                     <th scope="col">Tag</th>
-                    <th scope="col">Asset</th>
+                    <th scope="col">Equipment</th>
                     <th scope="col" className="num">
                       Excluded
                     </th>
@@ -311,7 +312,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
                         <td className="num">{share(t.excluded_share, 1)}</td>
                         <td>
                           {Object.entries(t.by_rule)
-                            .filter(([, n]) => n > 0)
+                            .filter(([r, n]) => n > 0 && r !== "none") // none: a good cycle
                             .map(([r, n]) => `${RULE_LABELS[r] ?? r} ${n.toLocaleString("en-GB")}`)
                             .join(", ") || "—"}
                         </td>

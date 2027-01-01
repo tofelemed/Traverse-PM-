@@ -37,7 +37,7 @@ types:
 contracts:
 	$(UV) lint-imports --no-cache
 
-# Tests with coverage, then the 80% gate on the analytics modules (NFR-MAIN-01).
+# Tests with coverage, then the limit of each module (NFR-MAIN-01).
 test:
 	$(UV) pytest --cov=pmp --cov-report=
 	$(UV) python tools/coverage_gate.py

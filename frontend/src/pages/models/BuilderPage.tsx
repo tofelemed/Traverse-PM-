@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { fetchModel } from "../../api/models";
@@ -10,6 +10,7 @@ import { PageHeader, Steps } from "../../components/ui";
 import {
   type BuilderDraft,
   STEPS,
+  changed,
   draftFromModel,
   forgetDraft,
   furthestStep,
@@ -71,6 +72,10 @@ function Builder({
   const navigate = useNavigate();
   const step = Math.min(Math.max(Number(useParams().step) || 1, 1), STEPS.length);
   const [draft, setDraft] = useState(initial);
+  const change = useCallback(
+    (next: BuilderDraft) => setDraft((before) => changed(before, next)),
+    [],
+  );
   const [discarding, setDiscarding] = useState(false);
   const reachable = furthestStep(model, draft);
   const base = `/models/${model?.id ?? "new"}/build`;
@@ -99,7 +104,14 @@ function Builder({
   const title = model
     ? `${model.asset_code} / ${model.name}: ${latest && ["Draft", "Training", "Failed", "Validated"].includes(latest.status) ? `version ${latest.version}` : "new version"}`
     : "New model";
-  const props = { draft, setDraft, model, go, saved, done };
+  const props = {
+    draft,
+    setDraft: change,
+    model,
+    go,
+    saved,
+    done,
+  };
 
   const parent = model
     ? {

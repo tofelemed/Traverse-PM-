@@ -47,6 +47,7 @@ from pmp.notifications.service import (
     send_test,
     set_quiet_hours,
     summarise,
+    undelivered,
 )
 
 # The delivery log past its period.
@@ -92,4 +93,5 @@ __all__ = [
     "send_test",
     "set_quiet_hours",
     "summarise",
+    "undelivered",
 ]

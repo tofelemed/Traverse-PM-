@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { fetchUsers } from "../../api/admin";
 import { errorMessages } from "../../api/client";
 import { fetchIngestionHealth } from "../../api/ingestion";
 import {
@@ -45,7 +44,6 @@ import {
 import { useEquipmentSetup } from "./setupModel";
 import { formatDateTime, formatDay } from "../../app/format";
 import { unread } from "../../components/unread";
-import { useCan } from "../../app/permissions";
 
 const DAY = 86_400_000;
 const short = (iso: string) => formatDay(new Date(iso));
@@ -234,8 +232,9 @@ export function UploadDialog({ onClose }: { onClose: () => void }) {
               }
               onClick={() => load.mutate()}
             >
-              Import {pReport ? toLoad(pReport, options.mode === "overwrite").toLocaleString() : ""}{" "}
-              samples
+              {pReport && !pReport.error
+                ? `Import ${toLoad(pReport, options.mode === "overwrite").toLocaleString()} samples`
+                : "Import"}
             </button>
           )}
           {step === 4 && (
@@ -453,18 +452,13 @@ function outcome(run: ImportRun): { tone: ToneName; label: string } {
 }
 
 export function HistoryPage() {
-  const seesUsers = useCan()("administration");
   const [params, setParams] = useSearchParams();
   const { rows, reads, tags, coverage, coverageKnown } = useEquipmentSetup();
   const imports = useQuery({
     queryKey: ["imports"],
     queryFn: ({ signal }) => fetchImports(signal),
-  });
-  const users = useQuery({
-    queryKey: ["users"],
-    queryFn: ({ signal }) => fetchUsers(signal),
-    enabled: seesUsers,
-    retry: false,
+    refetchInterval: (q) =>
+      q.state.data?.some((r) => r.status === "queued" || r.status === "running") ? 3000 : false,
   });
   const upload = params.get("upload") === "1";
   const openUpload = () => {
@@ -498,8 +492,6 @@ export function HistoryPage() {
   const span = first !== null && last !== null ? Math.round((last - first) / DAY) : 0;
   const samples = cov.reduce((a, c) => a + c.samples, 0);
   const runs = imports.data ?? [];
-  const userName = (id: number | null) =>
-    users.data?.find((u) => u.id === id)?.display_name ?? (id ? `User ${id}` : "Gateway");
 
   const equipment = rows.map((r) => {
     const spans = r.tags.map((t) => byTag.get(t.id)).filter(Boolean) as typeof cov;
@@ -514,6 +506,7 @@ export function HistoryPage() {
         <span
           className="hatch"
           style={{ display: "block", height: 10, width: "100%" }}
+          role="img"
           aria-label="No data"
         />
       );
@@ -664,7 +657,7 @@ export function HistoryPage() {
                   return (
                     <tr key={run.job_id}>
                       <td>{run.filename ?? `Import ${run.job_id}`}</td>
-                      <td>{userName(run.user_id)}</td>
+                      <td>{run.user ?? "Gateway"}</td>
                       <td>{stamp(run.created_at)}</td>
                       <td>
                         <Pill tone={tone} title={label}>

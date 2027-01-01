@@ -104,6 +104,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/tags"): V,
     ("POST", "/api/v1/tags"): Permission.REGISTRY,
     ("PATCH", "/api/v1/tags/{tag_id}"): Permission.REGISTRY,
+    ("DELETE", "/api/v1/tags/{tag_id}"): Permission.REGISTRY,
     ("POST", "/api/v1/tags/import"): Permission.REGISTRY,
     ("GET", "/api/v1/asset-types"): V,
     ("GET", "/api/v1/roles"): V,
@@ -159,6 +160,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/actions"): V,
     ("PATCH", "/api/v1/cases/{case_id}/actions/{action_id}"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/actions/{action_id}/done"): Permission.WORK_ON_CASES,
+    ("POST", "/api/v1/cases/{case_id}/actions/{action_id}/reopen"): Permission.WORK_ON_CASES,
     ("POST", "/api/v1/cases/{case_id}/attachments"): Permission.WORK_ON_CASES,
     ("GET", "/api/v1/cases/{case_id}/attachments/{attachment_id}"): V,
     ("POST", "/api/v1/cases/{case_id}/close"): Permission.WORK_ON_CASES,
@@ -261,11 +263,44 @@ class Made:
     kwargs: dict[str, Any]
 
 
-class Recorder:
-    """Calls the API, remembers which documented operation answered, and checks the body."""
+# What changes no configuration or record of the plant, and so leaves no entry in the audit
+# log; a case keeps its own history.
+NOT_AUDITED = {
+    *(
+        (method, f"/api/v1/cases/{{case_id}}/{path}")
+        for method, path in (
+            ("POST", "alerts"),
+            ("POST", "attachments"),
+            ("POST", "tasks"),
+            ("PATCH", "actions/{action_id}"),
+            ("POST", "actions/{action_id}/reopen"),
+        )
+    ),
+    # data, recorded as jobs and samples
+    ("POST", "/api/v1/ingest/samples"),
+    ("POST", "/api/v1/ingest/backfill"),
+    # calculations and checks
+    ("POST", "/api/v1/dq/rules/preview"),
+    ("POST", "/api/v1/forecasts"),
+    ("POST", "/api/v1/ingest/broker/test"),
+    ("POST", "/api/v1/ingest/history-connections/{name}/test"),
+    ("POST", "/api/v1/models/training-data"),
+    ("POST", "/api/v1/versions/{version_id}/false-alerts"),
+    ("POST", "/api/v1/versions/{version_id}/suggested-limits"),
+    ("POST", "/api/v1/auth/logout"),
+    # only previewed here: what it creates are models, by the code of POST /models
+    ("POST", "/api/v1/model-templates/{template_id}/apply"),
+}
 
-    def __init__(self, client: TestClient, schema: dict[str, Any]) -> None:
-        self.client, self.schema = client, schema
+
+class Recorder:
+    """Calls the API, remembers which documented operation answered, and checks the body and
+    that a change left its entry in the audit log (AC-07)."""
+
+    def __init__(self, client: TestClient, schema: dict[str, Any], db: Database) -> None:
+        self.client, self.schema, self.db = client, schema, db
+        self.changed: set[tuple[str, str]] = set()
+        self.audited: set[tuple[str, str]] = set()
         self.called: set[tuple[str, str]] = set()
         self.made: list[Made] = []
         self.headers: dict[str, str] = {}
@@ -273,14 +308,23 @@ class Recorder:
     def __call__(self, method: str, url: str, expect: int, **kwargs: Any) -> Any:
         own_headers = kwargs.pop("headers", {})
         headers = {**self.headers, **own_headers}
+        entries = self._audit_entries()
         response = self.client.request(method, url, headers=headers, **kwargs)
         assert response.status_code == expect, (method, url, response.text)
         template = self._template(method, url)
+        if method != "GET" and expect < 300:
+            self.changed.add((method, template))
+            if self._audit_entries() > entries:
+                self.audited.add((method, template))
         self.called.add((method, template))
         self._check(method, template, response)
         if 200 <= expect < 300 and not own_headers and "Authorization" in self.headers:
             self.made.append(Made(method, url, template, dict(kwargs)))
         return response
+
+    def _audit_entries(self) -> int:
+        with self.db.session() as s:
+            return int(s.execute(text("SELECT coalesce(max(id), 0) FROM audit_log")).scalar_one())
 
     def _template(self, method: str, url: str) -> str:
         """The documented path that answers: literal segments win over parameters."""
@@ -354,7 +398,7 @@ def api(
     request.getfixturevalue("monkeypatch").setenv("HISTORY_URL", database_url)
     with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
         schema = client.get("/api/v1/openapi.json").json()
-        yield Recorder(client, schema), db, tmp_path
+        yield Recorder(client, schema, db), db, tmp_path
 
 
 def test_the_document_is_valid_openapi_3_1(api: tuple[Recorder, Database, Path]) -> None:
@@ -612,6 +656,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     pack = call("GET", f"{v1}/equipment-packs/pump", 200).json()
     checked = call("POST", f"{v1}/equipment-packs", 200, params={"preview": True}, json=pack)
     assert checked.json()["imported"] is False
+    own = {**pack, "failure_modes": [{**pack["failure_modes"][0], "code": "blockage_site"}]}
+    assert call("POST", f"{v1}/equipment-packs", 200, json=own).json()["imported"] is True
     call("POST", f"{v1}/equipment-packs", 400, json={**pack, "format": 99})
     call("GET", f"{v1}/equipment-packs/nothing", 404)
 
@@ -624,11 +670,13 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     catalogue = call("GET", f"{v1}/roles.csv", 200).text
     assert catalogue.splitlines()[0] == "code,name,quantity,unit,description"
     library_file = call("GET", f"{v1}/library.json", 200, params={"asset_type": "pump"}).json()
-    assert [m["code"] for m in library_file["modes"]] == ["blockage"]
+    assert [m["code"] for m in library_file["modes"]] == ["blockage", "blockage_site"]
     checked = call(
         "POST", f"{v1}/library/import", 200, params={"preview": True}, json=library_file
     ).json()
     assert (checked["imported"], checked["items"][0]["action"]) == (False, "unchanged")
+    library_file["modes"] = [{**library_file["modes"][0], "code": "blockage_unit"}]
+    assert call("POST", f"{v1}/library/import", 200, json=library_file).json()["imported"] is True
     call("POST", f"{v1}/library/import", 400, json={"kind": "pmp.equipment-pack", "modes": []})
     call("DELETE", f"{v1}/model-templates/{template['id']}", 204)
     call("DELETE", f"{v1}/model-templates/{template['id']}", 404)
@@ -687,6 +735,24 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     listed = call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"}).json()["items"]
     used = next(t for t in listed if t["source_name"] != "EQ1.T9")
     assert (used["has_history"], patched["has_history"]) == (True, False)
+    refused = call("DELETE", f"{v1}/tags/{used['id']}", 400)  # in a model, with history
+    assert "cannot be removed" in refused.json()["detail"]
+    wrong = call(
+        "POST",
+        f"{v1}/tags",
+        201,
+        json={
+            "source": "gw-1",
+            "source_name": "REGISTERED-BY-MISTAKE",
+            "asset": "EQ-1",
+            "unit": "bar",
+            "range_lo": 0,
+            "range_hi": 10,
+            "interval_s": 60,
+        },
+    ).json()
+    call("DELETE", f"{v1}/tags/{wrong['id']}", 204)
+    call("DELETE", f"{v1}/tags/{wrong['id']}", 404)
     refused = call("PATCH", f"{v1}/tags/{used['id']}", 400, json={"unit": "bar"})
     assert "has history stored in" in refused.json()["detail"]
     call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"})
@@ -703,6 +769,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
                 )
             ],
         )
+    site_d = b"code,name,level\nSITE-D,Site D,site\n"
+    files = [("files", ("assets.csv", io.BytesIO(site_d), "text/csv"))]
+    assert call("POST", f"{v1}/tags/import", 200, files=files).json()["committed"] is True
     call("GET", f"{v1}/unmapped-tags", 200)
     call("GET", f"{v1}/tags/coverage", 200)
     call(
@@ -828,6 +897,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     }
     call("POST", f"{v1}/models/training-data", 200, json=definition, params={"px": 20})
     second = call("POST", f"{v1}/models", 201, json=definition).json()
+    call("PUT", f"{v1}/models/{second['id']}/alert-rules", 200, json=higher)
     call("POST", f"{v1}/models/{second['id']}/versions", 400)  # healthy period not confirmed
     call("POST", f"{v1}/models/{second['id']}/versions", 202, json={"confirm_healthy": True})
 
@@ -958,6 +1028,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     first, second = call("GET", f"{v1}/actions", 200, params={"mine": "true"}).json()
     assert (first["description"], first["due_of_case"]) == ("Check the strainer", False)
     assert (second["due"], second["due_of_case"]) == ("2026-12-01", True)  # the case's date
+    call("POST", f"{case_url}/actions/{strainer}/done", 200)
+    call("POST", f"{case_url}/actions/{strainer}/reopen", 200)
     call("POST", f"{case_url}/actions/{strainer}/done", 200)  # the rest of the flow
     assert call("GET", f"{v1}/alerts", 200, params={"has_case": "true"}).json()["items"]
     assert call("GET", f"{v1}/alerts", 200, params={"has_case": "false"}).json()["items"] == []
@@ -1104,3 +1176,4 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert documented - call.called == set(), "documented but never called"
     assert documented == set(PERMISSIONS), "classify every operation by its permission"
     assert call.called - documented == set()
+    assert call.changed - call.audited == NOT_AUDITED, "a change leaves an audit entry"

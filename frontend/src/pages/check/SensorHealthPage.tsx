@@ -109,8 +109,8 @@ export function SensorHealthPage() {
         title="Sensor health"
         actions={
           <HowTo title="How to read this view">
-            Categories follow NAMUR NE 107. Every category but Good and Maintenance required leaves
-            the sensor out of scoring. An exclusion needs a reason and an end time.
+            Categories follow NAMUR NE 107. The last column says whether scoring uses the sensor
+            now. An exclusion needs a reason and an end time.
           </HowTo>
         }
       />
@@ -136,7 +136,7 @@ export function SensorHealthPage() {
               <Count
                 shown={rows.length}
                 of={inScope.length}
-                what={`sensors, ${affected} model${affected === 1 ? "" : "s"} affected`}
+                what={`${rows.length === 1 && inScope.length === 1 ? "sensor" : "sensors"}, ${affected} model${affected === 1 ? "" : "s"} affected`}
               />
             }
           >
@@ -230,7 +230,13 @@ export function SensorHealthPage() {
                 })}
               </tbody>
             </table>
-            {rows.length === 0 && <Empty>Every sensor in this scope is Good.</Empty>}
+            {rows.length === 0 && (
+              <Empty>
+                {status || equipment
+                  ? "No sensor matches these filters."
+                  : "Every sensor in this scope is Good."}
+              </Empty>
+            )}
           </div>
           {list.more}
         </Panel>

@@ -47,6 +47,7 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | Scoring took N s, over half the cycle | Host overloaded, many models, slow disk | Check `docker stats` and disk I/O. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
 | N jobs waiting over 10 min | Worker stopped, or long jobs (big import, 30-day re-score, cycles missed in a long outage) ahead of them | `$DC ps worker`; the jobs' progress is in the screen that started them. Restart the worker if it is down; jobs resume. |
 | N background jobs failed in the last 24 h; the latest (type): reason | A job that cannot succeed: a file it cannot read, a model that cannot train, or a defect | The reason names the cause. Fix the input and start it again from the screen that started it. A job that keeps failing for the same reason is a defect: send the reason and `$DC logs --tail 200 worker`. The worker keeps running after any failure. |
+| N e-mails of the last 24 h could not be sent: reason | The mail relay is down, refuses PMP, or its certificate is not trusted | The reason names the cause: check `PMP_SMTP_*` and the relay, then **Send a test e-mail** (My notifications). E-mails about open alerts are sent once it answers. |
 | Backup failed / no successful backup for N h | Disk full, database unreachable, backup service stopped | `$DC logs --tail 50 backup`; `df -h`; then run one now: `$DC run --rm --no-deps backup backup`. |
 
 ## 4. Users and access

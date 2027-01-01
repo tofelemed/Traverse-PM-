@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { Asset } from "../../api/assets";
-import { asRole, ASSETS, type Call, fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { asRole, ASSETS, type Call, fakeApi, sessionRoutes, unitRoutes } from "../../test/fakeApi";
 import { TREE as SCOPE_TREE } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { canEditRegistry } from "./registryModel";
@@ -132,7 +132,7 @@ describe("SCR-13 registry and import", () => {
   });
 
   it("registers an unmapped tag with the gateway's name", async () => {
-    const routes = registryRoutes();
+    const routes = { ...registryRoutes(), ...unitRoutes };
     routes["GET /unmapped-tags"] = () => ({
       status: 200,
       body: {
@@ -163,7 +163,8 @@ describe("SCR-13 registry and import", () => {
     expect(within(dialog).getByText("Choose the equipment.")).toBeTruthy();
     expect(calls.some((c) => c.path === "/unmapped-tags/promote")).toBe(false);
     await user.selectOptions(within(dialog).getByLabelText("Equipment"), "K-101");
-    await user.type(within(dialog).getByLabelText("Unit"), "°C");
+    await within(dialog).findByRole("option", { name: /°C/ });
+    await user.selectOptions(within(dialog).getByLabelText("Unit"), "°C");
     await user.click(register);
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/unmapped-tags/promote")?.body).toMatchObject({
