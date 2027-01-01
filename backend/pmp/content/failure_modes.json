@@ -247,6 +247,12 @@
           "direction": "down",
           "weight": 1,
           "need": "extra"
+        },
+        {
+          "role": "polytropic_efficiency",
+          "direction": "down",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
@@ -673,6 +679,12 @@
           "role": "motor_current",
           "direction": "any",
           "weight": 1
+        },
+        {
+          "role": "pump_efficiency",
+          "direction": "down",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [

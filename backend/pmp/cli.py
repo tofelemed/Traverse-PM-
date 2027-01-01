@@ -55,6 +55,7 @@ from pmp.alerting import (
     unshelve,
 )
 from pmp.api import create_app
+from pmp.calculated import CALCULATE_JOB, make_past_handler
 from pmp.comparison import as_record, compare, format_comparison, scored_period
 from pmp.content import TO_DECIDE, list_standard, prepare_content
 from pmp.core import (
@@ -1048,6 +1049,7 @@ def _run_worker(settings: Settings) -> None:
     )
     registry.register(RESCORE_JOB, make_rescore_handler(database))
     registry.register(RECOVER_JOB, make_rescore_handler(database, only_missing=True))
+    registry.register(CALCULATE_JOB, make_past_handler(database))
     registry.register(DRIFT_JOB, make_drift_handler(database))
     registry.register(SHADOW_JOB, make_shadow_handler(database))
     registry.register(

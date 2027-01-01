@@ -14,6 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import Select, func, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -66,12 +67,13 @@ class Change(StrEnum):
 @dataclass(frozen=True)
 class TagGuard:
     """What the modules above the registry know about a tag: which models in service use
-    it, and what to do when its unit changes under them. The modelling module installs it
+    it, and what to do when its values come to mean something else, with the reason (a new
+    unit, another way to calculate them). The modelling module installs it
     (it depends on the registry, not the other way round), so every route that changes a
     tag, from the screens, the API, a workbook import or the command line, is checked."""
 
     models_in_service: Callable[[Session, int], list[str]]  # "AG-101 / main v2" per model
-    unit_changed: Callable[[Session, Actor, int, str, str], None]
+    meaning_changed: Callable[[Session, Actor, int, str], None]
 
 
 def _in_use(what: str, uses: list[str]) -> InUseError:
@@ -97,8 +99,45 @@ def set_history_check(check: HistoryCheck | None) -> None:
     _history_check = check
 
 
+# The source of the tags PMP calculates itself (pmp.calculated). It has no gateway: nothing
+# sends to it, and no list of gateway sources names it.
+CALCULATED_SOURCE = "PMP-calculated"
+
+# Which calculated values are made from a tag, answered by the module that calculates them.
+CalculationCheck = Callable[[Session, int], list[str]]
+_calculation_check: CalculationCheck | None = None
+
+
+def set_calculation_check(check: CalculationCheck | None) -> None:
+    global _calculation_check
+    _calculation_check = check
+
+
+def _made_from(session: Session, tag_id: int) -> list[str]:
+    return _calculation_check(session, tag_id) if _calculation_check else []
+
+
+def is_calculated_source(source: str) -> bool:
+    return source.strip().lower() == CALCULATED_SOURCE.lower()
+
+
 def _has_history(session: Session, tag_id: int) -> bool:
     return _history_check(session, tag_id) if _history_check else False
+
+
+def recalculated(session: Session, actor: Actor, tag_id: int) -> list[str]:
+    """A calculated tag is calculated in another way from now on: the models in service
+    that use it are asked to retrain. Returns their labels."""
+    if _tag_guard is None:
+        return []
+    (tag,) = get_tags(session, [tag_id])
+    _tag_guard.meaning_changed(
+        session,
+        actor,
+        tag_id,
+        f"{tag.source_name} is calculated in another way; retrain the model on its new values.",
+    )
+    return _models_using(session, tag_id)
 
 
 def _models_using(session: Session, tag_id: int) -> list[str]:
@@ -197,6 +236,10 @@ class TagView:
         """Whether zone limits make sense: its role measures vibration or displacement."""
         unit = find_unit(self.unit)
         return self.role_code is not None and unit is not None and takes_zones(unit)
+
+    @property
+    def calculated(self) -> bool:
+        return self.source == CALCULATED_SOURCE
 
 
 @dataclass(frozen=True)
@@ -914,8 +957,11 @@ def upsert_tag(
     *,
     role_code: str | None = None,
     confirm_unit_change: bool = False,
+    calculated: bool = False,
 ) -> Change:
     """Create or update a tag keyed on (source, source_name), and set its role if given.
+    Only the module that calculates a tag's values creates it or changes what it measures
+    (`calculated`).
 
     A tag used by a model in service cannot move to other equipment: the model would score
     a sensor that is no longer on its asset. A tag with stored history keeps its unit: the
@@ -931,11 +977,19 @@ def upsert_tag(
     if role_code:
         role = _resolve_role(session, asset, check_role_code(role_code))
     spec = _with_unit(session, spec, role)
+    if calculated:  # no gateway registers this source, so the first calculated tag does
+        session.execute(
+            insert(GatewaySource)
+            .values(code=CALCULATED_SOURCE, name="Calculated by PMP", description="")
+            .on_conflict_do_nothing()
+        )
     spec = replace(spec, source=_registered_source(session, spec.source))
 
     tag = _find_tag_row(session, spec.source, spec.source_name)
     if tag is not None:
         _same_spelling("Tag", spec.source_name, tag.source_name)
+    if spec.source == CALCULATED_SOURCE and not calculated:
+        _check_calculated(tag, asset, spec)
     spec = _with_zones(spec, role, tag)
     if tag is None:
         tag = Tag(
@@ -980,6 +1034,11 @@ def upsert_tag(
             f"{spec.unit} signal and map it to the role instead"
         )
     if old_asset.id != asset.id or unit_changes:
+        if made := _made_from(session, tag.id):
+            raise RegistryError(
+                f"{tag.source_name} is an input of {', '.join(made)}; choose another input "
+                "there before changing its unit or equipment"
+            )
         in_use = _models_using(session, tag.id)
         if in_use and old_asset.id != asset.id:
             raise RegistryError(
@@ -1010,7 +1069,13 @@ def upsert_tag(
     tag.zone_cd = None if unit_changes and spec.zone_cd == tag.zone_cd else spec.zone_cd
     session.flush()
     if unit_changes and _tag_guard is not None:
-        _tag_guard.unit_changed(session, actor, tag.id, old_unit, spec.unit)
+        _tag_guard.meaning_changed(
+            session,
+            actor,
+            tag.id,
+            f"The unit of a sensor it uses changed from {old_unit or 'none'} to {spec.unit}; "
+            "retrain the model on data in the new unit.",
+        )
     _set_role(session, tag, asset, role)
     after = _tag_snapshot(tag, asset.code, _code_of(session, role))
     if before == after:
@@ -1019,6 +1084,19 @@ def upsert_tag(
         session, actor, entity="tag", entity_id=tag.id, action="update", before=before, after=after
     )
     return Change.UPDATED
+
+
+def _check_calculated(tag: Tag | None, asset: Asset, spec: TagSpec) -> None:
+    if tag is None:
+        raise RegistryError(
+            f"{spec.source_name!r}: tags of {CALCULATED_SOURCE} are made by adding a "
+            "calculated value, not by registering them"
+        )
+    if (tag.asset_id, tag.unit, tag.interval_s) != (asset.id, spec.unit, spec.interval_s):
+        raise RegistryError(
+            f"{tag.source_name} is calculated: its equipment, unit and interval come from "
+            "its formula"
+        )
 
 
 def _code_of(session: Session, role: TypeRole | None) -> str | None:
@@ -1109,17 +1187,22 @@ def _resolve_role(session: Session, asset: Asset, role_code: str) -> TypeRole:
     return role
 
 
-def remove_tag(session: Session, actor: Actor, tag_id: int) -> None:
+def remove_tag(session: Session, actor: Actor, tag_id: int, *, calculated: bool = False) -> None:
     """Take out a tag registered by mistake, which would count as a failed sensor for good.
-    One with stored history or in a version of a model is part of the record and stays."""
+    One with stored history or in a version of a model is part of the record and stays.
+    `calculated`: the caller calculated the values itself and removes them with the tag."""
     tag = session.get(Tag, tag_id)
     if tag is None:
         raise RegistryError(f"Tag {tag_id} does not exist")
     asset = session.get_one(Asset, tag.asset_id)
     authorize(actor, Permission.REGISTRY, asset.path, what=f"tags of {asset.code}")
-    if _has_history(session, tag_id):
-        raise RegistryError(f"{tag.source_name} has stored history, so it cannot be removed")
     name = tag.source_name
+    if made := _made_from(session, tag_id):
+        raise RegistryError(f"{name} is an input of {', '.join(made)}, so it cannot be removed")
+    if tag.source == CALCULATED_SOURCE and not calculated:
+        raise RegistryError(f"{name} is calculated; remove the calculated value instead")
+    if not calculated and _has_history(session, tag_id):
+        raise RegistryError(f"{name} has stored history, so it cannot be removed")
     before = _tag_snapshot(tag, asset.code, _role_code_of_tag(session, tag_id))
     try:
         with session.begin_nested():
@@ -1304,7 +1387,7 @@ def update_source(
     row = session.scalars(
         select(GatewaySource).where(func.lower(GatewaySource.code) == code.strip().lower())
     ).one_or_none()
-    if row is None:
+    if row is None or row.code == CALCULATED_SOURCE:
         raise RegistryError(f"Gateway source {code!r} is not registered")
     before = {"name": row.name, "description": row.description}
     row.name, row.description = check_name(name, "Source name"), description.strip()
@@ -1322,7 +1405,7 @@ def delete_source(session: Session, actor: Actor, code: str) -> None:
     row = session.scalars(
         select(GatewaySource).where(func.lower(GatewaySource.code) == code.strip().lower())
     ).one_or_none()
-    if row is None:
+    if row is None or row.code == CALCULATED_SOURCE:
         raise RegistryError(f"Gateway source {code!r} is not registered")
     tags = session.scalar(select(func.count()).select_from(Tag).where(Tag.source == row.code))
     if tags:
@@ -1336,10 +1419,15 @@ def delete_source(session: Session, actor: Actor, code: str) -> None:
 
 
 def list_sources(session: Session) -> list[SourceView]:
+    """The gateways and historians that send samples."""
     counts = dict(session.execute(select(Tag.source, func.count()).group_by(Tag.source)).all())
     return [
         SourceView(s.code, s.name, s.description, int(counts.get(s.code, 0)))
-        for s in session.scalars(select(GatewaySource).order_by(GatewaySource.code)).all()
+        for s in session.scalars(
+            select(GatewaySource)
+            .where(GatewaySource.code != CALCULATED_SOURCE)
+            .order_by(GatewaySource.code)
+        ).all()
     ]
 
 
@@ -1351,6 +1439,8 @@ def register_source(
     authorize(actor, Permission.REGISTRY, what="gateway sources")
     code = check_code(code, "Source code")
     name = check_name(name, "Source name")
+    if source_key(code) == source_key(CALCULATED_SOURCE):
+        raise RegistryError(f"Source code {code!r} is kept for the values PMP calculates")
     for other in session.scalars(select(GatewaySource)).all():
         if source_key(other.code) == source_key(code):
             raise RegistryError(
@@ -1432,9 +1522,10 @@ def role_gaps(session: Session, asset_code: str) -> Sequence[str]:
 
 
 def resolve_tag_ids(session: Session, source: str, source_names: Iterable[str]) -> dict[str, int]:
-    """Map a source's tag names to tag IDs in one query; unknown names are left out."""
+    """Map a source's tag names to tag IDs in one query; unknown names are left out. Every
+    sample from outside finds its tag here, so the calculated tags are never found."""
     names = list(set(source_names))
-    if not names:
+    if not names or is_calculated_source(source):
         return {}
     by_lower = {name.lower(): name for name in names}
     rows = session.execute(

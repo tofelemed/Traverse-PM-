@@ -35,6 +35,7 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
   ]);
   const takesZones = useTakesZones(tag.role, unit.trim()) || (tag.takes_zones && unit === tag.unit);
   const [description, setDescription] = useState(tag.description);
+  const fixed = tag.has_history || tag.calculated;
   const [confirm, setConfirm] = useState(false);
   const [tried, setTried] = useState(false);
   const client = useQueryClient();
@@ -98,14 +99,15 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
             id="et-u"
             value={unit}
             quantity={quantity}
-            disabled={tag.has_history}
-            describedBy={tag.has_history ? "et-u-fixed" : undefined}
+            disabled={fixed}
+            describedBy={fixed ? "et-u-fixed" : undefined}
             onChange={setUnit}
           />
-          {tag.has_history && (
+          {fixed && (
             <span id="et-u-fixed" className="meta">
-              History is stored in {tag.unit || "this unit"}, so the unit is fixed. For another
-              unit, register a new tag.
+              {tag.calculated
+                ? "The unit is that of the formula."
+                : `History is stored in ${tag.unit || "this unit"}, so the unit is fixed. For another unit, register a new tag.`}
             </span>
           )}
         </div>

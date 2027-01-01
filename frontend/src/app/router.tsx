@@ -47,6 +47,7 @@ const PAGES: Record<string, Page> = {
   "add-equipment": page(() => import("../pages/setup/AddEquipmentPage"), "AddEquipmentPage"),
   types: page(() => import("../pages/setup/EquipmentLibraryPage"), "EquipmentLibraryPage"),
   tags: page(() => import("../pages/setup/TagMappingPage"), "TagMappingPage"),
+  calculated: page(() => import("../pages/setup/CalculatedValuePage"), "CalculatedValuePage"),
   history: page(() => import("../pages/setup/HistoricalDataPage"), "HistoricalDataPage"),
   live: page(() => import("../pages/system/IngestionPage"), "IngestionPage"),
   admin: page(() => import("../pages/admin/AdministrationPage"), "AdministrationPage"),

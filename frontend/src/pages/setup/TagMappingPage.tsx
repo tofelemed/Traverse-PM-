@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { type CalculatedValue, fetchCalculated, removeCalculated } from "../../api/calculated";
 import { errorMessages } from "../../api/client";
 import { fetchLatest } from "../../api/models";
 import {
@@ -15,9 +16,19 @@ import {
   removeTag,
 } from "../../api/registry";
 import type { Tag } from "../../api/types";
-import { Dialog, HowTo, PageHeader, Panel, Pill, Problems, Empty } from "../../components/ui";
+import {
+  Badge,
+  Dialog,
+  HowTo,
+  PageHeader,
+  Panel,
+  Pill,
+  Problems,
+  Empty,
+} from "../../components/ui";
 import { EditTagDialog } from "./EditTagDialog";
 import { PairField } from "./PairField";
+import { pastText } from "./calculatedModel";
 import { UnitSelect } from "./UnitSelect";
 import { ZoneField } from "./ZoneField";
 import { type ZoneTexts, readZones, useTakesZones } from "./zoneModel";
@@ -27,6 +38,7 @@ import {
   defaultRange,
   type EquipmentSetup,
   rangeOf,
+  rolesInUse,
   useEquipmentSetup,
   useUnmapped,
 } from "./setupModel";
@@ -424,12 +436,38 @@ function limitsText(t: Tag): string {
   return parts.length ? `${parts.join(", ")} ${t.unit}` : "—";
 }
 
+/** What a calculated value is made of, and how far its past has got. */
+function MadeFrom({ value }: { value: CalculatedValue }) {
+  const names = Object.values(value.inputs).map((i) => i.source_name ?? "a tag you may not see");
+  const past = pastText(value.past);
+  return (
+    <div className="meta" style={{ whiteSpace: "normal" }}>
+      {value.formula_name} from {names.join(", ")}
+      {past && (
+        <>
+          {". "}
+          <span
+            className={value.past?.error ? "t-danger" : undefined}
+            title={value.past?.error ?? undefined}
+          >
+            {past}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+const PROGRESS_MS = 3000;
+
 export function TagMappingPage() {
   const editable = useCan()("registry");
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { rows, reads, tags } = useEquipmentSetup();
   const unmapped = useUnmapped();
   const [missing, setMissing] = useState(false);
+  const [everyRole, setEveryRole] = useState(false);
   const [choose, setChoose] = useState<Role | null>(null);
   const [register, setRegister] = useState<Unmapped | "new" | null>(null);
   const client = useQueryClient();
@@ -441,6 +479,13 @@ export function TagMappingPage() {
     queryKey: ["models", row?.model?.id, "latest"],
     queryFn: ({ signal }) => fetchLatest(row!.model!.id, null, signal),
     enabled: !!row?.model?.in_service,
+  });
+  const calculated = useQuery({
+    queryKey: ["calculated-values", row?.node.code],
+    queryFn: ({ signal }) => fetchCalculated(row!.node.code, signal),
+    enabled: !!row?.tags.some((t) => t.calculated),
+    refetchInterval: (q) =>
+      q.state.data?.some((v) => v.past && v.past.status !== "failed") ? PROGRESS_MS : false,
   });
   const unreadYet = unread(editable ? [...reads, unmapped] : reads);
   if (unreadYet) return unreadYet;
@@ -494,29 +539,54 @@ export function TagMappingPage() {
   const roles = row?.type?.roles ?? [];
   const required = new Set(row?.template?.required_roles ?? []);
   const extra = row ? row.tags.filter((t) => !t.role || !roles.some((r) => r.code === t.role)) : [];
+  const inUse = row ? rolesInUse(row) : roles;
+  const spare = roles.length - inUse.length;
+  const listed = everyRole ? roles : inUse;
   const waiting = unmapped.data ?? [];
   const menu = (t: Tag) => (
     <RowMenu
       of={t.source_name}
       actions={[
-        // History and the sensors of a model belong to the record: such a tag stays.
-        !t.has_history && { label: "Remove", danger: true, onSelect: () => setRemoving(t) },
+        t.calculated && {
+          label: "Change the calculation",
+          onSelect: () => void navigate(`/setup/tags/calculated?asset=${t.asset_id}&tag=${t.id}`),
+        },
+        // History and the sensors of a model belong to the record: such a tag stays. What was
+        // calculated can be calculated again.
+        (t.calculated || !t.has_history) && {
+          label: "Remove",
+          danger: true,
+          onSelect: () => setRemoving(t),
+        },
       ]}
     />
   );
-  const tagName = (t: Tag) =>
-    editable ? (
-      <button
-        type="button"
-        className="idc"
-        aria-label={`Edit tag ${t.source_name}`}
-        onClick={() => setEditing(t)}
-      >
-        {t.source_name}
-      </button>
-    ) : (
-      t.source_name
+  const tagName = (t: Tag) => {
+    const made = calculated.data?.find((v) => v.tag.id === t.id);
+    return (
+      <>
+        {editable ? (
+          <button
+            type="button"
+            className="idc"
+            aria-label={`Edit tag ${t.source_name}`}
+            onClick={() => setEditing(t)}
+          >
+            {t.source_name}
+          </button>
+        ) : (
+          t.source_name
+        )}
+        {t.calculated && (
+          <>
+            {" "}
+            <Badge>Calculated</Badge>
+          </>
+        )}
+        {made && <MadeFrom value={made} />}
+      </>
     );
+  };
 
   return (
     <>
@@ -536,6 +606,12 @@ export function TagMappingPage() {
                 <button className="btn btn-s" type="button" onClick={() => setRegister("new")}>
                   Register a tag
                 </button>
+                <Link
+                  className="btn btn-s"
+                  to={`/setup/tags/calculated${row ? `?asset=${row.node.id}` : ""}`}
+                >
+                  Add a calculated value
+                </Link>
                 <Link className="btn btn-s" to="/setup/plant?import=1">
                   Import workbook
                 </Link>
@@ -630,7 +706,7 @@ export function TagMappingPage() {
                 </tr>
               </thead>
               <tbody>
-                {roles.map((r) => {
+                {listed.map((r) => {
                   const tag = row!.tags.find((t) => t.role === r.code);
                   const req = required.has(r.code);
                   return (
@@ -677,6 +753,13 @@ export function TagMappingPage() {
             </table>
           </div>
         )}
+        {spare > 0 && (
+          <div className="more">
+            <button className="btn btn-s" type="button" onClick={() => setEveryRole(!everyRole)}>
+              {everyRole ? "Hide optional roles" : `Show ${spare} optional roles`}
+            </button>
+          </div>
+        )}
       </Panel>
       {choose && row && (
         <ChooseTagDialog
@@ -698,10 +781,15 @@ export function TagMappingPage() {
           open
           onOpenChange={(o) => !o && setRemoving(null)}
           title={`Remove ${removing.source_name}?`}
-          consequence="Samples with this name are not stored until it is registered again."
+          consequence={
+            removing.calculated
+              ? "All its calculated values are deleted."
+              : "Samples with this name are not stored until it is registered again."
+          }
           confirmLabel="Remove"
           onConfirm={async () => {
-            await removeTag(removing.id);
+            await (removing.calculated ? removeCalculated : removeTag)(removing.id);
+            void client.invalidateQueries({ queryKey: ["calculated-values"] });
             await client.invalidateQueries({ queryKey: ["tags"] });
             void client.invalidateQueries({ queryKey: ["sensors"] });
           }}

@@ -101,6 +101,7 @@ class RejectReason(StrEnum):
     NO_VALUE = "no_value"
     TOO_OLD = "too_old"
     IN_FUTURE = "in_future"
+    CALCULATED = "calculated"  # the tag's values come from its formula
 
 
 def check_window(ts: datetime, now: datetime, late_window: timedelta) -> RejectReason | None:

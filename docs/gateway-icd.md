@@ -60,6 +60,7 @@ over 5 MB). Rate limit: 50 requests per second per key by default
 
 | Reason | Cause |
 | ------ | ----- |
+| `calculated` | PMP calculates this tag itself (source `PMP-calculated`); it takes no samples. |
 | `unregistered_tag` | The tag is not registered for this source. PMP counts it under Plant data → Tags and mapping, where an engineer can register it; it is not written to the reject log. |
 | `no_value` | `v` is null. |
 | `too_old` | More than 7 days old (`PMP_LATE_DATA_DAYS`). Send older history as a backfill (section 4). |

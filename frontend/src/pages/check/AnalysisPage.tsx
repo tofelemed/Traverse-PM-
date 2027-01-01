@@ -89,6 +89,7 @@ import {
 } from "../diagnostics/forecastModel";
 import { AssetMenu } from "../asset/AssetMenu";
 import { worstModel } from "../asset/assetModel";
+import { CompareTab } from "./CompareTab";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
@@ -98,10 +99,12 @@ import { ReadError } from "../../components/Reads";
 import { failedReads } from "../../components/readState";
 import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
+import { sameType } from "./compareModel";
 import { findings, useAssetLoops } from "./loopModel";
 import { hasStartupRange } from "./startupModel";
 
-type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "startup" | "loop" | "maintenance";
+type Tab =
+  "trends" | "diagnosis" | "forecast" | "sensors" | "startup" | "loop" | "maintenance" | "compare";
 
 export function AnalysisPage() {
   const { assetId } = useParams();
@@ -196,6 +199,7 @@ export function AnalysisPage() {
     params.set("tab", t);
     setParams(params, { replace: true });
   };
+  const alike = sameType(tree, id);
   const loopFindings = findings(loops.data?.loops ?? [], loops.data?.instruments ?? []);
   const unit = nodesAbove(tree, id)
     .reverse()
@@ -351,13 +355,22 @@ export function AnalysisPage() {
               label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
             },
             { value: "maintenance", label: "Maintenance" },
+            ...(alike.length > 0 || tab === "compare"
+              ? [{ value: "compare" as const, label: "Compare" }]
+              : []),
           ]}
-          trailing={(tab === "loop" || (tab === "trends" && !!m)) && <TimeRangePicker />}
+          trailing={
+            (tab === "loop" || tab === "compare" || (tab === "trends" && !!m)) && (
+              <TimeRangePicker />
+            )
+          }
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
         ) : tab === "maintenance" ? (
           <MaintenanceTab assetId={id} code={a.code} />
+        ) : tab === "compare" ? (
+          <CompareTab assetId={id} alike={alike} />
         ) : modelId && !m ? (
           unread([model])
         ) : !m ? (

@@ -62,6 +62,9 @@ QUANTITIES: tuple[Quantity, ...] = (
     Quantity("frequency", "Frequency"),
     Quantity(ANGLE, "Angle"),
     Quantity("density", "Density"),
+    Quantity("heat_transfer", "Heat transfer (UA)"),
+    Quantity("specific_energy", "Energy per mass"),
+    Quantity("flow_coefficient", "Flow coefficient of a valve"),
     Quantity("conductivity", "Conductivity"),
     Quantity("ph", "pH"),
     Quantity("dimensionless", "Count or dimensionless"),
@@ -142,9 +145,14 @@ UNITS: tuple[Unit, ...] = (
     Unit("%", "fraction", "percent", aliases=("pct", "percent")),
     # others
     Unit("kg/m³", "density", "kilogram per cubic metre", aliases=("kg/m3",)),
+    Unit("kW/K", "heat_transfer", "kilowatt per kelvin", aliases=("kW/°C",)),
+    Unit("kJ/kg", "specific_energy", "kilojoule per kilogram"),
+    Unit("Kv", "flow_coefficient", "m³/h of water at a drop of 1 bar"),
+    Unit("Cv", "flow_coefficient", "US gpm of water at a drop of 1 psi", 0.865),
     Unit("µS/cm", "conductivity", "microsiemens per centimetre", aliases=("uS/cm",)),
     Unit("pH", "ph", "pH"),
-    Unit("count", "dimensionless", "count or ratio", aliases=("-", "ratio")),
+    Unit("count", "dimensionless", "count or ratio", aliases=("-",)),
+    Unit("ratio", "dimensionless", "ratio"),
 )
 
 QUANTITY_CODES = frozenset(q.code for q in QUANTITIES)

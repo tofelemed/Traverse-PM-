@@ -31,13 +31,14 @@ from pmp.core import Database, report_progress
 from pmp.ingestion.domain import FUTURE_TOLERANCE, map_quality
 from pmp.ingestion.rollup import refresh_rollup
 from pmp.ingestion.service import (
+    announce_written,
     log_rejection,
     record_unmapped,
     refresh_coverage,
     server_now,
 )
 from pmp.ingestion.store import store_of
-from pmp.registry import get_tags, resolve_tag_ids
+from pmp.registry import get_tags, is_calculated_source, resolve_tag_ids
 
 CHUNK_CELLS = 200_000  # samples per chunk: bounds memory and transaction size
 MAX_PROBLEMS = 100
@@ -444,6 +445,8 @@ def run_backfill(
 ) -> BackfillReport:
     """Import (or preview) one file. File-level problems raise BackfillError. The progress
     starts at `progress_from` percent, for a caller that had work before this."""
+    if is_calculated_source(options.source):
+        raise BackfillError(f"The tags of {options.source} are calculated; they take no history")
     columns = _columns(path, options.delimiter)
     layout = detect_layout(columns, options)
     report = BackfillReport(layout=layout, preview=preview)
@@ -719,7 +722,17 @@ def _store_chunk(
         if preview:  # count what already exists; nothing is written
             report.overlap += repeated + store.existing(staged)
             return
-        new, existing = store.write_frame(staged, overwrite=options.mode is OverlapMode.OVERWRITE)
+        overwrite = options.mode is OverlapMode.OVERWRITE
+        new, existing = store.write_frame(staged, overwrite=overwrite)
+        if new or overwrite:
+            times = staged.groupby("tag_id")["ts"].agg(["min", "max"])
+            announce_written(
+                session,
+                {
+                    int(tag): (low.to_pydatetime(), high.to_pydatetime())
+                    for tag, low, high in times.itertuples()
+                },
+            )
     report.loaded += new
     report.duplicates += existing + repeated
 

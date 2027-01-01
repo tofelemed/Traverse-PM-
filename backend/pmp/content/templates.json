@@ -38,6 +38,9 @@
           "role": "nde_vibration"
         },
         {
+          "role": "pump_efficiency"
+        },
+        {
           "role": "de_vibration_1x"
         },
         {
@@ -157,6 +160,9 @@
         },
         {
           "role": "seal_gas_dp"
+        },
+        {
+          "role": "polytropic_efficiency"
         },
         {
           "role": "de_vibration_1x"

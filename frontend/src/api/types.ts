@@ -429,4 +429,5 @@ export interface Tag {
   zone_cd: number | null;
   role: string | null;
   has_history?: boolean; // samples are stored, so the unit is fixed
+  calculated?: boolean; // PMP calculates it from other tags
 }

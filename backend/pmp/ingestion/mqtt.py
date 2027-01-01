@@ -50,7 +50,7 @@ from pmp.ingestion.service import (
     record_unmapped,
     set_transport_state,
 )
-from pmp.registry import resolve_tag_ids
+from pmp.registry import is_calculated_source, resolve_tag_ids
 
 logger = logging.getLogger(__name__)
 TRANSPORT = "mqtt"
@@ -222,6 +222,8 @@ def handle_points(
             )
         for source, samples in sorted(points.items()):
             known = resolve_tag_ids(session, source, {s.tag for s in samples})
+            if is_calculated_source(source):  # refused as a whole, each on the reject log
+                known = {s.tag: 0 for s in samples}
             unmapped = Counter(s.tag for s in samples if s.tag not in known)
             if unmapped:
                 record_unmapped(session, source, unmapped, now)

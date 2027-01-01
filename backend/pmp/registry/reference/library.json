@@ -131,6 +131,13 @@
       "description": "Sum of the controller output's movements in the last hour"
     },
     {
+      "code": "differential_head",
+      "name": "Differential head",
+      "quantity": "length",
+      "unit": "m",
+      "description": "Head of a pump, calculated from its pressures"
+    },
+    {
       "code": "discharge_pressure",
       "name": "Discharge pressure",
       "quantity": "pressure_gauge",
@@ -180,6 +187,13 @@
       "description": ""
     },
     {
+      "code": "flow_coefficient",
+      "name": "Flow coefficient",
+      "quantity": "flow_coefficient",
+      "unit": "Kv",
+      "description": "Kv of a valve, calculated from flow and pressures"
+    },
+    {
       "code": "frame_vibration",
       "name": "Frame vibration",
       "quantity": "vibration_velocity",
@@ -206,6 +220,13 @@
       "quantity": "vibration_velocity",
       "unit": "mm/s",
       "description": ""
+    },
+    {
+      "code": "heat_transfer",
+      "name": "Heat transfer UA",
+      "quantity": "heat_transfer",
+      "unit": "kW/K",
+      "description": "UA of an exchanger or boiler, calculated"
     },
     {
       "code": "lube_oil_pressure",
@@ -240,6 +261,13 @@
       "name": "Motor current",
       "quantity": "current",
       "unit": "A",
+      "description": ""
+    },
+    {
+      "code": "motor_power",
+      "name": "Motor power",
+      "quantity": "power",
+      "unit": "kW",
       "description": ""
     },
     {
@@ -348,11 +376,25 @@
       "description": "Gas that the rod packing lets through to the vent"
     },
     {
+      "code": "polytropic_efficiency",
+      "name": "Polytropic efficiency",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Of a compressor, calculated from pressures and temperatures"
+    },
+    {
       "code": "process_value",
       "name": "Process value",
       "quantity": "any",
       "unit": "%",
       "description": "What the controller holds at the set point, in the unit of its transmitter"
+    },
+    {
+      "code": "pump_efficiency",
+      "name": "Pump efficiency",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Hydraulic over shaft power, calculated"
     },
     {
       "code": "recycle_valve_outlet_temp",
@@ -548,6 +590,7 @@
         "lube_oil_supply_temp",
         "lube_oil_pressure",
         "seal_gas_dp",
+        "polytropic_efficiency",
         "de_vibration_1x",
         "de_vibration_2x",
         "nde_vibration_1x",
@@ -578,6 +621,7 @@
         "crosshead_vibration",
         "rod_drop",
         "main_bearing_temp",
+        "polytropic_efficiency",
         "valve_cover_temp_spread",
         "packing_vent_flow",
         "packing_temp"
@@ -597,6 +641,9 @@
         "nde_bearing_temp",
         "de_vibration",
         "nde_vibration",
+        "motor_power",
+        "differential_head",
+        "pump_efficiency",
         "de_vibration_1x",
         "de_vibration_2x",
         "nde_vibration_1x",
@@ -627,6 +674,8 @@
         "flow",
         "crankcase_temp",
         "frame_vibration",
+        "motor_power",
+        "pump_efficiency",
         "packing_leak_flow",
         "packing_temp"
       ]
@@ -642,6 +691,7 @@
         "steam_pressure",
         "steam_flow",
         "drum_level",
+        "heat_transfer",
         "feedwater_flow",
         "water_steam_difference",
         "tube_metal_temp"
@@ -676,7 +726,8 @@
         "oscillation_regularity",
         "supply_pressure",
         "stiction_index",
-        "downstream_pressure"
+        "downstream_pressure",
+        "flow_coefficient"
       ]
     }
   ]

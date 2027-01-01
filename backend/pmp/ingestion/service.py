@@ -7,7 +7,7 @@ harmless. Where the samples themselves are kept is pmp.ingestion.store's concern
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -39,12 +39,13 @@ from pmp.ingestion.domain import (
     map_quality,
     to_utc,
 )
-from pmp.ingestion.store import SampleRow, TagCoverage, store_of
+from pmp.ingestion.store import Mean, SampleRow, TagCoverage, store_of
 from pmp.registry import (
     RegistryError,
     TagSpec,
     find_asset,
     get_tags,
+    is_calculated_source,
     resolve_tag_ids,
     upsert_tag,
 )
@@ -290,9 +291,13 @@ def ingest_batch(
     tag_ids = resolve_tag_ids(session, batch.source, (s.tag for s in batch.samples))
     rows: dict[tuple[int, datetime], SampleRow] = {}
     unmapped: Counter[str] = Counter()
+    own = is_calculated_source(batch.source)  # PMP's own: no gateway may write there
 
     for index, sample in enumerate(batch.samples):
         tag_id = tag_ids.get(sample.tag)
+        if tag_id is None and own:
+            result.rejected.append(Rejection(index, RejectReason.CALCULATED))
+            continue
         if tag_id is None:
             result.rejected.append(Rejection(index, RejectReason.UNREGISTERED_TAG))
             unmapped[sample.tag] += 1
@@ -330,12 +335,57 @@ def ingest_batch(
     return result
 
 
-def write_samples(session: Session, rows: Iterable[SampleRow], *, overwrite: bool = True) -> int:
-    """Bulk upsert samples keyed on (tag_id, ts). Returns the number of rows staged."""
+# What is calculated from samples hears of every write, with the first and last time written
+# of each tag, in the writer's transaction (pmp.calculated depends on this module).
+type WriteListener = Callable[[Session, Mapping[int, tuple[datetime, datetime]]], None]
+_write_listener: WriteListener | None = None
+
+
+def set_write_listener(listener: WriteListener | None) -> None:
+    global _write_listener
+    _write_listener = listener
+
+
+def announce_written(session: Session, spans: Mapping[int, tuple[datetime, datetime]]) -> None:
+    if _write_listener is not None and spans:
+        _write_listener(session, spans)
+
+
+def write_samples(
+    session: Session, rows: Iterable[SampleRow], *, overwrite: bool = True, announce: bool = True
+) -> int:
+    """Bulk upsert samples keyed on (tag_id, ts). Returns the number of rows staged.
+    `announce=False`: the caller sees to what is calculated from them itself."""
     rows = list(rows)
     if rows:
         store_of(session).write(rows, overwrite=overwrite)
+    if announce:
+        spans: dict[int, tuple[datetime, datetime]] = {}
+        for row in rows:
+            low, high = spans.get(row.tag_id, (row.ts, row.ts))
+            spans[row.tag_id] = min(low, row.ts), max(high, row.ts)
+        announce_written(session, spans)
     return len(rows)
+
+
+def replace_samples(
+    session: Session, tag_id: int, start: datetime, end: datetime, rows: Sequence[SampleRow]
+) -> None:
+    """Make `rows` all there is of a calculated tag in [start, end): a time that no longer
+    has a value loses the one it had."""
+    store_of(session).replace(tag_id, start, end, rows)
+
+
+def erase_samples(session: Session, tag_id: int, before: datetime | None = None) -> None:
+    """Forget what was calculated of a tag, or what was before a time."""
+    store_of(session).erase(tag_id, before)
+    if before is None:
+        session.execute(delete(TagCoverageRow).where(TagCoverageRow.tag_id == tag_id))
+
+
+def first_sample_times(session: Session, tag_ids: Iterable[int]) -> dict[int, datetime]:
+    """When each tag's stored samples begin; a tag without any is left out."""
+    return store_of(session).first(sorted(set(tag_ids)))
 
 
 def record_unmapped(session: Session, source: str, names: Counter[str], now: datetime) -> None:
@@ -459,6 +509,14 @@ def tag_trend(
     the hourly roll-up (the model builder's period chart)."""
     hours = max(1, int((end - start).total_seconds() // 3600 // max(points, 1)) + 1)
     return store_of(session).trend(tag_id, start, end, hours)
+
+
+def tag_means(
+    session: Session, tag_ids: Sequence[int], start: datetime, end: datetime, step_s: int | None
+) -> dict[int, list[Mean]]:
+    """Several tags over one period, as (start, mean, samples) per step of `step_s` seconds
+    without what is Bad. None: per whole hour from the roll-up, for a long period."""
+    return store_of(session).means(tag_ids, start, end, step_s)
 
 
 def has_history(session: Session, tag_id: int) -> bool:

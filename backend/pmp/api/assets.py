@@ -4,7 +4,7 @@ UC-08, FR-HLT-01, FR-REG-01, FR-DQ-02)."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -21,6 +21,7 @@ from pmp.api.common import (
     encode_cursor,
     not_found,
     page,
+    utc,
     visible_scopes,
 )
 from pmp.api.deps import SignedIn, database_of, signed_in
@@ -51,10 +52,12 @@ from pmp.registry import (
     proposed_criticality,
     tags_within,
 )
+from pmp.reporting import ComparisonError, compare
 from pmp.scoring import ModelHealth, NodeHealth, health_tree
 
 router = APIRouter(prefix="/api/v1", tags=["assets"])
 User = Annotated[SignedIn, Depends(signed_in)]
+MAX_COMPARED = 3  # machines beside the one looked at: more lines cannot be told apart
 
 
 class ModelHealthOut(BaseModel):
@@ -271,6 +274,89 @@ def get_asset(request: Request, user: User, asset_id: int) -> AssetDetailOut:
     )
 
 
+class MachineOut(BaseModel):
+    asset_id: int
+    code: str
+    name: str
+    tag: str | None = Field(description="null: no tag with this role")
+    health: list[float | None] = Field(
+        description="the lowest of each step, of the models in service; null: not scored"
+    )
+    values: list[float | None] = Field(
+        description="the mean of each step without Bad samples and without the time in which no "
+        "model was in its operating mode; null: nothing is left"
+    )
+
+
+class MeasurementOut(BaseModel):
+    role: str
+    name: str
+    unit: str
+
+
+class ComparisonOut(BaseModel):
+    """The lists of every machine belong to the steps that begin at `ts`."""
+
+    step_s: int
+    ts: list[datetime]
+    role: str | None = Field(description="null: the equipment has no tag with a role")
+    unit: str = Field(description="of the values of all machines")
+    measurements: list[MeasurementOut] = Field(description="the roles that can be chosen")
+    machines: list[MachineOut] = Field(description="the equipment asked for first")
+
+
+@router.get(
+    "/assets/{asset_id}/comparison",
+    response_model=ComparisonOut,
+    summary="Health and one measurement of up to four machines of one type",
+)
+def get_comparison(
+    request: Request,
+    user: User,
+    asset_id: int,
+    others: Annotated[
+        list[int], Query(alias="with", max_length=MAX_COMPARED, default_factory=list)
+    ],
+    role: Annotated[str | None, Query(description="default: the first by name")] = None,
+    start: Annotated[datetime | None, Query(alias="from")] = None,
+    end: Annotated[datetime | None, Query(alias="to", description="default: now")] = None,
+    px: Annotated[int, Query(ge=10, le=2000, description="at most this many steps")] = 600,
+) -> ComparisonOut:
+    finish = utc(end, "to") or datetime.now(UTC)
+    begin = utc(start, "from") or finish - timedelta(days=7)
+    with database_of(request).session() as session:
+        try:
+            assets = [get_asset_by_id(session, a) for a in dict.fromkeys([asset_id, *others])]
+        except RegistryError:
+            raise not_found("Asset") from None
+        if not all(can_see(user, a.path) for a in assets):
+            raise not_found("Asset")
+        try:
+            found = compare(session, assets, role, begin, finish, px)
+        except ComparisonError as error:
+            raise ProblemError(400, "invalid_comparison", "Not possible", str(error)) from None
+    return ComparisonOut(
+        step_s=found.step_s,
+        ts=found.ts,
+        role=found.role,
+        unit=found.unit,
+        measurements=[
+            MeasurementOut(role=m.role, name=m.name, unit=m.unit) for m in found.measurements
+        ],
+        machines=[
+            MachineOut(
+                asset_id=m.asset.id,
+                code=m.asset.code,
+                name=m.asset.name,
+                tag=m.tag.source_name if m.tag else None,
+                health=m.health,
+                values=m.values,
+            )
+            for m in found.machines
+        ],
+    )
+
+
 class TagOut(BaseModel):
     id: int
     source: str
@@ -295,6 +381,9 @@ class TagOut(BaseModel):
     role: str | None
     has_history: bool = Field(
         default=False, description="samples are stored, so the unit can no longer change"
+    )
+    calculated: bool = Field(
+        default=False, description="PMP calculates it from other tags (/calculated-values)"
     )
 
 
@@ -345,6 +434,7 @@ def tag_out(t: TagView, has_history: bool = False) -> TagOut:
         takes_zones=t.takes_zones,
         role=t.role_code,
         has_history=has_history,
+        calculated=t.calculated,
     )
 
 

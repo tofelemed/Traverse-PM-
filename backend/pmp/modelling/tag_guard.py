@@ -1,9 +1,9 @@
 """The registry's tag guard, answered from the models (PHI-001 §5.3, §7).
 
 A tag that models in service read may not move to other equipment, and a change of its
-unit makes their learnt behaviour meaningless, so each such model gets a request to
-retrain. The registry calls these through the hook it exposes, so every route that
-changes a tag is guarded without the registry depending on modelling.
+unit, or of how it is calculated, makes their learnt behaviour meaningless, so each such
+model gets a request to retrain. The registry calls these through the hook it exposes, so
+every route that changes a tag is guarded without the registry depending on modelling.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def models_in_service(session: Session, tag_id: int) -> list[str]:
     return labels
 
 
-def unit_changed(session: Session, actor: Actor, tag_id: int, old: str, new: str) -> None:
+def meaning_changed(session: Session, actor: Actor, tag_id: int, reason: str) -> None:
     """Open a retrain request on every model in service that reads the tag."""
     now = datetime.now(UTC)
     for model_id in sorted({v.model_id for v in _versions_using(session, tag_id)}):
@@ -51,8 +51,7 @@ def unit_changed(session: Session, actor: Actor, tag_id: int, old: str, new: str
             session,
             actor,
             model_id,
-            f"The unit of a sensor it uses changed from {old or 'none'} to {new or 'none'}; "
-            "retrain the model on data in the new unit.",
+            reason,
             now=now,
             action=ReviewAction.RETRAIN,
             source=ReviewSource.USER,
@@ -61,4 +60,4 @@ def unit_changed(session: Session, actor: Actor, tag_id: int, old: str, new: str
 
 
 def install() -> None:
-    set_tag_guard(TagGuard(models_in_service=models_in_service, unit_changed=unit_changed))
+    set_tag_guard(TagGuard(models_in_service=models_in_service, meaning_changed=meaning_changed))

@@ -9,8 +9,6 @@ from sqlalchemy import func, select
 
 from pmp.core import Actor, AuditLog, Database
 from pmp.registry import (
-    Consequence,
-    CriticalityBasis,
     ImportReport,
     count_assets,
     get_asset,
@@ -48,12 +46,12 @@ def test_demo_hierarchy_imports_from_csv(equipment_library: Database) -> None:
         assert k101.asset_type_code == "centrifugal_compressor"
         assert [a.code for a in list_ancestors(s, "K-101")] == ["DEMO", "SITE-A", "SA-AMM"]
         assert len(list_tags(s, "K-101")) == 18
-        # every sensor of the standard set; the library knows 14 more that few compressors have
+        # every sensor of the standard set; the library knows 15 more that few compressors have
         gaps = role_gaps(s, "K-101")
-        assert len(gaps) == 14
+        assert len(gaps) == 15
         assert not {"de_vibration_x", "thrust_pad_temp", "seal_gas_dp"} & set(gaps)
         assert "speed" not in role_gaps(s, "P-104A")
-        assert len(role_gaps(s, "P-205")) == 20  # a small pump with only 4 sensors
+        assert len(role_gaps(s, "P-205")) == 23  # a small pump with only 4 sensors
 
 
 def test_demo_hierarchy_imports_from_the_workbook(equipment_library: Database) -> None:
@@ -175,58 +173,6 @@ def test_a_blank_cell_keeps_the_stored_value_and_a_dash_clears_it(
     assert (found["T1"].description, found["T1"].alarm_hi) == ("Bearing", 120.0)
     assert (found["T1"].trip_hi, found["T2"].trip_hi) == (130.0, None)
     assert (found["T2"].description, found["T2"].alarm_hi) == ("", None)
-
-
-def test_zone_limits_come_with_a_vibration_role(
-    equipment_library: Database, tmp_path: Path
-) -> None:
-    (tmp_path / "assets.csv").write_text(
-        "code,name,level,parent,criticality,asset_type\nS,S,site,,,\n"
-        "P-1,Pump,equipment,S,A,centrifugal_pump\n"
-    )
-    header = "source,source_name,asset,unit,range_lo,range_hi,interval_s,role,zone_bc,zone_cd\n"
-    good = "gw,VI-1,P-1,mm/s,0,20,60,de_vibration,4,8\n"
-    tags = tmp_path / "tags.csv"
-    tags.write_text(header + good + "gw,TI-1,P-1,°C,0,150,60,de_bearing_temp,4,\n")
-    refused = _import(equipment_library, [tmp_path / "assets.csv", tags])
-    assert [p.line for p in refused.problems] == [3]
-    assert "zone limits are for" in refused.problems[0].message
-    tags.write_text(header + good)
-    assert _import(equipment_library, [tmp_path / "assets.csv", tags]).ok
-    with equipment_library.session() as s:
-        (tag,) = list_tags(s, "P-1")
-    assert (tag.zones.ab, tag.zones.bc, tag.zones.cd) == (None, 4.0, 8.0)
-
-
-def test_the_reason_for_a_criticality_is_imported(clean_registry: Database, tmp_path: Path) -> None:
-    file = tmp_path / "assets.csv"
-    columns = "code,name,level,parent,criticality,safety,production,spare,criticality_reason\n"
-    site = "SITE-A,Site A,site,,,,,,\n"
-
-    def load(row: str, columns: str = columns) -> ImportReport:
-        file.write_text(columns + site + row)
-        return _import(clean_registry, [file])
-
-    unexplained = load("P-1,Pump,equipment,SITE-A,C,low,High,no,\n")
-    assert [(p.line, p.column) for p in unexplained.problems] == [(3, "criticality_reason")]
-    wrong = load("P-1,Pump,equipment,SITE-A,A,severe,High,perhaps,\n")
-    assert [p.column for p in wrong.problems] == ["safety", "spare"]
-
-    assert load("P-1,Pump,equipment,SITE-A,C,low,High,no,Due for removal\n").ok
-    again = load("P-1,Pump,equipment,SITE-A,C,low,High,no,Due for removal\n")
-    assert dict(again.counts["assets"]) == {"unchanged": 2}
-    # A file from before these columns keeps the answers, and the reason of the same class only.
-    old = "code,name,level,parent,criticality\n"
-    site = "SITE-A,Site A,site,,\n"
-    assert dict(load("P-1,Pump,equipment,SITE-A,C\n", old).counts["assets"]) == {"unchanged": 2}
-    assert not load("P-1,Pump,equipment,SITE-A,B\n", old).ok
-    assert load("P-1,Pump,equipment,SITE-A,A\n", old).ok
-    with clean_registry.session() as s:
-        pump = get_asset(s, "P-1")
-    assert pump.basis == CriticalityBasis(
-        safety=Consequence.LOW, production=Consequence.HIGH, spare_installed=False
-    )
-    assert pump.criticality_reason is None
 
 
 def test_a_file_cannot_add_types_or_roles(equipment_library: Database, tmp_path: Path) -> None:

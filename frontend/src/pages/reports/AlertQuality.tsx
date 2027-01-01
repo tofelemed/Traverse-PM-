@@ -56,8 +56,8 @@ export function AlertQualityPanel({ scope, days }: { scope: string | null; days:
       actions={
         <>
           <HowTo title="Alert quality">
-            Come and go: back 3 times or more within 24 hours. Standing: active for more than 7 days
-            now, whatever the window.
+            Frequent: raised twice or more. Come and go: back 3 times or more within 24 hours.
+            Standing: active for more than 7 days now, whatever the window.
           </HowTo>
           <Seg
             label="Alerts shown"
@@ -78,8 +78,8 @@ export function AlertQualityPanel({ scope, days }: { scope: string | null; days:
         <Sources
           key={view}
           caption={`The most frequent sources of ${count(q.alerts, "alert")}`}
-          empty="No alert in this window."
-          rows={q.frequent}
+          empty={q.alerts ? "No source raised more than one alert." : "No alert in this window."}
+          rows={q.frequent.filter((r) => r.count > 1)}
           columns={FREQUENT}
         />
       ) : view === "returning" ? (

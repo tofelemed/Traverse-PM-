@@ -51,7 +51,8 @@ export type Pt = [number, number | null];
 
 export interface Series {
   points: Pt[];
-  cls: "pv" | "pv1" | "est" | "s3" | "s4" | "lw"; // lw: a limit that changes over time
+  // lw: a limit that changes over time; m1 to m4: machines side by side
+  cls: "pv" | "pv1" | "est" | "s3" | "s4" | "lw" | "m1" | "m2" | "m3" | "m4";
   /** Shown in the hover details and the data table. */
   name?: string;
   unit?: string;
