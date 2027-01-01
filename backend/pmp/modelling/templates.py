@@ -145,7 +145,7 @@ def _check(definition: Mapping[str, Any], roles: Iterable[str]) -> dict[str, Any
         for role in named:
             if role not in used:
                 raise ModelError(f"params.{key}: {role!r} is not one of the template's roles")
-    sample = _resolved(definition, {r: r for r in known}, "TEMPLATE", "check")
+    sample = resolve_roles(definition, {r: r for r in known}, "TEMPLATE", "check")
     definition_from_dict(sample, datetime.now().astimezone())  # periods and parameters
     return {k: v for k, v in definition.items() if k not in ("asset", "name")}
 
@@ -156,10 +156,11 @@ def _sensor_params(params: Any) -> dict[str, list[str]]:
     return {k: [str(n) for n in v] for k, v in found.items() if isinstance(v, list | tuple)}
 
 
-def _resolved(
+def resolve_roles(
     definition: Mapping[str, Any], tags: Mapping[str, str], asset_code: str, model_name: str
 ) -> dict[str, Any]:
-    """The model definition file content for one asset: roles replaced by its tags."""
+    """A template's definition as the model definition file content of one asset: each role
+    replaced by the asset's tag, and the roles it has no tag for left out."""
     sensors = [
         {"tag": tags[s["role"]], "required": bool(s.get("required", False))}
         for s in definition["sensors"]
@@ -433,7 +434,7 @@ def apply_template(
         if preview:
             results.append(AssetResult(code, Outcome.READY, None, *gaps))
             continue
-        data = _resolved(template.definition, tags, code, template.model_name)
+        data = resolve_roles(template.definition, tags, code, template.model_name)
         data["description"] = data.get("description") or f"From template {template.name}"
         savepoint = session.begin_nested()  # one asset's failure leaves the others
         try:

@@ -14,7 +14,7 @@ import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
 import { ScoringStale } from "../../components/ScoringStale";
 import { useScope } from "../../app/scope";
-import { alertState, alertText, plainReason } from "../../app/words";
+import { alertState, alertText, causeName, plainReason } from "../../app/words";
 import { Chart, Legend } from "../../components/Chart";
 import { ChartGroup, EventLegend } from "../../components/ChartGroup";
 import { trendPoints } from "../../components/chartData";
@@ -37,8 +37,7 @@ import {
   Pill,
   Seg,
 } from "../../components/ui";
-
-const ORDER: Record<string, number> = { Alert: 0, Watch: 1, Unknown: 2, Healthy: 3 };
+import { BANDS } from "../../components/status";
 
 export function OverviewPage() {
   const scope = useScope();
@@ -65,10 +64,10 @@ export function OverviewPage() {
       priority.set(a.asset_id, p);
   });
   const attention = monitored
-    .filter((n) => n.band !== "Healthy")
+    .filter((n) => (n.band === "Not running" ? priority.has(n.id) : n.band !== "Healthy"))
     .sort(
       (a, b) =>
-        (ORDER[a.band ?? "Unknown"] ?? 9) - (ORDER[b.band ?? "Unknown"] ?? 9) ||
+        BANDS.indexOf(a.band!) - BANDS.indexOf(b.band!) ||
         (priority.get(a.id) ?? "P9").localeCompare(priority.get(b.id) ?? "P9") ||
         (a.health ?? 101) - (b.health ?? 101),
     );
@@ -131,8 +130,8 @@ export function OverviewPage() {
         actions={
           <>
             <HowTo title="How to read this view">
-              Ranked by band, then health. Health is 100 at normal and 50 at the alert limit.
-              Unknown means that the model cannot score, not that the equipment is healthy.
+              Ranked by band, then health: 100 is normal, 50 is at an alert limit. Unknown means
+              that the model cannot score, not that the equipment is healthy.
             </HowTo>
             <Seg
               label="Time window"
@@ -174,9 +173,11 @@ export function OverviewPage() {
                   const cause =
                     n.band === "Unknown"
                       ? plainReason(worstModel(n.models)?.reason)
-                      : diag?.cause
-                        ? `${diag.cause.name}${diag.cause.confirmed ? "" : ", not confirmed"}`
-                        : known(causes[i]!, "No clear match");
+                      : n.band === "Not running"
+                        ? "Stopped with an open alert"
+                        : diag?.cause
+                          ? `${causeName(diag.cause)}${diag.cause.confirmed ? "" : ", not confirmed"}`
+                          : known(causes[i]!, "No clear match");
                   return (
                     <tr
                       key={n.id}

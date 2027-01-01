@@ -6,7 +6,15 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from pmp.registry import AssetLevel, AssetView, Criticality
-from pmp.scoring import Band, ModelHealth, NodeHealth, RuntimeStatus, roll_up, worst_band
+from pmp.scoring import (
+    WORST_FIRST,
+    Band,
+    ModelHealth,
+    NodeHealth,
+    RuntimeStatus,
+    roll_up,
+    worst_band,
+)
 
 L = AssetLevel
 # code, level, parent
@@ -103,6 +111,15 @@ def test_unknown_outranks_healthy_but_not_watch() -> None:
     assert tree["U-100"].band is Band.WATCH
 
 
+def test_a_stopped_spare_does_not_grey_out_its_unit() -> None:
+    tree = nodes(model("P-101", Band.HEALTHY, 92), model("P-102", Band.NOT_RUNNING))
+    assert (tree["U-100"].band, tree["U-100"].health) == (Band.HEALTHY, 92)
+    assert tree["U-100"].counts == {Band.HEALTHY: 1, Band.NOT_RUNNING: 1}
+    tree = nodes(model("P-102", Band.NOT_RUNNING))
+    assert (tree["U-100"].band, tree["U-100"].health) == (Band.NOT_RUNNING, None)
+    assert tree["P-102"].models[0].why == "Insufficient data"  # the status, in words
+
+
 def test_unknown_alone_has_no_health() -> None:
     tree = nodes(model("E-201", Band.UNKNOWN))
     assert (tree["E-201"].band, tree["E-201"].health) == (Band.UNKNOWN, None)
@@ -139,10 +156,10 @@ def test_a_parent_is_never_better_than_any_child(
     entries: list[tuple[str, Band, float]],
 ) -> None:
     models = [
-        model(code, band, None if band is Band.UNKNOWN else health, n=i)
+        model(code, band, None if band in (Band.UNKNOWN, Band.NOT_RUNNING) else health, n=i)
         for i, (code, band, health) in enumerate(entries)
     ]
-    rank = {Band.HEALTHY: 0, Band.UNKNOWN: 1, Band.WATCH: 2, Band.ALERT: 3}
+    rank = {b: i for i, b in enumerate(reversed(WORST_FIRST))}
     for node in nodes(*models).values():
         for child in node.children:
             if child.band is not None:

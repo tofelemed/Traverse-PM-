@@ -102,8 +102,8 @@ def test_the_library_versions_only_real_changes_and_keeps_history(library: Datab
         modes = {m.spec.code: m for m in list_modes(s, "centrifugal_compressor")}
         assert len(modes) == 6
         thrust = modes["thrust_bearing_degradation"]
-        assert (thrust.version, thrust.spec.iso_code) == (1, "BRD")
-        assert len(thrust.spec.tasks) == 4
+        assert (thrust.version, thrust.spec.iso_code) == (1, "STD")
+        assert len(thrust.spec.tasks) == 5
 
         again = import_library(s, ACTOR, LIBRARY)  # nothing changed: no new versions
         assert again.imported

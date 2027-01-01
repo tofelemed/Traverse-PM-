@@ -21,7 +21,7 @@ class RuntimeStatusRow(Base):
     reason: Mapped[str | None] = mapped_column(Text)
     last_cycle: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The score of `last_cycle`; no band: written before these were kept, or never scored.
-    band: Mapped[str | None] = mapped_column(String(10))
+    band: Mapped[str | None] = mapped_column(String(20))
     di: Mapped[float | None] = mapped_column(Float)
     health: Mapped[float | None] = mapped_column(Float)
     since: Mapped[datetime] = mapped_column(DateTime(timezone=True))

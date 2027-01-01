@@ -19,6 +19,7 @@ import {
   PageHeader,
   Panel,
 } from "../../components/ui";
+import { BANDS } from "../../components/status";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
 import { downloadCsv } from "../../app/csv";
 
@@ -121,7 +122,6 @@ export function EquipmentPage() {
       />
       <Reads of={[scope.read]}>
         <Kpis
-          cols={4}
           label="Band totals"
           items={[
             {
@@ -151,6 +151,13 @@ export function EquipmentPage() {
               tone: "neutral",
               onClick: () => pick("Healthy"),
               pressed: band === "Healthy",
+            },
+            {
+              label: "Not running",
+              value: count("Not running"),
+              tone: "neutral",
+              onClick: () => pick("Not running"),
+              pressed: band === "Not running",
             },
           ]}
         />
@@ -185,7 +192,7 @@ export function EquipmentPage() {
             <FilterSelect
               label="Band"
               value={band ?? ""}
-              options={["Alert", "Watch", "Unknown", "Healthy", "Not monitored"]}
+              options={[...BANDS, "Not monitored"]}
               onChange={(v) => set({ band: v })}
             />
           </FilterBar>

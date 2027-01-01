@@ -172,11 +172,12 @@ With `"settle_s": 14400` in `params`, cycles less than four hours after the filt
 not met are left out of training and scoring, so a machine that warms up raises no false
 alert. The default is 0.
 
-`"duty_sensors": ["K101.FI1001.PV"]` names the sensors that describe the duty, such as flow or
-speed. A cycle is not scored while one of them is outside its trained range (P1 to P99, widened
+`"duty_sensors": ["K101.SI1001.PV"]` names the sensors that describe the duty, such as speed or
+a set point. A cycle is not scored while one of them is outside its trained range (P1 to P99, widened
 by a tenth of the range on each side): the model does not know the machine there, and would
 raise false alerts at an unusual load. Name only what the process sets. A sensor that a fault
-moves would stop the scoring when it is needed. The default is none.
+moves, such as the flow of a worn pump, would stop the scoring when it is needed; the model
+builder warns of one that is a symptom in the failure-mode library. The default is none.
 
 ```
 cd backend
@@ -255,7 +256,8 @@ uv run pmp alert matrix set A Warning P1
 Health rolls up the asset hierarchy (PMP-UCS-001 §6.5): equipment takes the worst band and
 lowest Health of its models in service, and every level above takes the worst band and
 lowest Health beneath it, with a count of assets per band. The order, worst first, is
-Alert, Watch, Unknown, Healthy. A paused, errored or not-yet-scored model is Unknown with its
+Alert, Watch, Unknown, Healthy, Not running. A model whose operating-mode filter says that the
+machine is stopped is Not running; a paused, errored or not-yet-scored one is Unknown with its
 reason; a retired one only while its asset has no other model. Assets with no model show
 "No model". It is worked out from the latest cycle each time it is read.
 
@@ -503,7 +505,12 @@ single wrong instrument misleads it; and computing time. To use an algorithm for
 equipment `aakr`.
 
 The models of the simulated machines use a settling time (`params.settle_s`, see Models): the
-first four hours after a start are neither trained on nor scored. Their flow is a duty sensor.
+first four hours after a start are neither trained on nor scored. They are drafted from the
+standard templates, without a duty sensor: impeller wear and cavitation lower the flow. On ten
+machines with eight faults, a model with the flow as duty sensor found the same number of faults
+and warned about a day earlier (median 13.9 against 13.0 days), and at equal false alerts it
+found one more. The standard templates still leave it out, because a fault that takes the flow
+out of its trained range would no longer be scored at all.
 
 The simulated valves have four draft models, by what a site has for them: `loop` (process
 value, set point, output, supply pressure), `travel` (and stem position), `results` (and the

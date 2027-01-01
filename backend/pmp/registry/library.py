@@ -35,7 +35,7 @@ from pmp.registry.service import (
     upsert_role,
 )
 from pmp.registry.similarity import look_alikes
-from pmp.registry.units import find_unit, require_quantity
+from pmp.registry.units import find_unit, measures, require_quantity
 
 LIBRARY_FILE = Path(__file__).parent / "reference" / "library.json"
 KIND, FORMAT = "pmp.equipment-library", 1
@@ -90,7 +90,7 @@ def _role(raw: dict[str, Any]) -> LibraryRole:
     code = check_role_code(str(raw["code"]))
     quantity = require_quantity(str(raw["quantity"]))
     unit = find_unit(str(raw["unit"]))
-    if unit is None or unit.quantity != quantity:
+    if unit is None or not measures(unit, quantity):
         raise RegistryError(f"Library role {code!r}: {raw['unit']!r} is not a unit of {quantity}")
     return LibraryRole(
         code,

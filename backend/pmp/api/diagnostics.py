@@ -269,6 +269,9 @@ class CauseOut(BaseModel):
     )
     not_measured: list[str] = Field(description="roles of the symptoms without a usable sensor")
     explains_largest: bool = Field(description="false: the largest deviation has another cause")
+    equally_likely: list[str] = Field(
+        default=[], description="names of other modes the same readings support just as well"
+    )
 
 
 class DeviationOut(BaseModel):
@@ -326,6 +329,7 @@ def get_diagnostics(
             confirmed=result.cause.confirmed,
             not_measured=list(result.cause.match.not_measured),
             explains_largest=result.cause.explains_largest,
+            equally_likely=[m.spec.name for m in result.cause.equal],
         )
         if result.cause
         else None,

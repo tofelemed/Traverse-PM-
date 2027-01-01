@@ -11,7 +11,9 @@ For model sensors i with usable set V (|V| = n):
     z_i       = r_i / sigma_i                 sigma_i = 1.4826 x MAD of validation residuals
     DI        = 100 x sqrt(sum_V q_i^2 / n)   (% of training range)
     c_i       = q_i^2 / sum_V q_j^2           (sums to 100 %)
-    Health    = 100 x max(0, 1 - DI / DIref)  DIref = 2 x DI alert limit by default
+    Health    = 100 x max(0, 1 - DI / DIref)  DIref = 2 x DI alert limit by default;
+                lowered to 100 x max(0, 1 - |z_i| / (2 x limit_i)) by a sensor beyond its
+                warning limit, so 50 always means "at an alert limit"
 
 Residual, q and z are also given for excluded sensors that have an actual value (shown on
 the asset screen), but only usable sensors count towards DI and contributions.
@@ -30,6 +32,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 
 from pmp.modelling import SensorScale
 
@@ -42,7 +45,11 @@ class Band(StrEnum):
     HEALTHY = "Healthy"
     WATCH = "Watch"
     ALERT = "Alert"
-    UNKNOWN = "Unknown"
+    UNKNOWN = "Unknown"  # the model cannot judge: data missing, settling, a fault of its own
+    NOT_RUNNING = "Not running"  # outside the operating mode: nothing to judge
+
+
+WORST_FIRST = (Band.ALERT, Band.WATCH, Band.UNKNOWN, Band.HEALTHY, Band.NOT_RUNNING)
 
 
 class RuntimeStatus(StrEnum):
@@ -145,6 +152,21 @@ def health_score(di: float, di_ref: float) -> float:
     return 100.0 * max(0.0, 1.0 - di / di_ref)
 
 
+def health_of(
+    di: float,
+    limits: Limits,
+    z: Mapping[str, float] = MappingProxyType({}),
+) -> float:
+    """Health from the DI and from `z`, the sensors whose own alert or warning is active: the
+    lowest of them counts. A sensor without limits, or within them, does not lower it."""
+    of_sensors = [
+        health_score(abs(value), 2.0 * limits.sensors[tag].alert)
+        for tag, value in z.items()
+        if tag in limits.sensors
+    ]
+    return min([health_score(di, limits.reference), *of_sensors])
+
+
 def band_for(
     di: float,
     limits: Limits,
@@ -228,20 +250,19 @@ def compute_outputs(
             SensorOutput(s.tag, s.actual, s.predicted, s.usable, residual, q, z, contribution)
         )
 
-    if sensor_alerts is not None:
-        severities = [sensor_alerts[s.tag] for s in usable if s.tag in sensor_alerts]
-    else:
-        severities = [
-            severity
+    if sensor_alerts is None:
+        sensor_alerts = {
+            s.tag: severity
             for s in usable
             if s.tag in limits.sensors
             and (severity := _z_severity(per_sensor[s.tag][2], limits.sensors[s.tag]))
-        ]
+        }
+    raised = {s.tag: sensor_alerts[s.tag] for s in usable if s.tag in sensor_alerts}
     return ModelOutput(
         status=status,
-        band=band_for(di, limits, severities),
+        band=band_for(di, limits, list(raised.values())),
         coverage=coverage,
         sensors=tuple(outputs),
         di=di,
-        health=health_score(di, limits.reference),
+        health=health_of(di, limits, {tag: per_sensor[tag][2] for tag in raised}),
     )

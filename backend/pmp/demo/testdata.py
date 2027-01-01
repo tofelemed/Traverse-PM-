@@ -24,7 +24,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from itertools import batched
@@ -37,6 +37,8 @@ import pyarrow.parquet as pq
 from paho.mqtt import client as mqtt
 from sqlalchemy.orm import Session
 
+from pmp.content import ItemKey, standard_content
+from pmp.content import Kind as ContentKind
 from pmp.core import Actor, Database
 from pmp.dataquality import RuleScope, save_rule_set
 from pmp.demo.events import Event
@@ -70,7 +72,14 @@ from pmp.ingestion import (
     run_backfill,
 )
 from pmp.loops import handle_message, set_links
-from pmp.modelling import ModelDefinition, Period, SensorChoice, save_draft
+from pmp.modelling import (
+    ModelDefinition,
+    Period,
+    SensorChoice,
+    definition_from_dict,
+    resolve_roles,
+    save_draft,
+)
 from pmp.registry import (
     AssetLevel,
     AssetSpec,
@@ -96,7 +105,13 @@ REPEAT_S = 60  # an unchanged value is sent again after this (gateway ICD §3.1)
 FAULT_FROM, FAULT_FULL = 0.4, 0.9  # when simulated faults begin and are full, of the period
 MAX_RUN_BYTES = 20_000_000
 MANIFEST = Path(__file__).parent / "skab.json"
-_ROLE_OF_ITEM = {"OP": "controller_output", "MODE": "controller_mode", "VP": "valve_travel"}
+_ROLE_OF_ITEM = {
+    "PV": "process_value",
+    "SP": "set_point",
+    "OP": "controller_output",
+    "MODE": "controller_mode",
+    "VP": "valve_travel",
+}
 _ROLE_OF_VALVE_ITEM = {
     **_ROLE_OF_ITEM,
     "PS": "supply_pressure",
@@ -258,8 +273,6 @@ def register(session: Session, actor: Actor) -> None:
                 REPEAT_S if item in ("SP", "MODE") else 1,
                 f"{loop.description}, {item}",
             )
-            # The process value and set point differ in quantity from loop to loop, and a
-            # role measures one quantity, so they are found by their tag name instead.
             upsert_tag(session, actor, spec, role_code=_ROLE_OF_ITEM.get(item))
 
 
@@ -544,33 +557,43 @@ def load_machines(
 
 
 MODEL_NAME = "main"
-MODEL_PARAMS = {"cycle_s": 600, "settle_s": 4 * 3600}  # bearings are warm after four hours
+TEMPLATE_NAME = "PMP standard"
 RUNNING_ABOVE = {Kind.PUMP: 90, Kind.COMPRESSOR: 150}  # motor current, A
+
+
+def _from_standard(
+    session: Session,
+    asset_code: str,
+    asset_type: str,
+    start: datetime,
+    period: timedelta,
+    mode_filters: tuple[str, ...] = (),
+) -> ModelDefinition:
+    """The shipped template on this equipment, with the periods of the test data: what the
+    comparison and the library back-test judge is then what a plant gets."""
+    template = standard_content()[ItemKey(ContentKind.TEMPLATE, asset_type, TEMPLATE_NAME)]
+    definition = {**template["definition"]}
+    definition["mode_filters"] = [*definition.get("mode_filters", []), *mode_filters]
+    tags = {t.role_code: t.source_name for t in list_tags(session, asset_code) if t.role_code}
+    data = resolve_roles(definition, tags, asset_code, MODEL_NAME)
+    trained, held_out = start + 0.40 * period, start + 0.53 * period
+    data["training_periods"] = [{"start": start.isoformat(), "end": trained.isoformat()}]
+    data["validation_period"] = {"start": trained.isoformat(), "end": held_out.isoformat()}
+    return definition_from_dict(data, start + period)
 
 
 def draft_machine_models(
     session: Session, actor: Actor, fleet: Sequence[Machine], end: datetime, days: float
 ) -> None:
-    """A draft model on every sensor of each machine: trained on the first 40 % of the
-    period and held out to 53 %. Every fault starts later."""
+    """A draft model of each machine from the standard template: trained on the first 40 %
+    of the period and held out to 53 %. Every fault starts later."""
     start, period = end - timedelta(days=days), timedelta(days=days)
     for machine in fleet:
-        tags = [f"{machine.device(s)}.PV" for s in SIGNALS[machine.kind]]
-        duty = [t for t, x in zip(tags, SIGNALS[machine.kind], strict=True) if x.letters == "FI"]
-        save_draft(
-            session,
-            actor,
-            ModelDefinition(
-                asset_code=machine.asset,
-                name=MODEL_NAME,
-                sensors=tuple(SensorChoice(t) for t in tags),
-                training_periods=(Period(start, start + 0.40 * period),),
-                validation_period=Period(start + 0.40 * period, start + 0.53 * period),
-                mode_filters=(f"{tags[0]} > {RUNNING_ABOVE[machine.kind]}",),
-                params={**MODEL_PARAMS, "duty_sensors": duty},
-                description="Simulated machine",
-            ),
+        running = f"{{motor_current}} > {RUNNING_ABOVE[machine.kind]}"
+        draft = _from_standard(
+            session, machine.asset, machine.kind.value, start, period, (running,)
         )
+        save_draft(session, actor, replace(draft, description="Simulated machine"))
 
 
 # --- valves --------------------------------------------------------------------------------
@@ -616,16 +639,18 @@ VALVE_MODELS = {  # by what a site has for its valves
     "loop": _LOOP,
     "travel": (*_LOOP, "VP"),
     "results": (*_LOOP, *RESULTS),
-    MODEL_NAME: (*_LOOP, "VP", *RESULTS),
 }
 
 
 def draft_valve_models(
     session: Session, actor: Actor, fleet: Sequence[Valve], end: datetime, days: float
 ) -> None:
-    """Draft models of each valve in automatic, over the same periods as the machines'."""
+    """Draft models of each valve in automatic, over the same periods as the machines': the
+    standard template, and smaller ones for what less data can do."""
     start, period = end - timedelta(days=days), timedelta(days=days)
     for valve in fleet:
+        standard = _from_standard(session, valve.asset, "control_valve", start, period)
+        save_draft(session, actor, replace(standard, description="Simulated valve"))
         for name, items in VALVE_MODELS.items():
             save_draft(
                 session,

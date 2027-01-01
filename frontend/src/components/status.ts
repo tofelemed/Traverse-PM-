@@ -20,9 +20,10 @@ export interface StatusLook {
   label: string;
 }
 
-/** Health band of an asset or model (ARC §4: Healthy, Watch, Alert, Unknown). */
-export type Band = "Alert" | "Watch" | "Healthy" | "Unknown";
-export const BANDS: readonly Band[] = ["Alert", "Watch", "Unknown", "Healthy"];
+/** Health band of an asset or model (ARC §4), or "Not running": outside its operating mode. */
+export type Band = "Alert" | "Watch" | "Unknown" | "Healthy" | "Not running";
+/** In the order they need attention. */
+export const BANDS: readonly Band[] = ["Alert", "Watch", "Unknown", "Healthy", "Not running"];
 
 /** Severity of an alert. */
 export type Severity = "Alert" | "Warning";
@@ -37,6 +38,7 @@ const BAND_LOOK: Record<Band, StatusLook> = {
   Watch: { shape: "diamond", tone: "watch", label: "WATCH" },
   Healthy: { shape: "circle", tone: "healthy", label: "Healthy" },
   Unknown: { shape: "dashed-square", tone: "unknown", label: "Unknown" },
+  "Not running": { shape: "hollow-square", tone: "healthy", label: "Not running" },
 };
 
 const SEVERITY_LOOK: Record<Severity, StatusLook> = {

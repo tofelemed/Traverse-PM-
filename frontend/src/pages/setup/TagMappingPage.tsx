@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { errorMessages } from "../../api/client";
 import { fetchLatest } from "../../api/models";
 import {
+  ANY_QUANTITY,
   type Role,
   type Unmapped,
   changeTag,
@@ -15,6 +16,7 @@ import {
 import type { Tag } from "../../api/types";
 import { Dialog, HowTo, PageHeader, Panel, Pill, Problems, Empty } from "../../components/ui";
 import { EditTagDialog } from "./EditTagDialog";
+import { UnitSelect } from "./UnitSelect";
 import {
   defaultRange,
   type EquipmentSetup,
@@ -46,6 +48,7 @@ function ChooseTagDialog({
   const client = useQueryClient();
   const free = row.tags.filter((t) => !t.role);
   const [value, setValue] = useState("");
+  const [unit, setUnit] = useState(role.unit);
   const d = defaultRange(role.unit);
   const [lo, setLo] = useState(String(d[0]));
   const [hi, setHi] = useState(String(d[1]));
@@ -68,7 +71,7 @@ function ChooseTagDialog({
           source: chosen.item.source,
           source_name: chosen.item.source_name,
           asset: row.node.code,
-          unit: role.unit,
+          unit,
           range_lo: range![0],
           range_hi: range![1],
           interval_s: 60,
@@ -103,8 +106,8 @@ function ChooseTagDialog({
       }
     >
       <p className="sec s13">
-        {row.node.code} {row.node.name}. Choose the tag that measures {role.name.toLowerCase()} (
-        {role.unit}).
+        {row.node.code} {row.node.name}. Choose the tag that measures {role.name.toLowerCase()}
+        {role.quantity !== ANY_QUANTITY && ` (${role.unit})`}.
       </p>
       <div className="fld">
         <label htmlFor="ct-tag">Tag</label>
@@ -140,8 +143,14 @@ function ChooseTagDialog({
       </div>
       {chosen?.kind === "unmapped" && (
         <div className="fg">
+          {role.quantity === ANY_QUANTITY && (
+            <div className="fld">
+              <label htmlFor="ct-u">Unit</label>
+              <UnitSelect id="ct-u" value={unit} onChange={setUnit} />
+            </div>
+          )}
           <div className="fld">
-            <label htmlFor="ct-lo">Instrument range, low ({role.unit})</label>
+            <label htmlFor="ct-lo">Instrument range, low ({unit})</label>
             <input
               id="ct-lo"
               className="in num"
@@ -150,7 +159,7 @@ function ChooseTagDialog({
             />
           </div>
           <div className="fld">
-            <label htmlFor="ct-hi">Instrument range, high ({role.unit})</label>
+            <label htmlFor="ct-hi">Instrument range, high ({unit})</label>
             <input
               id="ct-hi"
               className="in num"

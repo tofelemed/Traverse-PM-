@@ -29,7 +29,7 @@ def test_time_outside_the_trained_duty_asks_for_retraining_even_after_an_alert()
         reason = drift.reason(alerted)
         assert reason is not None
         assert "outside the trained duty for 34%" in reason
-        assert "rule out a fault" not in reason
+        assert "First rule out a fault that causes it" in reason
 
 
 @pytest.mark.parametrize(

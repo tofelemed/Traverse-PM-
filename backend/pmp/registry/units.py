@@ -19,6 +19,10 @@ from dataclasses import dataclass, field
 
 from pmp.registry.domain import RegistryError
 
+# The quantity of a role that means the same on every equipment but is measured in whatever
+# the process is: the process value of a control loop is a flow here and a pressure there.
+ANY_QUANTITY = "any"
+
 
 @dataclass(frozen=True)
 class Quantity:
@@ -164,9 +168,14 @@ def require_unit(text: str, what: str = "Unit") -> Unit:
 
 def require_quantity(code: str) -> str:
     code = code.strip()
-    if code not in QUANTITY_CODES:
+    if code not in QUANTITY_CODES and code != ANY_QUANTITY:
         raise RegistryError(f"Quantity {code!r} is not known")
     return code
+
+
+def measures(unit: Unit, quantity: str) -> bool:
+    """Whether a tag in this unit may have a role of this quantity."""
+    return quantity in (ANY_QUANTITY, unit.quantity)
 
 
 def units_of(quantity: str) -> list[Unit]:

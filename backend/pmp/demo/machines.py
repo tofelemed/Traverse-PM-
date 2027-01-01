@@ -360,9 +360,10 @@ class MachineSimulator:
         suction = 3.0 + self._slow("suction", 0.08, 12) - (0.15 + 2.6 * strainer) * q**2
         # Vapour forms once the suction pressure falls below what the pump needs.
         cavitation = np.where(on, np.clip((1.4 - suction) / 1.2, 0, 1), 0.0)
-        head = 120 * (1.22 - 0.22 * q**2) * (1 - 0.14 * wear) * (1 - 0.08 * cavitation)
+        head = 120 * (1.22 - 0.22 * q**2) * (1 - 0.14 * wear) * (1 - 0.20 * cavitation)
         efficiency = (0.77 + 0.02 * u["eff"]) * (1 - 0.8 * (q - 0.95) ** 2) * (1 - 0.12 * wear)
-        flow = rated_flow * q * (1 - 0.04 * cavitation)
+        # Less head moves less liquid through the same pipework.
+        flow = rated_flow * q * (1 - 0.07 * wear) * (1 - 0.25 * cavitation)
         shaft_kw = 1000 * G * flow / 3600 * head / efficiency / 1000
         active = shaft_kw * 1000 / (math.sqrt(3) * 400 * 0.90 * 0.95)
         current = np.where(on, np.hypot(active, 62), 0.0)
@@ -402,7 +403,7 @@ class MachineSimulator:
         efficiency = (0.79 + 0.012 * u["eff"]) * (1 - 0.35 * (q - 0.95) ** 2) - 0.085 * fouling
         k = 1.30
         rise = (suction_temp + 273.15) * (ratio ** ((k - 1) / (k * efficiency)) - 1)
-        flow = 62 * (1 + 0.06 * u["rated"]) * q * (1 - 0.03 * fouling)
+        flow = 62 * (1 + 0.06 * u["rated"]) * q * (1 - 0.12 * fouling)
         mass = flow * 1000 / 22.414 * 18.0 / 3600  # kg/s of an 18 g/mol gas
         shaft_kw = mass * 2.05 * rise
         active = shaft_kw * 1000 / (math.sqrt(3) * 6600 * 0.90 * 0.96)

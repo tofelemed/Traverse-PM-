@@ -63,7 +63,7 @@ from pmp.registry.service import (
     upsert_asset,
     upsert_tag,
 )
-from pmp.registry.units import find_unit
+from pmp.registry.units import find_unit, measures
 
 SHEETS: dict[str, tuple[set[str], set[str]]] = {
     # sheet: (required columns, optional columns)
@@ -751,7 +751,7 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     f"{row.get('unit')!r} is not a known unit of measure",
                 )
             )
-        elif role and role in quantity_of and quantity_of[role] != tag_unit.quantity:
+        elif role and role in quantity_of and not measures(tag_unit, quantity_of[role]):
             problems.append(
                 Problem(
                     row.sheet,

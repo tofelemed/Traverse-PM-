@@ -203,6 +203,10 @@ def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
     )
 
 
+def _fit(match: ModeMatch) -> float:
+    return round((match.score or 0.0) * match.explained, 6)
+
+
 def rank(matches: Sequence[ModeMatch]) -> list[ModeMatch]:
     """Supported modes first, then the others that could be evaluated, then insufficient
     evidence; within each the highest score x explained. On an equal result the mode with more
@@ -212,7 +216,7 @@ def rank(matches: Sequence[ModeMatch]) -> list[ModeMatch]:
         matches,
         key=lambda m: (
             0 if m.supported else 2 if m.insufficient or m.score is None else 1,
-            -round((m.score or 0.0) * m.explained, 6),
+            -_fit(m),
             -(m.score or 0.0) * m.evaluated_weight,
             m.spec.name,
         ),
@@ -225,6 +229,7 @@ class LikelyCause:
 
     match: ModeMatch
     explains_largest: bool  # whether the largest deviation is one of its agreeing symptoms
+    equal: tuple[ModeMatch, ...] = ()  # other modes the same readings support just as well
 
     @property
     def confirmed(self) -> bool:
@@ -249,4 +254,9 @@ def likely_cause(
         return None
     first = ranked[0]
     agreeing = {m.symptom.role for m in first.symptoms if m.g}
-    return LikelyCause(first, largest is None or largest[0] in agreeing)
+    equal = tuple(
+        m
+        for m in ranked[1:]
+        if m.supported and m.insufficient == first.insufficient and _fit(m) == _fit(first)
+    )
+    return LikelyCause(first, largest is None or largest[0] in agreeing, equal)

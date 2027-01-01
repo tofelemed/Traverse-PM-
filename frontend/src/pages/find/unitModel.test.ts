@@ -14,6 +14,7 @@ it("lists first the unit that needs attention, and last the one without monitori
     unit("U4", "Alert", 40),
     unit("U5", "Alert", 12),
     unit("U6", "Unknown", null),
+    unit("U7", "Not running", null),
   ];
-  expect(worstFirst(units).map((u) => u.code)).toEqual(["U5", "U4", "U3", "U6", "U2", "U1"]);
+  expect(worstFirst(units).map((u) => u.code)).toEqual(["U5", "U4", "U3", "U6", "U2", "U7", "U1"]);
 });

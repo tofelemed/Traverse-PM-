@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pmp.registry import QUANTITIES, UNITS, RegistryError, conversion, find_unit, units_of
-from pmp.registry.units import convert, require_unit
+from pmp.registry.units import ANY_QUANTITY, convert, measures, require_unit
 
 
 def test_every_unit_has_one_symbol_and_a_known_quantity() -> None:
@@ -33,6 +33,14 @@ def test_spellings_resolve_to_one_canonical_unit(spelling: str, symbol: str, qua
     unit = find_unit(spelling)
     assert unit is not None
     assert (unit.symbol, unit.quantity) == (symbol, quantity)
+
+
+def test_a_role_may_leave_the_quantity_to_the_loop() -> None:
+    bar, percent = require_unit("barg"), require_unit("%")
+    assert measures(bar, "pressure_gauge")
+    assert not measures(bar, "ratio")
+    assert measures(bar, ANY_QUANTITY)
+    assert measures(percent, ANY_QUANTITY)
 
 
 def test_gibberish_is_not_a_unit() -> None:

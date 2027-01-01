@@ -42,7 +42,7 @@ def test_test_equipment_registers_once_and_takes_data(clean_ingestion: Database)
         assert demo_tags(s) == []  # the demo generator leaves them alone
         roles = {t.source_name: t.role_code for t in list_tags(s, "TEST-FV-1002")}
     assert roles["FIC1002.VP"] == "valve_travel"
-    assert roles["FIC1002.PV"] is None
+    assert roles["FIC1002.PV"] == "process_value"  # a flow here, a level or pressure elsewhere
     loaded = load_loops(db, datetime(2026, 9, 1, tzinfo=UTC), days=1 / 288, seed=1)
     assert loaded.report.reconciles
     assert loaded.report.rejected == 0
@@ -92,7 +92,7 @@ def test_simulated_valves_register_with_their_roles_and_get_draft_models(
         tags = {t.source_name: t for t in list_tags(s, "TEST-FV-3110")}
         assert tags["FIC3110.VP"].role_code == "valve_travel"
         assert tags["FIC3110.STICTION"].role_code == "stiction_index"
-        assert tags["FIC3110.PV"].role_code is None
+        assert tags["FIC3110.PV"].role_code == "process_value"
         # A result may jump from one hour to the next; a measured value may not.
         assert effective_params(s, tags["FIC3110.RMSE"].id).spike_pct == MAY_JUMP
         assert effective_params(s, tags["FIC3110.OP"].id).spike_pct == 25
@@ -110,3 +110,6 @@ def test_simulated_valves_register_with_their_roles_and_get_draft_models(
             (version,) = get_model(s, "TEST-FV-3110", name).versions
             assert len(version.sensors) == sensors
             assert version.algorithm == "pca"  # the default for control valves
+        # "main" is the standard template: only what the process sets describes the duty.
+        by_role = {t.role_code: t.source_name for t in list_tags(s, "TEST-FV-3110")}
+        assert version.params["duty_sensors"] == [by_role["set_point"], by_role["supply_pressure"]]

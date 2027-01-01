@@ -9,9 +9,10 @@ with your user name and password. What you can do depends on your role (section 
 Each monitored piece of equipment has a model that learnt its normal behaviour from
 history. Every cycle the platform compares the live sensors with what the model expects.
 The difference becomes the **Deviation Index (DI)**, 0 % when the equipment behaves
-normally, and a **Health** score from 100 down to 0. The **band** sums it up: **Healthy**,
-**Watch** (DI past the warning limit), **Alert** (past the alert limit) or **Unknown** (the
-model cannot judge, for example because data is missing or the machine is stopped). A band
+normally, and a **Health** score from 100 down to 0; 50 means that the DI or a sensor is at
+its alert limit. The **band** sums it up: **Healthy**, **Watch** (past a warning limit),
+**Alert** (past an alert limit), **Unknown** (the model cannot judge, for example because data
+is missing) or **Not running** (the machine is stopped, so there is nothing to judge). A band
 always has a word and a shape as well as a colour.
 
 ## 2. Finding your way
@@ -62,7 +63,8 @@ open the new pages.
 - **Equipment** lists every piece of equipment with its band, deviation, criticality, open
   alerts and coverage; filter by type and criticality.
 - A unit, area or site takes the worst band beneath it and the lowest Health beneath it,
-  so an alert on one pump is never hidden by healthy neighbours.
+  so an alert on one pump is never hidden by healthy neighbours. A stopped spare does not
+  change the band of its unit.
 
 ## 4. Checking equipment (the equipment page)
 
@@ -71,7 +73,7 @@ open the new pages.
   cannot score, it says so and why, instead of naming a cause. "No clear match" means that no
   failure mode has a symptom that deviates clearly (3 sigma) in the expected direction; the
   sensor that deviates most is named instead. "Possibly" stands before a cause whose symptoms
-  are mostly not measured. If several models score the
+  are mostly not measured, and "or" between causes that the readings support equally well. If several models score the
   equipment, the worst is shown; choose another at the top right of the panel.
 - The **period** (at the end of the row of tabs) can be set from 1 hour to 90 days, or to your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under

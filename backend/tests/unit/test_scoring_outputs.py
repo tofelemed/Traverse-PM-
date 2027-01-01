@@ -23,6 +23,7 @@ from pmp.scoring import (
     health_score,
     scale_with_floors,
 )
+from pmp.scoring.outputs import health_of
 
 LIMITS = Limits(di_warning=15, di_alert=25)
 UNIT = SensorScale(range=10.0, sigma=1.0)
@@ -89,6 +90,7 @@ def test_active_sensor_alerts_replace_the_current_z_check() -> None:
     assert compute_outputs(sensors, scales, limits).band is Band.WATCH  # |z| = 4 now
     no_alert = compute_outputs(sensors, scales, limits, sensor_alerts={})
     assert no_alert.band is Band.HEALTHY  # persistence not met yet: no active alert
+    assert (no_alert.health or 0) > 90
     alert = compute_outputs(sensors, scales, limits, sensor_alerts={"b": Severity.ALERT})
     assert alert.band is Band.ALERT
 
@@ -115,6 +117,17 @@ def test_alerts_on_excluded_sensors_do_not_count() -> None:
 )
 def test_band_boundaries(di: float, severities: tuple[Severity, ...], band: Band) -> None:
     assert band_for(di, LIMITS, severities) is band
+
+
+def test_health_follows_the_worst_sensor_whose_alert_is_active() -> None:
+    """One bearing at twice its limit is not hidden by nineteen sensors that are well."""
+    limits = Limits(15, 25, sensors={"a": SensorLimits(3.0, 5.0)})
+    well = health_of(4.0, limits)
+    assert well == pytest.approx(92.0)
+    assert health_of(4.0, limits, {"a": -5.0}) == pytest.approx(50.0)  # at its alert limit
+    assert health_of(4.0, limits, {"a": 12.0}) == 0.0
+    assert health_of(4.0, limits, {"a": 0.2}) == well  # it never raises Health
+    assert health_of(4.0, limits, {"b": 9.0}) == well  # no limits of its own
 
 
 def test_health_is_fifty_at_the_alert_limit_and_clamped_at_zero() -> None:

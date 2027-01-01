@@ -584,7 +584,7 @@
       ],
       "expected": {
         "di": 3.5355339059327378,
-        "health": 92.92893218813452,
+        "health": 68.0,
         "band": "Watch",
         "coverage": 1.0,
         "sensors": {
@@ -637,7 +637,7 @@
       ],
       "expected": {
         "di": 5.303300858899107,
-        "health": 89.39339828220179,
+        "health": 40.0,
         "band": "Alert",
         "coverage": 1.0,
         "sensors": {

@@ -71,9 +71,14 @@ export function plainDescription(source: string, description: string | null | un
   return description.replace(new RegExp(`^(${tag}|${tag.replace("-", "")})\\s*[-:,]?\\s*`), "");
 }
 
+/** "Bearing wear", or "Bearing wear or misalignment" when the readings fit both as well. */
+export function causeName(cause: { name: string; equally_likely?: string[] }): string {
+  return [cause.name, ...(cause.equally_likely ?? []).map((n) => n.toLowerCase())].join(" or ");
+}
+
 /** "Required sensor not usable" from "Insufficient data: Required sensor not usable: X". */
 export function plainReason(reason: string | null | undefined): string {
   if (!reason) return "Data check needed";
-  const text = reason.replace(/^Insufficient data:\s*/i, "");
+  const text = reason.replace(/^(Insufficient data|Not in operating mode):\s*/i, "");
   return text.split(":")[0] ?? text;
 }

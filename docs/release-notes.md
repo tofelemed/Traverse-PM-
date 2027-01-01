@@ -88,7 +88,26 @@
   - **Before upgrading:** if the relay's certificate comes from a corporate authority, set
     `PMP_SMTP_CA_FILE`, or e-mails stop. A script that replaces history with an API key needs a
     user's token instead.
-- **Long lists are read in parts.** Cases are filtered and counted on the server, so an old open case
+- **A stopped machine is "Not running"** (migration 0045), no longer "Unknown": it is not ranked
+  among the equipment that needs attention and does not change the band of its unit. The page says
+  since when. Unknown now always means that the model cannot judge.
+- **Health counts the sensors too.** An alert on one sensor used to leave Health near 90 when the
+  other sensors were well. Health is now lowered by the sensor whose alert is active, and 50 always
+  means "at an alert limit". A re-scored cycle takes its band from the Deviation Index alone: a
+  single reading of one sensor no longer sets it.
+- **Causes that the readings cannot tell apart are both named** ("Bearing wear or misalignment";
+  `GET /models/{id}/diagnostics`: `equally_likely`).
+- **Standard content revised** after a review by the rules of ISO 14224 and ISO 13379-1. Take over
+  the changes under Equipment library, Standard content:
+  - The pump and compressor templates have no duty sensor. Worn impellers and fouling lower the
+    flow, and a flow outside its trained range stopped the scoring. The model builder now warns of
+    a duty sensor that is a symptom of a failure mode.
+  - The control valve template has the process value and the set point, without which a plugged or
+    eroded trim cannot be seen. Their roles, `process_value` and `set_point`, take a tag in any
+    unit.
+  - 27 failure modes: bearing wear at the non-drive end and a valve that stays too far open are
+    new; the ISO codes of seven modes, and several symptoms and tasks, are corrected.
+@@FIGURES@@- **Long lists are read in parts.** Cases are filtered and counted on the server, so an old open case
   is no longer left out once there are more than 200 (`GET /cases` answers a page with `items`,
   `next_cursor` and `total`; new: `GET /cases/totals`). Closed alerts come 200 at a time under **Show
   more** instead of stopping at 10,000 without saying so; sensors and tags show 200 rows at a time.

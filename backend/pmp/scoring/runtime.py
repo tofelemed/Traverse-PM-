@@ -49,7 +49,7 @@ from pmp.core import (
     log_context,
     notify,
 )
-from pmp.dataquality import MIN_COVERAGE, Reference, SensorReading, read_sensors
+from pmp.dataquality import MIN_COVERAGE, Reference, Rule, SensorReading, read_sensors
 from pmp.modelling import (
     ActiveVersion,
     LoadedModel,
@@ -71,6 +71,7 @@ from pmp.scoring.outputs import (
     Severity,
     band_for,
     compute_outputs,
+    health_of,
 )
 from pmp.scoring.recovery import queue_recovery
 from pmp.scoring.series import score_store
@@ -79,6 +80,7 @@ from pmp.scoring.store import LatestScore, OutputRecord, ScoreRecord
 logger = logging.getLogger(__name__)
 SENSORS_AT_ONCE = 500
 OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
+OUTSIDE_MODE = "Outside the operating-mode filter"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -188,20 +190,42 @@ def _usable_value(reading: SensorReading | None) -> float | None:
     return reading.value if reading.state.usable else None
 
 
+def _stopped(model: LoadedModel, readings: Mapping[int, SensorReading]) -> str | None:
+    """The operating-mode filter that says the equipment is not in its mode; None: it is, or
+    its tags do not tell. A flatlined value tells too: the current of a stopped motor does not
+    move, which the flatline rule would reject."""
+    values = {}
+    for name, tag_id in model.filter_tag_ids.items():
+        reading = readings.get(tag_id)
+        tells = reading is not None and (
+            reading.state.usable or reading.state.rule is Rule.FLATLINE
+        )
+        values[name] = _value(reading) if tells else None
+    for text in model.mode_filters:
+        expression = parse_expression(text)
+        known = all(values.get(name) is not None for name in expression.names)
+        if known and not expression.evaluate(values):
+            return text
+    return None
+
+
 def evaluate(
     model: LoadedModel,
     readings: Mapping[int, SensorReading],
     limits: Limits,
     *,
     settling: bool = False,
+    sensor_alerts: Mapping[str, Severity] | None = None,
 ) -> tuple[RuntimeStatus, str | None, ModelOutput]:
     """Steps 2 to 4 for one model. Pure: no database. `settling`: the cycle is within the
-    settling time after a start and is not scored (pmp.modelling.settling)."""
+    settling time after a start and is not scored (pmp.modelling.settling). `sensor_alerts`:
+    see compute_outputs."""
     by_name = {name: readings.get(tag_id) for name, tag_id in model.tag_ids.items()}
     usable = {name: _usable_value(r) for name, r in by_name.items()}
 
     filter_values = {n: _usable_value(readings.get(t)) for n, t in model.filter_tag_ids.items()}
     in_mode = all(parse_expression(f).evaluate(filter_values) for f in model.mode_filters)
+    stopped = _stopped(model, readings)
 
     share = sum(usable[n] is not None for n in model.sensors) / len(model.sensors)
     missing = sorted(n for n in model.required if usable[n] is None)
@@ -212,6 +236,13 @@ def evaluate(
         ]
         return compute_outputs(inputs, model.scales, limits, status)
 
+    if stopped:
+        # Before the data is judged: the sensors of a stopped machine do not move.
+        return (
+            RuntimeStatus.NOT_IN_OPERATING_MODE,
+            f"{OUTSIDE_MODE}: {stopped}",
+            replace(plain(RuntimeStatus.NOT_IN_OPERATING_MODE), band=Band.NOT_RUNNING),
+        )
     if missing or share < MIN_COVERAGE:
         unusable = [n for n in model.sensors if usable[n] is None]
         reason = (
@@ -227,7 +258,7 @@ def evaluate(
             RuntimeStatus.NOT_IN_OPERATING_MODE,
             f"Settling after a start ({model.settle_s / 60:g} min)"
             if in_mode
-            else "Outside the operating-mode filter",
+            else f"{OUTSIDE_MODE}: no usable value",
             plain(RuntimeStatus.NOT_IN_OPERATING_MODE),
         )
     for name, limits_of_duty in model.duty.items():
@@ -258,8 +289,8 @@ def evaluate(
     ]
     envelope = getattr(model.detector, "out_of_envelope", None)
     outside = bool(envelope(scaled).iloc[0]) if callable(envelope) else None
-    output = replace(compute_outputs(inputs, model.scales, limits), outside_envelope=outside)
-    return RuntimeStatus.RUNNING, None, output
+    output = compute_outputs(inputs, model.scales, limits, sensor_alerts=sensor_alerts)
+    return RuntimeStatus.RUNNING, None, replace(output, outside_envelope=outside)
 
 
 def _value(reading: SensorReading | None) -> float | None:
@@ -555,12 +586,17 @@ def _alerts(
     )
     names = {tag_id: name for name, tag_id in model.tag_ids.items()}
     usable = {s.tag for s in output.sensors if s.usable}
-    severities = [
-        Severity(severity.value)
+    active = {
+        names[tag_id]: Severity(severity.value)
         for tag_id, severity in active_sensor_alerts(session, model.model_id).items()
         if names.get(tag_id) in usable
-    ]
-    return changes, replace(output, band=band_for(output.di, limits, severities))
+    }
+    beyond = {s.tag: s.z for s in output.sensors if s.tag in active and s.z is not None}
+    return changes, replace(
+        output,
+        band=band_for(output.di, limits, list(active.values())),
+        health=health_of(output.di, limits, beyond),
+    )
 
 
 def _record_error(

@@ -8,6 +8,7 @@ export function bandTone(band: Band | null | undefined): ToneName {
     case "Watch":
       return "warning";
     case "Healthy":
+    case "Not running":
       return "neutral";
     default:
       return "unknown";
