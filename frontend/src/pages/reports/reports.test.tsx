@@ -232,7 +232,8 @@ describe("alert quality (ISA-18.2)", () => {
     expect(within(first).getByRole("link")).toHaveAttribute("href", "/assets/101?alert=901");
     expect(within(panel).getAllByRole("row")).toHaveLength(11);
     await user.click(within(panel).getByRole("button", { name: "Show more" }));
-    expect(within(panel).getAllByRole("row")).toHaveLength(13);
+    // the twelfth raised one alert only: nothing frequent about it
+    expect(within(panel).getAllByRole("row")).toHaveLength(12);
     expect(within(panel).queryByRole("button", { name: /^Actions/ })).not.toBeInTheDocument();
 
     await user.click(within(panel).getByRole("button", { name: "Come and go" }));

@@ -159,7 +159,7 @@ export function ActionsPage() {
             options={["Running", "Stopped"]}
             onChange={(v) => set("needs", v)}
           />
-          <FilterSelect label="By" value={by} options={DOERS} onChange={(v) => set("by", v)} />
+          <FilterSelect label="Done by" value={by} options={DOERS} onChange={(v) => set("by", v)} />
           <FilterCheck
             label="Mine only"
             checked={mine}
@@ -183,7 +183,7 @@ export function ActionsPage() {
                   <th>Equipment</th>
                   <th>Case</th>
                   <th>Work order</th>
-                  <th>Act by</th>
+                  <th style={{ whiteSpace: "nowrap" }}>Act by</th>
                   <th className="num">Hours</th>
                   <th>Owner</th>
                   <th>

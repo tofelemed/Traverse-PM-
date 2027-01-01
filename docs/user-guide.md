@@ -254,7 +254,7 @@ soon a limit may be reached; choose a figure to list only that equipment. A limi
 case is marked.
 
 **Alert quality** shows which alerts help nobody, with the equipment of each. **Frequent** lists the
-sources of the most alerts in the window; **Come and go** those that were back 3 times or more within
+sources of more than one alert in the window; **Come and go** those that were back 3 times or more within
 24 hours; **Standing** the alerts that have been active for more than 7 days now. **⋯** leads a model
 engineer to the alert limits of that model. Warnings are not counted.
 

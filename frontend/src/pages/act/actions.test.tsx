@@ -68,7 +68,7 @@ describe("the action plan", () => {
     await user.selectOptions(screen.getByLabelText("Needs"), "Stopped");
     expect(screen.queryByText("Sample oil")).toBeNull();
     expect(figures).toHaveTextContent("Hours, 1 not estimated6.5");
-    await user.selectOptions(screen.getByLabelText("By"), "Maintenance");
+    await user.selectOptions(screen.getByLabelText("Done by"), "Maintenance");
     expect(screen.queryByText("Align coupling")).toBeNull();
     expect(figures).toHaveTextContent("Hours6.5");
     expect(screen.queryByText(/Bearings/)).toBeNull(); // parts stand on the case's action

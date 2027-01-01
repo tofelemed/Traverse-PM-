@@ -8,6 +8,7 @@ import {
   fetchAssetTypes,
   fetchCoverage,
   fetchUnmapped,
+  type Role,
 } from "../../api/registry";
 import { type ModelTemplate, fetchTemplates } from "../../api/templates";
 import type { AssetNode, ModelSummary, Tag } from "../../api/types";
@@ -128,6 +129,17 @@ export function describe(
     readiness,
     step,
   };
+}
+
+/** A type knows far more sensors than one machine has. Those it has or needs are shown first; all
+ * of them until the first one is mapped. */
+export function rolesInUse({ type, template, tags }: EquipmentSetup): Role[] {
+  const roles = type?.roles ?? [];
+  const filled = new Set(tags.map((t) => t.role));
+  const required = new Set(template?.required_roles ?? []);
+  return roles.some((r) => filled.has(r.code))
+    ? roles.filter((r) => filled.has(r.code) || required.has(r.code))
+    : roles;
 }
 
 /** Every piece of equipment in scope with its setup state. */

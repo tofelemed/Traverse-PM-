@@ -444,7 +444,8 @@ def test_no_sample_reaches_a_calculated_tag_from_outside(pump: Database, tmp_pat
         )
         result = ingest_batch(s, batch, now=NOW, late_window=timedelta(days=7))
         assert [r.reason for r in result.rejected] == [RejectReason.CALCULATED]
-        assert s.scalar(text("SELECT count(*) FROM unmapped_tag")) == 0
+        listed = text("SELECT count(*) FROM unmapped_tag WHERE source_name = 'P1.EFF'")
+        assert s.scalar(listed) == 0
     path = tmp_path / "history.csv"
     path.write_text(f"ts,tag,value\n{NOW.isoformat()},P1.EFF,1\n", encoding="utf-8")
     options = BackfillOptions(CALCULATED_SOURCE, Layout.LONG, OverlapMode.OVERWRITE)

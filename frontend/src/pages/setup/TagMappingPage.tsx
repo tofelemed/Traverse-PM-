@@ -38,6 +38,7 @@ import {
   defaultRange,
   type EquipmentSetup,
   rangeOf,
+  rolesInUse,
   useEquipmentSetup,
   useUnmapped,
 } from "./setupModel";
@@ -466,6 +467,7 @@ export function TagMappingPage() {
   const { rows, reads, tags } = useEquipmentSetup();
   const unmapped = useUnmapped();
   const [missing, setMissing] = useState(false);
+  const [everyRole, setEveryRole] = useState(false);
   const [choose, setChoose] = useState<Role | null>(null);
   const [register, setRegister] = useState<Unmapped | "new" | null>(null);
   const client = useQueryClient();
@@ -537,6 +539,9 @@ export function TagMappingPage() {
   const roles = row?.type?.roles ?? [];
   const required = new Set(row?.template?.required_roles ?? []);
   const extra = row ? row.tags.filter((t) => !t.role || !roles.some((r) => r.code === t.role)) : [];
+  const inUse = row ? rolesInUse(row) : roles;
+  const spare = roles.length - inUse.length;
+  const listed = everyRole ? roles : inUse;
   const waiting = unmapped.data ?? [];
   const menu = (t: Tag) => (
     <RowMenu
@@ -701,7 +706,7 @@ export function TagMappingPage() {
                 </tr>
               </thead>
               <tbody>
-                {roles.map((r) => {
+                {listed.map((r) => {
                   const tag = row!.tags.find((t) => t.role === r.code);
                   const req = required.has(r.code);
                   return (
@@ -746,6 +751,13 @@ export function TagMappingPage() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+        {spare > 0 && (
+          <div className="more">
+            <button className="btn btn-s" type="button" onClick={() => setEveryRole(!everyRole)}>
+              {everyRole ? "Hide optional roles" : `Show ${spare} optional roles`}
+            </button>
           </div>
         )}
       </Panel>

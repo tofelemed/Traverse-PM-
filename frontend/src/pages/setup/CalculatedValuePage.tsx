@@ -17,6 +17,7 @@ import {
 } from "../../api/calculated";
 import { errorMessages } from "../../api/client";
 import type { AssetNode } from "../../api/types";
+import { nameBeside } from "../../app/format";
 import { numberField } from "../../app/numbers";
 import { find, nodesOfLevel, useScope } from "../../app/scope";
 import { Chart } from "../../components/Chart";
@@ -172,7 +173,7 @@ function Form({
             >
               {equipment.map((n) => (
                 <option key={n.id} value={n.id}>
-                  {n.code} {n.name}
+                  {n.code} {nameBeside(n.code, n.name)}
                 </option>
               ))}
             </select>
