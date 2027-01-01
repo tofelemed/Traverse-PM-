@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from pmp.api.common import can_see, not_found, utc
+from pmp.api.common import asset_for, can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import ModeEvidence, mode_evidence
@@ -20,6 +20,7 @@ from pmp.diagnostics import (
     ModeSpec,
     ModeView,
     Symptom,
+    asset_coverage,
     diagnose,
     export_library,
     import_library,
@@ -231,6 +232,70 @@ def post_retire(request: Request, user: User, mode_id: int) -> ModeOut:
     except LibraryError as error:
         raise _problem(error) from None
     return _out(retired)
+
+
+class NotMeasuredOut(BaseModel):
+    role: str
+    name: str = Field(description="the role's name")
+    source_name: str | None = Field(
+        description="a tag of the equipment with this role that the sensors asked for leave out"
+    )
+
+
+class ModeCoverageOut(BaseModel):
+    mode_id: int
+    name: str
+    detection: Literal["confirmed", "possible", "none"] = Field(
+        description="confirmed: half the symptoms' weight or more is measured; "
+        "possible: less, so the mode is named as unconfirmed at most; none: it cannot be seen"
+    )
+    measured: float = Field(description="0 to 1: share of the symptoms' weight that is measured")
+    not_measured: list[NotMeasuredOut]
+    same_as: list[str] = Field(
+        description="names of modes that these sensors cannot tell apart from it"
+    )
+
+
+class CoverageOut(BaseModel):
+    asset_type: str | None = Field(description="null: the equipment has no type, so no modes")
+    modes: list[ModeCoverageOut]
+
+
+@router.get(
+    "/library/coverage",
+    response_model=CoverageOut,
+    summary="Which failure modes a choice of an equipment's sensors can detect (ISO 13379-1)",
+)
+def get_coverage(
+    request: Request,
+    user: User,
+    asset: str,
+    tag_id: Annotated[list[int] | None, Query(max_length=500)] = None,
+) -> CoverageOut:
+    with database_of(request).session() as session:
+        code = asset_for(session, user, asset).code
+        result = asset_coverage(session, code, tag_id or [])
+    return CoverageOut(
+        asset_type=result.asset_type,
+        modes=[
+            ModeCoverageOut(
+                mode_id=mode.id,
+                name=mode.spec.name,
+                detection=c.detection.value,
+                measured=round(c.measured, 3),
+                not_measured=[
+                    NotMeasuredOut(
+                        role=r,
+                        name=result.role_names.get(r, r.replace("_", " ")),
+                        source_name=result.unused.get(r),
+                    )
+                    for r in c.not_measured
+                ],
+                same_as=list(c.same_as),
+            )
+            for mode, c in result.modes
+        ],
+    )
 
 
 class SymptomOut(BaseModel):

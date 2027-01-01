@@ -106,6 +106,27 @@ export function fetchLibrary(
   });
 }
 
+/** What a choice of an equipment's sensors can detect, per failure mode of its type. */
+export interface Coverage {
+  asset_type: string | null;
+  modes: {
+    mode_id: number;
+    name: string;
+    detection: "confirmed" | "possible" | "none";
+    measured: number; // 0 to 1: share of the symptoms' weight
+    not_measured: { role: string; name: string; source_name: string | null }[];
+    same_as: string[];
+  }[];
+}
+
+export function fetchCoverage(
+  asset: string,
+  tagIds: readonly number[],
+  signal?: AbortSignal,
+): Promise<Coverage> {
+  return api<Coverage>("/library/coverage", { query: { asset, tag_id: tagIds }, signal });
+}
+
 export function fetchModeVersions(id: number, signal?: AbortSignal): Promise<FailureMode[]> {
   return api<FailureMode[]>(`/library/${id}/versions`, { signal });
 }

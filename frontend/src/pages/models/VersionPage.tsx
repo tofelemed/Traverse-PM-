@@ -28,6 +28,7 @@ import { RescorePanel } from "./RescorePanel";
 import { ShadowPanel } from "./Shadow";
 import { validationReport } from "./builderModel";
 import { ValidationReportTable } from "./ValidationReport";
+import { ModeCoverage } from "../../components/ModeCoverage";
 import { unread } from "../../components/unread";
 import { algorithmName } from "./algorithmName";
 
@@ -236,6 +237,7 @@ export function VersionPage() {
               isModelEngineer(me.data) && <ChangeLimitsButton model={m} version={version} />
             }
           />
+          <ModeCoverage asset={m.asset_code} tagIds={version.sensors.map((s) => s.tag_id)} />
           <ReviewsPanel modelId={m.id} />
           {can("audit_log") && (
             <Panel title="History">

@@ -11,7 +11,7 @@ with that role, and give each mode's match trend from the stored outputs.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -26,11 +26,13 @@ from pmp.diagnostics.domain import (
     Direction,
     LibraryError,
     LikelyCause,
+    ModeCoverage,
     ModeMatch,
     ModeSpec,
     Reading,
     Symptom,
     check_mode,
+    coverage,
     largest_deviation,
     likely_cause,
     match_mode,
@@ -349,6 +351,32 @@ def diagnose(
         likely_cause(matched, largest),
         largest[1] if largest else None,
     )
+
+
+@dataclass(frozen=True)
+class AssetCoverage:
+    asset_type: str | None
+    modes: list[tuple[ModeView, ModeCoverage]]
+    unused: dict[str, str]  # role: a tag of the equipment that could measure it
+    role_names: dict[str, str]
+
+
+def asset_coverage(session: Session, asset_code: str, tag_ids: Collection[int]) -> AssetCoverage:
+    """Which failure modes of the equipment's type these of its tags can detect."""
+    asset = find_asset(session, asset_code)
+    if asset is None:
+        raise LibraryError(f"Equipment {asset_code} does not exist")
+    if asset.asset_type_code is None:
+        return AssetCoverage(None, [], {}, {})
+    views = list_modes(session, asset.asset_type_code)
+    names = {r.code: r.name for r in get_asset_type(session, asset.asset_type_code).roles}
+    tags = [t for t in list_tags(session, asset_code) if t.role_code]
+    roles = {t.role_code for t in tags if t.role_code and t.id in tag_ids}
+    unused = {t.role_code: t.source_name for t in tags if t.role_code and t.role_code not in roles}
+    by_code = {v.spec.code: v for v in views}
+    covered = coverage([v.spec for v in views], roles)
+    modes = [(by_code[c.spec.code], c) for c in covered]
+    return AssetCoverage(asset.asset_type_code, modes, unused, names)
 
 
 def mode_from_dict(raw: Any) -> tuple[str, ModeSpec]:

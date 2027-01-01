@@ -325,6 +325,7 @@ export async function mockApi(
       /^\/assets\/\d+\/people$/.test(path)
     )
       return json(route, []);
+    if (path === "/library/coverage") return json(route, { asset_type: null, modes: [] });
     if (path === "/cases") return json(route, { items: [], next_cursor: null, total: 0 });
     if (path === "/cases/totals")
       return json(route, { total: 0, open: 0, action_required: 0, overdue: 0, closed_30d: 0 });

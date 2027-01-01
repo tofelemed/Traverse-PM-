@@ -28,10 +28,12 @@ from pmp.content import MODES_FILE
 from pmp.core import Actor, AuditLog, Database, Role, RoleAssignment, create_user
 from pmp.demo import PlantSimulator, demo_tags, load_history
 from pmp.diagnostics import (
+    Detection,
     Direction,
     LibraryError,
     ModeSpec,
     Symptom,
+    asset_coverage,
     diagnose,
     export_library,
     import_library,
@@ -52,7 +54,7 @@ from pmp.modelling import (
     save_draft,
     start_training,
 )
-from pmp.registry import import_files, sync_library
+from pmp.registry import import_files, list_tags, sync_library
 from pmp.scoring import score_models
 from tests.integration.conftest import clear_samples, clear_scores
 
@@ -141,6 +143,32 @@ def test_a_mode_must_use_the_asset_types_roles(library: Database) -> None:
         save_mode(s, ACTOR, "centrifugal_compressor", wrong_twice)
     assert "NOPE" in str(refused.value)  # every problem at once
     assert "no role 'rod_drop'" in str(refused.value)
+
+
+def test_coverage_names_what_the_chosen_sensors_miss_and_the_tag_that_would_help(
+    library: Database,
+) -> None:
+    with library.session() as s:
+        tags = {t.role_code: t for t in list_tags(s, "K-101") if t.role_code}
+        everything = asset_coverage(s, "K-101", {t.id for t in tags.values()})
+        pad = tags["thrust_pad_temp"]
+        one = asset_coverage(s, "K-101", {pad.id})
+        nothing = asset_coverage(s, "K-101", set())
+    assert everything.asset_type == "centrifugal_compressor"
+    assert len(everything.modes) == len(one.modes) == 6
+    assert everything.unused == {}
+    full = {view.spec.code: c for view, c in everything.modes}["thrust_bearing_degradation"]
+    assert full.detection is Detection.CONFIRMED
+
+    thrust = {view.spec.code: c for view, c in one.modes}["thrust_bearing_degradation"]
+    assert 0 < thrust.measured < full.measured
+    assert "axial_displacement" in thrust.not_measured
+    assert one.role_names["axial_displacement"] == "Axial displacement"
+    assert one.unused["axial_displacement"] == tags["axial_displacement"].source_name
+    assert {c.detection for _, c in nothing.modes} == {Detection.NONE}
+
+    with library.session() as s, pytest.raises(LibraryError, match="does not exist"):
+        asset_coverage(s, "K-999", set())
 
 
 def test_the_seeded_thrust_bearing_drift_ranks_its_failure_mode_first(

@@ -247,7 +247,9 @@ e-mails about open alerts wait and are sent when it is back.
    are good** when the file has no quality column.
 6. **Models**: build one in the **Model builder** (Asset and sensors, Training period,
    Cleanse data, Train and validate, Alert limits, Deploy), or apply a template to many
-   pieces of equipment of one type. A model needs at least 3 sensors. Drafts save as you
+   pieces of equipment of one type. A model needs at least 3 sensors. Below
+   them, **Failure modes these sensors can detect** shows what the choice leaves out: a mode is
+   **Possible only** when less than half the weight of its symptoms is measured. Drafts save as you
    go. Before training you confirm the equipment was healthy in the training periods:
    anything in training is learnt as normal. Training runs in the background and the
    validation report proposes limits. Every sensor gets an alert rule at |z| 3 and 5
