@@ -61,8 +61,11 @@ from pmp.alerting.domain import (
     DEFAULT_SENSOR_WARNING,
     AlertRuleError,
     AlertRuleSpec,
+    Condition,
     Judgement,
+    LimitCheck,
     RuleKind,
+    Source,
 )
 from pmp.alerting.engine import AlertError, AlertState, Severity, replay
 from pmp.alerting.service import (
@@ -108,10 +111,13 @@ __all__ = [
     "AlertState",
     "AlertView",
     "ApprovalView",
+    "Condition",
     "Judgement",
+    "LimitCheck",
     "RaisedAlerts",
     "RuleKind",
     "Severity",
+    "Source",
     "acknowledge",
     "acknowledge_with_case",
     "active_sensor_alerts",

@@ -189,6 +189,11 @@ class TagIn(BaseModel):
     alarm_hi: float | None = Field(default=None, description="DCS alarm high, in `unit`")
     trip_lo: float | None = Field(default=None, description="trip low, below the alarm")
     trip_hi: float | None = Field(default=None, description="trip high, above the alarm")
+    zone_ab: float | None = Field(
+        default=None, description="vibration zone boundary A/B, for a role that measures vibration"
+    )
+    zone_bc: float | None = Field(default=None, description="zone boundary B/C, above A/B")
+    zone_cd: float | None = Field(default=None, description="zone boundary C/D, above B/C")
     role: str | None = Field(default=None, description="role code of the asset's type")
 
 
@@ -206,6 +211,9 @@ def _spec(body: TagIn) -> TagSpec:
         alarm_hi=body.alarm_hi,
         trip_lo=body.trip_lo,
         trip_hi=body.trip_hi,
+        zone_ab=body.zone_ab,
+        zone_bc=body.zone_bc,
+        zone_cd=body.zone_cd,
     )
 
 
@@ -242,6 +250,9 @@ class TagPatch(BaseModel):
     alarm_hi: float | None = Field(default=None, description="null clears it")
     trip_lo: float | None = Field(default=None, description="null clears it")
     trip_hi: float | None = Field(default=None, description="null clears it")
+    zone_ab: float | None = Field(default=None, description="null clears it")
+    zone_bc: float | None = Field(default=None, description="null clears it")
+    zone_cd: float | None = Field(default=None, description="null clears it")
     role: str | None = None
     confirm_unit_change: bool = Field(
         default=False,
@@ -273,6 +284,9 @@ def patch_tag(request: Request, user: User, tag_id: int, body: TagPatch) -> TagO
                 body.alarm_hi if "alarm_hi" in body.model_fields_set else t.alarm_hi,
                 body.trip_lo if "trip_lo" in body.model_fields_set else t.trip_lo,
                 body.trip_hi if "trip_hi" in body.model_fields_set else t.trip_hi,
+                body.zone_ab if "zone_ab" in body.model_fields_set else t.zones.ab,
+                body.zone_bc if "zone_bc" in body.model_fields_set else t.zones.bc,
+                body.zone_cd if "zone_cd" in body.model_fields_set else t.zones.cd,
             )
             role = body.role if "role" in body.model_fields_set else t.role_code
             upsert_tag(

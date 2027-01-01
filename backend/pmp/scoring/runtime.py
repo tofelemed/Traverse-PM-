@@ -10,7 +10,9 @@ For every deployed model at cycle time T:
 4. Otherwise scale, predict every sensor from the usable ones, and compute residual, q, z,
    DI, contributions, Health and band (pmp.scoring.outputs).
 5. Evaluate the model's alert rules (pmp.alerting) on DI and each usable sensor's |z|; the
-   band then follows the DI limits and the active sensor alerts (UCS §6.5).
+   band then follows the DI limits and the active sensor alerts (UCS §6.5). The limits
+   beside the model (pmp.scoring.fixed_limits) are judged with them, and also in a cycle that
+   is not scored, as long as the equipment runs.
 6. Write the score, the sensor outputs, the runtime status and the alert changes in one
    transaction, with a NOTIFY for the live stream (5.3).
 
@@ -35,6 +37,7 @@ from sqlalchemy.orm import Session
 from pmp.alerting import (
     AlertChanged,
     RuleKind,
+    Source,
     active_sensor_alerts,
     evaluate_cycle,
     list_alert_rules,
@@ -55,10 +58,15 @@ from pmp.modelling import (
     LoadedModel,
     ModelCache,
     ModelError,
+    Settling,
     list_active_versions,
     outside_duty,
     parse_expression,
+    read_start,
+    start_value,
 )
+from pmp.registry import tag_limits
+from pmp.scoring.fixed_limits import Watched, limit_checks, watched, zone_health
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.outputs import (
     Band,
@@ -81,6 +89,7 @@ logger = logging.getLogger(__name__)
 SENSORS_AT_ONCE = 500
 OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
 OUTSIDE_MODE = "Outside the operating-mode filter"
+SETTLING = "Settling after a start"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +114,7 @@ class CycleResult:
     output: ModelOutput | None
     written: bool  # False when this cycle had already been scored
     alerts: tuple[AlertChanged, ...] = ()
+    settling_until: datetime | None = None  # while it is not scored because it settles
 
     @property
     def band(self) -> Band:
@@ -256,7 +266,7 @@ def evaluate(
     if not in_mode or settling:
         return (
             RuntimeStatus.NOT_IN_OPERATING_MODE,
-            f"Settling after a start ({model.settle_s / 60:g} min)"
+            f"{SETTLING} ({model.settle_s / 60:g} min)"
             if in_mode
             else f"{OUTSIDE_MODE}: no usable value",
             plain(RuntimeStatus.NOT_IN_OPERATING_MODE),
@@ -310,6 +320,7 @@ def _set_runtime_status(
     reason: str | None,
     cycle: datetime | None,
     output: ModelOutput | None = None,
+    settling_until: datetime | None = None,
 ) -> None:
     row = session.get(RuntimeStatusRow, model_id)
     if row is None:
@@ -324,6 +335,7 @@ def _set_runtime_status(
     if row.status != status.value or row.version_id != version_id:
         row.since = cycle or func.now()
     row.status, row.reason, row.version_id = status.value, reason, version_id
+    row.settling_until = settling_until
     if cycle is not None:
         row.last_cycle = cycle
         row.band = (output.band if output else Band.UNKNOWN).value
@@ -408,6 +420,7 @@ def _write_result(
         result.reason,
         result.ts,
         result.output,
+        result.settling_until,
     )
     _notify(session, result)
     return True
@@ -444,14 +457,20 @@ def score_models(
 
     if loaded:
         references = references_for(loaded)
+        asset_of = {v.version_id: v.asset_id for v in active}
         with database.session() as session:
             left_over = score_store(session).left_over(cycle)
+            limited = tag_limits(session, set(asset_of.values()))
+        limits = watched(loaded, asset_of, limited)
     readings: dict[int, SensorReading] = {}
     for group in _groups(loaded):
         tag_ids = {t for m in group for t in _tags_of(m)} - readings.keys()
+        tag_ids |= {t for m in group for t in limits[m.version_id].tag_ids} - readings.keys()
         with database.session() as session:
             readings |= read_sensors(session, cycle, tag_ids, references=references, bus=bus)
-        results += [_score_one(database, m, readings, cycle, left_over) for m in group]
+        results += [
+            _score_one(database, m, readings, cycle, left_over, limits[m.version_id]) for m in group
+        ]
 
     if bus is not None:
         for result in results:
@@ -486,9 +505,10 @@ def _score_one(
     readings: Mapping[int, SensorReading],
     cycle: datetime,
     left_over: Set[int],
+    tags: Watched,
 ) -> CycleResult:
     with log_context(model_id=str(model.model_id)):  # ARC §10.3
-        return _score_one_logged(database, model, readings, cycle, left_over)
+        return _score_one_logged(database, model, readings, cycle, left_over, tags)
 
 
 def _score_one_logged(
@@ -497,14 +517,25 @@ def _score_one_logged(
     readings: Mapping[int, SensorReading],
     cycle: datetime,
     left_over: Set[int],
+    tags: Watched,
 ) -> CycleResult:
     try:
         with database.session() as session:
             limits = limits_for(session, model)
-            settling = cycle in model.settling(session, [cycle])
-            status, reason, output = evaluate(model, readings, limits, settling=settling)
+            settling = model.settling_at(session, cycle)
+            status, reason, output = evaluate(
+                model, readings, limits, settling=settling is not None
+            )
+            settles = settling is not None and (reason or "").startswith(SETTLING)
             result = CycleResult(
-                model.model_id, model.version_id, cycle, status, reason, output, False
+                model.model_id,
+                model.version_id,
+                cycle,
+                status,
+                reason,
+                output,
+                False,
+                settling_until=settling.until if settling is not None and settles else None,
             )
             lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
             # Held here, or the session would read the row again at each use below.
@@ -513,8 +544,13 @@ def _score_one_logged(
             if not score_store(session).is_new(model.model_id, model.version_id, cycle):
                 return result
             changes: list[AlertChanged] = []
-            if status is RuntimeStatus.RUNNING and output is not None:
-                changes, output = _alerts(session, model, readings, limits, output, cycle)
+            stands = output.band is Band.NOT_RUNNING or (
+                settling is not None and settling.began > cycle
+            )
+            if not stands:
+                changes, output = _alerts(
+                    session, model, readings, limits, output, cycle, tags, settling
+                )
                 result = replace(result, output=output)
             written = _write_result(session, model, result, model.cycle_s, readings, left_over)
             del row
@@ -566,10 +602,15 @@ def _alerts(
     limits: Limits,
     output: ModelOutput,
     cycle: datetime,
+    tags: Watched,
+    settling: Settling | None,
 ) -> tuple[list[AlertChanged], ModelOutput]:
-    """Run the alert engine for a Running cycle, then set the band from the DI limits and
-    the active sensor alerts (not the raw |z|, UCS §6.5)."""
-    assert output.di is not None
+    """Run the alert engine for a cycle in which the equipment runs, then set the band from
+    the DI limits and the active sensor alerts (not the raw |z|, UCS §6.5). In a cycle that is
+    not scored only the limits beside the model count."""
+    told = _usable_value if settling is None else start_value
+    values = {t: told(readings.get(t)) for t in {*tags.tag_ids, *model.tag_ids.values()}}
+    checks = limit_checks(model, tags, values, cycle, settling, _at_start(session, model, settling))
     z = {
         model.tag_ids[s.tag]: s.z
         for s in output.sensors
@@ -583,20 +624,43 @@ def _alerts(
         di=output.di,
         z=z,
         trace=_trace(model, readings, output),
+        checks=checks,
     )
-    names = {tag_id: name for name, tag_id in model.tag_ids.items()}
-    usable = {s.tag for s in output.sensors if s.usable}
+    scored = output.di is not None
     active = {
-        names[tag_id]: Severity(severity.value)
-        for tag_id, severity in active_sensor_alerts(session, model.model_id).items()
-        if names.get(tag_id) in usable
+        tag_id: Severity(severity.value)
+        for tag_id, severity in active_sensor_alerts(
+            session, model.model_id, limits_only=not scored
+        ).items()
+        if values.get(tag_id) is not None
     }
-    beyond = {s.tag: s.z for s in output.sensors if s.tag in active and s.z is not None}
+    if output.di is None:
+        worst = Band.ALERT if Severity.ALERT in active.values() else Band.WATCH
+        return changes, replace(output, band=worst) if active else output
+    beyond = {
+        s.tag: s.z for s in output.sensors if model.tag_ids[s.tag] in active and s.z is not None
+    }
+    zoned = {c.tag_id for c in checks if c.source is Source.ZONE and not c.clear}
     return changes, replace(
         output,
         band=band_for(output.di, limits, list(active.values())),
-        health=health_of(output.di, limits, beyond),
+        health=min(
+            health_of(output.di, limits, beyond),
+            zone_health(tags, values, zoned & active.keys()),
+        ),
     )
+
+
+def _at_start(session: Session, model: LoadedModel, settling: Settling | None) -> dict[int, float]:
+    """The sensors' values at the start under way, if they are to be compared with earlier
+    starts."""
+    if settling is None or not settling.from_standstill or model.startup is None:
+        return {}
+    ids = [model.tag_ids[name] for name in model.startup.sensors if name in model.tag_ids]
+    first = read_start(
+        session, settling.began, 0, model.startup.step_s, ids, references_for([model])
+    )
+    return {t: float(v) for t, v in zip(ids, first[:, 0], strict=True) if math.isfinite(v)}
 
 
 def _record_error(
@@ -646,6 +710,7 @@ class RuntimeStatusView:
     band: Band
     di: float | None
     health: float | None
+    settling_until: datetime | None = None
 
 
 def get_runtime_statuses(session: Session) -> list[RuntimeStatusView]:
@@ -676,6 +741,7 @@ def get_runtime_statuses(session: Session) -> list[RuntimeStatusView]:
                 band=Band(score.band) if score else Band.UNKNOWN,
                 di=score.di if score else None,
                 health=score.health if score else None,
+                settling_until=row.settling_until,
             )
         )
     return views

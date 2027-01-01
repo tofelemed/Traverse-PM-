@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,20 +19,30 @@ from sqlalchemy.orm import Session
 from pmp.core import EventBus
 from pmp.modelling.algorithms.contract import Detector, DetectorError
 from pmp.modelling.algorithms.registry import get_detector
-from pmp.modelling.artefacts import ArtefactError, read_artefact
+from pmp.modelling.artefacts import ArtefactError, read_artefact, read_startup
 from pmp.modelling.definitions import ModelError
 from pmp.modelling.duty import DutyRange, duty_range, duty_sensors
-from pmp.modelling.expressions import parse_expression
+from pmp.modelling.expressions import Expression, parse_expression
 from pmp.modelling.lifecycle import ModelStatusChanged
 from pmp.modelling.models import Model, ModelVersion
 from pmp.modelling.scaling import ScaleError, SensorScale
 from pmp.modelling.service import _version_view
-from pmp.modelling.settling import settling
+from pmp.modelling.settling import last_outside, settling
+from pmp.modelling.startup import StartupBand, stood_still
 from pmp.registry import get_asset_by_id, list_tags
 
 
 def _asset_id(session: Session, row: ModelVersion) -> int:
     return session.get_one(Model, row.model_id).asset_id
+
+
+@dataclass(frozen=True)
+class Settling:
+    """The settling time a cycle is in."""
+
+    began: datetime  # the first cycle in the operating mode
+    until: datetime  # the first cycle that is scored again
+    from_standstill: bool = False  # a start the start-up band is for
 
 
 @dataclass(frozen=True)
@@ -60,15 +70,35 @@ class LoadedModel:
     settle_s: int = 0  # cycles this soon after a start are not scored
     # The duty sensors' trained ranges: a cycle outside one is not scored.
     duty: Mapping[str, DutyRange] = field(default_factory=dict)
+    startup: StartupBand | None = None  # None: too few starts, or trained before it was learnt
+
+    @property
+    def filters(self) -> list[Expression]:
+        return [parse_expression(f) for f in self.mode_filters]
+
+    def settling_at(self, session: Session, cycle: datetime) -> Settling | None:
+        """The settling time `cycle` is in; None: it is scored."""
+        if not self.settle_s:
+            return None
+        filters, tag_ids = self.filters, self.filter_tag_ids
+        stop = last_outside(session, filters, tag_ids, cycle, self.cycle_s, self.settle_s)
+        if stop is None:
+            return None
+        began = stop + timedelta(seconds=self.cycle_s)
+        cold = (
+            self.startup is not None
+            and began <= cycle
+            and stood_still(session, filters, tag_ids, self.cycle_s, stop)
+        )
+        return Settling(began, stop + timedelta(seconds=self.settle_s), cold)
 
     def settling(self, session: Session, cycles: Sequence[datetime]) -> set[datetime]:
         """Those of `cycles` (oldest first) that are within the settling time."""
         if not self.settle_s or not cycles:
             return set()
-        filters = [parse_expression(f) for f in self.mode_filters]
         cycle_ns = np.array([int(c.timestamp()) * 1_000_000_000 for c in cycles], dtype=np.int64)
         within = settling(
-            session, filters, self.filter_tag_ids, cycle_ns, self.cycle_s, self.settle_s
+            session, self.filters, self.filter_tag_ids, cycle_ns, self.cycle_s, self.settle_s
         )
         return {c for c, unsettled in zip(cycles, within, strict=True) if unsettled}
 
@@ -156,6 +186,7 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
             )
             for n in duty_sensors(row.params or {})
         },
+        startup=read_startup(Path(row.artefact_path)),
     )
 
 

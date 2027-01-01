@@ -178,6 +178,15 @@ def measures(unit: Unit, quantity: str) -> bool:
     return quantity in (ANY_QUANTITY, unit.quantity)
 
 
+def takes_zones(unit: Unit) -> bool:
+    """Whether a reading in this unit is a vibration or a shaft displacement, which the zones
+    of ISO 20816 judge. Of the lengths, positions and levels are given in mm or m."""
+    return unit.quantity in ("vibration_velocity", "vibration_acceleration") or unit.symbol in (
+        "µm",
+        "mil",
+    )
+
+
 def units_of(quantity: str) -> list[Unit]:
     return [u for u in UNITS if u.quantity == quantity]
 

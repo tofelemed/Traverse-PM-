@@ -11,7 +11,8 @@ Sheets (Excel) or files (CSV, named after the sheet):
     sources      code, name, description
     assets       code, name, level, parent, criticality, asset_type, description
     tags         source, source_name, asset, description, unit, range_lo, range_hi,
-                 interval_s, alarm_lo, alarm_hi, trip_lo, trip_hi, role
+                 interval_s, alarm_lo, alarm_hi, trip_lo, trip_hi, zone_ab, zone_bc,
+                 zone_cd, role
 
 Equipment types and roles come from the equipment library (G14): an asset names a library
 type and a tag a role of it. A file with an asset_types, roles or role_catalogue sheet is
@@ -63,7 +64,7 @@ from pmp.registry.service import (
     upsert_asset,
     upsert_tag,
 )
-from pmp.registry.units import find_unit, measures
+from pmp.registry.units import find_unit, measures, takes_zones
 
 SHEETS: dict[str, tuple[set[str], set[str]]] = {
     # sheet: (required columns, optional columns)
@@ -71,11 +72,22 @@ SHEETS: dict[str, tuple[set[str], set[str]]] = {
     "assets": ({"code", "name", "level"}, {"parent", "criticality", "asset_type", "description"}),
     "tags": (
         {"source", "source_name", "asset", "unit", "range_lo", "range_hi", "interval_s"},
-        {"description", "alarm_lo", "alarm_hi", "trip_lo", "trip_hi", "role"},
+        {
+            "description",
+            "alarm_lo",
+            "alarm_hi",
+            "trip_lo",
+            "trip_hi",
+            "zone_ab",
+            "zone_bc",
+            "zone_cd",
+            "role",
+        },
     ),
 }
 # Equipment types and roles come from the equipment library (G14); a file cannot add them.
 LIBRARY_SHEETS = ("role_catalogue", "asset_types", "roles")
+ZONES = ("zone_ab", "zone_bc", "zone_cd")
 MAX_ROWS = 100_000
 MAX_IMPORT_BYTES = 20 * 1024 * 1024  # all files of one import together
 MAX_UNPACKED_BYTES = 200 * 1024 * 1024  # a workbook is a ZIP archive: what it may unpack to
@@ -622,6 +634,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
             "alarm_hi": alarm_hi,
             "trip_lo": trip_lo,
             "trip_hi": trip_hi,
+            "zone_ab": zone_ab,
+            "zone_bc": zone_bc,
+            "zone_cd": zone_cd,
             "role": role_code or "",
         }
         for (
@@ -637,6 +652,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
             alarm_hi,
             trip_lo,
             trip_hi,
+            zone_ab,
+            zone_bc,
+            zone_cd,
             role_code,
         ) in session.execute(
             select(
@@ -652,6 +670,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                 Tag.alarm_hi,
                 Tag.trip_lo,
                 Tag.trip_hi,
+                Tag.zone_ab,
+                Tag.zone_bc,
+                Tag.zone_cd,
                 Role.code,
             )
             .join(Asset, Asset.id == Tag.asset_id)
@@ -715,6 +736,10 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
         alarm_hi = _optional_number(row, "alarm_hi", _float_or_none(kept.get("alarm_hi")), problems)
         trip_lo = _optional_number(row, "trip_lo", _float_or_none(kept.get("trip_lo")), problems)
         trip_hi = _optional_number(row, "trip_hi", _float_or_none(kept.get("trip_hi")), problems)
+        zone_ab, zone_bc, zone_cd = (
+            _optional_number(row, column, _float_or_none(kept.get(column)), problems)
+            for column in ZONES
+        )
         description = _optional(row, "description", str(kept.get("description", "")))
         role = _optional(row, "role", str(kept.get("role", ""))) or None
         if role:
@@ -769,6 +794,18 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     f"{role!r} measures {quantity_of[role].replace('_', ' ')}",
                 )
             )
+        elif (given := [c for c in ZONES if row.get(c) not in ("", CLEAR)]) and not (
+            role and takes_zones(tag_unit)
+        ):
+            problems.append(
+                Problem(
+                    row.sheet,
+                    row.line,
+                    given[0],
+                    "zone limits are for a tag with a role that measures vibration or shaft "
+                    "displacement",
+                )
+            )
         if range_lo is None or range_hi is None or interval is None:
             continue
         spec = _try(
@@ -788,6 +825,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                 alarm_hi=alarm_hi,
                 trip_lo=trip_lo,
                 trip_hi=trip_hi,
+                zone_ab=zone_ab,
+                zone_bc=zone_bc,
+                zone_cd=zone_cd,
             ).validated,
         )
         if spec is not None:
@@ -808,6 +848,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                     "alarm_hi": spec.alarm_hi,
                     "trip_lo": spec.trip_lo,
                     "trip_hi": spec.trip_hi,
+                    "zone_ab": spec.zone_ab,
+                    "zone_bc": spec.zone_bc,
+                    "zone_cd": spec.zone_cd,
                     "role": role or "",
                 },
             )

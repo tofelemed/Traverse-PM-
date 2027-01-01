@@ -139,6 +139,14 @@ class Tag(Base):
             " AND (trip_lo IS NULL OR alarm_lo IS NULL OR trip_lo < alarm_lo)",
             name="trip_order",
         ),
+        CheckConstraint(
+            "(zone_ab IS NULL OR zone_bc IS NULL OR zone_ab < zone_bc)"
+            " AND (zone_bc IS NULL OR zone_cd IS NULL OR zone_bc < zone_cd)"
+            " AND (zone_ab IS NULL OR zone_cd IS NULL OR zone_ab < zone_cd)"
+            " AND (zone_ab > 0) IS NOT FALSE AND (zone_bc > 0) IS NOT FALSE"
+            " AND (zone_cd > 0) IS NOT FALSE",
+            name="zone_order",
+        ),
         Index("ix_tag_asset_id", "asset_id"),
     )
 
@@ -155,6 +163,9 @@ class Tag(Base):
     alarm_hi: Mapped[float | None] = mapped_column(Float, nullable=True)
     trip_lo: Mapped[float | None] = mapped_column(Float, nullable=True)
     trip_hi: Mapped[float | None] = mapped_column(Float, nullable=True)
+    zone_ab: Mapped[float | None] = mapped_column(Float, nullable=True)
+    zone_bc: Mapped[float | None] = mapped_column(Float, nullable=True)
+    zone_cd: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

@@ -1,0 +1,274 @@
+"""Limits beside the model in the scoring cycle: vibration zones, and what a start may not do."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from pmp.alerting import (
+    AlertChanged,
+    AlertRuleSpec,
+    AlertState,
+    AlertView,
+    RuleKind,
+    Severity,
+    Source,
+    acknowledge,
+    get_alert,
+    list_alerts,
+)
+from pmp.core import Database
+from pmp.dataquality import ExclusionKind, add_exclusion
+from pmp.modelling import (
+    Action,
+    MaintenanceKind,
+    MaintenanceSpec,
+    ModelCache,
+    change_status,
+    get_model,
+    list_active_versions,
+    record_maintenance,
+    save_draft,
+    start_training,
+)
+from pmp.modelling.service import run_training
+from pmp.registry import find_asset
+from pmp.scoring import Band, RuntimeStatus, Scheduler, get_runtime_statuses, health_tree
+from tests.integration.conftest import clear_samples
+from tests.integration.stored import stored_scores
+from tests.integration.test_alerts import _rules, _run, _scheduler
+from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
+    ACTOR,
+    LIVE,
+    T0,
+    Clock,
+    _definition,
+    _register,
+    _write,
+    deployed,
+)
+
+pytestmark = pytest.mark.integration
+
+QUIET = AlertRuleSpec(RuleKind.DI, 200, 300)  # the placeholder model's DI is about 30 %
+
+
+@pytest.fixture
+def db(deployed: Database) -> Database:  # noqa: F811
+    _rules(deployed, QUIET)
+    return deployed
+
+
+def _limits(db: Database, tag: str, **values: float) -> None:
+    with db.session() as s:
+        for column, value in values.items():
+            s.execute(
+                text(f"UPDATE tag SET {column} = :value WHERE source_name = :tag"),
+                {"value": value, "tag": tag},
+            )
+
+
+def _said(changes: list[AlertChanged]) -> list[tuple[str, Severity]]:
+    return [(c.action, c.severity) for c in changes]
+
+
+def _alerts(db: Database) -> list[AlertView]:
+    with db.session() as s:
+        return list_alerts(s)
+
+
+def _level(value: float) -> Callable[[int], float]:
+    return lambda i: value + 0.3 * (i % 3)  # moves a little, or it would count as frozen
+
+
+def test_a_machine_that_was_always_rough_shows_it(db: Database) -> None:
+    """The model finds nothing: the sensor is where it was in training (about 90 to 110)."""
+    _limits(db, "EQ1.T2", zone_bc=70, zone_cd=115)
+    _write(db, LIVE + timedelta(minutes=60), 12, **{"EQ1.T2": _level(118)})
+    _write(db, LIVE + timedelta(minutes=72), 12, **{"EQ1.T2": _level(50)})
+    scheduler = _scheduler(db, minutes=55)
+    assert _said(_run(scheduler, 5)) == [("raise", Severity.WARNING)]
+    (alert,) = _alerts(db)
+    assert alert.limit_text == "Zone C, above 70 count"
+    assert alert.trace["limit"] == {"source": "zone", "text": alert.limit_text}
+    (score,) = stored_scores(db)[-1:]
+    assert score.band == "Watch"
+    assert score.health is not None
+    assert score.health < 75
+
+    # Zone D is the same alert, one severity up; it ends once all is below zone C again.
+    assert _said(_run(scheduler, 12)) == [("escalate", Severity.ALERT)]
+    (alert,) = _alerts(db)
+    assert alert.limit_text == "Zone D, above 115 count"
+    assert stored_scores(db)[-1].band == "Alert"
+    assert _said(_run(scheduler, 12)) == [("clear", Severity.ALERT)]
+    assert stored_scores(db)[-1].band == "Healthy"
+
+
+def test_zones_count_while_the_model_lacks_data_and_not_while_it_stands(db: Database) -> None:
+    _limits(db, "EQ1.T2", zone_bc=70)
+    _rules(db, QUIET)
+    with db.session() as s:  # without its required sensor the model is not scored
+        t1 = get_model(s, "EQ-1", "main").latest.sensors[0].tag_id
+        until = LIVE + timedelta(days=1)
+        add_exclusion(s, ACTOR, t1, ExclusionKind.EXCLUDE, "calibration", until, now=LIVE)
+    scheduler = _scheduler(db, minutes=10)
+    assert _said(_run(scheduler, 5)) == [("raise", Severity.WARNING)]
+    with db.session() as s:
+        (status,) = get_runtime_statuses(s)
+        (site,) = health_tree(s)
+    assert (status.status, status.band) == (RuntimeStatus.INSUFFICIENT_DATA, Band.WATCH)
+    assert status.health is None
+    assert site.band is Band.WATCH
+
+    with db.session() as s:
+        s.execute(text("TRUNCATE alert, alert_limit_state CASCADE"))
+    _write(db, LIVE + timedelta(minutes=60), 30, **{"EQ1.MOTOR": _level(0)})
+    assert _run(_scheduler(db, minutes=66), 10) == []
+
+
+def test_a_sensor_has_one_alert_whatever_holds_it(db: Database) -> None:
+    """The model's warning becomes the zone's alert, and lasts until neither holds."""
+    with db.session() as s:
+        t1 = get_model(s, "EQ-1", "main").latest.sensors[0].tag_id
+    _rules(db, QUIET, AlertRuleSpec(RuleKind.SENSOR, 3, 1000, tag_id=t1))
+    _limits(db, "EQ1.T1", zone_cd=160)
+
+    def hump(i: int) -> float:  # up to 170 and back to 105
+        return max(min(108.0 + 3 * i, 170.0) - max(0, i - 40) * 3.0, 105.0) + 0.3 * (i % 3)
+
+    _write(db, LIVE + timedelta(minutes=60), 80, **{"EQ1.T1": hump})
+    scheduler = _scheduler(db, minutes=58)
+    changes = _run(scheduler, 38)
+    assert _said(changes) == [("raise", Severity.WARNING), ("escalate", Severity.ALERT)]
+    (alert,) = _alerts(db)
+    assert [c.source for c in alert.conditions] == [Source.ZONE, Source.MODEL]
+    with db.session() as s:
+        acknowledge(s, ACTOR, [alert.id], LIVE + timedelta(minutes=96))
+    (ended,) = _run(scheduler, 42)
+    assert ended.state is AlertState.NORMAL
+    with db.session() as s:
+        assert s.scalar(text("SELECT count(*) FROM alert_limit_state")) == 0
+        assert get_alert(s, alert.id).conditions == ()  # the model's rule held it longest
+
+
+# ------------------------------------------------------------------ starts
+
+SETTLE = 60  # minutes
+STARTS = 6  # one every 12 hours of the training period, after an hour and a half of standstill
+
+
+def _off(minute: int) -> bool:
+    return minute % 720 < 90
+
+
+def _warming(speed: float) -> Callable[[int], float]:
+    """A bearing temperature: 40 at a start and 100 when warm, some 20 minutes later."""
+
+    def at(minute: int) -> float:
+        since = minute % 720 - 90
+        rise = 0.0 if since < 0 else 1 - 2.718 ** (-speed * since / 20)
+        return 40 + 60 * rise + 0.3 * (minute % 3)
+
+    return at
+
+
+@pytest.fixture
+def starting(clean_models: Database, tmp_path: Path) -> Database:
+    """EQ-1 with six starts in the training period, and one under way: LIVE + 90 minutes."""
+    db = clean_models
+    _register(db)
+    _history(db, 1.0)
+    return db
+
+
+def _history(db: Database, live_speed: float) -> None:
+
+    def motor(i: int) -> float:
+        return 0.0 if _off(i) else 150 + 2.0 * (i % 4)
+
+    with db.session() as s:
+        clear_samples(s)
+    _write(db, T0, 4 * 1440, **{"EQ1.MOTOR": motor, "EQ1.T2": _warming(1.0)})
+    _write(db, LIVE, 400, **{"EQ1.MOTOR": motor, "EQ1.T2": _warming(live_speed)})
+
+
+def _train(db: Database, artefacts: Path) -> dict[str, object]:
+    definition = replace(_definition(), params={"settle_s": SETTLE * 60})
+    with db.session() as s:
+        save_draft(s, ACTOR, definition)
+        view, _ = start_training(s, ACTOR, "EQ-1", "main", queue=False, confirmed_healthy=True)
+    outcome = run_training(db, view.id, artefacts)
+    assert outcome["status"] == "Validated", outcome
+    _rules(db, QUIET)
+    with db.session() as s:
+        change_status(s, ACTOR, "EQ-1", "main", Action.DEPLOY)
+    return dict(outcome)
+
+
+def test_a_start_unlike_the_earlier_ones_raises_a_warning(
+    starting: Database, tmp_path: Path
+) -> None:
+    db = starting
+    assert _train(db, tmp_path)["startup"] == {"starts": STARTS, "needed": 5}
+    _history(db, 3.0)  # warms up three times as fast
+    began = LIVE + timedelta(minutes=90)
+    scheduler = Scheduler(db, clock=Clock(began + timedelta(seconds=30)))
+    changes = _run(scheduler, 20)
+    assert _said(changes) == [("raise", Severity.WARNING)]
+    (alert,) = _alerts(db)
+    assert alert.limit_text == "Above its usual start-up range"
+    with db.session() as s:
+        (status,) = get_runtime_statuses(s)
+    # The last stopped cycle is the one before the start; the time counts from there.
+    assert status.settling_until == began + timedelta(minutes=SETTLE - 1)
+    assert status.band is Band.WATCH
+    _run(scheduler, SETTLE)  # settled: the model judges again, and finds nothing
+    assert _alerts(db) == []
+    with db.session() as s:
+        (status,) = get_runtime_statuses(s)
+    assert (status.status, status.settling_until) == (RuntimeStatus.RUNNING, None)
+
+
+def test_a_usual_start_and_the_limits_it_crosses_stay_quiet(
+    starting: Database, tmp_path: Path
+) -> None:
+    db = starting
+    _train(db, tmp_path)
+    _limits(db, "EQ1.T2", alarm_lo=50)  # every start begins below it
+    _limits(db, "EQ1.T3", alarm_hi=80)  # T3 is always above it, at every start too
+    began = LIVE + timedelta(minutes=90)
+    assert _run(Scheduler(db, clock=Clock(began + timedelta(seconds=30))), SETTLE + 10) == []
+
+
+def test_an_alarm_limit_counts_only_while_the_model_settles(
+    starting: Database, tmp_path: Path
+) -> None:
+    db = starting
+    with db.session() as s:  # two of the six starts were with a fault: no band from four
+        asset = find_asset(s, "EQ-1")
+        assert asset is not None
+        repaired = T0 + timedelta(hours=20)
+        spec = MaintenanceSpec(
+            MaintenanceKind.REPAIR, repaired, repaired + timedelta(hours=1), fault_from=T0
+        )
+        record_maintenance(s, ACTOR, asset.id, spec, now=LIVE)
+    assert _train(db, tmp_path)["startup"] == {"starts": STARTS - 2, "needed": 5}
+    with db.session() as s:
+        (active,) = list_active_versions(s)
+        assert ModelCache().get(s, active.version_id).startup is None
+    _limits(db, "EQ1.T2", alarm_hi=95)  # passed some 50 minutes after the start, and for good
+    began = LIVE + timedelta(minutes=90)
+    scheduler = Scheduler(db, clock=Clock(began + timedelta(minutes=30, seconds=30)))
+    assert _said(_run(scheduler, 28)) == [("raise", Severity.ALERT)]
+    assert _alerts(db)[0].limit_text == "Above alarm limit 95 count during start-up"
+    # It is not over because the settling time is; but without it none would have been raised.
+    assert _run(scheduler, 20) == []
+    with db.session() as s:
+        s.execute(text("TRUNCATE alert, alert_limit_state CASCADE"))
+    assert _run(scheduler, 10) == []

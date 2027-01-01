@@ -245,6 +245,12 @@ class TagOut(BaseModel):
     alarm_hi: float | None = Field(description="DCS alarm high, in the tag's unit")
     trip_lo: float | None = Field(description="trip low, in the tag's unit")
     trip_hi: float | None = Field(description="trip high, in the tag's unit")
+    zone_ab: float | None = Field(description="vibration zone boundary A/B, in the tag's unit")
+    zone_bc: float | None = Field(description="zone boundary B/C: above it a warning is raised")
+    zone_cd: float | None = Field(description="zone boundary C/D: above it an alert is raised")
+    takes_zones: bool = Field(
+        description="its role measures vibration or shaft displacement, so it may have zones"
+    )
     role: str | None
     has_history: bool = Field(
         default=False, description="samples are stored, so the unit can no longer change"
@@ -292,6 +298,10 @@ def tag_out(t: TagView, has_history: bool = False) -> TagOut:
         alarm_hi=t.alarm_hi,
         trip_lo=t.trip_lo,
         trip_hi=t.trip_hi,
+        zone_ab=t.zones.ab,
+        zone_bc=t.zones.bc,
+        zone_cd=t.zones.cd,
+        takes_zones=t.takes_zones,
         role=t.role_code,
         has_history=has_history,
     )

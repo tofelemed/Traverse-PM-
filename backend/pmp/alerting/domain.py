@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 
@@ -20,6 +21,16 @@ class AlertRuleError(ValueError):
 class RuleKind(StrEnum):
     DI = "di"
     SENSOR = "sensor"
+
+
+class Source(StrEnum):
+    """What can hold a sensor's alert. All but the model compare the reading with a limit that
+    does not depend on the training; the alert lasts while any of them holds."""
+
+    MODEL = "model"  # the sensor's rule on |z|
+    ZONE = "zone"  # a vibration zone boundary of the tag (ISO 20816)
+    ALARM = "alarm"  # the tag's DCS alarm limit, while the equipment settles after a start
+    STARTUP = "startup"  # the range of the earlier starts, while it settles
 
 
 class Judgement(StrEnum):
@@ -43,6 +54,35 @@ JUDGEMENT_TEXT = {  # as the alert's history says it
 
 DEFAULT_SENSOR_WARNING = 3.0  # |z|, UCS §6.4
 DEFAULT_SENSOR_ALERT = 5.0
+
+
+@dataclass(frozen=True)
+class LimitCheck:
+    """One reading against one limit beside the model, in one cycle.
+
+    Without a `level` the limit applies but could not be judged, as when the reading is not
+    usable: the cycle counts neither for nor against. A limit that holds an alert and is not
+    given at all no longer applies, and the alert clears."""
+
+    tag_id: int
+    source: Source
+    level: int | None = None  # 0 within, 1 warning, 2 alert
+    clear: bool = False  # far enough within to count for clearing
+    value: float | None = None  # the reading, in the tag's unit
+    text: str = ""  # what a warning says: "Zone C, above 4.5 mm/s"
+    alert_text: str = ""  # what an alert says
+    on_delay_s: int = 0  # how long it must last beside the persistence
+    raises: bool = True  # False: it only keeps and clears an alert that it holds already
+    since: datetime | None = None  # the start under way: what came before it does not count
+
+
+@dataclass(frozen=True)
+class Condition:
+    """One reason for a sensor's alert, with the worst severity it had."""
+
+    source: Source
+    severity: str  # Warning or Alert
+    text: str = ""  # of the model: empty, its rule is in the trace
 
 
 @dataclass(frozen=True)

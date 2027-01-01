@@ -88,6 +88,9 @@ class Alert(Base):
     judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     judged_by: Mapped[int | None] = mapped_column(Integer)
     trace: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Of a sensor's alert that a limit beside the model holds, or last held: each source with
+    # its severity and text. Null: the rule alone.
+    conditions: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
@@ -122,6 +125,25 @@ class AlertRuleState(Base):
     condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_cycle: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     out_of_service: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AlertLimitState(Base):
+    """The persistence of a limit beside the model, per sensor (migration 0052)."""
+
+    __tablename__ = "alert_limit_state"
+    __table_args__ = (
+        CheckConstraint("source IN ('zone', 'alarm', 'startup')", name="source_valid"),
+    )
+
+    model_id: Mapped[int] = mapped_column(
+        ForeignKey("model.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
+    source: Mapped[str] = mapped_column(String(10), primary_key=True)
+    levels: Mapped[list[int]] = mapped_column(JSONB)
+    clear_count: Mapped[int] = mapped_column(Integer)
+    condition_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_cycle: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class PriorityEntry(Base):

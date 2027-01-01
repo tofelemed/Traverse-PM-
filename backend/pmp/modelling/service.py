@@ -55,6 +55,7 @@ from pmp.modelling.maintenance_periods import require_usable, usable_periods, wi
 from pmp.modelling.models import ModeFilter, Model, ModelSensor, ModelVersion, TrainingPeriod
 from pmp.modelling.scaling import RANGE_FLOOR
 from pmp.modelling.settling import outside_mode, settling
+from pmp.modelling.startup import MIN_STARTS, learn_starts
 from pmp.modelling.training import (
     Assembled,
     SensorInfo,
@@ -1007,6 +1008,21 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                 sources.scatter(references),
             )
             report_progress(85)
+            settle_s = int(params.get("settle_s", 0))
+            starts, startup = learn_starts(
+                session,
+                asset_id=model.asset_id,
+                filters=sources.filters,
+                tag_ids=sources.tag_ids,
+                sensors=[s.name for s in sensors],
+                cycle_s=cycle_s,
+                settle_s=settle_s,
+                until=max(p.end for p in view.training_periods),
+                leave_out=view.exclusion_periods,
+                references=references,
+                scatter=sources.scatter(references),
+            )
+            report_progress(95)
 
             definition = version.training_def or _training_definition(view, params)
             definition_hash = hashlib.sha256(
@@ -1032,8 +1048,9 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                 scaling=result.scaling(),
                 manifest=manifest,
                 validation=result.validation(),
+                startup=startup.as_dict() if startup is not None else None,
             )
-            metrics = {
+            metrics: dict[str, Any] = {
                 "training_cycles": result.training_cycles,
                 "training_retained": result.training_retained,
                 "validation_cycles": result.validation_cycles,
@@ -1057,6 +1074,8 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                         for name, st in result.sensors.items()
                     },
                 }
+            if settle_s and sources.filters:
+                metrics["startup"] = {"starts": starts, "needed": MIN_STARTS}
             learnt = getattr(result.detector, "summary", None)  # e.g. AAKR's memory size
             if isinstance(learnt, dict):
                 metrics["detector"] = learnt
