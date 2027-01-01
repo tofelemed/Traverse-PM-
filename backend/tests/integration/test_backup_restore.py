@@ -95,6 +95,8 @@ def test_a_backup_restores_into_an_empty_database(
 ) -> None:
     with database.session() as s:
         s.execute(text("TRUNCATE backup_run"))
+        # Content another test left would keep the installation from being filled as a new one.
+        s.execute(text("TRUNCATE standard_content, failure_mode, model_template CASCADE"))
         upsert_asset(s, Actor.system(), AssetSpec("BK-1", "Backup test", AssetLevel.SITE))
         issue_api_key(s, Actor.system(), name="backup-test", scope=ApiKeyScope.INGEST)
     now = datetime.now(UTC)
