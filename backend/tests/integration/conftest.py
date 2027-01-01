@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
 
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
@@ -71,6 +73,21 @@ def clean_jobs(database: Database) -> Database:
     with database.session() as session:
         session.execute(text("TRUNCATE job RESTART IDENTITY"))
     return database
+
+
+@contextmanager
+def statements(db: Database) -> Iterator[list[str]]:
+    """What is sent to PostgreSQL meanwhile: to check that it does not grow with the plant."""
+    sent: list[str] = []
+
+    def executed(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        sent.append(statement)
+
+    event.listen(db.engine, "before_cursor_execute", executed)
+    try:
+        yield sent
+    finally:
+        event.remove(db.engine, "before_cursor_execute", executed)
 
 
 def clear_scores(session: Session) -> None:

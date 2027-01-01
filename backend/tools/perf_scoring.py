@@ -11,7 +11,7 @@ Wall-clock figures mean little on a machine that does other work: read the CPU t
 number of statements then.
 
     make perf-scoring
-    python tools/perf_scoring.py --models 500 --sensors 10 --workers 1 --database pmp_perf_500
+    python tools/perf_scoring.py --models 500 --sensors 10 --database pmp_perf_500
 """
 
 from __future__ import annotations

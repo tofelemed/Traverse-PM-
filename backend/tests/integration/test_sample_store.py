@@ -88,6 +88,16 @@ def test_the_last_samples_of_tags_with_different_rates(store: Samples, limit: in
         assert store.last(tag, T0, limit) == expected
     assert found[5] == [(T0 - timedelta(days=300), 7.0, G)]
     assert found[6] == store.last(6, T0, limit) == []
+    beside = store.last_side_by_side([6, 3, 1, 5, 4, 2], T0, limit)  # what the scoring reads
+    for tag, points in found.items():
+        row = beside.row_of[tag]
+        kept = slice(limit - int(beside.count[row]), None)  # the newest in the last column
+        ts = [
+            (t - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1) for t, *_ in points
+        ]
+        assert (beside.ts[row, kept] // 1000).tolist() == ts
+        assert beside.value[row, kept].tolist() == [v for _, v, _ in points]
+        assert beside.quality[row, kept].tolist() == [int(q) for *_, q in points]
 
 
 def test_counts_and_what_has_history(store: Samples) -> None:
