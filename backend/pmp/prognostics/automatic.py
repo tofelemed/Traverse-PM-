@@ -132,7 +132,13 @@ def forecast_alerts(
                 chosen = last is not None and last.created_by is not None
                 request = repeat_of(last) if chosen and last else request_for(session, alert)
                 if request is not None:
-                    run_forecast(session, Actor.system(), request, bands)
+                    run_forecast(
+                        session,
+                        Actor.system(),
+                        request,
+                        bands,
+                        chosen_by=last.created_by if last else None,
+                    )
                     out[alert.id] = True
         except ForecastError as error:
             logger.info("No forecast for alert %s: %s", alert.id, error)
