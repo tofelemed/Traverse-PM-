@@ -21,6 +21,7 @@ from pmp.diagnostics import (
     LibraryError,
     ModeSpec,
     ModeView,
+    Need,
     Symptom,
     asset_coverage,
     diagnose,
@@ -42,6 +43,16 @@ class SymptomBody(BaseModel):
     role: str = Field(description="the asset type's role, e.g. thrust_pad_temp")
     direction: Literal["up", "down", "any"]
     weight: float = Field(gt=0)
+    need: Literal["usual", "key", "extra"] = Field(
+        default="usual",
+        description="what it means when it is not measured: usual: the mode is less certain; "
+        "key: without any key symptom the mode is not judged; extra: nothing, it only counts "
+        "where it is measured",
+    )
+
+
+def _symptom_body(s: Symptom) -> SymptomBody:
+    return SymptomBody(role=s.role, direction=s.direction.value, weight=s.weight, need=s.need.value)
 
 
 class ModeIn(BaseModel):
@@ -103,10 +114,7 @@ def _out(v: ModeView, evidence: ModeEvidence | None = None) -> ModeOut:
         name=v.spec.name,
         iso_code=v.spec.iso_code,
         description=v.spec.description,
-        symptoms=[
-            SymptomBody(role=s.role, direction=s.direction.value, weight=s.weight)
-            for s in v.spec.symptoms
-        ],
+        symptoms=[_symptom_body(s) for s in v.spec.symptoms],
         tasks=list(v.spec.tasks),
         comment=v.comment,
         updated_at=v.updated_at,
@@ -226,7 +234,9 @@ def put_mode(request: Request, user: User, body: ModeIn) -> ModeOut:
     spec = ModeSpec(
         code=body.code,
         name=body.name,
-        symptoms=tuple(Symptom(s.role, Direction(s.direction), s.weight) for s in body.symptoms),
+        symptoms=tuple(
+            Symptom(s.role, Direction(s.direction), s.weight, Need(s.need)) for s in body.symptoms
+        ),
         tasks=tuple(body.tasks),
         iso_code=body.iso_code,
         description=body.description,
@@ -288,7 +298,10 @@ class ModeCoverageOut(BaseModel):
         "possible: less, so the mode is named as unconfirmed at most; none: it cannot be seen"
     )
     measured: float = Field(description="0 to 1: share of the symptoms' weight that is measured")
-    not_measured: list[NotMeasuredOut]
+    not_measured: list[NotMeasuredOut] = Field(description="the symptoms the rating lacks")
+    extras: list[NotMeasuredOut] = Field(
+        description="further sensors that would sharpen the mode; the rating does not need them"
+    )
     same_as: list[str] = Field(
         description="names of modes that these sensors cannot tell apart from it"
     )
@@ -313,6 +326,17 @@ def get_coverage(
     with database_of(request).session() as session:
         code = asset_for(session, user, asset).code
         result = asset_coverage(session, code, tag_id or [])
+
+    def named(roles: tuple[str, ...]) -> list[NotMeasuredOut]:
+        return [
+            NotMeasuredOut(
+                role=r,
+                name=result.role_names.get(r, r.replace("_", " ")),
+                source_name=result.unused.get(r),
+            )
+            for r in roles
+        ]
+
     return CoverageOut(
         asset_type=result.asset_type,
         modes=[
@@ -321,14 +345,8 @@ def get_coverage(
                 name=mode.spec.name,
                 detection=c.detection.value,
                 measured=round(c.measured, 3),
-                not_measured=[
-                    NotMeasuredOut(
-                        role=r,
-                        name=result.role_names.get(r, r.replace("_", " ")),
-                        source_name=result.unused.get(r),
-                    )
-                    for r in c.not_measured
-                ],
+                not_measured=named(c.not_measured),
+                extras=named(c.extras),
                 same_as=list(c.same_as),
             )
             for mode, c in result.modes

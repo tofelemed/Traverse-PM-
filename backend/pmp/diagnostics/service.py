@@ -29,6 +29,7 @@ from pmp.diagnostics.domain import (
     ModeCoverage,
     ModeMatch,
     ModeSpec,
+    Need,
     Reading,
     Symptom,
     check_mode,
@@ -41,6 +42,7 @@ from pmp.diagnostics.domain import (
 from pmp.diagnostics.models import FailureMode, FailureModeVersion
 from pmp.modelling import ModelError, VersionStatus, get_model_by_id
 from pmp.registry import (
+    ANGLE,
     RegistryError,
     find_asset,
     get_asset_type,
@@ -72,7 +74,13 @@ def _spec(code: str, row: FailureModeVersion) -> ModeSpec:
         code=code,
         name=row.name,
         symptoms=tuple(
-            Symptom(s["role"], Direction(s["direction"]), float(s["weight"])) for s in row.symptoms
+            Symptom(
+                s["role"],
+                Direction(s["direction"]),
+                float(s["weight"]),
+                Need(s.get("need", Need.USUAL)),
+            )
+            for s in row.symptoms
         ),
         tasks=tuple(row.tasks),
         iso_code=row.iso_code,
@@ -80,15 +88,18 @@ def _spec(code: str, row: FailureModeVersion) -> ModeSpec:
     )
 
 
+def _symptom_to_dict(s: Symptom) -> dict[str, Any]:
+    """Without the usual need: modes saved before there was a choice stay the same content."""
+    data: dict[str, Any] = {"role": s.role, "direction": s.direction.value, "weight": s.weight}
+    return data if s.need is Need.USUAL else {**data, "need": s.need.value}
+
+
 def _content(spec: ModeSpec) -> dict[str, Any]:
     return {
         "name": spec.name.strip(),
         "iso_code": (spec.iso_code or "").strip() or None,
         "description": spec.description.strip(),
-        "symptoms": [
-            {"role": s.role, "direction": s.direction.value, "weight": s.weight}
-            for s in spec.symptoms
-        ],
+        "symptoms": [_symptom_to_dict(s) for s in spec.symptoms],
         "tasks": [t.strip() for t in spec.tasks],
     }
 
@@ -184,6 +195,12 @@ def save_mode(
         check_mode(spec, [r.code for r in type_view.roles])
     except LibraryError as error:
         problems.append(str(error))
+    angles = {r.code for r in type_view.roles if r.quantity == ANGLE}
+    problems += [
+        f"Symptom {i}: {s.role!r} is an angle, which has no up or down (359° is next to 1°)"
+        for i, s in enumerate(spec.symptoms, start=1)
+        if s.role in angles
+    ]
     if problems:
         raise LibraryError("; ".join(problems))
     content = _content(spec)
@@ -407,7 +424,12 @@ def mode_from_dict(raw: Any) -> tuple[str, ModeSpec]:
         raise LibraryError("A failure mode must be an object")
     try:
         symptoms = tuple(
-            Symptom(str(s["role"]), Direction(str(s.get("direction", "any"))), float(s["weight"]))
+            Symptom(
+                str(s["role"]),
+                Direction(str(s.get("direction", "any"))),
+                float(s["weight"]),
+                Need(str(s.get("need", Need.USUAL))),
+            )
             for s in raw["symptoms"]
         )
         spec = ModeSpec(
@@ -438,10 +460,7 @@ def mode_to_dict(view: ModeView) -> dict[str, Any]:
         "name": spec.name,
         "iso_code": spec.iso_code,
         "description": spec.description,
-        "symptoms": [
-            {"role": x.role, "direction": x.direction.value, "weight": x.weight}
-            for x in spec.symptoms
-        ],
+        "symptoms": [_symptom_to_dict(x) for x in spec.symptoms],
         "tasks": list(spec.tasks),
     }
 

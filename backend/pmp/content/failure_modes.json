@@ -35,6 +35,78 @@
     },
     {
       "asset_type": "centrifugal_compressor",
+      "code": "de_journal_bearing_wear",
+      "name": "Drive-end journal bearing wear",
+      "iso_code": "STD",
+      "description": "Wear or damage of the bearing metal: the bearing runs hot and the shaft changes its position in it. Misalignment also warms the drive-end bearing, but raises the vibration at both ends.",
+      "symptoms": [
+        {
+          "role": "de_bearing_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "de_vibration_x",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "de_vibration_y",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "de_shaft_position",
+          "direction": "any",
+          "weight": 3,
+          "need": "extra"
+        }
+      ],
+      "tasks": [
+        "Compare the shaft position with that after the last start",
+        "Sample the lube oil for bearing metal",
+        "Check the oil pressure and flow to this bearing",
+        "Plan an inspection of the bearing at the next stop"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "nde_journal_bearing_wear",
+      "name": "Non-drive-end journal bearing wear",
+      "iso_code": "STD",
+      "description": "Wear or damage of the bearing metal: the bearing runs hot and the shaft changes its position in it.",
+      "symptoms": [
+        {
+          "role": "nde_bearing_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "nde_vibration_x",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_vibration_y",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_shaft_position",
+          "direction": "any",
+          "weight": 3,
+          "need": "extra"
+        }
+      ],
+      "tasks": [
+        "Compare the shaft position with that after the last start",
+        "Sample the lube oil for bearing metal",
+        "Check the oil pressure and flow to this bearing",
+        "Plan an inspection of the bearing at the next stop"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
       "code": "lube_oil_cooler_fouling",
       "name": "Lube oil cooler fouling",
       "iso_code": "OHE",
@@ -77,7 +149,7 @@
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can.",
+      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can. Looseness and a worn coupling give the same signs.",
       "symptoms": [
         {
           "role": "de_vibration_x",
@@ -103,11 +175,24 @@
           "role": "de_bearing_temp",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "de_vibration_2x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        },
+        {
+          "role": "nde_vibration_2x",
+          "direction": "up",
+          "weight": 2,
+          "need": "extra"
         }
       ],
       "tasks": [
         "Review vibration spectra for 2x running-speed components",
         "Check coupling alignment at the next stop",
+        "Inspect the coupling for wear and lack of lubrication",
         "Inspect foundation bolts and soft foot"
       ]
     },
@@ -166,6 +251,62 @@
     },
     {
       "asset_type": "centrifugal_compressor",
+      "code": "recycle_valve_leak",
+      "name": "Recycle valve leak",
+      "iso_code": "INL",
+      "description": "The closed anti-surge valve lets gas through: the pipe behind it warms up, and the gas is compressed again for nothing.",
+      "symptoms": [
+        {
+          "role": "recycle_valve_outlet_temp",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "suction_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Compare the valve position with its demand",
+        "Check the closed valve for noise (ultrasonic) and a warm outlet",
+        "Plan an inspection of plug and seat"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "near_surge",
+      "name": "Operation near surge",
+      "iso_code": "ERO",
+      "description": "The operating point has moved towards the surge line: too much resistance, too little flow or lighter gas. The anti-surge valve opens to hold the flow.",
+      "symptoms": [
+        {
+          "role": "surge_margin",
+          "direction": "down",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "recycle_valve_position",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "suction_flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Check the discharge side: cooler, check valve and block valves",
+        "Check the flow and pressure transmitters of the anti-surge controller",
+        "Compare the gas composition with the design",
+        "Stroke the recycle valve at the next opportunity"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
       "code": "rotor_imbalance",
       "name": "Rotor imbalance",
       "iso_code": "VIB",
@@ -190,12 +331,73 @@
           "role": "nde_vibration_y",
           "direction": "up",
           "weight": 2
+        },
+        {
+          "role": "de_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        },
+        {
+          "role": "nde_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
         "Review vibration spectra for a 1x running-speed component and its phase",
         "Check whether the vibration follows the speed",
         "Plan inspection and balancing of the rotor"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "motor_winding_overheating",
+      "name": "Motor winding overheating",
+      "iso_code": "OHE",
+      "description": "The winding runs hotter than the load explains: poor cooling, unbalanced voltage or a winding fault. The bearings warm up with it.",
+      "symptoms": [
+        {
+          "role": "motor_winding_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Check the cooling: air inlet, fan, filters or cooler",
+        "Compare the currents and voltages of the three phases",
+        "Measure the insulation resistance at the next stop"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "motor_bearing_wear",
+      "name": "Motor bearing wear",
+      "iso_code": "STD",
+      "description": "Bearing wear in the drive motor.",
+      "symptoms": [
+        {
+          "role": "motor_vibration",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        "Check the bearing lubrication (quantity and condition)",
+        "Take vibration spectra for bearing defect frequencies",
+        "Check for shaft currents if the motor has a frequency converter",
+        "Plan bearing replacement"
       ]
     },
     {
@@ -227,7 +429,36 @@
       "code": "valve_failure",
       "name": "Compressor valve failure",
       "iso_code": "INL",
-      "description": "A leaking suction or discharge valve recycles hot gas.",
+      "description": "A leaking suction or discharge valve recycles hot gas. Worn piston rings give the same signs, except that one valve cover is hotter than the others.",
+      "symptoms": [
+        {
+          "role": "discharge_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "suction_mass_flow",
+          "direction": "down",
+          "weight": 2
+        },
+        {
+          "role": "valve_cover_temp_spread",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        }
+      ],
+      "tasks": [
+        "Measure valve cover temperatures",
+        "Inspect suspect valves for broken plates or springs"
+      ]
+    },
+    {
+      "asset_type": "reciprocating_compressor",
+      "code": "piston_ring_wear",
+      "name": "Piston ring wear",
+      "iso_code": "INL",
+      "description": "Worn piston rings let gas pass the piston: the discharge runs hotter for less flow. A leaking valve gives the same signs, and in addition one hot valve cover.",
       "symptoms": [
         {
           "role": "discharge_temp",
@@ -241,8 +472,34 @@
         }
       ],
       "tasks": [
-        "Measure valve cover temperatures",
-        "Inspect suspect valves for broken plates or springs"
+        "Take a pressure-volume diagram of both cylinder ends",
+        "Check the cylinder lubrication rate and the gas for liquid and dirt",
+        "Plan replacement of rings and rider bands together"
+      ]
+    },
+    {
+      "asset_type": "reciprocating_compressor",
+      "code": "rod_packing_leak",
+      "name": "Rod packing leak",
+      "iso_code": "ELP",
+      "description": "Worn packing rings let gas out along the piston rod: more gas to the vent, and a hotter packing case.",
+      "symptoms": [
+        {
+          "role": "packing_vent_flow",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "packing_temp",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        "Check for gas around the distance piece before going near",
+        "Check the packing lubrication and cooling",
+        "Measure the rod for wear, taper and run-out",
+        "Plan packing replacement"
       ]
     },
     {
@@ -289,6 +546,12 @@
           "role": "nde_vibration",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "de_bearing_band",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
@@ -318,6 +581,12 @@
           "role": "de_vibration",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "nde_bearing_band",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
@@ -358,12 +627,54 @@
           "role": "flow",
           "direction": "down",
           "weight": 1
+        },
+        {
+          "role": "de_bearing_band",
+          "direction": "up",
+          "weight": 1,
+          "need": "extra"
+        },
+        {
+          "role": "nde_bearing_band",
+          "direction": "up",
+          "weight": 1,
+          "need": "extra"
         }
       ],
       "tasks": [
         "Check suction strainer differential pressure",
         "Verify NPSH available against required",
         "Check suction valve position"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "blocked_strainer",
+      "name": "Blocked suction strainer",
+      "iso_code": "PLU",
+      "description": "Debris blocks the suction strainer: its pressure difference rises and the suction pressure falls. It ends in cavitation if it is not cleaned.",
+      "symptoms": [
+        {
+          "role": "suction_strainer_dp",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "suction_pressure",
+          "direction": "down",
+          "weight": 1
+        },
+        {
+          "role": "flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Change over to the standby pump or strainer",
+        "Clean the strainer and identify the debris",
+        "Check the suction pressure against the NPSH required"
       ]
     },
     {
@@ -397,10 +708,59 @@
     },
     {
       "asset_type": "centrifugal_pump",
+      "code": "motor_winding_overheating",
+      "name": "Motor winding overheating",
+      "iso_code": "OHE",
+      "description": "The winding runs hotter than the load explains: poor cooling, unbalanced voltage or a winding fault. The bearings warm up with it.",
+      "symptoms": [
+        {
+          "role": "motor_winding_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Check the cooling: air inlet, fan, filters or cooler",
+        "Compare the currents and voltages of the three phases",
+        "Measure the insulation resistance at the next stop"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "motor_bearing_wear",
+      "name": "Motor bearing wear",
+      "iso_code": "STD",
+      "description": "Bearing wear in the drive motor.",
+      "symptoms": [
+        {
+          "role": "motor_vibration",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        "Check the bearing lubrication (quantity and condition)",
+        "Take vibration spectra for bearing defect frequencies",
+        "Check for shaft currents if the motor has a frequency converter",
+        "Plan bearing replacement"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end.",
+      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end. Overall vibration alone cannot tell it from imbalance; the 2x component and the axial vibration can. Looseness and a worn coupling give the same signs.",
       "symptoms": [
         {
           "role": "de_vibration",
@@ -416,12 +776,96 @@
           "role": "de_bearing_temp",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "de_vibration_2x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        },
+        {
+          "role": "nde_vibration_2x",
+          "direction": "up",
+          "weight": 2,
+          "need": "extra"
+        },
+        {
+          "role": "de_axial_vibration",
+          "direction": "up",
+          "weight": 2,
+          "need": "extra"
         }
       ],
       "tasks": [
         "Review vibration spectra for 2x running-speed components",
         "Check coupling alignment, hot and cold",
         "Inspect pipe strain, foundation bolts and soft foot"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "rotor_imbalance",
+      "name": "Rotor imbalance",
+      "iso_code": "VIB",
+      "description": "Deposits, erosion or lost material unbalance the impeller: vibration rises at running speed. Judged only with the 1x amplitude, because overall vibration alone cannot tell it from misalignment.",
+      "symptoms": [
+        {
+          "role": "de_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "nde_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "de_vibration",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_vibration",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Review the 1x component and its phase",
+        "Inspect the impeller for deposits, erosion and lodged material",
+        "Balance the rotor"
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "mechanical_seal_leak",
+      "name": "Mechanical seal leak",
+      "iso_code": "ELP",
+      "description": "The seal faces let liquid through. In a pot without pressure the level or the pressure rises; in a pressurised one they fall. Worn or dry faces also warm the flush.",
+      "symptoms": [
+        {
+          "role": "seal_pot_level",
+          "direction": "any",
+          "weight": 3
+        },
+        {
+          "role": "seal_pot_pressure",
+          "direction": "any",
+          "weight": 2
+        },
+        {
+          "role": "seal_flush_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Look for leakage at the seal, the drain and the pot",
+        "Compare the refills of the pot with the record",
+        "Check that the flush and its cooler are open and clean",
+        "Plan seal replacement; check the shaft run-out and alignment"
       ]
     },
     {
@@ -446,6 +890,38 @@
         "Inspect valve seats and springs",
         "Check for flow pulsation",
         "Check the packing for leakage"
+      ]
+    },
+    {
+      "asset_type": "plunger_pump",
+      "code": "packing_leak",
+      "name": "Packing leak",
+      "iso_code": "ELP",
+      "description": "Worn plunger packing lets liquid out: more leak-off and a warmer stuffing box. Judged only with one of these, because the lost flow alone also fits worn valves.",
+      "symptoms": [
+        {
+          "role": "packing_leak_flow",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "packing_temp",
+          "direction": "up",
+          "weight": 2,
+          "need": "key"
+        },
+        {
+          "role": "flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Look at the leak-off and compare it with the limit",
+        "Check the packing lubrication or flush",
+        "Inspect the plunger for scoring",
+        "Plan packing replacement"
       ]
     },
     {
@@ -477,7 +953,7 @@
       "code": "tube_fouling",
       "name": "Gas-side tube fouling",
       "iso_code": "IHT",
-      "description": "Deposits on the tubes reduce heat transfer.",
+      "description": "Deposits on the gas side of the tubes reduce heat transfer. Deposits on the water side give the same signs, except that the tube metal runs hotter.",
       "symptoms": [
         {
           "role": "gas_outlet_temp",
@@ -488,11 +964,79 @@
           "role": "steam_flow",
           "direction": "down",
           "weight": 2
+        },
+        {
+          "role": "tube_metal_temp",
+          "direction": "down",
+          "weight": 2,
+          "need": "extra"
         }
       ],
       "tasks": [
         "Review soot-blowing records",
         "Inspect tubes at the next shutdown"
+      ]
+    },
+    {
+      "asset_type": "waste_heat_boiler",
+      "code": "water_side_deposits",
+      "name": "Water-side deposits",
+      "iso_code": "IHT",
+      "description": "Scale inside the tubes holds the heat in the metal: the tubes run hotter, and less steam is made. Judged only with the tube metal temperature, because gas-side fouling gives the other signs too.",
+      "symptoms": [
+        {
+          "role": "tube_metal_temp",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "gas_outlet_temp",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "steam_flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Review the boiler water analyses and the blowdown",
+        "Check the condensate return for contamination",
+        "Plan a tube sample and, if needed, chemical cleaning"
+      ]
+    },
+    {
+      "asset_type": "waste_heat_boiler",
+      "code": "tube_leak",
+      "name": "Tube leak",
+      "iso_code": "INL",
+      "description": "A tube lets water into the gas: more feedwater than steam and blowdown explain, and a cooler gas outlet.",
+      "symptoms": [
+        {
+          "role": "water_steam_difference",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "feedwater_flow",
+          "direction": "up",
+          "weight": 2,
+          "need": "key"
+        },
+        {
+          "role": "gas_outlet_temp",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        "Compare the make-up water with last month",
+        "Check the blowdown valves for leakage first",
+        "Check the gas side for water or moisture",
+        "Plan the shutdown and a pressure test"
       ]
     },
     {
