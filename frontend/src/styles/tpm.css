@@ -1758,16 +1758,20 @@ button.idc {
 }
 .cover {
   container-type: size;
+  position: relative;
   overflow: hidden;
   background: var(--traverse-surface-raised);
-  display: grid;
-  place-items: center;
 }
-/* The plant behind, the charts and sensor marks over it, in one square that always fits. */
+/* One square for the picture and the drawing over it. It fills the pane; what does not fit is
+   cut evenly from the sides, or more from the floor than from the sky. */
 .cover .stage {
-  width: min(96cqw, 96cqh);
+  position: absolute;
+  top: 35%;
+  left: 50%;
+  width: max(100cqw, 100cqh);
   aspect-ratio: 1;
-  background: url("../assets/plant-day.webp") center / contain no-repeat;
+  transform: translate(-50%, -35%);
+  background: url("../assets/plant-day.webp") center / cover;
 }
 [data-theme="night"] .cover .stage {
   background-image: url("../assets/plant-night.webp");
@@ -1780,11 +1784,12 @@ button.idc {
 }
 .cv-card {
   fill: var(--traverse-surface-panel);
+  fill-opacity: 0.86;
   stroke: var(--traverse-border-subtle);
 }
 .cv-title {
   fill: var(--traverse-text-primary);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
 }
 .cv-grid {
@@ -1828,17 +1833,15 @@ button.idc {
 .cv-lead.alert {
   stroke: var(--traverse-status-warning-fg);
 }
-.cv-mark .halo {
-  fill: var(--traverse-action-primary);
-  opacity: 0.25;
+.cv-ring {
+  stroke: var(--traverse-chart-series-1);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
 }
-.cv-mark .dot {
-  fill: var(--traverse-action-primary);
-  stroke: var(--traverse-surface-panel);
-  stroke-width: 2;
+.cv-ring.alert {
+  stroke: var(--traverse-status-warning-fg);
 }
-.cv-mark.alert .halo,
-.cv-mark.alert .dot {
+.cv-now.alert {
   fill: var(--traverse-status-warning-fg);
 }
 .form {

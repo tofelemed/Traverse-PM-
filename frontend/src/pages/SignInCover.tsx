@@ -1,52 +1,61 @@
 import type { ReactNode } from "react";
 
 /**
- * The picture on the left of the sign-in page: a plant that mirrors about its centre line, the
- * points the platform watches on it, and what it makes of them. Decoration only, so it is hidden
- * from screen readers. The plant is drawn by art/plant.py; the stylesheet picks day or night.
+ * The picture on the left of the sign-in page: a compressor seen from its end, with the plant
+ * behind it, and what the platform makes of its signals. Decoration only, so it is hidden from
+ * screen readers. art/plant.py draws the scene; the stylesheet picks day or night.
  */
 
-/** Sensor marks for the right half, in the picture's 1000 by 1000 (printed by art/plant.py). */
-const MARKS = [
-  [631.2, 685], // motor
-  [823.9, 538.2], // storage tank
-  [698.4, 434.2], // sphere
-  [579.8, 369.6], // column
-  [600.4, 276.1], // fired heater
-] as const;
-const COMPRESSOR = { x: 728.6, y: 630.1 };
+// Places in the picture's own 1000 by 1000. The pane crops it, so the cards keep clear of its
+// edges.
+const MACHINE = { x: 500, y: 685, ring: 192 };
+const CARD = { x: 124, y: 112, width: 262, height: 132 };
+const PLOT = { left: 16, right: 246, top: 42, bottom: 116 };
+const LIMIT = 58;
 
-const CARD = { x: 32, y: 110, width: 310, height: 184 };
-const PLOT = { left: 18, right: 292, top: 50, bottom: 164 };
-const LIMIT = 74;
+const path = (points: [number, number][]) =>
+  points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
 
-/** A healthy machine: the measured value keeps to the expected one. */
-function history(): { measured: string; expected: string; end: number } {
-  const steps = 54;
-  let end = 0;
-  const line = (value: (i: number) => number) =>
-    Array.from({ length: steps + 1 }, (_, i) => {
-      end = value(i);
-      const x = PLOT.left + (i / steps) * (PLOT.right - PLOT.left);
-      return `${i ? "L" : "M"}${x.toFixed(1)} ${end.toFixed(1)}`;
-    }).join("");
-  const usual = (i: number) => 107 + Math.sin(i * 0.28) * 20;
-  const expected = line(usual);
-  const measured = line((i) => usual(i) + Math.sin(i * 2.3) * 4 + Math.cos(i * 0.75) * 7);
-  return { measured, expected, end };
+/** A healthy signal: the measured value keeps to the expected one. */
+const across = (value: (i: number) => number) =>
+  path(
+    Array.from({ length: 49 }, (_, i) => [
+      PLOT.left + (i / 48) * (PLOT.right - PLOT.left),
+      value(i),
+    ]),
+  );
+const usual = (i: number) => 80 + Math.sin(i * 0.3) * 15;
+const measured = (i: number) => usual(i) + Math.sin(i * 2.3) * 3 + Math.cos(i * 0.75) * 5;
+
+/** Around the shaft: a plain ring where it turns evenly, a wave where its vibration has grown. */
+const FAULT = { from: 18, to: 86 };
+function around(from: number, to: number, height: number): string {
+  const points: [number, number][] = [];
+  for (let a = from; a <= to; a += 0.5) {
+    const turn = (a * Math.PI) / 180;
+    const swell = Math.sin(((a - from) / (to - from)) * Math.PI) ** 2;
+    const r = MACHINE.ring + Math.sin(turn * 60) * swell * height;
+    points.push([MACHINE.x + r * Math.sin(turn), MACHINE.y - r * Math.cos(turn)]);
+  }
+  return path(points);
 }
-const HISTORY = history();
+const EVEN = around(FAULT.to, 360 + FAULT.from, 0);
+const GROWN = around(FAULT.from, FAULT.to, 12);
+
+/** Where the line from a card, `dx` from the centre, meets the ring. */
+const LEAD = 150;
+const LEAD_END = MACHINE.y - Math.sqrt(MACHINE.ring ** 2 - LEAD ** 2);
 
 function Card({ x, title, children }: { x: number; title: string; children: ReactNode }) {
   return (
     <g transform={`translate(${x} ${CARD.y})`}>
       <rect className="cv-card" width={CARD.width} height={CARD.height} rx="10" />
-      <text className="cv-title" x={PLOT.left} y="30">
+      <text className="cv-title" x={PLOT.left} y="27">
         {title}
       </text>
       <path
         className="cv-grid"
-        d={[PLOT.top, 88, 126, PLOT.bottom].map((y) => `M${PLOT.left} ${y}H${PLOT.right}`).join("")}
+        d={[PLOT.top, 79, PLOT.bottom].map((y) => `M${PLOT.left} ${y}H${PLOT.right}`).join("")}
       />
       {children}
     </g>
@@ -54,47 +63,35 @@ function Card({ x, title, children }: { x: number; title: string; children: Reac
 }
 
 export function SignInCover() {
-  const right = 1000 - CARD.x - CARD.width;
   const foot = CARD.y + CARD.height;
   return (
     <div className="cover" aria-hidden="true">
       <div className="stage">
         <svg viewBox="0 0 1000 1000">
+          <path className="cv-ring" d={EVEN} />
+          <path className="cv-ring alert" d={GROWN} />
+          <path className="cv-lead" d={`M${MACHINE.x - LEAD} ${foot}V${LEAD_END}`} />
+          <path className="cv-lead alert" d={`M${MACHINE.x + LEAD} ${foot}V${LEAD_END}`} />
+          <circle className="cv-now" cx={MACHINE.x - LEAD} cy={LEAD_END} r="5" />
+          <circle className="cv-now alert" cx={MACHINE.x + LEAD} cy={LEAD_END} r="5" />
           <Card x={CARD.x} title="Measured and expected">
-            <path className="cv-expected" d={HISTORY.expected} />
-            <path className="cv-measured" d={HISTORY.measured} />
-            <circle className="cv-now" cx={PLOT.right} cy={HISTORY.end} r="5" />
+            <path className="cv-expected" d={across(usual)} />
+            <path className="cv-measured" d={across(measured)} />
+            <circle className="cv-now" cx={PLOT.right} cy={measured(48)} r="4.5" />
           </Card>
-          <Card x={right} title="Time to limit">
-            <path
-              className="cv-band"
-              d="M146 124C190 112 240 78 292 50V106C240 114 190 122 146 124Z"
-            />
+          <Card x={1000 - CARD.x - CARD.width} title="Time to limit">
+            <path className="cv-band" d="M122 92C160 84 204 60 246 42V80C204 86 160 91 122 92Z" />
             <path className="cv-limit" d={`M${PLOT.left} ${LIMIT}H${PLOT.right}`} />
             <path
               className="cv-measured"
-              d="M18 145L28 142L38 146L48 143L58 145L68 141L78 144L88 139L98 141L108 135L118 136L128 129L137 129L146 124"
+              d="M16 106L26 104L36 107L46 103L56 105L66 101L76 103L86 99L96 100L106 95L114 96L122 92"
             />
-            <path className="cv-forecast" d="M146 124C190 116 230 94 262 74L292 56" />
-            <circle className="cv-now" cx="146" cy="124" r="5" />
-            <circle className="cv-alert" cx="262" cy={LIMIT} r="7" />
+            <path className="cv-forecast" d="M122 92C160 86 194 72 219 58L246 45" />
+            <circle className="cv-now" cx="122" cy="92" r="4.5" />
+            <circle className="cv-alert" cx="219" cy={LIMIT} r="6" />
           </Card>
-          <path className="cv-lead" d={`M${1000 - COMPRESSOR.x} ${foot}V${COMPRESSOR.y - 11}`} />
-          <path className="cv-lead alert" d={`M${COMPRESSOR.x} ${foot}V${COMPRESSOR.y - 11}`} />
-          {MARKS.flatMap(([x, y]) => [x, 1000 - x].map((at) => <Mark key={at} x={at} y={y} />))}
-          <Mark x={1000 - COMPRESSOR.x} y={COMPRESSOR.y} />
-          <Mark x={COMPRESSOR.x} y={COMPRESSOR.y} alert />
         </svg>
       </div>
     </div>
-  );
-}
-
-function Mark({ x, y, alert = false }: { x: number; y: number; alert?: boolean }) {
-  return (
-    <g className={alert ? "cv-mark alert" : "cv-mark"}>
-      <circle className="halo" cx={x} cy={y} r={alert ? 20 : 13} />
-      <circle className="dot" cx={x} cy={y} r={alert ? 8 : 5.5} />
-    </g>
   );
 }
