@@ -16,7 +16,7 @@ from sqlalchemy import text
 
 from pmp import cli
 from pmp.alerting import AlertView, Severity, get_alert
-from pmp.core import Database, get_settings
+from pmp.core import Database, Role, RoleAssignment, create_user, get_settings
 from pmp.modelling import get_model, load_version
 from pmp.prognostics import (
     ForecastError,
@@ -355,6 +355,32 @@ def test_an_open_alert_is_forecast_by_itself_and_again_with_the_same_settings(
     assert forecast_alerts(deployed, later) == {alert_id: True}
     with deployed.session() as s:
         assert latest_for_alerts(s, [alert_id])[alert_id].threshold == 30
+
+
+def test_every_repeat_keeps_the_limit_a_person_chose(
+    deployed: Database,  # noqa: F811
+) -> None:
+    """The first repeat was the system's own, so the second went back to the usual limit."""
+    alert_id = _raise_one(deployed)
+    model_id = seed_di_ramp(deployed)
+    with deployed.session() as s:
+        s.execute(text("TRUNCATE app_user RESTART IDENTITY CASCADE"))
+        role = [RoleAssignment(Role.ANALYST)]
+        person = create_user(
+            s, ACTOR, username="ana", display_name="A", password="correct horse", assignments=role
+        )
+        actor = dataclasses.replace(ACTOR, user_id=person.id)
+        custom = ForecastRequest(
+            model_id, threshold_kind=ThresholdKind.CUSTOM, threshold=30, alert_id=alert_id
+        )
+        run_forecast(s, actor, custom)
+    for _ in range(2):
+        with deployed.session() as s:  # six hours pass, and with them the cycle forecast from
+            s.execute(text("UPDATE forecast SET at = at - interval '7 h', created_at = '2020-1-1'"))
+        assert forecast_alerts(deployed, datetime.now(UTC)) == {alert_id: True}
+        with deployed.session() as s:
+            last = latest_for_alerts(s, [alert_id])[alert_id]
+        assert (last.threshold, last.created_by) == (30, person.id)
 
 
 def test_after_an_escalation_the_passed_limit_is_neither_shown_nor_repeated(
