@@ -23,6 +23,7 @@ const ACTION: Record<ModelReview["action"], string> = {
   limits: "Review alert limits",
   retrain: "Retrain",
   dq_rules: "Tune data-quality rules",
+  library: "Add a failure mode",
 };
 
 function useInvalidate() {

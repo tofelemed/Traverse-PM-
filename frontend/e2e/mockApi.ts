@@ -214,6 +214,8 @@ export async function mockApi(
       end: "2026-04-01T00:00:00Z",
       scope: null,
       alerts: 4,
+      warnings: 3,
+      judged: 4,
       false_alerts: n,
       false_share: n / 4,
       model_weeks: 2,
@@ -222,12 +224,21 @@ export async function mockApi(
       cases_closed: 2,
       true_findings: 1,
       median_lead_h: 40,
+      median_first_lead_h: 64,
+      detected_late: 0,
       lead_cases: 1,
       accuracy: 1,
       ranked: 1,
       median_cycle_h: 60,
       avoided: 1,
+      failures_announced: 1,
+      failures_late: 0,
+      failures_missed: 1,
+      value: 42000,
+      valued: 1,
+      currency: "AED",
     });
+    if (path === "/plant/currency") return json(route, { currency: "AED" });
     if (path === "/reports/indicators") return json(route, indicators(1));
     if (path === "/reports/breakdown") {
       const by = url.searchParams.get("by");

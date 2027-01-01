@@ -35,6 +35,9 @@ function casesPage(path = "/cases") {
     status: 200,
     body: { total: 240, open: 31, action_required: 12, overdue: 5, closed_30d: 9 },
   });
+  routes["POST /cases/failures"] = () => ({ status: 201, body: one(8) });
+  routes["GET /cases/8"] = () => ({ status: 404, body: { status: 404, title: "Not found" } });
+  routes["GET /cases/8/people"] = () => ({ status: 200, body: [] });
   const api = fakeApi(routes);
   return { ...api, user: userEvent.setup(), ...renderApp(path) };
 }
@@ -79,5 +82,23 @@ describe("the case list", () => {
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(asked(calls).at(-1)!.has("status")).toBe(false));
     expect(router.state.location.search).toBe("");
+  });
+
+  it("takes a failure that no alert announced", async () => {
+    const { user, calls } = casesPage();
+    await user.click(await screen.findByRole("button", { name: "Report a failure" }));
+    const dialog = await screen.findByRole("dialog", { name: "Report a failure" });
+    await user.click(within(dialog).getByRole("button", { name: "Create case" }));
+    expect(within(dialog).getByText("Enter when it failed.")).toBeVisible();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    await user.selectOptions(within(dialog).getByLabelText(/Equipment/), "K-101");
+    await user.type(within(dialog).getByLabelText(/Failed at/), "2026-10-20T07:30");
+    await user.click(within(dialog).getByRole("button", { name: "Create case" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/cases/failures")?.body).toMatchObject({
+        asset: "K-101",
+        title: null,
+      }),
+    );
   });
 });

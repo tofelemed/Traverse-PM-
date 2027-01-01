@@ -23,7 +23,7 @@ const CASE = {
   overdue: false,
   outcome: null,
   review_requested: false,
-  alert_ids: [],
+  alert_ids: [31],
   created_at: "2026-10-20T08:00:00Z",
   updated_at: "2026-10-20T08:00:00Z",
   closed_at: null,
@@ -52,6 +52,17 @@ function casePage() {
   };
   routes["GET /cases/6"] = () => ({ status: 200, body: stored.now });
   routes["GET /cases/6/people"] = () => ({ status: 200, body: [] });
+  routes["GET /cases/6/effect"] = () => ({
+    status: 200,
+    body: {
+      first_done: null,
+      last_done: null,
+      until: "",
+      models: [],
+      active_alerts: [],
+      watch_h: 24,
+    },
+  });
   routes["GET /assets/6"] = () => ({ status: 200, body: { id: 6, asset_type: null } });
   const api = fakeApi(routes);
   return { ...api, routes, change, user: userEvent.setup(), ...renderApp("/cases/6") };
@@ -104,11 +115,14 @@ describe("one case", () => {
 
   it("does not guess the value of a finding", async () => {
     const { routes, user, calls } = casePage();
+    routes["GET /plant/currency"] = () => ({ status: 200, body: { currency: "AED" } });
     routes["POST /cases/6/close"] = () => ({ status: 200, body: { ...CASE, status: "Closed" } });
     await user.click(await screen.findByRole("button", { name: "Close case" }));
     const dialog = await screen.findByRole("dialog", { name: "Close case C-0006" });
-    await user.selectOptions(within(dialog).getByLabelText(/Outcome/), "known_condition");
-    const value = within(dialog).getByLabelText("Estimated value of the finding");
+    await user.selectOptions(within(dialog).getByLabelText(/Outcome/), "true_finding");
+    await user.selectOptions(within(dialog).getByLabelText(/Confirmed failure mode/), "other");
+    await user.type(within(dialog).getByLabelText(/What was found/), "Cracked impeller");
+    const value = await within(dialog).findByLabelText("Estimated value, AED");
     const close = within(dialog).getByRole("button", { name: "Close case" });
     await user.type(value, "42,000");
     expect(within(dialog).getByText(/Write it as 42000/)).toBeVisible();
@@ -125,7 +139,71 @@ describe("one case", () => {
     await user.click(close);
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/cases/6/close")?.body).toMatchObject({
+        confirmed_mode_id: null,
+        mode_other: "Cracked impeller",
         value_estimate: 1250.5,
+        value_basis: "Avoided unplanned downtime",
+        lessons: null,
+      }),
+    );
+  });
+
+  it("shows whether the work helped, and warns before closing too early", async () => {
+    const done = { id: 1, description: "Clean the cooler", owner_id: null, owner: null, due: null };
+    const { change, routes, user, calls } = casePage();
+    change({ actions: [{ ...done, status: "done", done_at: "2026-10-24T08:00:00Z" }] });
+    routes["GET /cases/6/effect"] = () => ({
+      status: 200,
+      body: {
+        first_done: "2026-10-24T08:00:00Z",
+        last_done: "2026-10-24T08:00:00Z",
+        until: "2026-10-24T18:00:00Z",
+        models: [{ model_id: 3, model: "K-101", before: 23.44, after: 4.06, running_h: 9.5 }],
+        active_alerts: [31],
+        watch_h: 24,
+      },
+    });
+    routes["GET /models/3/scores"] = () => ({
+      status: 200,
+      body: { raw: true, bucket_s: null, ts: [], min: {}, max: {} },
+    });
+    routes["POST /cases/6/close"] = () => ({ status: 200, body: { ...CASE, status: "Closed" } });
+    const panel = await screen.findByRole("region", {
+      name: "Deviation before and after the work",
+    });
+    expect(panel).toHaveTextContent("Median 23.4 % before, 4.1 % after 9 running hours");
+
+    await user.click(screen.getByRole("button", { name: "Close case" }));
+    const dialog = await screen.findByRole("dialog", { name: "Close case C-0006" });
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "A-31 is still active. Only 9 running hours since the last action; 24 show whether the work held.",
+    );
+    await user.selectOptions(within(dialog).getByLabelText(/Outcome/), "true_finding");
+    await user.selectOptions(within(dialog).getByLabelText(/Confirmed failure mode/), "other");
+    await user.type(within(dialog).getByLabelText(/What was found/), "Fouling");
+    await user.click(within(dialog).getByLabelText("The work avoided a failure"));
+    await user.click(within(dialog).getByRole("button", { name: "Close case" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/cases/6/close")?.body).toMatchObject({ avoided: true }),
+    );
+  });
+
+  it("closes a reported failure as a finding, with the time it was reported", async () => {
+    const { change, routes, user, calls } = casePage();
+    change({ alert_ids: [], functional_failure_at: "2026-10-20T07:30:12Z" });
+    routes["POST /cases/6/close"] = () => ({ status: 200, body: { ...CASE, status: "Closed" } });
+    expect(await screen.findByText("No alert announced this failure.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close case" }));
+    const dialog = await screen.findByRole("dialog", { name: "Close case C-0006" });
+    expect(within(dialog).getByLabelText(/Outcome/)).toBeDisabled();
+    expect(within(dialog).queryByLabelText("The work avoided a failure")).not.toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText(/Confirmed failure mode/), "other");
+    await user.type(within(dialog).getByLabelText(/What was found/), "Seal burst");
+    await user.click(within(dialog).getByRole("button", { name: "Close case" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/cases/6/close")?.body).toMatchObject({
+        outcome: "true_finding",
+        functional_failure_at: "2026-10-20T07:30:12Z",
       }),
     );
   });

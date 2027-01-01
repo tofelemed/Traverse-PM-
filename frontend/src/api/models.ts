@@ -252,7 +252,7 @@ export function rescoreVersion(
 }
 
 /** A request to review a model's alert limits or retrain it (UC-13 2a, UC-09 3a). */
-export type ReviewAction = "limits" | "retrain" | "dq_rules";
+export type ReviewAction = "limits" | "retrain" | "dq_rules" | "library";
 
 /** A review request (PHI-001 §13.2): on a model, or on a sensor for its data-quality rules. */
 export interface ModelReview {

@@ -45,8 +45,14 @@ class CaseRow(Base):
             "status NOT IN ('Closed', 'Cancelled') OR closed_at IS NOT NULL", name="ended_has_time"
         ),
         CheckConstraint(
-            "outcome IS DISTINCT FROM 'true_finding' OR confirmed_mode_id IS NOT NULL",
+            "outcome IS DISTINCT FROM 'true_finding' OR confirmed_mode_id IS NOT NULL "
+            "OR mode_other IS NOT NULL",
             name="finding_has_mode",
+        ),
+        CheckConstraint(
+            "NOT avoided OR (outcome IS NOT DISTINCT FROM 'true_finding' "
+            "AND functional_failure_at IS NULL)",
+            name="avoided_had_no_failure",
         ),
     )
 
@@ -63,7 +69,11 @@ class CaseRow(Base):
     confirmed_mode_id: Mapped[int | None] = mapped_column(
         ForeignKey("failure_mode.id", ondelete="RESTRICT")
     )
+    mode_other: Mapped[str | None] = mapped_column(Text)  # a mode the library does not have
+    avoided: Mapped[bool] = mapped_column(Boolean, default=False)  # the analyst's judgement
+    baseline_changed: Mapped[bool] = mapped_column(Boolean, default=False)
     value_estimate: Mapped[float | None] = mapped_column(Float)
+    value_basis: Mapped[str | None] = mapped_column(Text)
     lessons: Mapped[str | None] = mapped_column(Text)
     cancel_reason: Mapped[str | None] = mapped_column(Text)
     review_requested: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -378,6 +378,8 @@ def test_attachments_are_limited_to_20_mb(db: Database, tmp_path: Path) -> None:
         ),
         ("UPDATE \"case\" SET status = 'Cancelled' WHERE id = :id", "ended_has_time"),
         ("UPDATE \"case\" SET outcome = 'true_finding' WHERE id = :id", "finding_has_mode"),
+        ('UPDATE "case" SET avoided = true WHERE id = :id', "avoided_had_no_failure"),
+        ("UPDATE alert SET judgement = 'unsure'", "judgement_valid"),
         (  # an asset nothing but the case refers to
             "INSERT INTO asset (code, name, level, path) VALUES ('SPARE', 'Spare', 1, 'SPARE'); "
             "UPDATE \"case\" SET asset_id = (SELECT id FROM asset WHERE code = 'SPARE') "

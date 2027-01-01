@@ -3,7 +3,16 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { nameBeside } from "../../app/format";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
-import { Empty, HowTo, Kpis, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
+import {
+  Criticality,
+  Empty,
+  HowTo,
+  Kpis,
+  PageHeader,
+  Panel,
+  Pill,
+  RecordLink,
+} from "../../components/ui";
 import { useCan } from "../../app/permissions";
 import { locations } from "../../app/places";
 import { unread } from "../../components/unread";
@@ -137,7 +146,9 @@ export function EquipmentRegisterPage() {
                     <span className="sec">{nameBeside(r.node.code, r.node.name)}</span>
                   </td>
                   <td>{r.type?.name ?? <span className="sec">Not set</span>}</td>
-                  <td>{r.node.criticality ?? "—"}</td>
+                  <td>
+                    <Criticality of={r.node} />
+                  </td>
                   <td className="sec wn">{where.get(r.node.id)}</td>
                   <td className="num">
                     <Link to={`/setup/tags?asset=${r.node.id}`}>

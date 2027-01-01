@@ -1,11 +1,13 @@
 import { api } from "./client";
 import type { Page } from "./assets";
-import type { Alert, AlertDetail, PriorityCell } from "./types";
+import type { Alert, AlertDetail, Judgement, PriorityCell } from "./types";
 
 export interface AlertFilter {
   asset?: string;
   modelId?: number;
   includeClosed?: boolean;
+  /** Only alerts that ended without a case and that nobody has judged. */
+  toJudge?: boolean;
   limit?: number;
   states?: readonly string[];
   priorities?: readonly string[];
@@ -22,6 +24,7 @@ function alertQuery(filter: AlertFilter): string {
   if (filter.asset) params.set("asset", filter.asset);
   if (filter.modelId) params.set("model_id", String(filter.modelId));
   if (filter.includeClosed) params.set("include_closed", "true");
+  if (filter.toJudge) params.set("to_judge", "true");
   if (filter.kind) params.set("kind", filter.kind);
   if (filter.cursor) params.set("cursor", filter.cursor);
   if (filter.sort && filter.sort !== "default") params.set("sort", filter.sort);
@@ -73,7 +76,6 @@ export function savePriority(cell: PriorityCell): Promise<Alert[]> {
   return api<Alert[]>("/priority-matrix", { method: "PUT", body: cell });
 }
 
-/** Shelve alerts for `minutes` (UCS §6.6: reason mandatory, limited time). */
 /** Shelve alerts; `requestReview` also asks the model engineers to retrain (UC-09 3a). */
 export function shelveAlerts(
   ids: readonly number[],
@@ -91,15 +93,32 @@ export function unshelveAlerts(ids: readonly number[]): Promise<Alert[]> {
   return api<Alert[]>("/alerts/unshelve", { method: "POST", body: { ids } });
 }
 
-/** Acknowledge alerts (ISA-18.2: explicit; viewing never acknowledges). */
 /** What someone saw at the equipment, kept in the alert's history; its state does not change. */
 export function addObservation(id: number, text: string): Promise<Alert[]> {
   return api<Alert[]>(`/alerts/${id}/observations`, { method: "POST", body: { text } });
 }
 
+/** Acknowledge alerts (ISA-18.2: explicit; viewing never acknowledges). `judgement` is for
+ * those among them that have already ended. */
 export function acknowledgeAlerts(
   ids: readonly number[],
   comment: string | null,
+  judgement: Judgement | null = null,
 ): Promise<Alert[]> {
-  return api<Alert[]>("/alerts/ack", { method: "POST", body: { ids, comment: comment || null } });
+  return api<Alert[]>("/alerts/ack", {
+    method: "POST",
+    body: { ids, comment: comment || null, judgement },
+  });
+}
+
+/** Say what alerts that ended without a case turned out to be. */
+export function judgeAlerts(
+  ids: readonly number[],
+  judgement: Judgement,
+  comment: string | null,
+): Promise<Alert[]> {
+  return api<Alert[]>("/alerts/judge", {
+    method: "POST",
+    body: { ids, judgement, comment: comment || null },
+  });
 }

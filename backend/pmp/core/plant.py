@@ -4,6 +4,8 @@ The plant time zone: times are stored and sent in UTC and shown in this zone, wi
 named in the time-range control (PDS §3.3); quiet hours and the daily digest follow it too.
 Until an administrator chooses one, the zone configured for the installation
 (PMP_PLANT_TIMEZONE) applies.
+
+The currency: the value of a finding is kept as a plain number and read in this currency.
 """
 
 from __future__ import annotations
@@ -26,7 +28,8 @@ class PlantSettingRow(Base):
     __table_args__ = (CheckConstraint("id = 1", name="one_row"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    time_zone: Mapped[str] = mapped_column(String(64))
+    time_zone: Mapped[str | None] = mapped_column(String(64))  # None: the configured one
+    currency: Mapped[str | None] = mapped_column(String(3))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -54,7 +57,7 @@ def _checked(zone: str) -> str:
 def plant_time_zone(session: Session) -> str:
     """The zone the plant's times are shown in."""
     row = session.get(PlantSettingRow, 1)
-    return row.time_zone if row is not None else _default_zone
+    return row.time_zone if row is not None and row.time_zone else _default_zone
 
 
 def plant_zone(session: Session) -> ZoneInfo:
@@ -85,3 +88,37 @@ def set_plant_time_zone(session: Session, actor: Actor, zone: str) -> str:
         after={"time_zone": zone},
     )
     return zone
+
+
+def plant_currency(session: Session) -> str | None:
+    """The currency of the values of findings, such as AED; None until one is chosen."""
+    row = session.get(PlantSettingRow, 1)
+    return row.currency if row is not None else None
+
+
+def set_plant_currency(session: Session, actor: Actor, currency: str) -> str:
+    """Administrators only; audited. Values already entered are not converted."""
+    authorize(actor, Permission.ADMINISTRATION, what="plant settings")
+    code = currency.strip().upper()
+    if not (len(code) == 3 and code.isascii() and code.isalpha()):
+        raise PlantSettingError("Give the three letters of the currency, such as AED or EUR")
+    before = plant_currency(session)
+    if code == before:
+        return code
+    row = session.get(PlantSettingRow, 1, with_for_update=True)
+    if row is None:
+        session.add(PlantSettingRow(id=1, currency=code))
+    else:
+        row.currency = code
+        row.updated_at = func.now()
+    session.flush()
+    audit_change(
+        session,
+        actor,
+        entity="plant_setting",
+        entity_id=1,
+        action="update",
+        before={"currency": before},
+        after={"currency": code},
+    )
+    return code

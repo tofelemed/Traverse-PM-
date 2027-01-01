@@ -8,6 +8,7 @@ import {
   forecastAlertId,
   forecastLine,
   intervalText,
+  openingForecast,
   statedForecast,
   urgencyText,
 } from "./forecastModel";
@@ -36,6 +37,14 @@ describe("which alert a forecast sets the urgency of (PHI-001 §12)", () => {
     expect(defaultTarget(SENSORS, SENSOR_ALERT, LAST_DI)).toBe("11");
     expect(defaultTarget(SENSORS, DI_ALERT, LAST_DI)).toBe("di");
     expect(defaultTarget(SENSORS, DI_ALERT, undefined)).toBe("12");
+  });
+
+  it("opens on a stored forecast of the target its settings open on", () => {
+    const onDi = { ...LAST_DI, id: 2, alert_id: null } as Forecast;
+    const onSensor = { target: "corrected", tag_id: 11, id: 1, alert_id: null } as Forecast;
+    expect(openingForecast([onDi, onSensor], SENSOR_ALERT)).toBe(onSensor);
+    expect(openingForecast([onDi], SENSOR_ALERT)).toBeUndefined();
+    expect(openingForecast([onDi, onSensor], DI_ALERT)).toBe(onDi);
   });
 
   it("states a crossing under an hour away plainly", () => {

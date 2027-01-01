@@ -131,7 +131,13 @@ export interface CaseSnapshot {
 export interface CaseDetail extends CaseSummary {
   priority_set: boolean;
   confirmed_mode_id: number | null;
+  /** A failure mode the library does not have, in words. */
+  mode_other?: string | null;
+  avoided?: boolean;
+  /** A part was replaced or the machine realigned: the model is to be retrained. */
+  baseline_changed?: boolean;
   value_estimate: number | null;
+  value_basis?: string | null;
   lessons: string | null;
   dcs_alarm_at: string | null;
   functional_failure_at: string | null;
@@ -336,17 +342,59 @@ export function attachmentUrl(caseId: number, attachmentId: number): string {
 export interface Closure {
   outcome: Outcome;
   confirmed_mode_id: number | null;
+  mode_other?: string | null;
+  avoided?: boolean;
+  baseline_changed?: boolean;
   value_estimate: number | null;
+  value_basis?: string | null;
   lessons: string | null;
   /** A sensor issue: the sensors whose data-quality rules to tune. */
   sensor_ids?: number[];
-  /** A true finding: when the DCS alarm and the functional failure came, if they did. */
+  /** A true finding: when the DCS alarm and the functional failure came, if they did. Either
+   * may be before the alert, which then came late. */
   dcs_alarm_at?: string | null;
   functional_failure_at?: string | null;
 }
 
 export function closeCase(id: number, closure: Closure): Promise<CaseDetail> {
   return api<CaseDetail>(`/cases/${id}/close`, { method: "POST", body: closure });
+}
+
+/** A case for a failure that no alert announced. */
+export function reportFailure(
+  asset: string,
+  failedAt: string,
+  title: string | null,
+): Promise<CaseDetail> {
+  return api<CaseDetail>("/cases/failures", {
+    method: "POST",
+    body: { asset, failed_at: failedAt, title },
+  });
+}
+
+export interface ModelEffect {
+  model_id: number;
+  model: string;
+  /** Median Deviation Index of the last 24 running hours before the first action was done. */
+  before: number | null;
+  /** The same of the last 24 running hours since the last action was done. */
+  after: number | null;
+  running_h: number;
+}
+
+/** The deviation before and after the work of a case. */
+export interface WorkEffect {
+  first_done: string | null;
+  last_done: string | null;
+  until: string;
+  models: ModelEffect[];
+  /** The case's alerts that are still active. */
+  active_alerts: number[];
+  watch_h: number;
+}
+
+export function fetchWorkEffect(id: number, signal?: AbortSignal): Promise<WorkEffect> {
+  return api<WorkEffect>(`/cases/${id}/effect`, { signal });
 }
 
 /** Who a new case on this asset can be assigned to. */

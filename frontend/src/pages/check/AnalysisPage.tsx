@@ -69,6 +69,7 @@ import {
   intervalText,
   limitName,
   methodText,
+  openingForecast,
   statedForecast,
 } from "../diagnostics/forecastModel";
 import { RequestReviewMenu } from "../models/Reviews";
@@ -189,7 +190,7 @@ export function AnalysisPage() {
         sub={[
           placeText(tree, id),
           a.health.asset_type_name ?? a.asset_type,
-          a.criticality && `Criticality ${a.criticality}`,
+          `Criticality ${a.criticality ?? "not classified"}`,
         ]
           .filter(Boolean)
           .join(". ")}
@@ -334,7 +335,7 @@ export function AnalysisPage() {
             model={m}
             sensors={sensors}
             alert={shownAlert}
-            last={forecast ?? forecasts.data?.[0]}
+            last={openingForecast(forecasts.data ?? [], shownAlert)}
           />
         ) : (
           <SensorsTab model={m} sensors={sensors} />
@@ -974,8 +975,11 @@ export function ForecastTab({
   const [series, setSeries] = useState<"corrected" | "actual" | "residual">(
     last && last.target !== "di" ? last.target : "corrected",
   );
-  const [reference, setReference] = useState<Reference>("median");
-  const [limit, setLimit] = useState("");
+  const [reference, setReference] = useState<Reference>(
+    last?.reference_basis === "estimate_p90" ? "p90" : "median",
+  );
+  const ownLimit = last?.target !== "di" && last?.threshold_kind === "custom";
+  const [limit, setLimit] = useState(ownLimit ? String(last.threshold) : "");
   const mayRun = useCan()("run_forecasts");
   const onSensor = target !== "di";
   const sensor = sensors.find((s) => String(s.tag_id) === target);
@@ -992,7 +996,7 @@ export function ForecastTab({
   const alarm = alarmFor(sensor, direction);
   // A tag alarm limit is in the sensor's units: it applies to the measured and the
   // load-corrected value, not to the residual.
-  const [custom, setCustom] = useState(false);
+  const [custom, setCustom] = useState(ownLimit);
   const useAlarm = series !== "residual" && alarm !== null && !custom;
   const [shown, setShown] = useState<Forecast | undefined>(last);
   const settings = (): ForecastIn => ({

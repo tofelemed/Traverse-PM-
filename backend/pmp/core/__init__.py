@@ -93,8 +93,10 @@ from pmp.core.opsstate import SCORING_STATE, OpsState, read_state, record_state
 from pmp.core.plant import (
     PlantSettingError,
     configure_default_zone,
+    plant_currency,
     plant_time_zone,
     plant_zone,
+    set_plant_currency,
     set_plant_time_zone,
 )
 from pmp.core.retention import (
@@ -248,6 +250,7 @@ __all__ = [
     "notify",
     "open_database",
     "pending_migrations",
+    "plant_currency",
     "plant_time_zone",
     "plant_zone",
     "query_audit",
@@ -270,6 +273,7 @@ __all__ = [
     "seconds_until",
     "series_of",
     "set_active",
+    "set_plant_currency",
     "set_plant_time_zone",
     "set_retention",
     "set_retention_days",

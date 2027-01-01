@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
@@ -53,8 +53,10 @@ from pmp.cases import (
     link_alerts,
     list_actions,
     page_of_cases,
+    report_failure,
     update_action,
     update_case,
+    work_effect,
 )
 from pmp.core import active_people, user_names
 from pmp.prognostics import latest_for_alerts
@@ -84,7 +86,7 @@ class CaseOut(BaseModel):
     work_order: str | None = Field(default=None, description="maintenance work order reference")
     overdue: bool
     outcome: OutcomeName | None
-    review_requested: bool = Field(description="closed as a false alert: model review asked")
+    review_requested: bool = Field(description="closing it asked the model engineers for a review")
     alert_ids: list[int]
     created_at: datetime
     updated_at: datetime
@@ -129,7 +131,11 @@ class AttachmentOut(BaseModel):
 class CaseDetailOut(CaseOut):
     priority_set: bool = Field(description="the priority was edited, so new alerts keep it")
     confirmed_mode_id: int | None
+    mode_other: str | None = Field(description="a failure mode the library does not have")
+    avoided: bool = Field(description="marked as an avoided event")
+    baseline_changed: bool = Field(description="a part was replaced or the machine realigned")
     value_estimate: float | None
+    value_basis: str | None
     lessons: str | None
     dcs_alarm_at: datetime | None
     functional_failure_at: datetime | None
@@ -197,7 +203,11 @@ def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
         **_summary_fields(c, names),
         priority_set=c.priority_set,
         confirmed_mode_id=c.confirmed_mode_id,
+        mode_other=c.mode_other,
+        avoided=c.avoided,
+        baseline_changed=c.baseline_changed,
         value_estimate=c.value_estimate,
+        value_basis=c.value_basis,
         lessons=c.lessons,
         dcs_alarm_at=c.dcs_alarm_at,
         functional_failure_at=c.functional_failure_at,
@@ -464,6 +474,46 @@ def get_one_case(request: Request, user: User, case_id: int) -> CaseDetailOut:
         return detail_out(session, _visible_case(session, user, case_id))
 
 
+class ModelEffectOut(BaseModel):
+    model_id: int
+    model: str
+    before: float | None = Field(
+        description="median Deviation Index of the last 24 h of operation before the first action"
+    )
+    after: float | None = Field(
+        description="the same of the last 24 h of operation since the last action"
+    )
+    running_h: float = Field(description="hours of operation since the last action")
+
+
+class WorkEffectOut(BaseModel):
+    first_done: datetime | None = Field(description="when the first action was done")
+    last_done: datetime | None
+    until: datetime = Field(description="when the case was closed, or now")
+    models: list[ModelEffectOut]
+    active_alerts: list[int] = Field(description="alerts of the case that are still active")
+    watch_h: int = Field(description="hours of operation to watch before closing")
+
+
+@router.get(
+    "/cases/{case_id}/effect",
+    response_model=WorkEffectOut,
+    summary="The deviation before and after the work of a case",
+)
+def get_effect(request: Request, user: User, case_id: int) -> WorkEffectOut:
+    with database_of(request).session() as session:
+        _visible_case(session, user, case_id)
+        found = work_effect(session, case_id)
+    return WorkEffectOut(
+        first_done=found.first_done,
+        last_done=found.last_done,
+        until=found.until,
+        models=[ModelEffectOut(**asdict(m)) for m in found.models],
+        active_alerts=list(found.active_alerts),
+        watch_h=found.watch_h,
+    )
+
+
 @router.get(
     "/cases/{case_id}/people",
     response_model=list[PersonOut],
@@ -542,6 +592,12 @@ class CaseIn(BaseModel):
     )
 
 
+class FailureIn(BaseModel):
+    asset: str = Field(description="the equipment's code")
+    failed_at: datetime
+    title: str | None = Field(default=None, description="default: the equipment and failure")
+
+
 class CasePatch(BaseModel):
     title: str | None = None
     priority: Literal["P1", "P2", "P3", "P4"] | None = None
@@ -569,9 +625,30 @@ class ActivityIn(BaseModel):
 class CloseIn(BaseModel):
     outcome: OutcomeName
     confirmed_mode_id: int | None = Field(
-        default=None, description="the failure mode found: required for a true finding"
+        default=None, description="the failure mode found: a true finding needs this or mode_other"
     )
-    value_estimate: float | None = Field(default=None, description="optional")
+    mode_other: str | None = Field(
+        default=None,
+        max_length=200,
+        description="the failure mode in words when the library does not have it; asks the "
+        "model engineers to add it",
+    )
+    avoided: bool = Field(
+        default=False,
+        description="a true finding: the work avoided a failure. Needs a completed action and "
+        "no functional failure",
+    )
+    baseline_changed: bool = Field(
+        default=False,
+        description="a true finding: a part was replaced or the machine realigned; asks the "
+        "model engineers to retrain",
+    )
+    value_estimate: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False, description="in the plant's currency, optional"
+    )
+    value_basis: str | None = Field(
+        default=None, max_length=2000, description="how the value was estimated"
+    )
     lessons: str | None = Field(default=None, description="lessons learned, optional")
     sensor_ids: list[int] = Field(
         default_factory=list,
@@ -579,10 +656,12 @@ class CloseIn(BaseModel):
         "default the sensors of the case's sensor alerts",
     )
     dcs_alarm_at: datetime | None = Field(
-        default=None, description="a true finding: when the DCS alarm came, if it did"
+        default=None,
+        description="a true finding: when the DCS alarm came, if it did, also before the alert",
     )
     functional_failure_at: datetime | None = Field(
-        default=None, description="a true finding: when the equipment failed, if it did"
+        default=None,
+        description="a true finding: when the equipment failed, if it did, also before the alert",
     )
 
 
@@ -609,6 +688,20 @@ def post_case(request: Request, user: User, body: CaseIn) -> CaseDetailOut:
         return case
 
     return _run(request, opened)
+
+
+@router.post(
+    "/cases/failures",
+    response_model=CaseDetailOut,
+    status_code=201,
+    summary="Report a failure that no alert announced",
+)
+def post_failure(request: Request, user: User, body: FailureIn) -> CaseDetailOut:
+    def reported(s: Session) -> CaseDetail:
+        asset = asset_for(s, user, body.asset)
+        return report_failure(s, user.actor, asset.code, body.failed_at, body.title)
+
+    return _run(request, reported)
 
 
 @router.patch(
@@ -770,5 +863,9 @@ def post_close(request: Request, user: User, case_id: int, body: CloseIn) -> Cas
             sensor_ids=body.sensor_ids,
             dcs_alarm_at=body.dcs_alarm_at,
             functional_failure_at=body.functional_failure_at,
+            mode_other=body.mode_other,
+            avoided=body.avoided,
+            baseline_changed=body.baseline_changed,
+            value_basis=body.value_basis,
         ),
     )

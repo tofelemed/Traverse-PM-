@@ -1,4 +1,5 @@
 /** Plain-language labels and tones for states shown across the screens. */
+import type { Judgement } from "../api/types";
 import type { ToneName } from "../components/ui";
 
 export const ALERT_STATE: Record<string, { label: string; tone: ToneName }> = {
@@ -28,6 +29,17 @@ export function caseStatusTone(status: string, outcome: string | null | undefine
   if (status === "Closed") return outcome === "true_finding" ? "success" : "neutral";
   return CASE_STATUS_TONE[status] ?? "neutral";
 }
+
+/** Equipment without a criticality is ranked as C, the lowest: a blank would hide it. */
+export const UNCLASSIFIED = "Not classified";
+
+export const JUDGEMENT_LABEL: Record<Judgement, string> = {
+  real: "Real problem",
+  false: "False alert",
+  sensor_issue: "Sensor issue",
+  known_condition: "Known condition",
+  outage: "Stop, start or maintenance",
+};
 
 export const OUTCOME_LABEL: Record<string, string> = {
   true_finding: "True finding",
@@ -81,4 +93,10 @@ export function plainReason(reason: string | null | undefined): string {
   if (!reason) return "Data check needed";
   const text = reason.replace(/^(Insufficient data|Not in operating mode):\s*/i, "");
   return text.split(":")[0] ?? text;
+}
+
+/** "9 running hours": completed hours, so 23.9 does not read as the 24 that are asked for. */
+export function runningHours(h: number): string {
+  if (h < 1) return "less than 1 running hour";
+  return `${Math.floor(h)} running hour${Math.floor(h) === 1 ? "" : "s"}`;
 }

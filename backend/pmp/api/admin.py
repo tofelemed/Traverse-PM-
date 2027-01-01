@@ -34,11 +34,13 @@ from pmp.core import (
     get_retention,
     issue_api_key,
     list_api_keys,
+    plant_currency,
     plant_time_zone,
     query_audit,
     retention_sizes,
     revoke_api_key,
     rotate_api_key,
+    set_plant_currency,
     set_plant_time_zone,
     set_retention,
     set_retention_days,
@@ -353,3 +355,34 @@ def put_time_zone(request: Request, user: User, body: TimeZoneBody) -> TimeZoneB
             return TimeZoneBody(time_zone=set_plant_time_zone(session, user.actor, body.time_zone))
     except PlantSettingError as error:
         raise ProblemError(400, "invalid_time_zone", "Time zone refused", str(error)) from None
+
+
+class CurrencyBody(BaseModel):
+    currency: str | None = Field(
+        max_length=3, description="three letters such as AED; null until one is chosen"
+    )
+
+
+@router.get(
+    "/plant/currency",
+    response_model=CurrencyBody,
+    summary="The currency of the values estimated for findings",
+)
+def get_currency(request: Request, user: User) -> CurrencyBody:
+    with database_of(request).session() as session:
+        return CurrencyBody(currency=plant_currency(session))
+
+
+@router.put(
+    "/plant/currency",
+    response_model=CurrencyBody,
+    summary="Choose the currency (administrators); values already entered are not converted",
+)
+def put_currency(request: Request, user: User, body: CurrencyBody) -> CurrencyBody:
+    try:
+        with database_of(request).session() as session:
+            return CurrencyBody(
+                currency=set_plant_currency(session, user.actor, body.currency or "")
+            )
+    except PlantSettingError as error:
+        raise ProblemError(400, "invalid_currency", "Currency refused", str(error)) from None

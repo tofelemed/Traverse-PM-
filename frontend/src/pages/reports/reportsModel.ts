@@ -10,6 +10,15 @@ export const percent = (v: number | null) => (v === null ? "n/a" : `${Math.round
 export const hours = (v: number | null) =>
   v === null ? "n/a" : v < 1 ? `${Math.max(1, Math.round(v * 60))} min` : medianText(v);
 
+/** A lead time: below 0 the alert came after the DCS alarm or the failure. */
+export const lead = (v: number | null) => (v !== null && v < 0 ? `${hours(-v)} late` : hours(v));
+
+/** "AED 42,000"; the amount alone until the plant has a currency. */
+export const money = (amount: number, currency: string | null) =>
+  [currency, amount.toLocaleString("en-GB", { maximumFractionDigits: 0 })]
+    .filter(Boolean)
+    .join(" ");
+
 export const rate = (v: number | null) =>
   v === null ? "n/a" : v.toLocaleString("en-GB", { maximumFractionDigits: 2 });
 

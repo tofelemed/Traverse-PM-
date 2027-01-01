@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import and_, case, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
-from pmp.alerting.domain import AlertRuleSpec, RuleKind
+from pmp.alerting.domain import JUDGEMENT_TEXT, AlertRuleSpec, Judgement, RuleKind
 from pmp.alerting.engine import (
     AlertError,
     AlertState,
@@ -66,6 +66,7 @@ class AlertView:
     shelve_reason: str | None
     closed_at: datetime | None
     trace: dict[str, Any]
+    judgement: Judgement | None = None
 
 
 def _view(row: Alert) -> AlertView:
@@ -85,6 +86,7 @@ def _view(row: Alert) -> AlertView:
         shelve_reason=row.shelve_reason,
         closed_at=row.closed_at,
         trace=dict(row.trace),
+        judgement=Judgement(row.judgement) if row.judgement else None,
     )
 
 
@@ -344,6 +346,7 @@ def _raise(
         return [_record(session, row, Trigger.RAISE.value, AlertState.NORMAL, ts, system)]
     if not alert.condition_active:  # RTN-unacknowledged comes back, or a shelved one
         alert.condition_active = True
+        alert.judgement = alert.judged_at = alert.judged_by = None  # it has not ended after all
         if severity is Severity.ALERT or alert.severity != Severity.ALERT.value:
             alert.severity, alert.priority = severity.value, priority
         # else nobody has acknowledged the alert yet: coming back as a warning, it would move
@@ -416,6 +419,51 @@ def acknowledge(
         row.ack_by, row.ack_at = actor.user_id, now
         changes.append(_apply(session, row, Trigger.ACK, now, actor, comment))
     return changes
+
+
+def _judge(
+    session: Session, row: Alert, actor: Actor, judgement: Judgement, now: datetime, note: str
+) -> AlertChanged:
+    row.judgement, row.judged_at, row.judged_by = judgement.value, now, actor.user_id
+    text = f"{JUDGEMENT_TEXT[judgement]}. {note}".strip()
+    return _record(session, row, "judge", AlertState(row.state), now, actor, text)
+
+
+def judge(
+    session: Session,
+    actor: Actor,
+    alert_ids: Iterable[int],
+    now: datetime,
+    judgement: Judgement,
+    comment: str | None = None,
+) -> list[AlertChanged]:
+    """Say what alerts that have ended turned out to be: the false-alert rate counts only
+    alerts someone judged. A later judgement replaces the earlier one. The caller has seen to
+    it that no case holds them, whose outcome would judge them."""
+    rows = _load(session, alert_ids)
+    _authorize_rows(session, actor, rows)
+    for row in rows:
+        if row.severity != Severity.ALERT.value:
+            raise AlertError(f"Alert {row.id} is a warning, which needs no judgement")
+        if row.condition_active:
+            raise AlertError(f"Alert {row.id} is still active: judge it when it has ended")
+    return [_judge(session, r, actor, judgement, now, (comment or "").strip()) for r in rows]
+
+
+def judge_with_case(
+    session: Session,
+    actor: Actor,
+    alert_ids: Iterable[int],
+    now: datetime,
+    judgement: Judgement,
+    case: str,
+) -> list[AlertChanged]:
+    """The outcome of a case judges its alerts, the active ones too. The caller has
+    authorised the case action."""
+    return [
+        _judge(session, r, actor, judgement, now, f"Case {case} closed")
+        for r in _load(session, alert_ids)
+    ]
 
 
 def observe(
@@ -649,6 +697,7 @@ class AlertQuery:
     kind: RuleKind | None = None
     raised_after: datetime | None = None  # age filters (FR-ALM-03)
     raised_before: datetime | None = None
+    to_judge: bool = False  # ended and not judged yet; warnings need no judgement
     sort: str = "default"
     # Set by callers that know more about alerts than this module (plan 9.4): only these
     # alerts, and for the ranked sorts a rank per alert (lower first; others last).
@@ -721,6 +770,12 @@ def search_alerts(
         stmt = stmt.where(Alert.severity.in_([s.value for s in query.severities]))
     if query.kind is not None:
         stmt = stmt.where(Alert.kind == query.kind.value)
+    if query.to_judge:
+        stmt = stmt.where(
+            Alert.judgement.is_(None),
+            Alert.severity == Severity.ALERT.value,
+            Alert.condition_active.is_(False),
+        )
     if query.alert_ids is not None:
         stmt = stmt.where(Alert.id.in_(query.alert_ids))
     if query.raised_after is not None:
@@ -810,16 +865,49 @@ def cleared_times(session: Session, alert_ids: Iterable[int]) -> dict[int, datet
     return {int(a): t for a, t in rows}
 
 
-def alerts_raised_since(
-    session: Session, since: datetime, before: datetime | None = None
-) -> dict[int, int]:
-    """Alerts raised per model since a time (the alert rate on the model list, SCR-10), or
-    in a period (the performance figures)."""
-    query = select(Alert.model_id, func.count()).where(Alert.raised_at >= since)
-    if before is not None:
-        query = query.where(Alert.raised_at < before)
+def alerts_raised_since(session: Session, since: datetime) -> dict[int, int]:
+    """Alerts raised per model since a time, warnings left out (the alert rate on the model
+    list, SCR-10)."""
+    query = select(Alert.model_id, func.count()).where(
+        Alert.raised_at >= since, Alert.severity == Severity.ALERT.value
+    )
     rows = session.execute(query.group_by(Alert.model_id)).all()
     return {int(m): int(n) for m, n in rows}
+
+
+@dataclass(frozen=True)
+class RaisedAlerts:
+    """How many alerts of one model, severity and judgement were raised in a period."""
+
+    model_id: int
+    severity: Severity
+    judgement: Judgement | None
+    count: int
+
+
+def alerts_raised(session: Session, start: datetime, end: datetime) -> list[RaisedAlerts]:
+    """The alerts raised in [start, end), for the performance figures."""
+    rows = session.execute(
+        select(Alert.model_id, Alert.severity, Alert.judgement, func.count())
+        .where(Alert.raised_at >= start, Alert.raised_at < end)
+        .group_by(Alert.model_id, Alert.severity, Alert.judgement)
+    ).all()
+    return [RaisedAlerts(m, Severity(s), Judgement(j) if j else None, n) for m, s, j, n in rows]
+
+
+def alert_reached(session: Session, alert_ids: Iterable[int]) -> dict[int, datetime]:
+    """When each alert first had the severity Alert: until then it was a warning, which
+    tells nobody. Alerts that stayed warnings are left out."""
+    rows = session.execute(
+        select(AlertEvent.alert_id, func.min(AlertEvent.ts))
+        .where(
+            AlertEvent.alert_id.in_(sorted(set(alert_ids))),
+            AlertEvent.severity == Severity.ALERT.value,
+            AlertEvent.action.in_((Trigger.RAISE.value, Trigger.ESCALATE.value)),
+        )
+        .group_by(AlertEvent.alert_id)
+    ).all()
+    return {int(a): t for a, t in rows}
 
 
 def alerts_raised_between(session: Session, model_id: int, start: datetime, end: datetime) -> int:

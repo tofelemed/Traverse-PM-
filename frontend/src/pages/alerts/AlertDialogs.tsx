@@ -1,14 +1,14 @@
-import { causeName } from "../../app/words";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { acknowledgeAlerts, fetchAlertSettings, shelveAlerts } from "../../api/alerts";
+import { acknowledgeAlerts, fetchAlertSettings, judgeAlerts, shelveAlerts } from "../../api/alerts";
 import { createCase, fetchAssetPeople } from "../../api/cases";
 import { errorMessages } from "../../api/client";
 import { fetchDiagnosis } from "../../api/diagnostics";
-import type { Alert } from "../../api/types";
+import type { Alert, Judgement } from "../../api/types";
 import { formatDateTime, toZoneInput } from "../../app/format";
+import { JUDGEMENT_LABEL, causeName } from "../../app/words";
 import { Dialog, Pill, Problems } from "../../components/ui";
 import { modelText, proposedDue, shelveChoices } from "./alertsModel";
 
@@ -16,7 +16,7 @@ function useRefresh() {
   const client = useQueryClient();
   return () =>
     Promise.all(
-      ["alerts", "fleet", "assets", "cases", "models"].map((k) =>
+      ["alerts", "fleet", "assets", "cases", "models", "reports"].map((k) =>
         client.invalidateQueries({ queryKey: [k] }),
       ),
     );
@@ -36,6 +36,101 @@ function Selected({ alerts }: { alerts: readonly Alert[] }) {
   );
 }
 
+function JudgementSelect({
+  value,
+  none,
+  onChange,
+}: {
+  value: Judgement | "";
+  /** The choice that says nothing yet. */
+  none: string;
+  onChange: (value: Judgement | "") => void;
+}) {
+  return (
+    <div className="fld">
+      <label htmlFor="ju-w">What was it?</label>
+      <select
+        id="ju-w"
+        className="sl"
+        value={value}
+        onChange={(e) => onChange(e.target.value as Judgement | "")}
+      >
+        <option value="">{none}</option>
+        {Object.entries(JUDGEMENT_LABEL).map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** What alerts that ended without a case turned out to be. */
+export function JudgeDialog({
+  alerts,
+  onClose,
+}: {
+  alerts: readonly Alert[];
+  onClose: (done: boolean) => void;
+}) {
+  const [what, setWhat] = useState<Judgement | "">("");
+  const [comment, setComment] = useState("");
+  const [tried, setTried] = useState(false);
+  const refresh = useRefresh();
+  const judge = useMutation({
+    mutationFn: (judgement: Judgement) =>
+      judgeAlerts(
+        alerts.map((a) => a.id),
+        judgement,
+        comment.trim() || null,
+      ),
+    onSuccess: async () => {
+      await refresh();
+      onClose(true);
+    },
+  });
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose(false)}
+      title={`Judge ${alerts.length} alert${alerts.length === 1 ? "" : "s"}`}
+      footer={
+        <>
+          <button className="btn btn-s" type="button" onClick={() => onClose(false)}>
+            Cancel
+          </button>
+          <button
+            className="btn btn-p"
+            type="button"
+            disabled={judge.isPending}
+            onClick={() => {
+              setTried(true);
+              if (what) judge.mutate(what);
+            }}
+          >
+            Save
+          </button>
+        </>
+      }
+    >
+      <Selected alerts={alerts} />
+      <JudgementSelect value={what} none="Select one" onChange={setWhat} />
+      {tried && !what && <span className="err">Select what it was.</span>}
+      <div className="fld">
+        <label htmlFor="ju-c">Comment (optional, kept in the history)</label>
+        <textarea
+          id="ju-c"
+          className="ta"
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+        />
+      </div>
+      <Problems messages={judge.isError ? errorMessages(judge.error) : []} />
+    </Dialog>
+  );
+}
+
 export function AckDialog({
   alerts,
   onClose,
@@ -44,12 +139,17 @@ export function AckDialog({
   onClose: (done: boolean) => void;
 }) {
   const [comment, setComment] = useState("");
+  const [what, setWhat] = useState<Judgement | "">("");
+  // Acknowledging these closes them. The outcome of its case judges an alert that has one.
+  const ended = alerts.filter((a) => !a.condition_active);
+  const judged = ended.some((a) => !a.case_id);
   const refresh = useRefresh();
   const ack = useMutation({
     mutationFn: () =>
       acknowledgeAlerts(
         alerts.map((a) => a.id),
         comment.trim() || null,
+        judged && what ? what : null,
       ),
     onSuccess: async () => {
       await refresh();
@@ -88,7 +188,14 @@ export function AckDialog({
           onChange={(e) => setComment(e.target.value)}
         />
       </div>
-      <p className="sec s13">The alert stays open until the condition clears.</p>
+      {judged && <JudgementSelect value={what} none="Judge later" onChange={setWhat} />}
+      <p className="sec s13">
+        {ended.length === 0
+          ? "The alert stays open until the condition clears."
+          : ended.length === alerts.length
+            ? "The condition has cleared, so this closes the alert."
+            : `${ended.length} of them ended and will close.`}
+      </p>
       <Problems messages={ack.isError ? errorMessages(ack.error) : []} />
     </Dialog>
   );

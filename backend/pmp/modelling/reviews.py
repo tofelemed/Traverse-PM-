@@ -8,10 +8,11 @@ A request names its action and its target:
                (a known condition, an alert shelved for an untrained condition, a unit
                change, or drift found by the daily check)
     dq_rules   tune a sensor's data-quality rules (a sensor issue)
+    library    add a failure mode the library does not have (a finding it could not name)
 
-A model request stays open until a new version of the model is deployed or a model
-engineer closes it with a note. A sensor request closes when a data-quality rule set that
-covers the sensor is saved, or by hand.
+A model request stays open until a new version of the model is deployed or a model engineer
+closes it with a note; a new version does not answer a request for the library. A sensor
+request closes when a data-quality rule set that covers the sensor is saved, or by hand.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ class ReviewAction(StrEnum):
     LIMITS = "limits"
     RETRAIN = "retrain"
     DQ_RULES = "dq_rules"
+    LIBRARY = "library"
 
 
 @dataclass(frozen=True)
@@ -289,10 +291,13 @@ def resolve_review(
 def resolve_on_deploy(
     session: Session, actor: Actor, model_id: int, version: int, now: datetime
 ) -> int:
-    """A new version in service answers every open request on the model. Returns how many."""
+    """A new version in service answers every open request on the model, except those for the
+    library. Returns how many."""
     rows = session.scalars(
         select(ModelReview).where(
-            ModelReview.model_id == model_id, ModelReview.resolved_at.is_(None)
+            ModelReview.model_id == model_id,
+            ModelReview.resolved_at.is_(None),
+            ModelReview.action != ReviewAction.LIBRARY.value,
         )
     ).all()
     for row in rows:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from enum import StrEnum
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # UCS §6.9: up to 20 MB each
@@ -58,6 +59,14 @@ class Outcome(StrEnum):
         return self.value.replace("_", " ").capitalize()
 
 
+class Announcement(StrEnum):
+    """Whether the platform said so before the equipment failed."""
+
+    ANNOUNCED = "announced"
+    LATE = "late"  # the alert came after the failure
+    MISSED = "missed"  # no alert at all
+
+
 class ActivityType(StrEnum):
     CREATED = "created"
     COMMENT = "comment"
@@ -96,8 +105,16 @@ def check_transition(
         raise CaseError(f"Complete the open actions first ({open_actions} open)")
 
 
-def check_closure(current: CaseStatus, outcome: Outcome | None, confirmed_mode: int | None) -> None:
-    """UC-13 and UCS §6.9: outcome mandatory, a confirmed mode for a true finding."""
+def check_closure(
+    current: CaseStatus,
+    outcome: Outcome | None,
+    confirmed_mode: int | None,
+    mode_other: str | None = None,
+    *,
+    alerts: int = 1,
+) -> None:
+    """UC-13 and UCS §6.9: outcome mandatory; a true finding names its failure mode, from the
+    library or, if it is not there, in words."""
     if current not in CLOSABLE:
         raise CaseConflictError(
             f"Only a case in Monitoring can be closed (this one is {current}); finish the work "
@@ -105,8 +122,35 @@ def check_closure(current: CaseStatus, outcome: Outcome | None, confirmed_mode: 
         )
     if outcome is None:
         raise CaseError("Record the outcome to close the case")
-    if outcome is Outcome.TRUE_FINDING and confirmed_mode is None:
+    if not alerts and outcome is not Outcome.TRUE_FINDING:
+        raise CaseError("A reported failure closes as a true finding; cancel a case made in error")
+    if outcome is not Outcome.TRUE_FINDING:
+        if mode_other:
+            raise CaseError("A failure mode belongs to a true finding")
+        return
+    if confirmed_mode is None and not mode_other:
         raise CaseError("Choose the confirmed failure mode for a true finding")
+    if confirmed_mode is not None and mode_other:
+        raise CaseError("Give either a failure mode of the library or one outside it")
+
+
+def check_avoided(outcome: Outcome, failed_at: datetime | None, actions_done: int) -> None:
+    """An event counts as avoided only if someone did something about it and it did not come."""
+    if outcome is not Outcome.TRUE_FINDING:
+        raise CaseError("Only a true finding can be an avoided event")
+    if failed_at is not None:
+        raise CaseError("The equipment failed, so the event was not avoided")
+    if not actions_done:
+        raise CaseError("An avoided event needs at least one completed action")
+
+
+def announcement(announced_at: datetime | None, failed_at: datetime | None) -> Announcement | None:
+    """None for equipment that did not fail."""
+    if failed_at is None:
+        return None
+    if announced_at is None:
+        return Announcement.MISSED
+    return Announcement.ANNOUNCED if announced_at < failed_at else Announcement.LATE
 
 
 def highest_priority(priorities: Iterable[str | None]) -> str:

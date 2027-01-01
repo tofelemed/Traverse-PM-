@@ -1,7 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { savePlantTimeZone } from "../../api/admin";
+import { fetchPlantCurrency, savePlantCurrency, savePlantTimeZone } from "../../api/admin";
 import { errorMessages } from "../../api/client";
 import { formatDateTime } from "../../app/format";
 import { PLANT_ZONE_KEY, useMe, usePlantTimeZone } from "../../app/session";
@@ -71,10 +71,72 @@ function ZoneForm({ current, canEdit }: { current: string; canEdit: boolean }) {
   );
 }
 
+const CURRENCIES: readonly string[] = (() => {
+  try {
+    return Intl.supportedValuesOf("currency");
+  } catch {
+    return [];
+  }
+})();
+
+function CurrencyForm({ current, canEdit }: { current: string | null; canEdit: boolean }) {
+  const client = useQueryClient();
+  const [currency, setCurrency] = useState(current ?? "");
+  const save = useMutation({
+    mutationFn: () => savePlantCurrency(currency),
+    onSuccess: (saved) => {
+      client.setQueryData(["plant", "currency"], saved);
+      void client.invalidateQueries({ queryKey: ["reports"] });
+    },
+  });
+  const names = new Intl.DisplayNames("en-GB", { type: "currency" });
+  return (
+    <Panel title="Currency">
+      <div className="fld" style={{ maxWidth: 360 }}>
+        <label htmlFor="pl-c">Currency of estimated values</label>
+        <select
+          id="pl-c"
+          className="sl"
+          value={currency}
+          disabled={!canEdit}
+          onChange={(e) => setCurrency(e.target.value)}
+        >
+          {!current && <option value="">Not chosen</option>}
+          {CURRENCIES.map((c) => (
+            <option key={c} value={c}>
+              {c} {names.of(c)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="meta" style={{ margin: "8px 0 0" }}>
+        Values already entered are not converted.
+      </p>
+      {canEdit && (
+        <button
+          className="btn btn-p"
+          type="button"
+          style={{ alignSelf: "flex-start", marginTop: 12 }}
+          disabled={!currency || currency === current || save.isPending}
+          onClick={() => save.mutate()}
+        >
+          Save currency
+        </button>
+      )}
+      <Problems messages={save.isError ? errorMessages(save.error) : []} />
+    </Panel>
+  );
+}
+
 /** Settings that apply to the whole plant, chosen by the administrator. */
 export function PlantPage() {
   const me = useMe();
   const zone = usePlantTimeZone();
+  const currency = useQuery({
+    queryKey: ["plant", "currency"],
+    queryFn: ({ signal }) => fetchPlantCurrency(signal),
+  });
+  const canEdit = isAdministrator(me.data);
   return (
     <>
       <PageHeader
@@ -88,7 +150,12 @@ export function PlantPage() {
       {!zone.data ? (
         unread([zone], 2)
       ) : (
-        <ZoneForm key={zone.data} current={zone.data} canEdit={isAdministrator(me.data)} />
+        <ZoneForm key={zone.data} current={zone.data} canEdit={canEdit} />
+      )}
+      {currency.data === undefined ? (
+        unread([currency], 2)
+      ) : (
+        <CurrencyForm key={currency.data} current={currency.data} canEdit={canEdit} />
       )}
     </>
   );

@@ -55,7 +55,7 @@ from pmp.registry import (
     upsert_asset_type,
     upsert_role,
 )
-from tests.integration.test_alerts import _raise_one
+from tests.integration.test_alerts import _raise_alert
 from tests.integration.test_prognostics import seed_di_ramp
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
@@ -86,6 +86,8 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/api-keys/{key_id}/rotate"): Permission.ADMINISTRATION,
     ("GET", "/api/v1/audit"): Permission.AUDIT_LOG,
     ("GET", "/api/v1/audit/entities"): Permission.AUDIT_LOG,
+    ("GET", "/api/v1/plant/currency"): V,
+    ("PUT", "/api/v1/plant/currency"): Permission.ADMINISTRATION,
     ("GET", "/api/v1/plant/time-zone"): V,
     ("PUT", "/api/v1/plant/time-zone"): Permission.ADMINISTRATION,
     ("GET", "/api/v1/audit.csv"): Permission.AUDIT_LOG,
@@ -140,9 +142,11 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/forecasts/{forecast_id}"): V,
     ("GET", "/api/v1/cases"): V,
     ("POST", "/api/v1/cases"): Permission.MANAGE_CASES,
+    ("POST", "/api/v1/cases/failures"): Permission.MANAGE_CASES,
     ("GET", "/api/v1/cases/totals"): V,
     ("GET", "/api/v1/cases/{case_id}"): V,
     ("PATCH", "/api/v1/cases/{case_id}"): Permission.MANAGE_CASES,
+    ("GET", "/api/v1/cases/{case_id}/effect"): V,
     ("GET", "/api/v1/cases/{case_id}/people"): V,
     ("GET", "/api/v1/assets/{asset_id}/people"): V,
     ("GET", "/api/v1/assets/{asset_id}/loops"): V,
@@ -204,6 +208,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/alerts"): V,
     ("GET", "/api/v1/alerts/{alert_id}"): V,
     ("POST", "/api/v1/alerts/ack"): A,
+    ("POST", "/api/v1/alerts/judge"): A,
     ("POST", "/api/v1/alerts/shelve"): A,
     ("POST", "/api/v1/alerts/unshelve"): A,
     ("POST", "/api/v1/alerts/{alert_id}/ack"): A,
@@ -793,6 +798,11 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     ).json()["items"]
     assert trail[0]["action"] == "deploy_refused"
     assert "model_version" in call("GET", f"{v1}/audit/entities", 200).json()
+    assert call("GET", f"{v1}/plant/currency", 200).json() == {"currency": None}
+    call("PUT", f"{v1}/plant/currency", 400, json={"currency": "A1"})
+    assert call("PUT", f"{v1}/plant/currency", 200, json={"currency": "aed"}).json() == {
+        "currency": "AED"
+    }
     call("PUT", f"{v1}/plant/time-zone", 400, json={"time_zone": "Mars/Olympus"})
     call("PUT", f"{v1}/plant/time-zone", 200, json={"time_zone": "Europe/Berlin"})
     assert call("GET", f"{v1}/plant/time-zone", 200).json() == {"time_zone": "Europe/Berlin"}
@@ -822,7 +832,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("POST", f"{v1}/models/{second['id']}/versions", 202, json={"confirm_healthy": True})
 
     # alerts
-    alert_id = _raise_one(db)
+    alert_id = _raise_alert(db)
     call("GET", f"{v1}/alerts", 200)
     call("GET", f"{v1}/alerts/{alert_id}", 200)
     model_id = seed_di_ramp(db)
@@ -971,15 +981,28 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert closed["status"] == "Closed"
     assert closed["review_requested"]
     assert call("GET", case_url, 200).json()["snapshot"] == case["snapshot"]
+    effect = call("GET", f"{case_url}/effect", 200).json()
+    assert effect["first_done"] <= effect["last_done"] <= effect["until"]
+    assert effect["active_alerts"] == [alert_id]
+    judgement = {"ids": [alert_id], "judgement": "real"}
+    refused = call("POST", f"{v1}/alerts/judge", 409, json=judgement).json()
+    assert case["number"] in refused["detail"]  # its outcome has judged the alert
+    assert call("GET", f"{v1}/alerts/{alert_id}", 200).json()["judgement"] == "false"
     assert call("GET", f"{v1}/fleet/kpis", 200).json()["open_cases"] == 0
-    indicators = call("GET", f"{v1}/reports/indicators", 200).json()
+    since = {"start": (LIVE - timedelta(days=1)).isoformat()}  # when the test's alert was raised
+    indicators = call("GET", f"{v1}/reports/indicators", 200, params=since).json()
     assert (indicators["cases_closed"], indicators["false_alerts"]) == (1, 1)
     call("GET", f"{v1}/reports/indicators", 200, params={"scope": "SITE-A"})
     call("GET", f"{v1}/reports/indicators", 404, params={"scope": "NOPE"})
     for by in ("month", "unit", "type"):
-        parts = call("GET", f"{v1}/reports/breakdown", 200, params={"by": by}).json()
+        parts = call("GET", f"{v1}/reports/breakdown", 200, params={"by": by, **since}).json()
         assert sum(p["indicators"]["false_alerts"] for p in parts) == 1
     assert call("GET", f"{v1}/reports/repeated-findings", 200).json() == []
+    failure = {"asset": case["asset_code"], "failed_at": datetime.now(UTC).isoformat()}
+    missed = call("POST", f"{v1}/cases/failures", 201, json=failure).json()
+    assert missed["snapshot"]["alerts"] == []
+    ahead = {**failure, "failed_at": "2999-01-01T00:00:00Z"}
+    call("POST", f"{v1}/cases/failures", 400, json=ahead)
     call("GET", f"{v1}/reports/indicators", 400, params={"start": "2026-01-01T00:00:00"})
 
     # notifications (8.5)

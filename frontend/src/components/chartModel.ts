@@ -22,7 +22,15 @@ export interface ChartEvent {
 }
 
 export type EventKind =
-  "alert" | "warning" | "cleared" | "ack" | "case-open" | "case-closed" | "deploy" | "forecast";
+  | "alert"
+  | "warning"
+  | "cleared"
+  | "ack"
+  | "case-open"
+  | "case-closed"
+  | "deploy"
+  | "forecast"
+  | "work";
 
 export const EVENT_LABEL: Record<EventKind, string> = {
   alert: "Alert raised",
@@ -33,6 +41,7 @@ export const EVENT_LABEL: Record<EventKind, string> = {
   "case-closed": "Case closed",
   deploy: "Model in service",
   forecast: "Forecast",
+  work: "Action done",
 };
 
 /** A shaded horizontal zone of values, such as the alert zone above the alert limit. */

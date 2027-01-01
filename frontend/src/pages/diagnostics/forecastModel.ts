@@ -143,6 +143,19 @@ export function defaultTarget(
   return top ? String(top.tag_id) : "di";
 }
 
+/** The stored forecast the tab opens on. Its settings open on the same target, so that they
+ * never describe another forecast than the one on screen. */
+export function openingForecast(
+  forecasts: readonly Forecast[],
+  alert: Alert | undefined,
+  now = Date.now(),
+): Forecast | undefined {
+  const own = alert?.kind === "sensor" ? alert.tag_id : null;
+  return (
+    statedForecast(forecasts, alert, now) ?? forecasts.find((f) => own === null || f.tag_id === own)
+  );
+}
+
 function topContributor(sensors: readonly SensorNow[]): SensorNow | undefined {
   return [...sensors]
     .filter((s) => (s.contribution ?? 0) > 0)
