@@ -30,7 +30,8 @@ export type EventKind =
   | "case-closed"
   | "deploy"
   | "forecast"
-  | "work";
+  | "work"
+  | "maintenance";
 
 export const EVENT_LABEL: Record<EventKind, string> = {
   alert: "Alert raised",
@@ -42,6 +43,7 @@ export const EVENT_LABEL: Record<EventKind, string> = {
   deploy: "Model in service",
   forecast: "Forecast",
   work: "Action done",
+  maintenance: "Maintenance",
 };
 
 /** A shaded horizontal zone of values, such as the alert zone above the alert limit. */
@@ -219,3 +221,6 @@ export function dataGaps(
   }
   return out;
 }
+
+/** The marker of maintenance: a cross, around the origin. */
+export const CROSS = "M-2,-6h4v4h4v4h-4v4h-4v-4h-4v-4h4Z";

@@ -1,6 +1,8 @@
 import type { CaseSummary } from "../api/cases";
+import type { Maintenance } from "../api/maintenance";
 import type { Alert, ModelDetail } from "../api/types";
 import type { ChartEvent } from "../components/chartModel";
+import { MAINTENANCE_LABEL } from "./maintenance";
 import { OUTCOME_LABEL } from "./words";
 
 const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
@@ -13,16 +15,18 @@ function alertTitle(a: Alert): string {
 /**
  * What happened to one equipment, as chart events: each alert from raised to cleared (an
  * open one runs to `now`), its acknowledgement and return to normal, each case opened and
- * closed, and the model version in service.
+ * closed, its maintenance, and the model version in service.
  */
 export function chartEvents({
   alerts = [],
   cases = [],
+  maintenance = [],
   model,
   now,
 }: {
   alerts?: Alert[];
   cases?: CaseSummary[];
+  maintenance?: Maintenance[];
   model?: ModelDetail;
   now: number;
 }): ChartEvent[] {
@@ -78,6 +82,17 @@ export function chartEvents({
         detail: c.outcome ? OUTCOME_LABEL[c.outcome] : undefined,
         href: `/cases/${c.id}`,
       });
+  }
+  for (const w of maintenance) {
+    const began = at(w.start_at);
+    if (began === null) continue;
+    out.push({
+      t: began,
+      until: at(w.end_at) ?? now,
+      kind: "maintenance",
+      title: MAINTENANCE_LABEL[w.kind],
+      detail: w.description || undefined,
+    });
   }
   for (const v of model?.versions ?? []) {
     const changed = at(v.status_changed_at);

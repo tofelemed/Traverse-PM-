@@ -10,6 +10,7 @@ export type Permission =
   | "view"
   | "observe"
   | "alert_actions"
+  | "record_maintenance"
   | "run_forecasts"
   | "manage_cases"
   | "work_on_cases"

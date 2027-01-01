@@ -264,7 +264,7 @@ export interface ModelReview {
   model_name: string | null;
   tag: string | null;
   action: ReviewAction;
-  source: "case" | "alert" | "user" | "drift";
+  source: "case" | "alert" | "user" | "drift" | "maintenance";
   case_id: number | null;
   alert_id: number | null;
   reason: string;

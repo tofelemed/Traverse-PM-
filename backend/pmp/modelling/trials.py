@@ -92,8 +92,8 @@ def run_trials(
     if not first < end:
         raise ModelError(f"{asset_code} / {name}: nothing to score after the hold-out")
     sources = data_sources(session, asset_code, view)
-    training, references = sources.gather(session, view.training_periods)
-    holdout, _ = sources.gather(session, [view.validation_period], references)
+    training, references = sources.gather(session, view.trained_on)
+    holdout, _ = sources.gather(session, view.validated_on, references)
     later, _ = sources.gather(session, [Period(first, end)], references)
 
     trials = []

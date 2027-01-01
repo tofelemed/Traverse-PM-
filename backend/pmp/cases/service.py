@@ -77,6 +77,8 @@ from pmp.core import (
 )
 from pmp.diagnostics import LibraryError, diagnose, mode_history
 from pmp.modelling import (
+    MaintenanceKind,
+    MaintenanceSpec,
     ModelError,
     ModelView,
     ReviewAction,
@@ -85,6 +87,7 @@ from pmp.modelling import (
     get_model_by_id,
     model_asset_code,
     model_assets,
+    record_case_work,
     request_review,
     request_sensor_review,
 )
@@ -1275,6 +1278,33 @@ def _finding_lessons(session: Session, row: CaseRow) -> list[tuple[ReviewAction,
     return asked
 
 
+def _record_work(session: Session, actor: Actor, row: CaseRow, now: datetime) -> None:
+    """The fault and its repair as maintenance of the equipment, so that no model learns
+    the time of the fault as normal. The fault began with the first alert or the failure;
+    the work ended with the last action done, or with the case."""
+    done = [a.done_at for a in _actions(_activity_rows(session, row.id)) if a.done_at]
+    raised = [
+        a.raised_at for a in get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
+    ]
+    ended = max(done, default=now)
+    started = min(row.functional_failure_at or min(done, default=ended), ended)
+    record_case_work(
+        session,
+        actor,
+        row.asset_id,
+        row.id,
+        MaintenanceSpec(
+            kind=MaintenanceKind.REPAIR,
+            start_at=started,
+            end_at=ended,
+            fault_from=min([started, *raised]),
+            new_baseline=row.baseline_changed,
+            description=row.title,
+        ),
+        now,
+    )
+
+
 def _case_models(session: Session, row: CaseRow) -> list[int]:
     """The models of the case's alerts; of its equipment for a failure nobody announced."""
     alerts = get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
@@ -1417,6 +1447,8 @@ def close_case(
         ),
     }
     judge_with_case(session, actor, alert_ids, now, _JUDGED[outcome], case_number(row.id))
+    if outcome is Outcome.TRUE_FINDING:
+        _record_work(session, actor, row, now)
     body = f"Closed: {outcome.label}"
     asked = _request_reviews(session, actor, row, outcome, sensors, now)
     row.review_requested = asked is not None

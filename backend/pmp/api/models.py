@@ -188,6 +188,9 @@ class VersionOut(VersionSummary):
     validation_period: PeriodOut | None
     mode_filters: list[str]
     exclusion_periods: list[PeriodOut] = Field(default_factory=list)
+    maintenance_periods: list[PeriodOut] = Field(
+        default_factory=list, description="left out of training and validation for maintenance"
+    )
     params: dict[str, Any]
     metrics: dict[str, Any] | None
     error: str | None
@@ -522,6 +525,9 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
             ),
             mode_filters=list(v.mode_filters),
             exclusion_periods=[PeriodOut(start=p.start, end=p.end) for p in v.exclusion_periods],
+            maintenance_periods=[
+                PeriodOut(start=p.start, end=p.end) for p in v.maintenance_periods
+            ],
             params=dict(v.params),
             metrics=dict(v.metrics) if v.metrics else None,
             error=v.error,
@@ -890,6 +896,9 @@ class TrainingDataOut(BaseModel):
     quality_removed: int = Field(
         description="in-mode cycles failing data quality or the coverage rule"
     )
+    maintenance: list[PeriodOut] = Field(
+        description="left out for maintenance of the equipment, before any other rule"
+    )
     excluded_removed: int = Field(description="cycles inside the periods excluded on the trend")
     outlier_removed: int = Field(description="cycles with a sensor at |robust z| > 4")
     multivariate_removed: int = Field(
@@ -934,6 +943,7 @@ def post_training_data(
         excluded_removed=preview.excluded_removed,
         outlier_removed=preview.outlier_removed,
         multivariate_removed=preview.multivariate_removed,
+        maintenance=[PeriodOut(start=p.start, end=p.end) for p in preview.maintenance],
         clusters=[c.cycles for c in preview.clusters],
         blocked=preview.blocked,
         sensors=[

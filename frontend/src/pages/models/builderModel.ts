@@ -1,4 +1,5 @@
 import type { FailureMode } from "../../api/diagnostics";
+import type { Maintenance } from "../../api/maintenance";
 import type {
   AlertRulesIn,
   ModelDefinitionIn,
@@ -8,6 +9,7 @@ import type {
   VersionDetail,
 } from "../../api/types";
 import { fromZoneInput, toZoneInput } from "../../app/format";
+import { leftOut } from "../../app/maintenance";
 
 /**
  * The model builder's state (SCR-06) and the rules each step checks before Next. The draft
@@ -510,4 +512,12 @@ export function trainingTrend(data: TrainingData, sensor: string) {
   const from = points[0]?.[0] ?? 0;
   const to = (points[points.length - 1]?.[0] ?? 0) + step;
   return { points, excluded, from, to };
+}
+
+/** What maintenance leaves out between the start of training and the end of validation. */
+export function leftOutOf(draft: BuilderDraft, work: readonly Maintenance[]) {
+  const starts = draft.training.map((p) => fromLocalInput(p.start).getTime());
+  const first = Math.min(...starts.filter(Number.isFinite));
+  const last = fromLocalInput(draft.validation.end).getTime();
+  return Number.isFinite(first) && Number.isFinite(last) ? leftOut(work, first, last) : [];
 }

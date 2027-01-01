@@ -188,6 +188,7 @@ export interface VersionDetail extends VersionSummary {
   validation_period?: Period | null;
   mode_filters?: string[];
   exclusion_periods?: Period[];
+  maintenance_periods?: Period[]; // left out when it was trained
   metrics?: Record<string, unknown> | null;
   artefact_sha256?: string | null;
   approval?: VersionApproval | null;
@@ -298,6 +299,7 @@ export interface TrainingData {
   retained: number;
   mode_removed: number;
   quality_removed: number;
+  maintenance?: Period[]; // left out before any rule
   excluded_removed: number; // inside the periods excluded on the trend
   outlier_removed: number; // a sensor at |robust z| > 4
   multivariate_removed: number; // far from every operating cluster

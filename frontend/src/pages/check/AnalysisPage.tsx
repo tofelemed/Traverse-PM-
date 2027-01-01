@@ -25,6 +25,7 @@ import {
 } from "../../api/models";
 import type { Alert, ModelDetail, SensorNow, SensorTrend, StatusPeriod } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
+import { useMaintenance } from "../../app/maintenance";
 import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
@@ -78,12 +79,13 @@ import { worstModel } from "../asset/assetModel";
 import { Conclusion } from "./Conclusion";
 import { ControlLoopTab } from "./ControlLoopTab";
 import { ExcludeDialog } from "./ExcludeDialog";
+import { MaintenanceTab } from "./MaintenanceTab";
 import { ReadError } from "../../components/Reads";
 import { failedReads } from "../../components/readState";
 import { unread } from "../../components/unread";
 import { findings, useAssetLoops } from "./loopModel";
 
-type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop";
+type Tab = "trends" | "diagnosis" | "forecast" | "sensors" | "loop" | "maintenance";
 
 export function AnalysisPage() {
   const { assetId } = useParams();
@@ -145,6 +147,7 @@ export function AnalysisPage() {
     enabled: !!modelId,
   });
   const loops = useAssetLoops(id, from);
+  const maintenance = useMaintenance(id);
   const [dialog, setDialog] = useState<"ack" | "case" | null>(null);
 
   const a = asset.data;
@@ -182,6 +185,7 @@ export function AnalysisPage() {
   const events = chartEvents({
     alerts: history.data,
     cases: cases.data ?? [],
+    maintenance: maintenance.data,
     model: m,
     now,
   });
@@ -318,11 +322,14 @@ export function AnalysisPage() {
               value: "loop",
               label: loopFindings ? `Control loop (${loopFindings})` : "Control loop",
             },
+            { value: "maintenance", label: "Maintenance" },
           ]}
           trailing={(tab === "loop" || (tab === "trends" && !!m)) && <TimeRangePicker />}
         />
         {tab === "loop" ? (
           <ControlLoopTab assetId={id} code={a.code} from={from} to={now} />
+        ) : tab === "maintenance" ? (
+          <MaintenanceTab assetId={id} code={a.code} />
         ) : modelId && !m ? (
           unread([model])
         ) : !m ? (
@@ -718,6 +725,7 @@ function TrendsTab({
                     events={events.filter(
                       (e) =>
                         e.kind === "deploy" ||
+                        e.kind === "maintenance" ||
                         e.kind.startsWith("case") ||
                         e.title.includes(name) ||
                         e.title.includes("Deviation Index"),

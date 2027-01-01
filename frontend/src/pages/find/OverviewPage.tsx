@@ -8,6 +8,7 @@ import { fetchModel, fetchScores } from "../../api/models";
 import { fetchAllAlerts } from "../../api/alerts";
 import type { AssetNode, ModelDetail } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
+import { useMaintenance } from "../../app/maintenance";
 import { useCasesOf, useOpenAlerts, WINDOWS, windowMs, type WindowKey } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
 import { ReadError, Reads } from "../../components/Reads";
@@ -279,9 +280,11 @@ function TrendPanel({ node, windowMs: span }: { node: AssetNode; windowMs: numbe
       (await fetchAllAlerts({ asset: node.code, includeClosed: true }, signal, 2000)).items,
   });
   const cases = useCasesOf(node);
+  const maintenance = useMaintenance(node.id);
   const events = chartEvents({
     alerts: history.data,
     cases: cases.data ?? [],
+    maintenance: maintenance.data,
     model: model.data,
     now: to,
   });

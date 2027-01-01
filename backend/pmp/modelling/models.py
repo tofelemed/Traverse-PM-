@@ -86,6 +86,37 @@ class ModeFilter(Base):
     expression: Mapped[str] = mapped_column(Text)
 
 
+class MaintenanceEvent(Base):
+    """Work done on an equipment (migration 0048)."""
+
+    __tablename__ = "maintenance_event"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('overhaul', 'repair', 'part_replaced', 'realignment', 'sensor_changed', "
+            "'other')",
+            name="maintenance_event_kind",
+        ),
+        CheckConstraint(
+            "(fault_from IS NULL OR fault_from <= start_at)"
+            " AND (end_at IS NULL OR start_at <= end_at)",
+            name="maintenance_event_order",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    # since when the equipment was not normal; None: not known, or it was until the work
+    fault_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # None: under way
+    new_baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    case_id: Mapped[int | None] = mapped_column(Integer, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_by: Mapped[int | None] = mapped_column(Integer)
+
+
 class ModelReview(Base):
     """A request for the model engineers to act on what a case or an alert taught
     (PHI-001 §13.2): review a model's limits, retrain it, or tune a sensor's data-quality
@@ -106,9 +137,12 @@ class ModelReview(Base):
     model_id: Mapped[int | None] = mapped_column(ForeignKey("model.id", ondelete="RESTRICT"))
     tag_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"))
     action: Mapped[str] = mapped_column(String(10))  # limits, retrain, dq_rules or library
-    source: Mapped[str] = mapped_column(String(20))  # case, alert, user or drift
+    source: Mapped[str] = mapped_column(String(20))  # a ReviewSource
     case_id: Mapped[int | None] = mapped_column(Integer)
     alert_id: Mapped[int | None] = mapped_column(Integer)
+    maintenance_id: Mapped[int | None] = mapped_column(
+        ForeignKey("maintenance_event.id", ondelete="SET NULL")
+    )
     reason: Mapped[str] = mapped_column(Text)
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     requested_by: Mapped[int | None] = mapped_column(Integer)

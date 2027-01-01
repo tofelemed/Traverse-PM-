@@ -151,6 +151,10 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/cases/{case_id}/effect"): V,
     ("GET", "/api/v1/cases/{case_id}/people"): V,
     ("GET", "/api/v1/assets/{asset_id}/people"): V,
+    ("GET", "/api/v1/assets/{asset_id}/maintenance"): V,
+    ("POST", "/api/v1/assets/{asset_id}/maintenance"): Permission.RECORD_MAINTENANCE,
+    ("PUT", "/api/v1/maintenance/{event_id}"): Permission.RECORD_MAINTENANCE,
+    ("DELETE", "/api/v1/maintenance/{event_id}"): Permission.RECORD_MAINTENANCE,
     ("GET", "/api/v1/assets/{asset_id}/loops"): V,
     ("GET", "/api/v1/assets/{asset_id}/loops/choices"): Permission.REGISTRY,
     ("PUT", "/api/v1/assets/{asset_id}/loops"): Permission.REGISTRY,
@@ -1013,6 +1017,16 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert [i["status"] for i in shown["instruments"]] == ["Good", "Good"]
     call("PUT", loops, 400, json={"loops": [{"site": "T", "loop_id": "NONE"}]})
     call("GET", f"{v1}/assets/999999/loops", 404)
+    maintained = f"{v1}/assets/{case['asset_id']}/maintenance"
+    work = {"kind": "realignment", "start_at": "2026-05-01T06:00:00Z", "end_at": None}
+    event = call("POST", maintained, 201, json=work).json()
+    assert [e["id"] for e in call("GET", maintained, 200).json()] == [event["id"]]
+    one = f"{v1}/maintenance/{event['id']}"
+    ended = {**work, "end_at": "2026-05-01T18:00:00Z"}
+    assert call("PUT", one, 200, json=ended).json()["end_at"] is not None
+    call("PUT", one, 400, json={**work, "end_at": "2026-04-30T18:00:00Z"})
+    call("DELETE", one, 204)
+    call("DELETE", one, 404)
     call("PATCH", case_url, 200, json={"assignee_id": me["id"], "due": "2026-12-01"})
     call("POST", f"{case_url}/alerts", 200, json={"alert_ids": [alert_id]})
     call("POST", f"{case_url}/activities", 201, json={"type": "comment", "body": "Oil sample"})
