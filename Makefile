@@ -7,12 +7,18 @@ NPM := cd frontend && npm
 COMPOSE := docker compose -f deploy/compose.dev.yaml
 STACK := docker compose -f deploy/compose.yaml
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' backend/pyproject.toml)
-# Trivy for the image scan and SBOM (plan 9.1); pinned by version, pin by digest after a pull.
+# Trivy for the scan and the SBOM of every image in the stack (plan 9.1).
 TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" aquasec/trivy:0.58.1
+	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" \
+	-v "$(CURDIR)/deploy/trivyignore.yaml:/trivyignore.yaml:ro" \
+	aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+SHIPPED := $(shell sed -n 's/^ *image: \([a-z/]*:[^ ]*@sha256:[^ ]*\).*/\1/p' deploy/compose.yaml)
+IMAGES := pmp:local $(SHIPPED)
+# The name of an image's report: pmp, caddy, postgres, iotdb
+report = $(notdir $(firstword $(subst :, ,$(1))))
 
 .PHONY: check check-unit lint format-check format types contracts test test-part coverage-gate test-unit audit \
-        sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
+        sync db-up db-down db-reset migrate web worker image bundle sign test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
         fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
 
 check: lint format-check types contracts test fe-check
@@ -121,6 +127,14 @@ image:
 bundle: image
 	deploy/bundle.sh $(VERSION)
 
+# dist/pmp-<version>.tar.sig, with the private key of the releases: make sign KEY=<file>
+# (deploy/README.md, Signature). openssl asks for the key's password.
+sign:
+	@test -f "$(KEY)" || { echo "make sign KEY=<the private key of the releases>"; exit 1; }
+	openssl dgst -sha256 -sign "$(KEY)" -out dist/pmp-$(VERSION).tar.sig dist/pmp-$(VERSION).tar
+	openssl dgst -sha256 -verify deploy/release-key.pub \
+		-signature dist/pmp-$(VERSION).tar.sig dist/pmp-$(VERSION).tar
+
 # Two installations side by side, then an upgrade that fails, the way back, and one that works.
 test-install:
 	deploy/test-install.sh dist/pmp-$(VERSION).tar
@@ -130,18 +144,30 @@ release-check:
 	@test "$(TAG)" = "v$(VERSION)" || { echo "Tag $(TAG) is not v$(VERSION)"; exit 1; }
 	@grep -q '^## PMP $(VERSION) ' docs/release-notes.md || \
 		{ echo "docs/release-notes.md has no section '## PMP $(VERSION) (<date>)'"; exit 1; }
+	@test -f deploy/release-key.pub || \
+		{ echo "No deploy/release-key.pub: make the key first (deploy/README.md, Signature)"; exit 1; }
 
-# The image's software bill of materials (CycloneDX) and vulnerability report, in reports/.
-# `make scan` fails on a critical vulnerability that has a fix (ARC §9, NFR-SEC-03).
-sbom:
-	mkdir -p reports
-	$(TRIVY) image --format cyclonedx --output /reports/pmp-sbom.cdx.json pmp:local
+# Of every shipped image: its bill of materials (CycloneDX) and its vulnerability report, in
+# reports/. `make scan` fails on a critical or high vulnerability that has a fix, except those
+# that deploy/trivyignore.yaml names with a reason and a last day (ARC §9, NFR-SEC-03).
+sbom: reports
+	$(foreach image,$(IMAGES),$(TRIVY) image --quiet --format cyclonedx \
+		--output /reports/$(call report,$(image))-sbom.cdx.json $(image)$(newline))
 
-scan:
+scan: reports
+	$(foreach image,$(IMAGES),$(TRIVY) image --quiet --scanners vuln --severity HIGH,CRITICAL \
+		--ignore-unfixed --ignorefile /trivyignore.yaml --show-suppressed --format table \
+		--output /reports/$(call report,$(image))-vulnerabilities.txt $(image)$(newline))
+	$(foreach image,$(IMAGES),$(TRIVY) image --quiet --scanners vuln --severity HIGH,CRITICAL \
+		--ignore-unfixed --ignorefile /trivyignore.yaml --exit-code 1 $(image)$(newline))
+
+reports:
 	mkdir -p reports
-	$(TRIVY) image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
-		--format table --output /reports/pmp-vulnerabilities.txt pmp:local
-	$(TRIVY) image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 pmp:local
+
+define newline
+
+
+endef
 
 up: image
 	$(STACK) up -d --wait

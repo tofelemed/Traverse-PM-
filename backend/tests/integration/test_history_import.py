@@ -125,7 +125,5 @@ def test_the_job_answers_with_a_problem_or_is_tried_again(plant: dict[str, Any])
 
 
 def test_settings_take_the_connection_file(plant: dict[str, Any]) -> None:
-    settings = Settings(
-        database_url=plant["url"], secret_key="t", history_file=plant["file"], _env_file=None
-    )
+    settings = Settings(database_url=plant["url"], history_file=plant["file"], _env_file=None)
     assert settings.history_file == plant["file"]

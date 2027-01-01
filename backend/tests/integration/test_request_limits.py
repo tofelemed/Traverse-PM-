@@ -59,7 +59,6 @@ def plant(clean_ingestion: Database) -> Database:
 def _client(plant: Database, folder: Path, **settings: Any) -> TestClient:
     made = Settings(
         database_url="postgresql+psycopg://unused",
-        secret_key="t",
         artefact_dir=folder,
         _env_file=None,
         **{"backfill_max_mb": 1, "upload_reserve_mb": 0, **settings},

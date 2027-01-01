@@ -24,7 +24,6 @@ def demo_registry(
     clean_models: Database, database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Database]:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
     with clean_models.session() as s:

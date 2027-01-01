@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.engine import make_url
 
 from pmp.core import LogFormat, Settings
 from pmp.core.config import BACKEND_DIR
 
 REQUIRED = {
     "PMP_DATABASE_URL": "postgresql+psycopg://u:secret-db-pw@localhost/db",
-    "PMP_SECRET_KEY": "secret-key-value",
     "PMP_IOTDB_URL": "https://iotdb.example:18080",
 }
 
@@ -53,8 +53,28 @@ def test_missing_required_settings_are_rejected(monkeypatch: pytest.MonkeyPatch)
         _settings()
     message = str(error.value)
     assert "database_url" in message
-    assert "secret_key" in message
     assert "iotdb_url" in message
+
+
+def test_a_settings_file_of_an_earlier_release_still_loads(env: pytest.MonkeyPatch) -> None:
+    env.setenv("PMP_SECRET_KEY", "no longer used")
+    assert _settings().is_owner
+
+
+def test_the_password_of_the_application_comes_from_its_file(
+    env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "database-password"
+    env.setenv("PMP_DATABASE_URL", "postgresql+psycopg://pmp_app@db/pmp")
+    env.setenv("PMP_DATABASE_PASSWORD_FILE", str(file))
+    assert not _settings().is_owner  # also before the first migration has made the file
+    file.write_text("from/the:file\n")
+    settings = _settings()
+    assert make_url(settings.database_url.get_secret_value()).password == "from/the:file"
+    assert settings.owner_url == settings.database_url.get_secret_value()
+    env.setenv("PMP_OWNER_DATABASE_URL", "postgresql+psycopg://pmp:owner@db/pmp")
+    assert _settings().is_owner
+    assert _settings().owner_url == "postgresql+psycopg://pmp:owner@db/pmp"
 
 
 def test_invalid_values_are_rejected(env: pytest.MonkeyPatch) -> None:

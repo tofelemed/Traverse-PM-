@@ -19,11 +19,18 @@ import {
 import { fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
 import { Dialog, HowTo, PageHeader, Panel, Pill, Problems } from "../../components/ui";
-import { MIN_PASSWORD, passwordProblems, roleLabel } from "../admin/adminModel";
+import {
+  type KeySources,
+  MIN_PASSWORD,
+  passwordProblems,
+  roleLabel,
+  sourcesText,
+} from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
 import { unread } from "../../components/unread";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
+import { ChangeSourcesDialog, SourcesField } from "./KeySources";
 
 type Tab = "users" | "keys" | "roles";
 const stamp = (iso: string | null) => (iso ? formatDateTime(new Date(iso)) : "Never");
@@ -316,10 +323,12 @@ function IssueKeyDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [scope, setScope] = useState<KeyScope>("ingest");
+  const [sources, setSources] = useState<KeySources>(null);
   const [issued, setIssued] = useState<IssuedKey | null>(null);
   const [copied, setCopied] = useState(false);
   const save = useMutation({
-    mutationFn: () => issueApiKey(name.trim(), scope),
+    mutationFn: () =>
+      issueApiKey({ name: name.trim(), scope, sources: scope === "ingest" ? sources : null }),
     onSuccess: (key) => {
       setIssued(key);
       void client.invalidateQueries({ queryKey: ["api-keys"] });
@@ -372,7 +381,9 @@ function IssueKeyDialog({ onClose }: { onClose: () => void }) {
           <button
             className="btn btn-p"
             type="button"
-            disabled={!name.trim() || save.isPending}
+            disabled={
+              !name.trim() || (scope === "ingest" && sources?.length === 0) || save.isPending
+            }
             onClick={() => save.mutate()}
           >
             Issue key
@@ -403,6 +414,7 @@ function IssueKeyDialog({ onClose }: { onClose: () => void }) {
             <option value="results-read">Results read: health results for plant systems</option>
           </select>
         </div>
+        {scope === "ingest" && <SourcesField value={sources} onChange={setSources} />}
       </div>
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
@@ -414,6 +426,7 @@ function KeysTable() {
   const keys = useQuery({ queryKey: ["api-keys"], queryFn: ({ signal }) => fetchApiKeys(signal) });
   const [rotated, setRotated] = useState<IssuedKey | null>(null);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
+  const [limiting, setLimiting] = useState<ApiKey | null>(null);
   const rotate = useMutation({
     mutationFn: (k: ApiKey) => rotateApiKey(k.id),
     onSuccess: (k) => {
@@ -440,6 +453,7 @@ function KeysTable() {
               <th>Name</th>
               <th>Key</th>
               <th>Scope</th>
+              <th>Sources</th>
               <th>Issued</th>
               <th>Last used</th>
               <th>Status</th>
@@ -454,6 +468,7 @@ function KeysTable() {
                 </td>
                 <td className="sec">{k.prefix}…</td>
                 <td>{k.scope === "ingest" ? "Send data" : "Read results"}</td>
+                <td>{k.scope === "ingest" ? sourcesText(k.sources) : "—"}</td>
                 <td>{stamp(k.created_at)}</td>
                 <td>{stamp(k.last_used_at)}</td>
                 <td>
@@ -469,6 +484,9 @@ function KeysTable() {
                       of={k.name}
                       actions={[
                         { label: "Rotate", onSelect: () => rotate.mutate(k) },
+                        ...(k.scope === "ingest"
+                          ? [{ label: "Change sources", onSelect: () => setLimiting(k) }]
+                          : []),
                         { label: "Revoke", danger: true, onSelect: () => setRevoking(k) },
                       ]}
                     />
@@ -504,6 +522,7 @@ function KeysTable() {
           />
         </Dialog>
       )}
+      {limiting && <ChangeSourcesDialog of={limiting} onClose={() => setLimiting(null)} />}
       {revoking && (
         <Dialog
           open

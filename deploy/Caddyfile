@@ -5,6 +5,7 @@
 #                 "/certs/pmp.crt /certs/pmp.key" from the corporate CA (files in deploy/certs)
 {
 	admin off
+	skip_install_trust
 }
 
 {$PMP_HOSTNAME:localhost} {

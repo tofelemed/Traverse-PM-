@@ -183,7 +183,6 @@ def test_the_demo_template_and_the_command(
         sync_library(s)  # as `pmp migrate` leaves the database
         import_files(s, ACTOR, [DATA / "registry" / "registry.xlsx"])
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
 

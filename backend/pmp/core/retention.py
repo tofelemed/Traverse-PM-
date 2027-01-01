@@ -50,13 +50,16 @@ class RetainedTable:
 class RetainedRecords:
     """Rows of one kind of record, named by the module that owns them: removed once the
     timestamp column is older than the kind's period (and `condition` holds, for example
-    only closed alerts). The rows of `children`, as (table, column with the ID), go first."""
+    only closed alerts). The rows of `children`, as (table, column with the ID), go first.
+    `remove_with` is a function of the database that removes them, for a table the application
+    may not delete from."""
 
     kind: str
     table: str
     ts_column: str
     condition: str = ""
     children: tuple[tuple[str, str], ...] = ()
+    remove_with: str = ""
 
 
 @dataclass(frozen=True)
@@ -386,8 +389,6 @@ def apply_retention(
         removed.append(table.raw)
     for folder in folders:
         count += _remove_folders(session, folder)
-    # Lets the audit log's append-only trigger accept deletes of rows past their minimum.
-    session.execute(text("SELECT set_config('pmp.retention', 'on', true)"))
     for rec in records:
         where = f"{rec.ts_column} < :cutoff" + (f" AND ({rec.condition})" if rec.condition else "")
         at = {"cutoff": cutoff[rec.kind]}
@@ -399,8 +400,11 @@ def apply_retention(
                 ),
                 at,
             )
-        result = session.execute(text(f'DELETE FROM "{rec.table}" WHERE {where}'), at)
-        n = int(result.rowcount)  # type: ignore[attr-defined]
+        if rec.remove_with:
+            n = int(session.scalar(text(f"SELECT {rec.remove_with}(:cutoff)"), at) or 0)
+        else:
+            result = session.execute(text(f'DELETE FROM "{rec.table}" WHERE {where}'), at)
+            n = int(result.rowcount)  # type: ignore[attr-defined]
         count += n
         if n:
             removed.append(f"{rec.table}: {n} rows")

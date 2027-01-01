@@ -306,6 +306,16 @@ def test_a_wrong_connection_file_is_refused(tmp_path: Path, text: str, message: 
         load_connections(_file(tmp_path, text))
 
 
+def test_secrets_the_stack_does_not_pass_on_are_named(tmp_path: Path) -> None:
+    file = tmp_path / "history.toml"
+    file.write_text(
+        '[pi]\nkind = "pi_web_api"\nsource = "A"\npassword_env = "PMP_HISTORY_PI_PASSWORD"\n'
+        '[other]\nkind = "pi_web_api"\nsource = "B"\ntoken_env = "SITE_B_TOKEN"\n'
+    )
+    assert connections_module.withheld_secrets(file) == ["SITE_B_TOKEN"]
+    assert connections_module.withheld_secrets(None) == []
+
+
 def test_another_system_is_added_as_a_plug_in(monkeypatch: pytest.MonkeyPatch) -> None:
     class Dcs:
         def __init__(self, connection: Connection) -> None:

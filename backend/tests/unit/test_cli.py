@@ -16,7 +16,6 @@ from pmp.core import get_settings
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PMP_DATABASE_URL", "postgresql+psycopg://u:p@localhost/db")
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
 
@@ -127,7 +126,7 @@ def test_registry_import_runs_and_exits_with_the_report_status(
 @pytest.mark.parametrize(
     ("argv", "expected"),
     [
-        (["demo", "replay", "--key", "k", "--from", "-2h"], "--from=-2h"),
+        (["demo", "replay", "--from", "-2h"], "--from=-2h"),
         (["dq", "status", "--at", "-30m"], "--at=-30m"),
     ],
 )
@@ -184,8 +183,15 @@ def test_replay_explains_when_the_web_role_is_not_running(
     monkeypatch.setattr(cli, "PlantSimulator", FakeSimulator)
     monkeypatch.setattr(cli, "replay", refused)
 
+    monkeypatch.delenv(cli.REPLAY_KEY, raising=False)
     with pytest.raises(SystemExit) as exit_info:
-        cli.main(["demo", "replay", "--key", "k", "--from", "-2h"])
+        cli.main(["demo", "replay"])
+    assert exit_info.value.code == 2
+    assert cli.REPLAY_KEY in capsys.readouterr().err
+
+    monkeypatch.setenv(cli.REPLAY_KEY, "k")
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["demo", "replay", "--from", "-2h"])
 
     assert exit_info.value.code == 1
     err = capsys.readouterr().err

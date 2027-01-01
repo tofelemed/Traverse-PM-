@@ -17,7 +17,7 @@ Phase 1"). Status values:
 ## Summary
 
 - **PRD:** 85 requirements. Release 1–2 "Must": all met (two were incomplete, FR-ALM-03
-  and FR-ADV-01, and were fixed in 9.4). Release 1–2 "Should": 6 met (MQTT and PCA since the revamp). Release 3–4: not in scope. Non-functional: all met, one is the client's (NFR-REL-02).
+  and FR-ADV-01, and were fixed in 9.4). Release 1–2 "Should": 6 met (MQTT and PCA since the revamp). Release 3–4: not in scope. Non-functional: all met except NFR-SEC-03 in part (known vulnerabilities in IoTDB 1.3), one is the client's (NFR-REL-02).
 - **UCS:** 19 use cases. All main scenarios and in-scope alternate flows met (two steps,
   UC-09 step 6 and UC-18 step 3, were fixed in 9.4). Library
   proposals (UC-13 step 3, UC-16 1a) and SSO (UC-17 1a) are Release 3. Section 6 formulas
@@ -174,7 +174,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | NFR-REL-03 |   | Nightly backup of database and artefacts; documented restore achieves RPO 24 h and RTO 4 h for the PoC. | Met | plan 9.1. The backup includes the time series in IoTDB (ADR-0001) |
 | NFR-SEC-01 |   | TLS 1.2 or higher on all external interfaces. Controls oriented to IEC 62443-3-3 security level 1 (identificat… | Met | plan 9.1 |
 | NFR-SEC-02 |   | No write path to control systems. OT integration is inbound-only for data; results are pulled by, or published… | Met | plan by design, 9.2 review |
-| NFR-SEC-03 |   | Web application meets OWASP ASVS level 1. Dependencies are scanned on every build; no known critical vulnerabi… | Met | plan 0.3, 6.1, 9.1, 9.2 |
+| NFR-SEC-03 |   | Web application meets OWASP ASVS level 1. Dependencies are scanned on every build; no known critical vulnerabi… | Partly met | plan 0.3, 6.1, 9.1, 9.2; `make scan` covers every shipped image. IoTDB 1.3.7 has critical ones that are fixed in version 2.0 only: `deploy/trivyignore.yaml` names them with a last day, `security-asvs-l1.md` says what reduces the risk |
 | NFR-MAIN-01 |   | Modular monolith with module boundaries enforced by import contracts in CI. Analytics modules have at least 80… | Met | plan 0.1, 0.3 |
 | NFR-MAIN-02 |   | Schema changes only through versioned migrations. All configuration through environment variables or the datab… | Met | plan 0.2 |
 | NFR-USE-01 |   | Displays follow ANSI/ISA-101.01 principles: neutral background, colour reserved for abnormal states. A sensor … | Met | plan 6.1, 6.2, 9.2 |

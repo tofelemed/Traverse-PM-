@@ -18,8 +18,10 @@ from pmp.prognostics import FORECAST_RECORDS
 from pmp.scoring import SCORE_TABLES
 
 REJECT_RECORDS = RetainedRecords("rejects", "reject_log", "received_at")
-# The table refuses to lose younger rows (migration 0023), and seven years have leap days.
-AUDIT_RECORDS = RetainedRecords("audit", "audit_log", "ts", "ts < now() - interval '7 years'")
+# The function never removes an entry younger than seven years (migration 0054).
+AUDIT_RECORDS = RetainedRecords(
+    "audit", "audit_log", "ts", remove_with="pmp_remove_old_audit_entries"
+)
 # What only grows otherwise. The last good backup stays, whatever its age.
 WORK_RECORDS = (
     RetainedRecords("work", "job", "finished_at"),

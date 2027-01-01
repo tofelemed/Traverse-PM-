@@ -43,7 +43,6 @@ def start_web(url: str, port: int, workers: int, **extra: str) -> subprocess.Pop
     env = {
         **os.environ,
         "PMP_DATABASE_URL": url,
-        "PMP_SECRET_KEY": "perf",
         "PMP_WEB_WORKERS": str(workers),
         "PMP_LOG_LEVEL": "WARNING",
         "PMP_LOG_FORMAT": "text",

@@ -2,6 +2,16 @@
 
 ## Unreleased: maintenance
 
+- **Security of the installation** (migration 0054). Web and worker use a database account of their own,
+  which owns nothing and can only add to the audit log; a service `migrate` runs the migrations at
+  each start. An ingest key can be limited to sources (**Administration**, **API keys**); existing keys stay
+  valid for **all sources** until an administrator limits them. Containers run without extra rights, with
+  limits and on separate networks, and get only the settings `compose.yaml` names. Release packages
+  are signed, and `./pmpctl upgrade` refuses one that is not. IoTDB is now 1.3.7, Caddy 2.11.9 and
+  PostgreSQL 16.16; **the IoTDB volume cannot go back to an older version**, so a rollback keeps the newer
+  one. `./pmpctl upgrade` needs no new setting. `PMP_SECRET_KEY` is no longer used. A password variable in
+  `history.toml` must have one of the names in `.env.example`; the upgrade says so before it changes
+  anything. `pmp demo replay` reads the key from `PMP_REPLAY_KEY` instead of `--key`.
 - **Faster scoring, and every model in time.** The sensors of up to 500 tags are read and judged
   together and their models are written in one transaction, instead of a question for each model and
   sensor. With 100 models of 50 sensors (4 vCPU) a cycle takes 1.1 to 1.7 s instead of 6.0 s, and

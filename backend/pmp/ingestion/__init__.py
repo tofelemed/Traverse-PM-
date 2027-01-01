@@ -38,9 +38,11 @@ from pmp.ingestion.health import (
     source_health,
 )
 from pmp.ingestion.history.connections import (
+    SECRET_VARIABLES,
     find_connection,
     load_connections,
     open_source,
+    withheld_secrets,
 )
 from pmp.ingestion.history.contract import (
     Connection,
@@ -137,6 +139,7 @@ __all__ = [
     "MAX_SKEW_S",
     "MQTT_TRANSPORT",
     "SAMPLES",
+    "SECRET_VARIABLES",
     "STALE_INTERVALS",
     "BackfillError",
     "BackfillOptions",
@@ -236,6 +239,7 @@ __all__ = [
     "tag_means",
     "tag_trend",
     "tags_with_history",
+    "withheld_secrets",
     "write_samples",
 ]
 

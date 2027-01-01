@@ -114,7 +114,6 @@ def test_the_smtp_sender_uses_starttls_and_the_relay_login(
     monkeypatch.setattr("pmp.notifications.service.smtplib.SMTP", FakeSmtp)
     settings = Settings(
         database_url="postgresql+psycopg://x@localhost/x",
-        secret_key="k",
         smtp_host="relay.plant.test",
         smtp_user="pmp",
         smtp_password="s3cret",
@@ -130,7 +129,7 @@ def test_the_smtp_sender_uses_starttls_and_the_relay_login(
         "quit",
     ]
     with pytest.raises(NotificationError, match="No SMTP host"):
-        SmtpSender(Settings(database_url="x", secret_key="k", _env_file=None))
+        SmtpSender(Settings(database_url="x", _env_file=None))
 
 
 def test_quiet_hours_may_wrap_past_midnight() -> None:

@@ -312,7 +312,6 @@ def test_score_once_and_status_commands(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
     at = (LIVE + timedelta(minutes=7, seconds=12)).isoformat()

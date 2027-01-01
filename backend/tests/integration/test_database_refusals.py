@@ -19,9 +19,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture
 def client(database: Database, database_url: str, tmp_path: Path) -> Iterator[TestClient]:
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     app = create_app(settings=settings, database=database)
 
     @app.get("/test/divide")

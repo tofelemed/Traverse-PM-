@@ -34,6 +34,16 @@ BUILT_IN: dict[str, type[Any]] = {
     IotdbSource.kind: IotdbSource,
     SqlSource.kind: SqlSource,
 }
+# The environment variables the production stack gives to the worker (deploy/compose.yaml).
+SECRET_VARIABLES = (
+    "PMP_HISTORY_PI_PASSWORD",
+    "PMP_HISTORY_IOTDB_PASSWORD",
+    "PMP_HISTORY_SQL_URL",
+    "PMP_HISTORY_SECRET_1",
+    "PMP_HISTORY_SECRET_2",
+    "PMP_HISTORY_SECRET_3",
+    "PMP_HISTORY_SECRET_4",
+)
 _OWN = {"kind", "source", "tag_pattern", "tags"}
 
 
@@ -83,6 +93,18 @@ def _connection(name: str, entry: object) -> Connection:
             "and {item_lower}"
         )
     return connection
+
+
+def withheld_secrets(path: Path | None) -> list[str]:
+    """Variables the connections name and the production stack does not pass on."""
+    return sorted(
+        {
+            str(value)
+            for connection in load_connections(path).values()
+            for option, value in connection.options.items()
+            if option.endswith("_env") and value not in SECRET_VARIABLES
+        }
+    )
 
 
 def find_connection(path: Path | None, name: str) -> Connection:

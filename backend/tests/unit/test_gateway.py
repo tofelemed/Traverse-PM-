@@ -95,7 +95,6 @@ def test_a_payload_that_is_not_the_agreed_object_is_refused(payload: bytes) -> N
 def test_the_format_comes_from_the_settings() -> None:
     settings = Settings(
         database_url="postgresql+psycopg://x/y",
-        secret_key="test",
         mqtt_url="mqtts://broker.test",
         mqtt_format="traverse",
         mqtt_topics="OT/SITE-A/+/+/+/PIDParams/+, OT/SITE-A/+/+/+/diagnostics/+",
