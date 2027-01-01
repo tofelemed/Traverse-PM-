@@ -60,6 +60,29 @@ export interface RepeatedFinding {
   case_ids: number[];
 }
 
+/** An equipment with an active alert; of its alerts, the one with the nearest limit. */
+export interface OpenRisk {
+  asset_id: number;
+  asset_code: string;
+  asset_name: string;
+  criticality: "A" | "B" | "C" | null;
+  alert_id: number;
+  priority: string | null;
+  raised_at: string;
+  /** A limit may be reached within 1, 7 or 30 days; null: not within 30 days, or no forecast. */
+  urgency: "Immediate" | "High" | "Medium" | null;
+  limit_at: string | null;
+  case_id: number | null;
+  case_number: string | null;
+  lead_days: number | null;
+  /** The latest day to start the work of its case, YYYY-MM-DD. */
+  act_by: string | null;
+}
+
+export function fetchOpenRisk(scope: string | null, signal?: AbortSignal): Promise<OpenRisk[]> {
+  return api<OpenRisk[]>("/reports/open-risk", { query: { scope }, signal });
+}
+
 function windowOf(days: number): { start: string; end: string } {
   const end = new Date();
   return { start: new Date(end.getTime() - days * DAY).toISOString(), end: end.toISOString() };

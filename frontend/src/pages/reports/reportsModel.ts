@@ -1,3 +1,4 @@
+import type { OpenRisk } from "../../api/reports";
 import { fromZoneInput, toZoneInput } from "../../app/format";
 import { medianText } from "../diagnostics/forecastModel";
 
@@ -21,6 +22,18 @@ export const money = (amount: number, currency: string | null) =>
 
 export const rate = (v: number | null) =>
   v === null ? "n/a" : v.toLocaleString("en-GB", { maximumFractionDigits: 2 });
+
+/** The columns of the open-risk matrix: how soon a limit may be reached. */
+export const RISK_TIMES = [
+  { key: "Immediate", label: "Within 1 day" },
+  { key: "High", label: "Within 7 days" },
+  { key: "Medium", label: "Within 30 days" },
+  { key: "", label: "No limit in 30 days" },
+] as const;
+
+/** Its rows; equipment without a criticality only where there is some. */
+export const riskLevels = (risks: readonly OpenRisk[]): string[] =>
+  risks.some((r) => r.criticality === null) ? ["A", "B", "C", ""] : ["A", "B", "C"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

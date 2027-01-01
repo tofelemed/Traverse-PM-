@@ -3,14 +3,15 @@
 GET /api/v1/reports/indicators?scope=&start=&end=
 GET /api/v1/reports/breakdown?by=month|unit|type          the same per month, unit or type
 GET /api/v1/reports/repeated-findings                     failure modes that came back
+GET /api/v1/reports/open-risk?scope=                      equipment with an active alert, now
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from datetime import UTC, date, datetime, timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
@@ -29,6 +30,7 @@ from pmp.reporting import (
     Indicators,
     breakdown,
     case_indicators,
+    open_risks,
     repeated_findings,
 )
 
@@ -96,6 +98,25 @@ class RepeatedFindingOut(BaseModel):
     first_closed: datetime
     last_closed: datetime
     case_ids: list[int]
+
+
+class OpenRiskOut(BaseModel):
+    asset_id: int
+    asset_code: str
+    asset_name: str
+    criticality: Literal["A", "B", "C"] | None
+    alert_id: int = Field(description="of its active alerts, the one with the nearest limit")
+    priority: str | None
+    raised_at: datetime
+    urgency: str | None = Field(
+        description="Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days; "
+        "null: no limit within 30 days, or no forecast"
+    )
+    limit_at: datetime | None = Field(description="the earliest the limit may be reached")
+    case_id: int | None
+    case_number: str | None
+    lead_days: int | None = Field(description="the case's days for parts and crew")
+    act_by: date | None = Field(description="the latest day to start the work of its case")
 
 
 @dataclass(frozen=True)
@@ -223,3 +244,34 @@ def get_repeated_findings(request: Request, user: User, window: Window) -> list[
         )
         for r in found
     ]
+
+
+@router.get(
+    "/open-risk",
+    response_model=list[OpenRiskOut],
+    summary="The equipment with an active alert, the most critical and the nearest limit first",
+)
+def get_open_risk(
+    request: Request,
+    user: User,
+    scope: Annotated[str | None, Query(description="asset code; default all you see")] = None,
+) -> list[OpenRiskOut]:
+    with database_of(request).session() as session:
+        return [
+            OpenRiskOut(
+                asset_id=r.asset_id,
+                asset_code=r.asset_code,
+                asset_name=r.asset_name,
+                criticality=r.criticality,
+                alert_id=r.alert_id,
+                priority=r.priority,
+                raised_at=r.raised_at,
+                urgency=r.urgency.value if r.urgency else None,
+                limit_at=r.limit_at,
+                case_id=r.case.id if r.case else None,
+                case_number=r.case.number if r.case else None,
+                lead_days=r.case.lead_days if r.case else None,
+                act_by=r.act_by,
+            )
+            for r in open_risks(session, _visible(session, user, scope))
+        ]

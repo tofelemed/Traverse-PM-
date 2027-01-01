@@ -16,14 +16,17 @@ from pmp.reporting.indicators import (
     case_indicators,
     repeated_findings,
 )
+from pmp.reporting.risk import OpenRisk, open_risks
 
 __all__ = [
     "TARGET_FALSE_PER_MODEL_WEEK",
     "Breakdown",
     "Group",
     "Indicators",
+    "OpenRisk",
     "RepeatedFinding",
     "breakdown",
     "case_indicators",
+    "open_risks",
     "repeated_findings",
 ]

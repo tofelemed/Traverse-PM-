@@ -99,6 +99,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/reports/indicators"): V,
     ("GET", "/api/v1/reports/breakdown"): V,
     ("GET", "/api/v1/reports/repeated-findings"): V,
+    ("GET", "/api/v1/reports/open-risk"): V,
     ("GET", "/api/v1/assets/{asset_id}"): V,
     ("PATCH", "/api/v1/assets/{asset_id}"): Permission.REGISTRY,
     ("GET", "/api/v1/tags"): V,
@@ -1098,6 +1099,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
         parts = call("GET", f"{v1}/reports/breakdown", 200, params={"by": by, **since}).json()
         assert sum(p["indicators"]["false_alerts"] for p in parts) == 1
     assert call("GET", f"{v1}/reports/repeated-findings", 200).json() == []
+    call("GET", f"{v1}/reports/open-risk", 200, params={"scope": "SITE-A"})
+    call("GET", f"{v1}/reports/open-risk", 404, params={"scope": "NOPE"})
     failure = {"asset": case["asset_code"], "failed_at": datetime.now(UTC).isoformat()}
     missed = call("POST", f"{v1}/cases/failures", 201, json=failure).json()
     assert missed["snapshot"]["alerts"] == []

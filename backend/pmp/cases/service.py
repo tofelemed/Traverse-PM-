@@ -92,7 +92,7 @@ from pmp.modelling import (
     request_review,
     request_sensor_review,
 )
-from pmp.prognostics import HORIZON_H, ForecastView, latest_for_alerts, list_forecasts
+from pmp.prognostics import ForecastView, latest_for_alerts, list_forecasts
 from pmp.registry import (
     AssetView,
     asset_places,
@@ -1757,9 +1757,9 @@ def deadlines(session: Session, cases: Iterable[CaseSummary]) -> dict[int, Deadl
     out = {}
     for case in waiting:
         ahead = [
-            (f.at + timedelta(hours=f.lower_h), f)
+            (f.limit_at, f)
             for f in (forecasts.get(i) for i in case.alert_ids)
-            if f is not None and f.valid and f.lower_h is not None and f.lower_h <= HORIZON_H
+            if f is not None and f.limit_at is not None
         ]
         if ahead:
             limit_at, soonest = min(ahead, key=lambda found: found[0])
