@@ -342,6 +342,39 @@ def test_a_steady_running_speed_is_not_flatlined_by_the_stops_in_the_period(
     assert in_mode.usable[running].mean() > 0.99
 
 
+def test_what_lies_between_two_training_periods_is_not_part_of_the_reference(
+    clean_dq: Database,
+) -> None:
+    """A fault left out between two periods used to widen the range and the scatter."""
+    flow, _ = _plant(clean_dq)
+    rng = np.random.default_rng(3)
+    day = 24 * 60
+    _write(
+        clean_dq,
+        flow,
+        [
+            (
+                T0 + timedelta(minutes=i),
+                (90.0 if day <= i < 2 * day else 50.0) + rng.normal(0, 0.5),
+                Quality.GOOD,
+            )
+            for i in range(3 * day)
+        ],
+    )
+    first = cycle_grid(T0, T0 + timedelta(days=1), 60)
+    last = cycle_grid(T0 + timedelta(days=2), T0 + timedelta(days=3), 60)
+    grid = np.concatenate([first, last])
+    with clean_dq.session() as s:
+        running = np.ones(len(grid), dtype=np.bool_)
+        found = [
+            assess_series(s, [flow], grid)[flow],
+            assess_series(s, [flow], grid, reference_cycles=running)[flow],
+        ]
+    for assessed in found:
+        assert assessed.reference is not None
+        assert assessed.reference.range == pytest.approx(2.0, abs=1.5)  # it was 40
+
+
 # ------------------------------------------------------------------ preview
 
 
