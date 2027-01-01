@@ -589,6 +589,7 @@ textarea.in {
 .chart .ev-ack {
   fill: var(--traverse-text-secondary);
 }
+.chart .ev-work,
 .chart .ev-case-open {
   fill: var(--traverse-status-info-fg, var(--traverse-action-primary));
 }

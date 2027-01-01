@@ -134,7 +134,12 @@ export interface Alert {
   /** The open case the alert is in (8.4). */
   case_id?: number | null;
   case_number?: string | null;
+  /** What the alert turned out to be, once someone said so. */
+  judgement?: Judgement | null;
 }
+
+/** "outage": the equipment was being stopped, started or worked on. */
+export type Judgement = "real" | "false" | "sensor_issue" | "known_condition" | "outage";
 
 export interface AlertEvent {
   ts: string;

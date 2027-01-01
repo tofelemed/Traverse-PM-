@@ -6,18 +6,19 @@ import { nameBeside } from "../../app/format";
 import { useModels, useSensorHealth } from "../../app/data";
 import { locations } from "../../app/places";
 import { useScope } from "../../app/scope";
+import { UNCLASSIFIED } from "../../app/words";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
 import {
-  Badge,
   BandPill,
+  Criticality,
   Empty,
   HealthBar,
   HowTo,
-  RecordLink,
   Kpis,
   PageHeader,
   Panel,
+  RecordLink,
 } from "../../components/ui";
 import { BANDS } from "../../components/status";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
@@ -49,7 +50,7 @@ export function EquipmentPage() {
     const needle = q.trim().toLowerCase();
     if (band && (n.band ?? "Not monitored") !== band) return false;
     if (type && (n.asset_type_name ?? n.asset_type) !== type) return false;
-    if (crit && n.criticality !== crit) return false;
+    if (crit && (n.criticality ?? UNCLASSIFIED) !== crit) return false;
     return (
       !needle || n.code.toLowerCase().includes(needle) || n.name.toLowerCase().includes(needle)
     );
@@ -186,7 +187,7 @@ export function EquipmentPage() {
             <FilterSelect
               label="Criticality"
               value={crit}
-              options={["A", "B", "C"]}
+              options={["A", "B", "C", UNCLASSIFIED]}
               onChange={(v) => set({ criticality: v })}
             />
             <FilterSelect
@@ -223,7 +224,9 @@ export function EquipmentPage() {
                       </td>
                       <td className="sec wn">{where.get(n.id)}</td>
                       <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>
-                      <td>{n.criticality ? <Badge>{n.criticality}</Badge> : "—"}</td>
+                      <td>
+                        <Criticality of={n} />
+                      </td>
                       <td>
                         <BandPill band={n.band} />
                       </td>

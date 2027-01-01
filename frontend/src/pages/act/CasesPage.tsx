@@ -1,4 +1,5 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
@@ -34,6 +35,8 @@ import {
   RecordLink,
 } from "../../components/ui";
 
+import { ReportFailureDialog } from "./ReportFailure";
+
 const STATUSES: CaseStatus[] = [
   "Open",
   "Investigating",
@@ -49,6 +52,7 @@ const FILTERS = ["q", "status", "priority", "outcome", "overdue", "mine"];
 export function CasesPage() {
   const scope = useScope();
   const may = useCan();
+  const [reporting, setReporting] = useState(false);
   // The filters are in the address, so a filtered list can be bookmarked, sent and returned to.
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
@@ -112,9 +116,14 @@ export function CasesPage() {
               starts the investigation; closing it needs an outcome.
             </HowTo>
             {may("manage_cases") && (
-              <Link className="btn btn-p" to="/alerts?case=no">
-                Create from an alert
-              </Link>
+              <>
+                <button className="btn btn-s" type="button" onClick={() => setReporting(true)}>
+                  Report a failure
+                </button>
+                <Link className="btn btn-p" to="/alerts?case=no">
+                  Create from an alert
+                </Link>
+              </>
             )}
           </>
         }
@@ -249,6 +258,7 @@ export function CasesPage() {
           </Reads>
         </Panel>
       </Reads>
+      {reporting && <ReportFailureDialog onClose={() => setReporting(false)} />}
     </>
   );
 }

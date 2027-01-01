@@ -25,6 +25,7 @@ from pmp.alerting import (
     AlertQuery,
     AlertState,
     AlertView,
+    Judgement,
     RuleKind,
     Severity,
     acknowledge,
@@ -34,6 +35,7 @@ from pmp.alerting import (
     get_alert,
     get_alerts,
     get_priority_matrix,
+    judge,
     observe,
     persistence,
     search_alerts,
@@ -61,7 +63,13 @@ from pmp.api.deps import (
     signed_in,
 )
 from pmp.api.problems import ProblemError
-from pmp.cases import CaseQuery, case_number, count_cases, open_cases_for_alerts
+from pmp.cases import (
+    CaseQuery,
+    case_number,
+    cases_judging,
+    count_cases,
+    open_cases_for_alerts,
+)
 from pmp.core import ApiKeyScope, user_names
 from pmp.dataquality import count_sensor_statuses
 from pmp.modelling import (
@@ -133,6 +141,9 @@ class AlertOut(BaseModel):
     cleared_at: datetime | None = Field(
         default=None, description="when the condition returned to normal (null while active)"
     )
+    judgement: Judgement | None = Field(
+        default=None, description="what the alert turned out to be, once someone said so"
+    )
     asset_path: str = Field(default="", description="e.g. Site A / Ammonia unit / K-101")
     version: int | None = Field(default=None, description="model version that raised it")
     di: float | None = Field(default=None, description="the model's latest DI")
@@ -196,6 +207,7 @@ def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -
             shelve_reason=v.shelve_reason,
             closed_at=v.closed_at,
             cleared_at=cleared.get(v.id) if not v.condition_active else None,
+            judgement=v.judgement,
             asset_path=models[v.model_id].asset_path,
             version=numbers.get(v.version_id),
             di=runtimes[v.model_id].di if v.model_id in runtimes else None,
@@ -297,6 +309,10 @@ def list_alert_page(
     ] = "default",
     scope: Annotated[str | None, Query(description="asset code (ARC §7.3 name)")] = None,
     has_case: Annotated[bool | None, Query(description="linked to an open case or not")] = None,
+    to_judge: Annotated[
+        bool,
+        Query(description="only alerts that ended without a case and that nobody has judged"),
+    ] = False,
     urgency: Annotated[
         list[Literal["Immediate", "High", "Medium", "Low", "None"]] | None,
         Query(description="the urgency of the alert's latest forecast"),
@@ -318,7 +334,8 @@ def list_alert_page(
         if model_id is not None:
             ids &= {model_id}
         query = AlertQuery(
-            open_only=not include_closed,
+            open_only=not (include_closed or to_judge),
+            to_judge=to_judge,
             model_ids=tuple(sorted(ids)),
             states=_states(state),
             priorities=tuple(priority or ()),
@@ -328,6 +345,8 @@ def list_alert_page(
             raised_before=utc(raised_before, "raised_before"),
             sort=sort,
         )
+        if to_judge:
+            has_case = False  # the outcome of a case judges its alerts
         if has_case is not None or urgency or sort in RANKED:
             query = _ranked(session, query, has_case, list(urgency or ()))
         after = decode_cursor(cursor) if cursor else None
@@ -387,6 +406,9 @@ def get_one_alert(request: Request, user: User, alert_id: int) -> AlertDetailOut
 class AckIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000)
     comment: str | None = Field(default=None, max_length=2000)
+    judgement: Judgement | None = Field(
+        default=None, description="what those that have already ended turned out to be"
+    )
 
 
 class ShelveIn(BaseModel):
@@ -402,6 +424,15 @@ class ShelveIn(BaseModel):
 
 class IdsIn(BaseModel):
     ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class JudgeIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+    judgement: Judgement = Field(
+        description="real; false; sensor_issue; known_condition; outage: the equipment was "
+        "being stopped, started or worked on"
+    )
+    comment: str | None = Field(default=None, max_length=2000)
 
 
 class CommentIn(BaseModel):
@@ -440,12 +471,35 @@ def _act(request: Request, user: SignedIn, ids: list[int], action: Any) -> list[
 
 @router.post("/alerts/ack", response_model=list[AlertOut], summary="Acknowledge alerts")
 def post_ack(request: Request, user: User, body: AckIn) -> list[AlertOut]:
+    def act(session: Session, now: datetime) -> list[AlertChanged]:
+        changes = acknowledge(session, user.actor, body.ids, now, body.comment)
+        if body.judgement is not None:
+            ended = {c.alert_id for c in changes if c.state is AlertState.NORMAL}
+            if ids := ended - set(cases_judging(session, ended)):
+                judge(session, user.actor, ids, now, body.judgement)
+        return changes
+
     return _act(
         request,
         user,
         body.ids,
-        lambda s, now: acknowledge(s, user.actor, body.ids, now, body.comment),
+        act,
     )
+
+
+@router.post(
+    "/alerts/judge",
+    response_model=list[AlertOut],
+    summary="Say what alerts that ended without a case turned out to be",
+)
+def post_judge(request: Request, user: User, body: JudgeIn) -> list[AlertOut]:
+    def act(session: Session, now: datetime) -> list[AlertChanged]:
+        if cases := cases_judging(session, body.ids):
+            alert_id, case_id = min(cases.items())
+            raise AlertError(f"The outcome of {case_number(case_id)} judges alert {alert_id}")
+        return judge(session, user.actor, body.ids, now, body.judgement, body.comment)
+
+    return _act(request, user, body.ids, act)
 
 
 @router.post("/alerts/shelve", response_model=list[AlertOut], summary="Shelve alerts")

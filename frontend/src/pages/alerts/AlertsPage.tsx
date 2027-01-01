@@ -22,7 +22,7 @@ import { formatDateTime, formatDuration } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
-import { alertState } from "../../app/words";
+import { JUDGEMENT_LABEL, alertState } from "../../app/words";
 import { Reads } from "../../components/Reads";
 import { ShowMore } from "../../components/ShowMore";
 import { known } from "../../components/readState";
@@ -41,7 +41,8 @@ import {
 } from "../../components/ui";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { urgencyText } from "../diagnostics/forecastModel";
-import { AckDialog, CaseDialog, ShelveDialog } from "./AlertDialogs";
+import { AckDialog, CaseDialog, JudgeDialog, ShelveDialog } from "./AlertDialogs";
+import { ToJudge } from "./ToJudge";
 import {
   PRIORITIES,
   SORTS,
@@ -111,7 +112,8 @@ export function AlertsPage() {
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const filter = readFilter(params);
-  const watch = isWatchList(filter);
+  const judging = params.get("view") === "judge";
+  const watch = !judging && isWatchList(filter);
   const quick =
     (params.get("q") as Quick | null) ?? (params.get("tab") === "shelved" ? "shelved" : "all");
   const detailId = params.get("alert") ? Number(params.get("alert")) : null;
@@ -119,6 +121,7 @@ export function AlertsPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [dialog, setDialog] = useState<"ack" | "shelve" | "case" | null>(null);
+  const [toJudge, setToJudge] = useState<Alert | null>(null);
 
   const list = useQuery({
     queryKey: ["alerts", "list", filterQuery(filter)],
@@ -133,7 +136,7 @@ export function AlertsPage() {
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
     placeholderData: keepPreviousData,
-    enabled: wantsClosed(filter),
+    enabled: !judging && wantsClosed(filter),
   });
   const closed = wantsClosed(filter) ? (past.data?.pages.flatMap((p) => p.items) ?? []) : [];
   const inScope = [...(list.data?.items ?? []), ...closed].filter(
@@ -284,17 +287,18 @@ export function AlertsPage() {
         actions={
           <HowTo title="How to read this view">
             Each row shows the most urgent alert of its equipment, +2 the others under it. Opening
-            an alert does not acknowledge it. Warnings are on the watch list: they close by
-            themselves, or move to Alerts when they pass the alert limit.
+            an alert does not acknowledge it. Warnings are on the watch list and close by
+            themselves. Judging an alert that has ended tells the false-alert rate what it was.
           </HowTo>
         }
       />
       <Tabs
-        label="Alerts or watch list"
-        value={watch ? "watch" : "alerts"}
+        label="Alert lists"
+        value={judging ? "judge" : watch ? "watch" : "alerts"}
         tabs={[
           { value: "alerts", label: "Alerts" },
           { value: "watch", label: "Watch list" },
+          ...(may("alert_actions") ? [{ value: "judge" as const, label: "To judge" }] : []),
         ]}
         onChange={(v) => {
           setSelected(new Set());
@@ -302,201 +306,211 @@ export function AlertsPage() {
           const url = writeFilter(params, next);
           url.delete("q");
           url.delete("alert");
+          url.delete("view");
+          if (v === "judge") url.set("view", "judge");
           setParams(url, { replace: true });
         }}
       />
-      <Kpis
-        label="Alert filters"
-        items={[
-          chip("all", watch ? "Open warnings" : "Open alerts", open.length),
-          ...(watch
-            ? []
-            : [chip("unack", "Unacknowledged", open.filter(needsAck).length, "warning")]),
-          chip("p1", "Priority 1", open.filter((a) => a.priority === "P1").length, "danger"),
-          chip("shelved", "Shelved", open.filter((a) => a.state === "Shelved").length, "neutral"),
-          chip("case", "With a case", open.filter((a) => !!a.case_id).length, "info"),
-        ]}
-      />
+      {!judging && (
+        <Kpis
+          label="Alert filters"
+          items={[
+            chip("all", watch ? "Open warnings" : "Open alerts", open.length),
+            ...(watch
+              ? []
+              : [chip("unack", "Unacknowledged", open.filter(needsAck).length, "warning")]),
+            chip("p1", "Priority 1", open.filter((a) => a.priority === "P1").length, "danger"),
+            chip("shelved", "Shelved", open.filter((a) => a.state === "Shelved").length, "neutral"),
+            chip("case", "With a case", open.filter((a) => !!a.case_id).length, "info"),
+          ]}
+        />
+      )}
       <div className={`alw${detailId ? " det" : ""}`}>
-        <section className="pnl" aria-label="Alert queue">
-          {chosen.length > 0 ? (
-            <div className="fbar batch" role="group" aria-label="Actions for the selected alerts">
-              <b className="num">{chosen.length} selected</b>
-              {!watch && may("alert_actions") && (
-                <button
-                  className="btn btn-s"
-                  type="button"
-                  disabled={!can.ack.length}
-                  onClick={() => setDialog("ack")}
-                >
-                  Acknowledge
-                </button>
-              )}
-              {may("alert_actions") && (
-                <>
+        {judging ? (
+          <ToJudge key={scope.node?.code} onDetails={(id) => setParam("alert", String(id))} />
+        ) : (
+          <section className="pnl" aria-label="Alert queue">
+            {chosen.length > 0 ? (
+              <div className="fbar batch" role="group" aria-label="Actions for the selected alerts">
+                <b className="num">{chosen.length} selected</b>
+                {!watch && may("alert_actions") && (
                   <button
                     className="btn btn-s"
                     type="button"
-                    disabled={!can.shelve.length}
-                    onClick={() => setDialog("shelve")}
+                    disabled={!can.ack.length}
+                    onClick={() => setDialog("ack")}
                   >
-                    Shelve
+                    Acknowledge
                   </button>
+                )}
+                {may("alert_actions") && (
+                  <>
+                    <button
+                      className="btn btn-s"
+                      type="button"
+                      disabled={!can.shelve.length}
+                      onClick={() => setDialog("shelve")}
+                    >
+                      Shelve
+                    </button>
+                    <button
+                      className="btn btn-s"
+                      type="button"
+                      disabled={!can.unshelve.length || unshelve.isPending}
+                      onClick={() => unshelve.mutate()}
+                    >
+                      Unshelve
+                    </button>
+                  </>
+                )}
+                {may("manage_cases") && (
                   <button
-                    className="btn btn-s"
+                    className="btn btn-p"
                     type="button"
-                    disabled={!can.unshelve.length || unshelve.isPending}
-                    onClick={() => unshelve.mutate()}
+                    disabled={!oneAsset || !caseFor.length}
+                    title={
+                      chosen.length && !oneAsset
+                        ? "A case covers alerts of one equipment"
+                        : undefined
+                    }
+                    onClick={() => setDialog("case")}
                   >
-                    Unshelve
+                    Create case
                   </button>
-                </>
-              )}
-              {may("manage_cases") && (
-                <button
-                  className="btn btn-p"
-                  type="button"
-                  disabled={!oneAsset || !caseFor.length}
-                  title={
-                    chosen.length && !oneAsset ? "A case covers alerts of one equipment" : undefined
-                  }
-                  onClick={() => setDialog("case")}
-                >
-                  Create case
+                )}
+                <button className="btn btn-g" type="button" onClick={() => setSelected(new Set())}>
+                  Cancel
                 </button>
-              )}
-              <button className="btn btn-g" type="button" onClick={() => setSelected(new Set())}>
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <FilterBar
-              onClear={
-                (filter.states.length > 0 ||
-                  filter.priorities.length > 0 ||
-                  filter.urgencies.length > 0 ||
-                  filter.kind ||
-                  filter.hasCase) &&
-                (() =>
-                  setFilter({
-                    states: [],
-                    priorities: [],
-                    urgencies: [],
-                    kind: null,
-                    hasCase: null,
-                  }))
-              }
-              end={
-                <>
-                  <Count
-                    shown={known(list, quickRows.length)}
-                    what={watch ? "warnings" : "alerts"}
-                  />
-                  <ViewMenu
-                    filter={filter}
-                    grouped={grouped}
-                    onClosed={(v) => setFilter({ closed: v })}
-                    onGrouped={(v) => setParam("group", v ? null : "off")}
-                    onOpen={(query) => setParams(new URLSearchParams(query), { replace: true })}
-                  />
-                </>
-              }
-            >
-              <FilterSelect
-                label="State"
-                all="All open"
-                value={filter.states[0] ?? ""}
-                options={STATE_OPTIONS}
-                onChange={(v) => setFilter({ states: v ? [v] : [] })}
-              />
-              <FilterSelect
-                label="Priority"
-                value={filter.priorities[0] ?? ""}
-                options={PRIORITIES}
-                onChange={(v) => setFilter({ priorities: v ? [v] : [] })}
-              />
-              <FilterSelect
-                label="Rule"
-                value={filter.kind ?? ""}
-                options={[
-                  { value: "di", label: "Deviation" },
-                  { value: "sensor", label: "Sensor |z|" },
-                ]}
-                onChange={(v) => setFilter({ kind: (v || null) as ListFilter["kind"] })}
-              />
-              <FilterSelect
-                label="Urgency"
-                value={filter.urgencies[0] ?? ""}
-                options={URGENCIES}
-                onChange={(v) => setFilter({ urgencies: v ? [v] : [] })}
-              />
-              <FilterSelect
-                label="Case"
-                value={filter.hasCase ?? ""}
-                options={[
-                  { value: "yes", label: "With case" },
-                  { value: "no", label: "No case" },
-                ]}
-                onChange={(v) => setFilter({ hasCase: (v || null) as ListFilter["hasCase"] })}
-              />
-              <FilterSelect
-                label="Sort"
-                wide="mid"
-                all={null}
-                value={filter.sort}
-                options={SORTS.map(([value, label]) => ({ value, label }))}
-                onChange={(v) => setFilter({ sort: v as ListFilter["sort"] })}
-              />
-            </FilterBar>
-          )}
-          <Reads of={wantsClosed(filter) ? [list, past, scope.read] : [list, scope.read]}>
-            <div className={`tw${list.isPlaceholderData ? " busy" : ""}`}>
-              <table className="tb">
-                <thead>
-                  <tr>
-                    <th style={{ width: 32 }}>
-                      <span className="sr">Select</span>
-                    </th>
-                    <th style={{ width: 32 }}>
-                      <span className="sr">Expand</span>
-                    </th>
-                    <th>Priority</th>
-                    <th>State</th>
-                    <th>Equipment</th>
-                    <th>Rule</th>
-                    <th className="r">DI&nbsp;%</th>
-                    <th className="r">Age</th>
-                    <th>Urgency</th>
-                    <th>Case</th>
-                    <th>
-                      <span className="sr">Details</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {grouped
-                    ? groups.map((g) => (
-                        <Fragment key={g.lead.id}>
-                          {row(g.lead, false, g.rest)}
-                          {expanded.has(g.lead.asset_id) && g.rest.map((a) => row(a, true))}
-                        </Fragment>
-                      ))
-                    : quickRows.map((a) => row(a, false))}
-                </tbody>
-              </table>
-              {quickRows.length === 0 && (
-                <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
-              )}
-            </div>
-            {wantsClosed(filter) && past.hasNextPage && (
-              <ShowMore
-                shown={quickRows.length}
-                pending={past.isFetchingNextPage}
-                onClick={() => void past.fetchNextPage()}
-              />
+              </div>
+            ) : (
+              <FilterBar
+                onClear={
+                  (filter.states.length > 0 ||
+                    filter.priorities.length > 0 ||
+                    filter.urgencies.length > 0 ||
+                    filter.kind ||
+                    filter.hasCase) &&
+                  (() =>
+                    setFilter({
+                      states: [],
+                      priorities: [],
+                      urgencies: [],
+                      kind: null,
+                      hasCase: null,
+                    }))
+                }
+                end={
+                  <>
+                    <Count
+                      shown={known(list, quickRows.length)}
+                      what={watch ? "warnings" : "alerts"}
+                    />
+                    <ViewMenu
+                      filter={filter}
+                      grouped={grouped}
+                      onClosed={(v) => setFilter({ closed: v })}
+                      onGrouped={(v) => setParam("group", v ? null : "off")}
+                      onOpen={(query) => setParams(new URLSearchParams(query), { replace: true })}
+                    />
+                  </>
+                }
+              >
+                <FilterSelect
+                  label="State"
+                  all="All open"
+                  value={filter.states[0] ?? ""}
+                  options={STATE_OPTIONS}
+                  onChange={(v) => setFilter({ states: v ? [v] : [] })}
+                />
+                <FilterSelect
+                  label="Priority"
+                  value={filter.priorities[0] ?? ""}
+                  options={PRIORITIES}
+                  onChange={(v) => setFilter({ priorities: v ? [v] : [] })}
+                />
+                <FilterSelect
+                  label="Rule"
+                  value={filter.kind ?? ""}
+                  options={[
+                    { value: "di", label: "Deviation" },
+                    { value: "sensor", label: "Sensor |z|" },
+                  ]}
+                  onChange={(v) => setFilter({ kind: (v || null) as ListFilter["kind"] })}
+                />
+                <FilterSelect
+                  label="Urgency"
+                  value={filter.urgencies[0] ?? ""}
+                  options={URGENCIES}
+                  onChange={(v) => setFilter({ urgencies: v ? [v] : [] })}
+                />
+                <FilterSelect
+                  label="Case"
+                  value={filter.hasCase ?? ""}
+                  options={[
+                    { value: "yes", label: "With case" },
+                    { value: "no", label: "No case" },
+                  ]}
+                  onChange={(v) => setFilter({ hasCase: (v || null) as ListFilter["hasCase"] })}
+                />
+                <FilterSelect
+                  label="Sort"
+                  wide="mid"
+                  all={null}
+                  value={filter.sort}
+                  options={SORTS.map(([value, label]) => ({ value, label }))}
+                  onChange={(v) => setFilter({ sort: v as ListFilter["sort"] })}
+                />
+              </FilterBar>
             )}
-          </Reads>
-        </section>
+            <Reads of={wantsClosed(filter) ? [list, past, scope.read] : [list, scope.read]}>
+              <div className={`tw${list.isPlaceholderData ? " busy" : ""}`}>
+                <table className="tb">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 32 }}>
+                        <span className="sr">Select</span>
+                      </th>
+                      <th style={{ width: 32 }}>
+                        <span className="sr">Expand</span>
+                      </th>
+                      <th>Priority</th>
+                      <th>State</th>
+                      <th>Equipment</th>
+                      <th>Rule</th>
+                      <th className="r">DI&nbsp;%</th>
+                      <th className="r">Age</th>
+                      <th>Urgency</th>
+                      <th>Case</th>
+                      <th>
+                        <span className="sr">Details</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {grouped
+                      ? groups.map((g) => (
+                          <Fragment key={g.lead.id}>
+                            {row(g.lead, false, g.rest)}
+                            {expanded.has(g.lead.asset_id) && g.rest.map((a) => row(a, true))}
+                          </Fragment>
+                        ))
+                      : quickRows.map((a) => row(a, false))}
+                  </tbody>
+                </table>
+                {quickRows.length === 0 && (
+                  <Empty>No {watch ? "warnings" : "alerts"} match these filters.</Empty>
+                )}
+              </div>
+              {wantsClosed(filter) && past.hasNextPage && (
+                <ShowMore
+                  shown={quickRows.length}
+                  pending={past.isFetchingNextPage}
+                  onClick={() => void past.fetchNextPage()}
+                />
+              )}
+            </Reads>
+          </section>
+        )}
         {detailId && (
           <AlertInspector
             id={detailId}
@@ -513,9 +527,11 @@ export function AlertsPage() {
               setSelected(new Set([a.id]));
               setDialog("case");
             }}
+            onJudge={setToJudge}
           />
         )}
       </div>
+      {toJudge && <JudgeDialog alerts={[toJudge]} onClose={() => setToJudge(null)} />}
       {dialog === "ack" && (
         <AckDialog
           alerts={can.ack}
@@ -641,6 +657,7 @@ const HISTORY: Record<string, string> = {
   warning_over: "Back to normal, closed",
   observation: "Observation",
   rule_removed: "Closed: rule removed or switched off",
+  judge: "Judged",
 };
 
 function historyText(h: AlertDetail["history"][number]): string {
@@ -648,6 +665,7 @@ function historyText(h: AlertDetail["history"][number]): string {
     return `Observation by ${h.user ?? "System"}: "${h.comment ?? ""}"`;
   const what = HISTORY[h.action] ?? h.action;
   const who = h.user ? ` by ${h.user}` : "";
+  if (h.action === "judge") return `${what}${who}: "${h.comment ?? ""}"`;
   return `${what}${who}, ${h.priority} ${h.severity.toLowerCase()}${h.comment ? `: "${h.comment}"` : ""}`;
 }
 
@@ -693,12 +711,14 @@ export function AlertInspector({
   onAck,
   onShelve,
   onCase,
+  onJudge,
 }: {
   id: number;
   onClose: () => void;
   onAck: (a: Alert) => void;
   onShelve: (a: Alert) => void;
   onCase: (a: Alert) => void;
+  onJudge: (a: Alert) => void;
 }) {
   const detail = useQuery({
     queryKey: ["alerts", "detail", id],
@@ -745,6 +765,12 @@ export function AlertInspector({
             </dd>
             <dt>Raised</dt>
             <dd>{formatDateTime(new Date(a.raised_at))}</dd>
+            {a.judgement && (
+              <>
+                <dt>Judged</dt>
+                <dd>{JUDGEMENT_LABEL[a.judgement]}</dd>
+              </>
+            )}
             {a.shelve_reason && (
               <>
                 <dt>Shelved because</dt>
@@ -753,7 +779,12 @@ export function AlertInspector({
             )}
           </dl>
           <div className="acts" style={{ margin: "12px 0" }}>
-            {may("alert_actions") && (
+            {may("alert_actions") && a.closed_at && a.severity === "Alert" && !a.judgement && (
+              <button className="btn btn-p btn-sm" type="button" onClick={() => onJudge(a)}>
+                Judge
+              </button>
+            )}
+            {may("alert_actions") && !a.closed_at && (
               <>
                 <button
                   className="btn btn-s btn-sm"
@@ -778,13 +809,9 @@ export function AlertInspector({
                 Open {a.case_number}
               </Link>
             ) : (
-              may("manage_cases") && (
-                <button
-                  className="btn btn-p btn-sm"
-                  type="button"
-                  disabled={!!a.closed_at}
-                  onClick={() => onCase(a)}
-                >
+              may("manage_cases") &&
+              !a.closed_at && (
+                <button className="btn btn-p btn-sm" type="button" onClick={() => onCase(a)}>
                   Create case
                 </button>
               )

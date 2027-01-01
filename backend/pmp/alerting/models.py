@@ -84,6 +84,9 @@ class Alert(Base):
     shelved_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     shelve_reason: Mapped[str | None] = mapped_column(Text)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    judgement: Mapped[str | None] = mapped_column(String(20))
+    judged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    judged_by: Mapped[int | None] = mapped_column(Integer)
     trace: Mapped[dict[str, Any]] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

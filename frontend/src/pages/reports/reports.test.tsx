@@ -9,6 +9,8 @@ const INDICATORS = {
   end: "2026-10-30T00:00:00Z",
   scope: null,
   alerts: 12,
+  warnings: 7,
+  judged: 5,
   false_alerts: 3,
   false_share: 0.25,
   model_weeks: 6,
@@ -16,16 +18,24 @@ const INDICATORS = {
   false_target: 1,
   cases_closed: 5,
   true_findings: 2,
-  median_lead_h: 52,
+  median_lead_h: -6,
+  median_first_lead_h: 52,
   lead_cases: 2,
+  detected_late: 1,
   accuracy: 0.5,
   ranked: 2,
   median_cycle_h: 30,
-  avoided: 2,
+  avoided: 1,
+  failures_announced: 1,
+  failures_late: 1,
+  failures_missed: 2,
+  value: 42000,
+  valued: 1,
+  currency: "AED",
 };
 
 describe("reports (PHI-001 §13.2)", () => {
-  it("shows the five case-history indicators with their aims", async () => {
+  it("shows the case-history indicators with their aims", async () => {
     const { calls } = fakeApi({
       ...sessionRoutes(true),
       "GET /assets": () => ({ status: 200, body: TREE }),
@@ -62,8 +72,15 @@ describe("reports (PHI-001 §13.2)", () => {
     const table = await screen.findByRole("table", { name: "Case-history indicators" });
     const row = (name: string) => within(table).getByRole("row", { name: new RegExp(name) });
     expect(row("False-alert rate")).toHaveTextContent("0.5 per model-week");
-    expect(row("False-alert rate")).toHaveTextContent("3 of 12 alerts");
-    expect(row("Early-warning lead time")).toHaveTextContent("2.2 d");
+    expect(row("False-alert rate")).toHaveTextContent("3 false, 5 of 12 alerts judged");
+    expect(row("Warnings")).toHaveTextContent("7On the watch list");
+    expect(row("Early-warning lead time")).toHaveTextContent("6 h late");
+    expect(row("Early-warning lead time")).toHaveTextContent(
+      "Median of 2 true findings, 1 detected late; 2.2 d from the first deviation",
+    );
+    expect(row("Failures announced")).toHaveTextContent("1 of 4");
+    expect(row("Failures announced")).toHaveTextContent("1 alerted late, 2 missed");
+    expect(row("Estimated value")).toHaveTextContent("AED 42,000");
     expect(row("Diagnostic accuracy")).toHaveTextContent("50 %");
     expect(row("Case cycle time")).toHaveTextContent("30 h");
     expect(row("Avoided events")).toHaveTextContent("Of 2 true findings");

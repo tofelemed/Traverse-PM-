@@ -246,6 +246,20 @@ export function endExclusion(id: number): Promise<Exclusion> {
 
 // ------------------------------------------------------------------ plant settings
 
+/** The currency of the values estimated for findings; null until one is chosen. */
+export async function fetchPlantCurrency(signal?: AbortSignal): Promise<string | null> {
+  return (await api<{ currency: string | null }>("/plant/currency", { signal })).currency;
+}
+
+export async function savePlantCurrency(currency: string): Promise<string | null> {
+  return (
+    await api<{ currency: string | null }>("/plant/currency", {
+      method: "PUT",
+      body: { currency },
+    })
+  ).currency;
+}
+
 /** The plant time zone times are shown in (PDS §3.3). */
 export async function fetchPlantTimeZone(signal?: AbortSignal): Promise<string> {
   return (await api<{ time_zone: string }>("/plant/time-zone", { signal })).time_zone;

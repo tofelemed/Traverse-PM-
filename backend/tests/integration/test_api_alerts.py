@@ -304,3 +304,45 @@ def test_a_thousand_alerts_filter_in_under_a_second(api: dict[str, Any]) -> None
     order = [ranks.get(i, 10**9) for i in seen]
     assert len(seen) == len(set(seen)) == len(every)
     assert order == sorted(order)  # ranked first, lowest rank first, then the rest
+
+
+def test_an_alert_that_ended_without_a_case_waits_to_be_judged(api: dict[str, Any]) -> None:
+    def waiting(user: str = "ann") -> list[int]:
+        found = call(api, "GET", "/api/v1/alerts", user, params={"to_judge": True}).json()
+        return [a["id"] for a in found["items"]]
+
+    alert_id = api["alert_id"]
+    said = {"ids": [alert_id], "judgement": "false", "comment": "Gauge was being cleaned"}
+
+    def change(what: str) -> None:
+        with api["db"].session() as s:
+            s.execute(text(f"UPDATE alert SET {what} WHERE id = :id"), {"id": alert_id})
+
+    change("condition_active = false")
+    assert waiting() == []  # a warning: nobody is asked about it
+    assert call(api, "POST", "/api/v1/alerts/judge", "ann", json=said).status_code == 409
+    change("severity = 'Alert', condition_active = true")
+    assert waiting() == []
+    assert call(api, "POST", "/api/v1/alerts/judge", "ann", json=said).status_code == 409
+    change("condition_active = false")
+    assert (waiting(), waiting("zed")) == ([alert_id], [])
+    assert call(api, "POST", "/api/v1/alerts/judge", "vera", json=said).status_code == 403
+    (judged,) = call(api, "POST", "/api/v1/alerts/judge", "ann", json=said).json()
+    assert judged["judgement"] == "false"
+    assert waiting() == []
+    history = call(api, "GET", f"/api/v1/alerts/{alert_id}", "ann").json()["history"]
+    assert history[-1]["comment"] == "False alert. Gauge was being cleaned"
+
+
+def test_acknowledging_an_alert_that_has_ended_can_judge_it(api: dict[str, Any]) -> None:
+    with api["db"].session() as s:
+        s.execute(
+            text(
+                "UPDATE alert SET severity = 'Alert', state = 'RTN-Unacknowledged', "
+                "condition_active = false WHERE id = :id"
+            ),
+            {"id": api["alert_id"]},
+        )
+    body = {"ids": [api["alert_id"]], "judgement": "outage"}
+    (alert,) = call(api, "POST", "/api/v1/alerts/ack", "ann", json=body).json()
+    assert (alert["state"], alert["judgement"]) == ("Normal", "outage")

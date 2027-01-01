@@ -191,16 +191,6 @@ def test_a_true_finding_records_the_dcs_alarm_and_feeds_the_library(
             ModeSpec("wear", "Bearing wear", (Symptom("brg_temp", Direction.UP, 1.0),)),
         )
         raised = get_alerts(s, [alert_id])[0].raised_at
-        with pytest.raises(CaseError, match="before the case's first alert"):
-            close_case(
-                s,
-                ana,
-                case_id,
-                Outcome.TRUE_FINDING,
-                mode.id,
-                now=raised + timedelta(days=5),
-                dcs_alarm_at=raised - timedelta(hours=1),
-            )
     with db.session() as s:
         closed = close_case(
             s,
@@ -214,4 +204,6 @@ def test_a_true_finding_records_the_dcs_alarm_and_feeds_the_library(
         evidence = mode_evidence(s, [mode.id])[mode.id]
     assert closed.dcs_alarm_at == raised + timedelta(hours=52)
     assert not closed.review_requested
-    assert evidence == ModeEvidence(confirmed=1, before_failure=1, median_lead_h=52.0)
+    # Only a warning, which told nobody: the lead time starts when the case was opened on it.
+    lead = round((raised + timedelta(hours=52) - NOW).total_seconds() / 3600, 2)
+    assert evidence == ModeEvidence(confirmed=1, before_failure=1, median_lead_h=lead)

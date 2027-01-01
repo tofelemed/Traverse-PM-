@@ -2,17 +2,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { fetchAsset } from "../../api/assets";
+import { fetchPlantCurrency } from "../../api/admin";
 import {
   type CaseDetail,
   type CaseStatus,
-  type Outcome,
   addAction,
   addAttachment,
   addComment,
   addModeTasks,
   attachmentUrl,
-  closeCase,
   completeAction,
   fetchCase,
   fetchCasePeople,
@@ -20,9 +18,7 @@ import {
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
-import { fetchLibrary } from "../../api/diagnostics";
-import { formatDateTime, fromZoneInput } from "../../app/format";
-import { NUMBER_HINT, readNumber } from "../../app/numbers";
+import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { caseStatusTone, OUTCOME_LABEL, alertState, shortTag } from "../../app/words";
@@ -41,7 +37,8 @@ import {
 } from "../../components/ui";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
-import { timeZoneLabel } from "../../app/timeRange";
+import { CloseDialog } from "./CloseCase";
+import { WorkEffectPanels } from "./WorkEffect";
 
 const FLOW: CaseStatus[] = ["Open", "Investigating", "Action required", "Monitoring", "Closed"];
 /** "Investigating to Action required (automatic). Reason: duplicate". */
@@ -140,6 +137,9 @@ function OneCase({ id }: { id: number }) {
               {c.alert_ids.length
                 ? ` from alert ${c.alert_ids.map((a) => `A-${a}`).join(", ")}`
                 : ""}
+              {c.functional_failure_at
+                ? `, failed ${formatDateTime(new Date(c.functional_failure_at))}`
+                : ""}
             </span>
           </span>
         }
@@ -222,17 +222,13 @@ function OneCase({ id }: { id: number }) {
       />
       <Problems messages={act.isError ? errorMessages(act.error) : []} />
       {c.status === "Cancelled" && <div className="notice warn">Cancelled: {c.cancel_reason}</div>}
-      {c.status === "Closed" && (
-        <div className="notice ok">
-          Closed {c.closed_at ? formatDateTime(new Date(c.closed_at)) : ""} as{" "}
-          {c.outcome ? OUTCOME_LABEL[c.outcome]?.toLowerCase() : "—"}
-          {c.value_estimate ? `, value ${c.value_estimate.toLocaleString()}` : ""}.
-          {c.lessons && <> Lessons: {c.lessons}</>}
-        </div>
-      )}
+      {c.status === "Closed" && <Closed c={c} />}
       <div className="half">
         <ActionsPanel c={c} open={works} caseOpen={open} />
         <Panel title={`Linked alert${c.snapshot.alerts.length === 1 ? "" : "s"}`}>
+          {c.snapshot.alerts.length === 0 && (
+            <p className="sec s13">No alert announced this failure.</p>
+          )}
           {c.snapshot.alerts.map((a) => (
             <div key={a.id} className="li">
               <Badge>{a.priority ?? "—"}</Badge>
@@ -248,6 +244,7 @@ function OneCase({ id }: { id: number }) {
           ))}
         </Panel>
       </div>
+      <WorkEffectPanels c={c} />
       <Snapshot c={c} />
       <ActivityPanel
         c={c}
@@ -273,6 +270,27 @@ function OneCase({ id }: { id: number }) {
       )}
     </>
   );
+}
+
+/** What came of a closed case. */
+function Closed({ c }: { c: CaseDetail }) {
+  const currency = useQuery({
+    queryKey: ["plant", "currency"],
+    queryFn: ({ signal }) => fetchPlantCurrency(signal),
+    enabled: !!c.value_estimate,
+  });
+  const value = [currency.data, c.value_estimate?.toLocaleString("en-GB")]
+    .filter(Boolean)
+    .join(" ");
+  const facts = [
+    `Closed ${c.closed_at ? formatDateTime(new Date(c.closed_at)) : ""} as ${
+      c.outcome ? OUTCOME_LABEL[c.outcome]!.toLowerCase() : "—"
+    }${c.mode_other ? `: ${c.mode_other}` : ""}`,
+    c.avoided && "The work avoided a failure",
+    c.value_estimate && `Value ${value}${c.value_basis ? `: ${c.value_basis.toLowerCase()}` : ""}`,
+    c.lessons && `Lessons: ${c.lessons.replace(/\.$/, "")}`,
+  ];
+  return <div className="notice ok">{facts.filter(Boolean).join(". ")}.</div>;
 }
 
 /** The fields that differ from what is stored. */
@@ -623,7 +641,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
       }
     >
       {(m.outside_envelope ?? 0) >= OUTSIDE_ENVELOPE_NOTICE && (
-        <p className="form-warning" role="status">
+        <p className="notice warn" role="status" style={{ marginBottom: 8 }}>
           {Math.round((m.outside_envelope ?? 0) * 100)} % of the cycles were outside the training
           range. Check the operating conditions first.
         </p>
@@ -683,239 +701,6 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
         )}
       </dl>
     </Panel>
-  );
-}
-
-const BASIS = [
-  "Avoided unplanned downtime",
-  "Avoided secondary damage",
-  "Planned instead of emergency repair",
-  "None claimed",
-];
-
-function CloseDialog({
-  c,
-  onClose,
-  onDone,
-}: {
-  c: CaseDetail;
-  onClose: () => void;
-  onDone: (c: CaseDetail) => void;
-}) {
-  const client = useQueryClient();
-  const asset = useQuery({
-    queryKey: ["assets", c.asset_id],
-    queryFn: ({ signal }) => fetchAsset(c.asset_id, signal),
-  });
-  const modes = useQuery({
-    queryKey: ["library", asset.data?.asset_type ?? null],
-    queryFn: ({ signal }) => fetchLibrary(asset.data?.asset_type ?? null, false, signal),
-    enabled: asset.isSuccess,
-  });
-  const [outcome, setOutcome] = useState<Outcome | "">("");
-  const [mode, setMode] = useState("");
-  const [value, setValue] = useState("");
-  const [basis, setBasis] = useState(BASIS[0]!);
-  const [lessons, setLessons] = useState("");
-  const [dcsAlarm, setDcsAlarm] = useState("");
-  const [failure, setFailure] = useState("");
-  const sensors = [
-    ...new Map(
-      c.snapshot.models
-        .flatMap((m) => m.sensors ?? [])
-        .map((s) => [s.tag_id, s.source_name ?? `Tag ${s.tag_id}`] as const),
-    ),
-  ];
-  const [sensor, setSensor] = useState("");
-  const [tried, setTried] = useState(false);
-  const finding = outcome === "true_finding";
-  const amount = readNumber(value);
-  const unclear = value.trim() !== "" && (amount === null || amount < 0);
-  const close = useMutation({
-    mutationFn: () =>
-      closeCase(c.id, {
-        outcome: outcome as Outcome,
-        confirmed_mode_id: finding ? Number(mode) : null,
-        sensor_ids: outcome === "sensor_issue" && sensor ? [Number(sensor)] : [],
-        dcs_alarm_at: finding && dcsAlarm ? fromZoneInput(dcsAlarm).toISOString() : null,
-        functional_failure_at: finding && failure ? fromZoneInput(failure).toISOString() : null,
-        value_estimate: amount,
-        lessons:
-          [lessons.trim(), value.trim() && basis !== "None claimed" ? `Value basis: ${basis}.` : ""]
-            .filter(Boolean)
-            .join(" ") || null,
-      }),
-    onSuccess: (updated) => {
-      onDone(updated);
-      void client.invalidateQueries({ queryKey: ["cases"] });
-      void client.invalidateQueries({ queryKey: ["alerts"] });
-      onClose();
-    },
-  });
-  const valid = outcome !== "" && (outcome !== "true_finding" || mode !== "") && !unclear;
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={`Close case ${c.number}`}
-      footer={
-        <>
-          <button className="btn btn-s" type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="btn btn-p"
-            type="button"
-            disabled={close.isPending}
-            onClick={() => {
-              setTried(true);
-              if (valid) close.mutate();
-            }}
-          >
-            Close case
-          </button>
-        </>
-      }
-    >
-      <div className="fld">
-        <label htmlFor="cl-o">Outcome (required)</label>
-        <select
-          id="cl-o"
-          className="sl"
-          value={outcome}
-          onChange={(e) => setOutcome(e.target.value as Outcome | "")}
-        >
-          <option value="">Select an outcome</option>
-          {Object.entries(OUTCOME_LABEL).map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
-          ))}
-        </select>
-        {tried && !outcome && <span className="err">Select an outcome.</span>}
-      </div>
-      <div className="fld">
-        <label htmlFor="cl-m">
-          Confirmed failure mode{outcome === "true_finding" ? " (required)" : ""}
-        </label>
-        <select
-          id="cl-m"
-          className="sl"
-          value={mode}
-          disabled={outcome !== "true_finding"}
-          onChange={(e) => setMode(e.target.value)}
-        >
-          <option value="">Select a failure mode</option>
-          {(modes.data ?? []).map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-        {tried && outcome === "true_finding" && !mode && (
-          <span className="err">A true finding needs the confirmed failure mode.</span>
-        )}
-      </div>
-      <div className="fg">
-        <div className="fld">
-          <label htmlFor="cl-v">Estimated value of the finding</label>
-          <input
-            id="cl-v"
-            className="in"
-            inputMode="decimal"
-            placeholder="For example 42000"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-          />
-          {unclear ? (
-            <span className="err">
-              {amount === null ? NUMBER_HINT : "The value cannot be below 0."}
-            </span>
-          ) : (
-            amount !== null && <span className="meta">Stored as {amount.toLocaleString()}</span>
-          )}
-        </div>
-        <div className="fld">
-          <label htmlFor="cl-b">Basis of the estimate</label>
-          <select id="cl-b" className="sl" value={basis} onChange={(e) => setBasis(e.target.value)}>
-            {BASIS.map((b) => (
-              <option key={b}>{b}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="fld">
-        <label htmlFor="cl-l">Lessons learned</label>
-        <textarea
-          id="cl-l"
-          className="ta"
-          placeholder="What did the data show, and how early?"
-          value={lessons}
-          onChange={(e) => setLessons(e.target.value)}
-        />
-      </div>
-      {finding && <p className="meta">Times are in {timeZoneLabel()}.</p>}
-      {finding && (
-        <div className="fg">
-          <div className="fld">
-            <label htmlFor="cl-dcs">DCS alarm came at (if it did)</label>
-            <input
-              id="cl-dcs"
-              className="in"
-              type="datetime-local"
-              value={dcsAlarm}
-              onChange={(e) => setDcsAlarm(e.target.value)}
-            />
-          </div>
-          <div className="fld">
-            <label htmlFor="cl-ff">Functional failure at (if it failed)</label>
-            <input
-              id="cl-ff"
-              className="in"
-              type="datetime-local"
-              value={failure}
-              onChange={(e) => setFailure(e.target.value)}
-            />
-          </div>
-          <p className="meta span2">Leave blank what did not happen.</p>
-        </div>
-      )}
-      {outcome === "sensor_issue" && (
-        <div className="fld">
-          <label htmlFor="cl-s">Sensor with the issue</label>
-          <select
-            id="cl-s"
-            className="sl mono"
-            value={sensor}
-            onChange={(e) => setSensor(e.target.value)}
-          >
-            <option value="">The sensors of the case's sensor alerts</option>
-            {sensors.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {outcome === "false_alert" && (
-        <div className="notice">
-          The model engineers will be asked to review the alert limits of {c.asset_code}.
-        </div>
-      )}
-      {outcome === "known_condition" && (
-        <div className="notice">
-          The model engineers will be asked to train on this condition or filter it out.
-        </div>
-      )}
-      {outcome === "sensor_issue" && (
-        <div className="notice">
-          The model engineers will be asked to tune the data-quality rules. Raise a work order if
-          the sensor needs repair.
-        </div>
-      )}
-      <Problems messages={close.isError ? errorMessages(close.error) : []} />
-    </Dialog>
   );
 }
 

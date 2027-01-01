@@ -36,9 +36,10 @@ class ReviewOut(BaseModel):
     asset_code: str
     model_name: str | None
     tag: str | None = Field(description="the sensor's tag, for a sensor request")
-    action: Literal["limits", "retrain", "dq_rules"] = Field(
+    action: Literal["limits", "retrain", "dq_rules", "library"] = Field(
         description="limits: review the alert limits and training coverage; retrain: add the "
-        "condition to training and retrain; dq_rules: tune the sensor's data-quality rules"
+        "condition to training and retrain; dq_rules: tune the sensor's data-quality rules; "
+        "library: add a failure mode the library does not have"
     )
     source: Literal["case", "alert", "user", "drift"] = Field(
         description="case: a case closed with an outcome; alert: shelved as an operating "

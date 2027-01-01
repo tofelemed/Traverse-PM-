@@ -18,7 +18,9 @@ activities and announced as `case.changed`.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Callable, Collection, Iterable
+import math
+import statistics
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath
@@ -32,22 +34,31 @@ from sqlalchemy.sql.elements import ColumnElement
 from pmp.alerting import (
     AlertError,
     AlertView,
+    Judgement,
     RuleKind,
+    Severity,
     acknowledge_with_case,
+    alert_reached,
     get_alerts,
+    get_priority_matrix,
+    judge_with_case,
     list_alert_rules,
 )
 from pmp.cases.domain import (
+    DEFAULT_PRIORITY,
     MAX_ATTACHMENT_BYTES,
     MAX_TITLE,
     PRIORITIES,
     ActionStatus,
     ActivityType,
+    Announcement,
     CaseConflictError,
     CaseError,
     CaseStatus,
     Outcome,
+    announcement,
     case_number,
+    check_avoided,
     check_closure,
     check_transition,
     clean_text,
@@ -66,11 +77,13 @@ from pmp.core import (
 from pmp.diagnostics import LibraryError, diagnose, mode_history
 from pmp.modelling import (
     ModelError,
+    ModelView,
     ReviewAction,
     ReviewSource,
     asset_path,
     get_model_by_id,
     model_asset_code,
+    model_assets,
     request_review,
     request_sensor_review,
 )
@@ -83,11 +96,19 @@ from pmp.registry import (
     get_asset_by_id,
     get_tags,
 )
-from pmp.scoring import cycle_outputs, latest_cycle, outside_envelope_share, score_trend
+from pmp.scoring import (
+    cycle_outputs,
+    latest_cycle,
+    outside_envelope_share,
+    quarter_hour_means,
+    score_trend,
+)
 
 SNAPSHOT_DAYS = 7
 SNAPSHOT_POINTS = 168  # hourly over 7 days
 SNAPSHOT_MODES = 5
+EFFECT_BEFORE = timedelta(days=14)  # where the last day of operation before is looked for
+WATCH_H = 24  # running hours to watch after the work before a case is closed
 
 
 class _Unset:
@@ -171,7 +192,11 @@ class PlannedAction:
 class CaseDetail(CaseSummary):
     priority_set: bool = False
     confirmed_mode_id: int | None = None
+    mode_other: str | None = None
+    avoided: bool = False
+    baseline_changed: bool = False
     value_estimate: float | None = None
+    value_basis: str | None = None
     lessons: str | None = None
     dcs_alarm_at: datetime | None = None
     functional_failure_at: datetime | None = None
@@ -608,6 +633,65 @@ def create_case(
     return get_case(session, row.id)
 
 
+def report_failure(
+    session: Session,
+    actor: Actor,
+    asset_code: str,
+    failed_at: datetime,
+    title: str | None = None,
+    now: datetime | None = None,
+) -> CaseDetail:
+    """A case for a failure that no alert announced. Without it the performance figures
+    would know only the failures the platform saw coming."""
+    now = _now(now)
+    asset = find_asset(session, asset_code)
+    authorize(actor, Permission.MANAGE_CASES, asset.path if asset else None, what="cases")
+    if asset is None:
+        raise CaseError(f"Equipment {asset_code} does not exist")
+    _check_time(failed_at, "functional failure", now)
+    text = clean_text(title, "title", MAX_TITLE, required=False) or f"{asset.code} failure"
+    criticality = asset.criticality.value if asset.criticality else "C"
+    row = CaseRow(
+        title=text,
+        status=CaseStatus.OPEN.value,
+        priority=get_priority_matrix(session).get((criticality, Severity.ALERT), DEFAULT_PRIORITY),
+        priority_set=False,
+        asset_id=asset.id,
+        functional_failure_at=failed_at,
+        snapshot={"taken_at": now.isoformat(), "alerts": [], "models": []},
+        created_by=actor.user_id,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(row)
+    session.flush()
+    _activity(
+        session,
+        row,
+        actor,
+        ActivityType.CREATED,
+        now,
+        "Failure reported. No alert announced it.",
+        {"alert_ids": [], "functional_failure_at": failed_at.isoformat()},
+    )
+    audit_change(
+        session,
+        actor,
+        entity="case",
+        entity_id=row.id,
+        action="create",
+        after={
+            "title": text,
+            "priority": row.priority,
+            "alert_ids": [],
+            "asset": asset.code,
+            "functional_failure_at": failed_at.isoformat(),
+        },
+    )
+    _notify(session, row)
+    return get_case(session, row.id)
+
+
 def link_alerts(
     session: Session,
     actor: Actor,
@@ -1010,6 +1094,14 @@ def attachment_file(
     return _attachment(found), root / found.path
 
 
+# What each outcome means for the alerts of the case.
+_JUDGED = {
+    Outcome.TRUE_FINDING: Judgement.REAL,
+    Outcome.FALSE_ALERT: Judgement.FALSE,
+    Outcome.SENSOR_ISSUE: Judgement.SENSOR_ISSUE,
+    Outcome.KNOWN_CONDITION: Judgement.KNOWN_CONDITION,
+}
+
 # PHI-001 §13.2: what each outcome asks of the model engineers.
 _LESSON = {
     Outcome.FALSE_ALERT: (
@@ -1046,25 +1138,94 @@ def _request_reviews(
                 case_id=row.id,
             )
         return "Model engineer asked to tune the data-quality rules of the sensor."
-    if outcome not in _LESSON:
+    if outcome is Outcome.TRUE_FINDING:
+        asked = _finding_lessons(session, row)
+    else:
+        asked = [(*_LESSON[outcome], _ASKED[outcome])]
+    models = _case_models(session, row)
+    if not models or not asked:
         return None
-    action, text = _LESSON[outcome]
-    alert_ids = _alert_ids(session, [row.id]).get(row.id, ())
-    for model_id in sorted({a.model_id for a in get_alerts(session, alert_ids)}):
-        request_review(
-            session,
-            actor,
-            model_id,
-            f"{label} {text}",
-            now=now,
-            action=action,
-            source=ReviewSource.CASE,
-            case_id=row.id,
-            permission=None,
+    for action, text, _ in asked:
+        for model_id in models:
+            request_review(
+                session,
+                actor,
+                model_id,
+                f"{label} {text}",
+                now=now,
+                action=action,
+                source=ReviewSource.CASE,
+                case_id=row.id,
+                permission=None,
+            )
+    return f"Model engineer asked to {' and to '.join(said for _, _, said in asked)}."
+
+
+_ASKED = {
+    Outcome.FALSE_ALERT: "review the alert limits",
+    Outcome.KNOWN_CONDITION: "add the condition to training and retrain",
+}
+
+
+def _finding_lessons(session: Session, row: CaseRow) -> list[tuple[ReviewAction, str, str]]:
+    """What a true finding teaches, if anything: request, its text and the activity line."""
+    asked = []
+    failure = announcement(_announced_at(session, [row]).get(row.id), row.functional_failure_at)
+    if failure in (Announcement.LATE, Announcement.MISSED):
+        found = (
+            "a failure that no alert announced"
+            if failure is Announcement.MISSED
+            else ("a failure that came before the alert")
         )
-    if action is ReviewAction.RETRAIN:
-        return "Model engineer asked to add the condition to training and retrain."
-    return "Model engineer asked to review the alert limits."
+        asked.append(
+            (
+                ReviewAction.LIMITS,
+                f"found {found}. Review the sensors, the alert limits and the failure modes.",
+                "review why the failure was not announced",
+            )
+        )
+    if row.baseline_changed:
+        asked.append(
+            (
+                ReviewAction.RETRAIN,
+                "changed what is normal: a part was replaced or the machine realigned. Retrain "
+                "on operation after the work.",
+                "retrain on operation after the work",
+            )
+        )
+    if row.mode_other:
+        asked.append(
+            (
+                ReviewAction.LIBRARY,
+                f"found a failure mode the library does not have: {row.mode_other}",
+                "add the failure mode to the library",
+            )
+        )
+    return asked
+
+
+def _case_models(session: Session, row: CaseRow) -> list[int]:
+    """The models of the case's alerts; of its equipment for a failure nobody announced."""
+    alerts = get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
+    if alerts:
+        return sorted({a.model_id for a in alerts})
+    return sorted(
+        m for m, (asset_id, _) in model_assets(session).items() if asset_id == row.asset_id
+    )
+
+
+def _announced_at(session: Session, rows: Iterable[CaseRow]) -> dict[int, datetime]:
+    """When each case's equipment was first brought to someone's attention: by its first
+    alert, or by the case itself if it was opened on a warning. Cases without an alert are
+    left out."""
+    cases = {r.id: r.created_at for r in rows}
+    alerts = _alert_ids(session, list(cases))
+    reached = alert_reached(session, [i for ids in alerts.values() for i in ids])
+    return {
+        case_id: min([cases[case_id], *(reached[i] for i in ids if i in reached)])
+        for case_id, ids in alerts.items()
+        if ids
+    }
 
 
 def _sensor_ids(session: Session, row: CaseRow, given: Iterable[int]) -> tuple[int, ...]:
@@ -1088,10 +1249,16 @@ def _sensor_ids(session: Session, row: CaseRow, given: Iterable[int]) -> tuple[i
     return chosen
 
 
+def _check_time(when: datetime, what: str, now: datetime) -> None:
+    if when.tzinfo is None:
+        raise CaseError(f"Give the {what} time with its time zone")
+    if when > now:
+        raise CaseError(f"The {what} time is in the future")
+
+
 def _finding_times(
     row: CaseRow,
     outcome: Outcome,
-    first_alert: datetime | None,
     dcs_alarm_at: datetime | None,
     functional_failure_at: datetime | None,
     now: datetime,
@@ -1101,14 +1268,8 @@ def _finding_times(
             raise CaseError("DCS alarm and functional failure times belong to a true finding")
         return
     for when, what in ((dcs_alarm_at, "DCS alarm"), (functional_failure_at, "functional failure")):
-        if when is None:
-            continue
-        if when.tzinfo is None:
-            raise CaseError(f"Give the {what} time with its time zone")
-        if when > now:
-            raise CaseError(f"The {what} time is in the future")
-        if first_alert is not None and when < first_alert:
-            raise CaseError(f"The {what} time is before the case's first alert")
+        if when is not None:
+            _check_time(when, what, now)
     row.dcs_alarm_at = dcs_alarm_at
     row.functional_failure_at = functional_failure_at
 
@@ -1126,15 +1287,24 @@ def close_case(
     sensor_ids: Iterable[int] = (),
     dcs_alarm_at: datetime | None = None,
     functional_failure_at: datetime | None = None,
+    mode_other: str | None = None,
+    avoided: bool = False,
+    baseline_changed: bool = False,
+    value_basis: str | None = None,
 ) -> CaseDetail:
     """UC-13: close with an outcome (and the confirmed mode of a true finding); the
     alerts are free for new cases. Each outcome teaches the system (PHI-001 §13.2): a
     false alert asks for a review of each model's limits, a known condition for a retrain,
     a sensor issue for the sensors' data-quality rules to be tuned. A true finding records
-    when the DCS alarm and the functional failure came, if they did."""
+    when the DCS alarm and the functional failure came, if they did, also when they came
+    before the alert: a late detection is a result like any other."""
     now = _now(now)
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)
-    check_closure(CaseStatus(row.status), outcome, confirmed_mode_id)
+    outside = clean_text(mode_other, "failure mode", MAX_TITLE, required=False) or None
+    alert_ids = _alert_ids(session, [row.id]).get(row.id, ())
+    check_closure(
+        CaseStatus(row.status), outcome, confirmed_mode_id, outside, alerts=len(alert_ids)
+    )
     if outcome is None:  # check_closure refused it; this narrows the type
         raise CaseError("Record the outcome to close the case")
     if confirmed_mode_id is not None:
@@ -1142,26 +1312,40 @@ def close_case(
             mode_history(session, confirmed_mode_id)
         except LibraryError:
             raise CaseError(f"Failure mode {confirmed_mode_id} does not exist") from None
-    if value_estimate is not None and value_estimate < 0:
-        raise CaseError("The value estimate cannot be negative")
-    linked = get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
-    first_alert = min((a.raised_at for a in linked), default=None)
-    _finding_times(row, outcome, first_alert, dcs_alarm_at, functional_failure_at, now)
+    if value_estimate is not None and not 0 <= value_estimate < math.inf:
+        raise CaseError("The value estimate is a number, 0 or more")
+    if not alert_ids:  # the failure the case reports
+        functional_failure_at = functional_failure_at or row.functional_failure_at
+    _finding_times(row, outcome, dcs_alarm_at, functional_failure_at, now)
+    if avoided:
+        done = [a for a in _actions(_activity_rows(session, row.id)) if a.done_at]
+        check_avoided(outcome, functional_failure_at, len(done))
+    if baseline_changed and outcome is not Outcome.TRUE_FINDING:
+        raise CaseError("A changed baseline belongs to a true finding")
     sensors = _sensor_ids(session, row, sensor_ids) if outcome is Outcome.SENSOR_ISSUE else ()
     row.outcome = outcome.value
     row.confirmed_mode_id = confirmed_mode_id
+    row.mode_other = outside
+    row.avoided = avoided
+    row.baseline_changed = baseline_changed
     row.value_estimate = value_estimate
+    row.value_basis = clean_text(value_basis, "basis of the value", required=False) or None
     row.lessons = clean_text(lessons, "lessons learned", required=False) or None
     closure = {
         "outcome": outcome.value,
         "confirmed_mode_id": confirmed_mode_id,
+        "mode_other": outside,
+        "avoided": avoided,
+        "baseline_changed": baseline_changed,
         "value_estimate": value_estimate,
+        "value_basis": row.value_basis,
         "sensor_ids": list(sensors),
         "dcs_alarm_at": dcs_alarm_at.isoformat() if dcs_alarm_at else None,
         "functional_failure_at": (
             functional_failure_at.isoformat() if functional_failure_at else None
         ),
     }
+    judge_with_case(session, actor, alert_ids, now, _JUDGED[outcome], case_number(row.id))
     body = f"Closed: {outcome.label}"
     asked = _request_reviews(session, actor, row, outcome, sensors, now)
     row.review_requested = asked is not None
@@ -1189,6 +1373,69 @@ def close_case(
     return get_case(session, row.id)
 
 
+# ------------------------------------------------------------------ proof of the work
+
+
+@dataclass(frozen=True)
+class ModelEffect:
+    """A model's Deviation Index before the work of a case and after it."""
+
+    model_id: int
+    model: str
+    before: float | None  # median of the last day of operation before the first action was done
+    after: float | None  # median of the last day of operation since the last one
+    running_h: float  # operation since the last action
+
+
+@dataclass(frozen=True)
+class WorkEffect:
+    """Whether the work of a case can be seen in the data (ISO 17359: review the result)."""
+
+    first_done: datetime | None
+    last_done: datetime | None
+    until: datetime  # the closing of the case, or now
+    models: tuple[ModelEffect, ...]
+    active_alerts: tuple[int, ...]  # alerts of the case whose condition still holds
+    watch_h: int = WATCH_H
+
+
+def work_effect(session: Session, case_id: int, now: datetime | None = None) -> WorkEffect:
+    row = session.get(CaseRow, case_id)
+    if row is None:
+        raise CaseError(f"Case {case_id} does not exist")
+    until = row.closed_at or _now(now)
+    done = [a.done_at for a in _actions(_activity_rows(session, case_id)) if a.done_at]
+    first, last = (min(done), max(done)) if done else (None, None)
+    day = WATCH_H * 4  # quarter hours
+    models = []
+    for model_id in _case_models(session, row):
+        model = get_model_by_id(session, model_id)
+
+        def deviation(start: datetime, end: datetime, model: ModelView = model) -> list[float]:
+            found = [
+                pair
+                for v in model.versions
+                for pair in quarter_hour_means(session, v.id, "di", start, end)
+            ]
+            return [value for _, value in sorted(found)]
+
+        before = deviation(first - EFFECT_BEFORE, first)[-day:] if first else []
+        after = deviation(last, until) if last else []
+        models.append(
+            ModelEffect(
+                model_id,
+                model.name,
+                statistics.median(before) if before else None,
+                statistics.median(after[-day:]) if after else None,
+                len(after) / 4,
+            )
+        )
+    alerts = get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
+    return WorkEffect(
+        first, last, until, tuple(models), tuple(a.id for a in alerts if a.condition_active)
+    )
+
+
 # ------------------------------------------------------------------ queries
 
 
@@ -1207,6 +1454,29 @@ class ClosedCase:
     alert_ids: tuple[int, ...]
     dcs_alarm_at: datetime | None
     functional_failure_at: datetime | None
+    announced_at: datetime | None  # when it first asked for someone's attention
+    avoided: bool
+    value_estimate: float | None
+
+    @property
+    def failure(self) -> Announcement | None:
+        return announcement(self.announced_at, self.functional_failure_at)
+
+    def _lead_h(self, start: datetime | None) -> float | None:
+        ends = [t for t in (self.dcs_alarm_at, self.functional_failure_at) if t is not None]
+        if not ends or start is None:
+            return None
+        return round((min(ends) - start).total_seconds() / 3600, 2)
+
+    @property
+    def lead_h(self) -> float | None:
+        """From the alert to the DCS alarm or the failure; below 0 for a late detection."""
+        return self._lead_h(self.announced_at)
+
+    @property
+    def first_lead_h(self) -> float | None:
+        """The same from the first deviation, which may have been a warning."""
+        return self._lead_h(self.first_alert_at)
 
 
 def _ranked_first(snapshot: dict[str, Any]) -> int | None:
@@ -1233,7 +1503,13 @@ def closed_cases(session: Session, start: datetime, end: datetime) -> list[Close
         )
         .order_by(CaseRow.closed_at)
     ).all()
+    return _closed(session, rows)
+
+
+def _closed(session: Session, rows: Sequence[CaseRow], *, ranking: bool = True) -> list[ClosedCase]:
+    """`ranking` needs the snapshots, which are large."""
     alerts = _alert_ids(session, [r.id for r in rows])
+    announced = _announced_at(session, rows)
     raised = {
         a.id: a.raised_at for a in get_alerts(session, [i for ids in alerts.values() for i in ids])
     }
@@ -1250,11 +1526,14 @@ def closed_cases(session: Session, start: datetime, end: datetime) -> list[Close
                 closed_at=row.closed_at or row.updated_at,
                 outcome=Outcome(str(row.outcome)),
                 confirmed_mode_id=row.confirmed_mode_id,
-                ranked_first=_ranked_first(row.snapshot or {}),
+                ranked_first=_ranked_first(row.snapshot or {}) if ranking else None,
                 first_alert_at=min(times) if times else None,
                 alert_ids=tuple(ids),
                 dcs_alarm_at=row.dcs_alarm_at,
                 functional_failure_at=row.functional_failure_at,
+                announced_at=announced.get(row.id),
+                avoided=row.avoided,
+                value_estimate=row.value_estimate,
             )
         )
     return out
@@ -1263,8 +1542,8 @@ def closed_cases(session: Session, start: datetime, end: datetime) -> list[Close
 @dataclass(frozen=True)
 class ModeEvidence:
     """What closed cases have shown of a failure mode (PHI-001 §13.2): how often it was
-    confirmed, how many of those were acted on before a functional failure, and the median
-    early-warning lead time (first alert to the DCS alarm or the failure, whichever came
+    confirmed, how many of those were alerted before a functional failure, and the median
+    early-warning lead time (the alert to the DCS alarm or the failure, whichever came
     first)."""
 
     confirmed: int
@@ -1281,31 +1560,16 @@ def mode_evidence(session: Session, mode_ids: Iterable[int]) -> dict[int, ModeEv
         .options(defer(CaseRow.snapshot))
         .where(CaseRow.confirmed_mode_id.in_(ids), CaseRow.outcome == Outcome.TRUE_FINDING.value)
     ).all()
-    alerts = _alert_ids(session, [r.id for r in rows])
-    raised = {
-        a.id: a.raised_at for a in get_alerts(session, [i for ids in alerts.values() for i in ids])
-    }
-    found: dict[int, list[CaseRow]] = {}
-    for row in rows:
-        found.setdefault(row.confirmed_mode_id or 0, []).append(row)
+    found: dict[int, list[ClosedCase]] = {}
+    for case in _closed(session, rows, ranking=False):
+        found.setdefault(case.confirmed_mode_id or 0, []).append(case)
     evidence = {}
     for mode_id, cases in found.items():
-        leads = []
-        for row in cases:
-            ends = [t for t in (row.dcs_alarm_at, row.functional_failure_at) if t is not None]
-            linked = [raised[i] for i in alerts.get(row.id, ())]
-            if ends and linked:
-                start = min(linked)
-                leads.append((min(ends) - start).total_seconds() / 3600)
-        leads.sort()
-        mid = len(leads) // 2
-        median = None
-        if leads:
-            median = leads[mid] if len(leads) % 2 else (leads[mid - 1] + leads[mid]) / 2
+        leads = [c.lead_h for c in cases if c.lead_h is not None]
         evidence[mode_id] = ModeEvidence(
             confirmed=len(cases),
-            before_failure=sum(1 for r in cases if r.functional_failure_at is None),
-            median_lead_h=median,
+            before_failure=sum(1 for c in cases if c.failure in (None, Announcement.ANNOUNCED)),
+            median_lead_h=statistics.median(leads) if leads else None,
         )
     return evidence
 
@@ -1357,7 +1621,11 @@ def get_case(session: Session, case_id: int) -> CaseDetail:
         **{f: getattr(summary, f) for f in CaseSummary.__dataclass_fields__},
         priority_set=row.priority_set,
         confirmed_mode_id=row.confirmed_mode_id,
+        mode_other=row.mode_other,
+        avoided=row.avoided,
+        baseline_changed=row.baseline_changed,
         value_estimate=row.value_estimate,
+        value_basis=row.value_basis,
         lessons=row.lessons,
         dcs_alarm_at=row.dcs_alarm_at,
         functional_failure_at=row.functional_failure_at,
@@ -1490,6 +1758,21 @@ def open_cases_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[in
         select(CaseAlertRow.alert_id, CaseAlertRow.case_id).where(
             CaseAlertRow.alert_id.in_(ids), CaseAlertRow.open.is_(True)
         )
+    ).all()
+    return {int(a): int(c) for a, c in rows}
+
+
+def cases_judging(session: Session, alert_ids: Iterable[int]) -> dict[int, int]:
+    """The case whose outcome judges each alert, or will when it is closed. A cancelled case
+    has no outcome, so it judges nothing."""
+    rows = session.execute(
+        select(CaseAlertRow.alert_id, CaseAlertRow.case_id)
+        .join(CaseRow, CaseRow.id == CaseAlertRow.case_id)
+        .where(
+            CaseAlertRow.alert_id.in_(sorted(set(alert_ids))),
+            CaseRow.status != CaseStatus.CANCELLED.value,
+        )
+        .order_by(CaseAlertRow.case_id)
     ).all()
     return {int(a): int(c) for a, c in rows}
 

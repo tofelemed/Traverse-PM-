@@ -8,6 +8,7 @@ import { useId, type ReactNode, createContext, useContext, useRef, useState } fr
 import { Link } from "react-router-dom";
 
 import { BackLink } from "./BackLink";
+import { UNCLASSIFIED } from "../app/words";
 import { Icon } from "./icon";
 import { ICONS } from "./icons";
 
@@ -44,6 +45,14 @@ export function Pill({
 /** Small square badge: priorities, counts, criticality, roles. */
 export function Badge({ tone, children }: { tone?: ToneName | "ai" | null; children: ReactNode }) {
   return <span className={`bdg${tone && tone !== "neutral" ? ` b-${tone}` : ""}`}>{children}</span>;
+}
+
+export function Criticality({ of }: { of: { criticality: string | null } }) {
+  return of.criticality ? (
+    <Badge>{of.criticality}</Badge>
+  ) : (
+    <span className="sec">{UNCLASSIFIED}</span>
+  );
 }
 
 export function BandPill({ band }: { band: Band | null | undefined }) {

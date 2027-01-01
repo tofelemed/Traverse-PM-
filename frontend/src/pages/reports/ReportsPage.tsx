@@ -8,13 +8,15 @@ import { FilterSelect } from "../../components/filters";
 import { HowTo, PageHeader, Panel } from "../../components/ui";
 import { unread } from "../../components/unread";
 import { BreakdownPanel, MonthsPanel, RepeatsPanel } from "./Trends";
-import { count, hours, percent } from "./reportsModel";
+import { count, hours, lead, money, percent } from "./reportsModel";
 
 const WINDOWS = [30, 90, 180, 365] as const;
 
 /** One indicator: its figure, what it counts, and the direction it should move. */
 function rows(i: Indicators): { name: string; value: string; detail: string; aim: string }[] {
   const perWeek = i.false_per_model_week;
+  const failures = i.failures_announced + i.failures_late + i.failures_missed;
+  const late = i.detected_late ? `, ${i.detected_late} detected late` : "";
   return [
     {
       name: "False-alert rate",
@@ -22,14 +24,30 @@ function rows(i: Indicators): { name: string; value: string; detail: string; aim
         perWeek === null
           ? "n/a"
           : `${perWeek.toLocaleString("en-GB", { maximumFractionDigits: 2 })} per model-week`,
-      detail: `${i.false_alerts} of ${count(i.alerts, "alert")}, ${i.model_weeks.toLocaleString("en-GB", { maximumFractionDigits: 1 })} model-weeks`,
+      detail: `${i.false_alerts} false, ${i.judged} of ${count(i.alerts, "alert")} judged, ${i.model_weeks.toLocaleString("en-GB", { maximumFractionDigits: 1 })} model-weeks`,
       aim: `At most ${i.false_target}`,
     },
     {
+      name: "Warnings",
+      value: String(i.warnings),
+      detail: "On the watch list, not judged",
+      aim: "—",
+    },
+    {
       name: "Early-warning lead time",
-      value: hours(i.median_lead_h),
-      detail: `Median of ${count(i.lead_cases, "true finding")}`,
+      value: lead(i.median_lead_h),
+      detail:
+        `Median of ${count(i.lead_cases, "true finding")}${late}` +
+        (i.median_first_lead_h === null
+          ? ""
+          : `; ${lead(i.median_first_lead_h)} from the first deviation`),
       aim: "Longer",
+    },
+    {
+      name: "Failures announced",
+      value: failures ? `${i.failures_announced} of ${failures}` : "No failure",
+      detail: failures ? `${i.failures_late} alerted late, ${i.failures_missed} missed` : "—",
+      aim: "All",
     },
     {
       name: "Diagnostic accuracy",
@@ -47,6 +65,12 @@ function rows(i: Indicators): { name: string; value: string; detail: string; aim
       name: "Avoided events",
       value: String(i.avoided),
       detail: `Of ${count(i.true_findings, "true finding")}`,
+      aim: "Higher",
+    },
+    {
+      name: "Estimated value",
+      value: i.valued ? money(i.value, i.currency) : "n/a",
+      detail: `Given for ${i.valued} of ${count(i.true_findings, "true finding")}`,
       aim: "Higher",
     },
   ];
@@ -68,11 +92,11 @@ export function ReportsPage() {
         actions={
           <>
             <HowTo title="How to read this view">
-              <strong>False alert:</strong> an alert in a case closed as a false alert.{" "}
+              <strong>Judged:</strong> by the outcome of its case, or in Alerts, To judge.{" "}
               <strong>Model-weeks:</strong> time the models were scored normally.{" "}
-              <strong>Lead time:</strong> first PMP alert to the DCS alarm or the failure.{" "}
+              <strong>Lead time:</strong> the alert to the DCS alarm or the failure.{" "}
               <strong>Accuracy:</strong> the confirmed failure mode was ranked first.{" "}
-              <strong>Avoided event:</strong> acted on before the failure.
+              <strong>Avoided event:</strong> marked as one when the case was closed.
             </HowTo>
             <FilterSelect
               label="Window"

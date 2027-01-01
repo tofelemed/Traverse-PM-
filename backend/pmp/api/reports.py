@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 from pmp.api.common import can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
+from pmp.cases import Announcement
+from pmp.core import plant_currency
 from pmp.diagnostics import list_modes
 from pmp.registry import find_asset
 from pmp.reporting import (
@@ -40,24 +42,41 @@ class IndicatorsOut(BaseModel):
     start: datetime
     end: datetime
     scope: str | None = Field(description="the asset code the figures are limited to")
-    alerts: int = Field(description="alerts raised in the window")
-    false_alerts: int = Field(description="alerts in cases closed as false alerts")
-    false_share: float | None = Field(description="false alerts ÷ alerts")
+    alerts: int = Field(description="alerts raised in the window, warnings left out")
+    warnings: int = Field(description="warnings raised in the window: nobody judges them")
+    judged: int = Field(description="of the alerts, those judged by a case or by hand")
+    false_alerts: int = Field(description="alerts judged false")
+    false_share: float | None = Field(description="false alerts ÷ alerts judged")
     model_weeks: float = Field(description="weeks each model was scored normally, summed")
-    false_per_model_week: float | None
+    false_per_model_week: float | None = Field(
+        description="null while none of the alerts has been judged"
+    )
     false_target: float = Field(description="target: at most this many per model-week")
     cases_closed: int
     true_findings: int
     median_lead_h: float | None = Field(
-        description="first PMP alert to the DCS alarm or failure, true findings"
+        description="the alert to the DCS alarm or failure, true findings; below 0 when the "
+        "alert came later"
+    )
+    median_first_lead_h: float | None = Field(
+        description="the same from the first deviation, which may have been a warning"
     )
     lead_cases: int = Field(description="true findings with a DCS alarm or failure time")
+    detected_late: int = Field(description="of them, those alerted after the DCS alarm or failure")
     accuracy: float | None = Field(
         description="true findings whose confirmed mode was ranked first ÷ those ranked"
     )
     ranked: int
     median_cycle_h: float | None = Field(description="case creation to closure")
-    avoided: int = Field(description="true findings acted on before a functional failure")
+    avoided: int = Field(
+        description="true findings marked as avoided events: work was done and no failure came"
+    )
+    failures_announced: int = Field(description="failures that came after an alert")
+    failures_late: int = Field(description="failures that came before the alert")
+    failures_missed: int = Field(description="failures without an alert")
+    value: float = Field(description="the sum of the values estimated for true findings")
+    valued: int = Field(description="true findings with an estimated value")
+    currency: str | None = Field(description="the plant's currency; null until one is chosen")
 
 
 class GroupOut(BaseModel):
@@ -118,12 +137,14 @@ def _visible(session: Session, user: SignedIn, scope: str | None) -> Callable[[s
     return visible
 
 
-def _out(found: Indicators, scope: str | None) -> IndicatorsOut:
+def _out(found: Indicators, scope: str | None, currency: str | None) -> IndicatorsOut:
     return IndicatorsOut(
         start=found.start,
         end=found.end,
         scope=scope,
         alerts=found.alerts,
+        warnings=found.warnings,
+        judged=found.judged,
         false_alerts=found.false_alerts,
         false_share=found.false_share,
         model_weeks=found.model_weeks,
@@ -132,11 +153,19 @@ def _out(found: Indicators, scope: str | None) -> IndicatorsOut:
         cases_closed=found.cases_closed,
         true_findings=found.true_findings,
         median_lead_h=found.median_lead_h,
+        median_first_lead_h=found.median_first_lead_h,
         lead_cases=len(found.lead_times_h),
+        detected_late=found.detected_late,
         accuracy=found.accuracy,
         ranked=found.ranked,
         median_cycle_h=found.median_cycle_h,
         avoided=found.avoided,
+        failures_announced=found.failures[Announcement.ANNOUNCED],
+        failures_late=found.failures[Announcement.LATE],
+        failures_missed=found.failures[Announcement.MISSED],
+        value=found.value,
+        valued=found.valued,
+        currency=currency,
     )
 
 
@@ -148,7 +177,8 @@ def _out(found: Indicators, scope: str | None) -> IndicatorsOut:
 def get_indicators(request: Request, user: User, window: Window) -> IndicatorsOut:
     with database_of(request).session() as session:
         visible = _visible(session, user, window.scope)
-        return _out(case_indicators(session, window.start, window.end, visible), window.scope)
+        found = case_indicators(session, window.start, window.end, visible)
+        return _out(found, window.scope, plant_currency(session))
 
 
 @router.get(
@@ -159,8 +189,11 @@ def get_indicators(request: Request, user: User, window: Window) -> IndicatorsOu
 def get_breakdown(request: Request, user: User, window: Window, by: Breakdown) -> list[GroupOut]:
     with database_of(request).session() as session:
         visible = _visible(session, user, window.scope)
+        currency = plant_currency(session)
         return [
-            GroupOut(key=g.key, label=g.label, indicators=_out(g.indicators, window.scope))
+            GroupOut(
+                key=g.key, label=g.label, indicators=_out(g.indicators, window.scope, currency)
+            )
             for g in breakdown(session, window.start, window.end, visible, by)
         ]
 

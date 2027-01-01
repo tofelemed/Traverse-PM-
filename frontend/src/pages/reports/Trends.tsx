@@ -13,7 +13,7 @@ import { FilterSelect } from "../../components/filters";
 import { Empty, RecordLink, Panel } from "../../components/ui";
 import { unread } from "../../components/unread";
 import { MonthBars } from "./MonthBars";
-import { count, hours, lastYear, monthText, rate } from "./reportsModel";
+import { count, hours, lastYear, lead, monthText, rate } from "./reportsModel";
 
 /** Is the programme improving? The last twelve months, whatever the window above. */
 export function MonthsPanel({ scope }: { scope: string | null }) {
@@ -37,9 +37,11 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
               month: key,
               value: i.false_per_model_week,
               detail:
-                i.false_per_model_week === null
-                  ? "Nothing scored"
-                  : `${rate(i.false_per_model_week)} (${count(i.false_alerts, "alert")})`,
+                i.false_per_model_week !== null
+                  ? `${rate(i.false_per_model_week)} (${count(i.false_alerts, "alert")})`
+                  : i.alerts
+                    ? "No alert judged"
+                    : "Nothing scored",
             }))}
           />
           <MonthBars
@@ -47,11 +49,11 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
             unit="median, days"
             points={months.map(({ key, indicators: i }) => ({
               month: key,
-              value: i.median_lead_h === null ? null : i.median_lead_h / 24,
+              value: i.median_lead_h === null ? null : Math.max(0, i.median_lead_h / 24),
               detail:
                 i.median_lead_h === null
                   ? "No finding with a time"
-                  : `${hours(i.median_lead_h)} (${count(i.lead_cases, "finding")})`,
+                  : `${lead(i.median_lead_h)} (${count(i.lead_cases, "finding")})`,
             }))}
           />
           <MonthBars
@@ -61,7 +63,7 @@ export function MonthsPanel({ scope }: { scope: string | null }) {
             points={months.map(({ key, indicators: i }) => ({
               month: key,
               value: i.true_findings,
-              detail: `${count(i.true_findings, "finding")}, ${i.avoided} before a failure`,
+              detail: `${count(i.true_findings, "finding")}, ${i.avoided} avoided a failure`,
             }))}
           />
         </div>
@@ -110,7 +112,7 @@ export function BreakdownPanel({ scope, days }: { scope: string | null; days: nu
               <tr>
                 <th>{by === "month" ? "Month" : by === "unit" ? "Unit" : "Equipment type"}</th>
                 <th className="r">False alerts per model-week</th>
-                <th className="r">Alerts</th>
+                <th className="r">Alerts judged</th>
                 <th className="r">True findings</th>
                 <th className="r">Avoided events</th>
                 <th className="r">Lead time</th>
@@ -139,10 +141,10 @@ function Row({ group: { key, label, indicators: i }, by }: { group: Group; by: G
           <span className="meta"> above aim</span>
         )}
       </td>
-      <td className="num r">{i.alerts}</td>
+      <td className="num r">{i.alerts ? `${i.judged} of ${i.alerts}` : "—"}</td>
       <td className="num r">{i.true_findings}</td>
       <td className="num r">{i.avoided}</td>
-      <td className="num r">{hours(i.median_lead_h)}</td>
+      <td className="num r">{lead(i.median_lead_h)}</td>
       <td className="num r">{hours(i.median_cycle_h)}</td>
     </tr>
   );

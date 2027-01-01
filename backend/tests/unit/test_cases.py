@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
 from pmp.cases import (
     TRANSITIONS,
+    Announcement,
     CaseConflictError,
     CaseError,
     CaseStatus,
     Outcome,
+    announcement,
     case_number,
+    check_avoided,
     check_closure,
     check_transition,
     highest_priority,
@@ -72,6 +76,27 @@ def test_closure_needs_an_outcome_and_a_mode_for_a_true_finding() -> None:
             check_closure(state, Outcome.FALSE_ALERT, None)
     check_closure(S.MONITORING, Outcome.TRUE_FINDING, 3)
     check_closure(S.MONITORING, Outcome.SENSOR_ISSUE, None)
+
+
+def test_an_avoided_event_needs_a_true_finding_work_and_no_failure() -> None:
+    failed = datetime(2026, 12, 1, tzinfo=UTC)
+    check_avoided(Outcome.TRUE_FINDING, None, 1)
+    with pytest.raises(CaseError, match="Only a true finding"):
+        check_avoided(Outcome.FALSE_ALERT, None, 1)
+    with pytest.raises(CaseError, match="failed"):
+        check_avoided(Outcome.TRUE_FINDING, failed, 1)
+    with pytest.raises(CaseError, match="completed action"):
+        check_avoided(Outcome.TRUE_FINDING, None, 0)
+
+
+def test_a_failure_is_announced_alerted_late_or_missed() -> None:
+    failed = datetime(2026, 12, 1, tzinfo=UTC)
+    hour = timedelta(hours=1)
+    assert announcement(failed - hour, None) is None
+    assert announcement(None, failed) is Announcement.MISSED
+    assert announcement(failed - hour, failed) is Announcement.ANNOUNCED
+    assert announcement(failed, failed) is Announcement.LATE
+    assert announcement(failed + hour, failed) is Announcement.LATE
 
 
 def test_priority_numbers_and_file_names() -> None:

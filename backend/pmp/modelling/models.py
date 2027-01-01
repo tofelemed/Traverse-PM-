@@ -93,7 +93,9 @@ class ModelReview(Base):
 
     __tablename__ = "model_review"
     __table_args__ = (
-        CheckConstraint("action IN ('limits', 'retrain', 'dq_rules')", name="action_valid"),
+        CheckConstraint(
+            "action IN ('limits', 'retrain', 'dq_rules', 'library')", name="action_valid"
+        ),
         CheckConstraint("(model_id IS NULL) <> (tag_id IS NULL)", name="one_target"),
         CheckConstraint(
             "(action = 'dq_rules') = (tag_id IS NOT NULL)", name="action_matches_target"
@@ -103,7 +105,7 @@ class ModelReview(Base):
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     model_id: Mapped[int | None] = mapped_column(ForeignKey("model.id", ondelete="RESTRICT"))
     tag_id: Mapped[int | None] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"))
-    action: Mapped[str] = mapped_column(String(10))  # limits, retrain or dq_rules
+    action: Mapped[str] = mapped_column(String(10))  # limits, retrain, dq_rules or library
     source: Mapped[str] = mapped_column(String(20))  # case, alert, user or drift
     case_id: Mapped[int | None] = mapped_column(Integer)
     alert_id: Mapped[int | None] = mapped_column(Integer)

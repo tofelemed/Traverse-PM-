@@ -22,6 +22,25 @@ class RuleKind(StrEnum):
     SENSOR = "sensor"
 
 
+class Judgement(StrEnum):
+    """What an alert turned out to be, given once its condition has ended."""
+
+    REAL = "real"
+    FALSE = "false"
+    SENSOR_ISSUE = "sensor_issue"
+    KNOWN_CONDITION = "known_condition"
+    OUTAGE = "outage"  # the equipment was being stopped, started or worked on
+
+
+JUDGEMENT_TEXT = {  # as the alert's history says it
+    Judgement.REAL: "Real problem",
+    Judgement.FALSE: "False alert",
+    Judgement.SENSOR_ISSUE: "Sensor issue",
+    Judgement.KNOWN_CONDITION: "Known condition",
+    Judgement.OUTAGE: "Stop, start or maintenance",
+}
+
+
 DEFAULT_SENSOR_WARNING = 3.0  # |z|, UCS §6.4
 DEFAULT_SENSOR_ALERT = 5.0
 

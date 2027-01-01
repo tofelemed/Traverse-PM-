@@ -105,6 +105,17 @@ def _raise_one(db: Database) -> int:
     return changes[0].alert_id
 
 
+def _raise_alert(db: Database) -> int:
+    """The same as `_raise_one`, past the alert limit from the start."""
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        for table, key in (("alert", "id"), ("alert_event", "alert_id")):
+            s.execute(
+                text(f"UPDATE {table} SET severity = 'Alert' WHERE {key} = :id"), {"id": alert_id}
+            )
+    return alert_id
+
+
 def test_injected_drift_raises_at_the_right_priority_and_clears(db: Database) -> None:
     """Done when (plan 4.2): an injected drift raises an alert at the right priority and
     clears after recovery."""

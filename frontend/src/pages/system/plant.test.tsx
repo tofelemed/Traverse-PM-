@@ -28,4 +28,24 @@ describe("plant settings", () => {
     await waitFor(() => expect(displayTimeZone()).toBe("Europe/Berlin"));
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ time_zone: "Europe/Berlin" });
   });
+
+  it("keeps the currency of the estimated values", async () => {
+    let currency: string | null = null;
+    const { calls } = fakeApi({
+      ...sessionRoutes(true),
+      "GET /plant/currency": () => ({ status: 200, body: { currency } }),
+      "PUT /plant/currency": (c) => {
+        currency = (c.body as { currency: string }).currency;
+        return { status: 200, body: { currency } };
+      },
+    });
+    renderApp("/system/plant");
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Currency of estimated values"), "AED");
+    await user.click(screen.getByRole("button", { name: "Save currency" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Save currency" })).toBeDisabled(),
+    );
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ currency: "AED" });
+  });
 });

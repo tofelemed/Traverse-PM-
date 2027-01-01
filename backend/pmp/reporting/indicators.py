@@ -2,17 +2,23 @@
 
 | Indicator                 | Definition                                                     |
 | ------------------------- | -------------------------------------------------------------- |
-| False-alert rate          | false alerts ÷ alerts, and false alerts per model-week          |
-| Early-warning lead time   | first PMP alert to the DCS alarm or failure, true findings      |
+| False-alert rate          | alerts judged false ÷ alerts judged, and per model-week         |
+| Early-warning lead time   | the alert to the DCS alarm or failure, true findings; below 0   |
+|                           | when the alert came later                                       |
 | Diagnostic accuracy       | true findings whose confirmed mode was ranked first ÷ those     |
 |                           | with a ranking                                                  |
 | Case cycle time           | creation to closure                                             |
-| Avoided events            | true findings acted on before a functional failure              |
+| Failures                  | announced before, announced late, or missed (no alert)          |
+| Avoided events            | true findings the analyst marked as avoided: work was done and  |
+|                           | no failure came                                                 |
+| Value                     | the sum of the estimates given with true findings               |
 
-The window counts cases closed in it and alerts raised in it. A false alert is an alert in
-a case closed as a false alert. Model-weeks are the cycles each model was scored normally
-(Running) in the window: a model paused, out of service or not yet deployed adds none.
-Every figure is limited to the part of the plant the caller sees.
+The window counts cases closed in it and alerts raised in it. Warnings are counted apart:
+nobody has to judge them. An alert is judged by the outcome of its case, or by hand when it
+ended without one (pmp.alerting.judge); alerts not judged yet are in neither side of the
+rate, which is why the number judged is always shown with it. Model-weeks are the cycles each
+model was scored normally (Running) in the window: a model paused, out of service or not yet
+deployed adds none. Every figure is limited to the part of the plant the caller sees.
 """
 
 from __future__ import annotations
@@ -26,8 +32,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
-from pmp.alerting import alerts_raised_since
-from pmp.cases import ClosedCase, Outcome, closed_cases
+from pmp.alerting import Judgement, RaisedAlerts, Severity, alerts_raised
+from pmp.cases import Announcement, ClosedCase, Outcome, closed_cases
 from pmp.core import plant_time_zone
 from pmp.modelling import model_assets, version_cycles
 from pmp.registry import AssetLevel, asset_places, list_asset_types, list_subtree
@@ -43,27 +49,45 @@ class Indicators:
     start: datetime
     end: datetime
     alerts: int
+    warnings: int
+    judged: int  # of the alerts, those someone judged
     false_alerts: int
     model_weeks: float
     cases_closed: int
     true_findings: int
     lead_times_h: tuple[float, ...]  # one per true finding with a DCS alarm or failure time
+    first_lead_times_h: tuple[float, ...]  # the same from the first deviation
     ranked: int  # true findings whose snapshot ranked a failure mode
     ranked_first: int  # of those, the confirmed mode was ranked first
     cycle_times_h: tuple[float, ...]
-    avoided: int  # true findings with no functional failure recorded
+    avoided: int
+    failures: dict[Announcement, int]
+    value: float  # the sum of the estimates
+    valued: int  # true findings with an estimate
 
     @property
     def false_share(self) -> float | None:
-        return self.false_alerts / self.alerts if self.alerts else None
+        return self.false_alerts / self.judged if self.judged else None
 
     @property
     def false_per_model_week(self) -> float | None:
-        return self.false_alerts / self.model_weeks if self.model_weeks else None
+        """None as well while no alert of the window has been judged: 0 would say that none
+        was false."""
+        if not self.model_weeks or (self.alerts and not self.judged):
+            return None
+        return self.false_alerts / self.model_weeks
 
     @property
     def median_lead_h(self) -> float | None:
         return statistics.median(self.lead_times_h) if self.lead_times_h else None
+
+    @property
+    def median_first_lead_h(self) -> float | None:
+        return statistics.median(self.first_lead_times_h) if self.first_lead_times_h else None
+
+    @property
+    def detected_late(self) -> int:
+        return sum(1 for h in self.lead_times_h if h < 0)
 
     @property
     def accuracy(self) -> float | None:
@@ -85,13 +109,13 @@ Visible = Callable[[str], bool]  # an asset path test: the part of the plant the
 class _Evidence:
     """What happened in a period, each entry with the path of its equipment."""
 
-    alerts: list[str]
+    alerts: list[tuple[str, RaisedAlerts]]
     cases: list[ClosedCase]
     scored: list[tuple[str, float]]  # seconds a model version was scored normally
 
     def within(self, inside: Visible) -> _Evidence:
         return _Evidence(
-            [p for p in self.alerts if inside(p)],
+            [(p, a) for p, a in self.alerts if inside(p)],
             [c for c in self.cases if inside(c.asset_path)],
             [(p, s) for p, s in self.scored if inside(p)],
         )
@@ -115,40 +139,41 @@ class _Models:
 
 
 def _evidence(session: Session, models: _Models, start: datetime, end: datetime) -> _Evidence:
-    raised = alerts_raised_since(session, start, end)
     scored = []
     for version_id, count in running_cycles(session, start, end).items():
         path, cycle = models.versions[version_id]
         scored.append((path, float(count * cycle)))
     return _Evidence(
-        [models.paths[m] for m, n in raised.items() for _ in range(n)],
+        [(models.paths[a.model_id], a) for a in alerts_raised(session, start, end)],
         closed_cases(session, start, end),
         scored,
     )
 
 
 def _indicators(start: datetime, end: datetime, found: _Evidence) -> Indicators:
-    false_alerts = sum(len(c.alert_ids) for c in found.cases if c.outcome is Outcome.FALSE_ALERT)
+    alerts = [a for _, a in found.alerts if a.severity is Severity.ALERT]
     findings = [c for c in found.cases if c.outcome is Outcome.TRUE_FINDING]
-    leads = []
-    for c in findings:
-        ends = [t for t in (c.dcs_alarm_at, c.functional_failure_at) if t is not None]
-        if ends and c.first_alert_at is not None:
-            leads.append(round(_hours(min(ends) - c.first_alert_at), 2))
+    values = [c.value_estimate for c in findings if c.value_estimate is not None]
     ranked = [c for c in findings if c.ranked_first is not None]
     return Indicators(
         start=start,
         end=end,
-        alerts=len(found.alerts),
-        false_alerts=false_alerts,
+        alerts=sum(a.count for a in alerts),
+        warnings=sum(a.count for _, a in found.alerts if a.severity is Severity.WARNING),
+        judged=sum(a.count for a in alerts if a.judgement is not None),
+        false_alerts=sum(a.count for a in alerts if a.judgement is Judgement.FALSE),
         model_weeks=sum(s for _, s in found.scored) / WEEK_S,
         cases_closed=len(found.cases),
         true_findings=len(findings),
-        lead_times_h=tuple(leads),
+        lead_times_h=tuple(c.lead_h for c in findings if c.lead_h is not None),
+        first_lead_times_h=tuple(c.first_lead_h for c in findings if c.first_lead_h is not None),
         ranked=len(ranked),
         ranked_first=sum(1 for c in ranked if c.ranked_first == c.confirmed_mode_id),
         cycle_times_h=tuple(round(_hours(c.closed_at - c.created_at), 2) for c in found.cases),
-        avoided=sum(1 for c in findings if c.functional_failure_at is None),
+        avoided=sum(1 for c in findings if c.avoided),
+        failures={kind: sum(1 for c in findings if c.failure is kind) for kind in Announcement},
+        value=sum(values),
+        valued=len(values),
     )
 
 

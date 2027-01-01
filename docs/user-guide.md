@@ -8,7 +8,7 @@ with your user name and password. What you can do depends on your role (section 
 
 Each monitored piece of equipment has a model that learnt its normal behaviour from
 history. Every cycle the platform compares the live sensors with what the model expects.
-The difference becomes the **Deviation Index (DI)**, 0 % when the equipment behaves
+The difference becomes the **Deviation Index (DI)**, about 3 to 8 % when the equipment behaves
 normally, and a **Health** score from 100 down to 0; 50 means that the DI or a sensor is at
 its alert limit. The **band** sums it up: **Healthy**, **Watch** (past a warning limit),
 **Alert** (past an alert limit), **Unknown** (the model cannot judge, for example because data
@@ -151,10 +151,16 @@ sensor puts it in Function check, out of every model, until the end you set.
   case; save filters you use often.
 - An alert returns to normal by itself when the condition clears; an unacknowledged one
   stays in the list until it is acknowledged, also when it comes back at warning level.
+- **To judge** lists the alerts that ended without a case. Select those with the same cause and say
+  what it was: a real problem, a false alert, a sensor issue, a known condition, or a stop, start
+  or maintenance. The false-alert rate counts only alerts that someone judged. The outcome of a
+  case judges its alerts, and when you acknowledge an alert that has already ended you can judge
+  it at once.
 
 ## 6. Cases: from alert to recorded outcome
 
-1. **Create case** from an alert, the equipment page or a diagnosis. The case keeps a
+1. **Create case** from an alert, the equipment page or a diagnosis. For a failure that no alert
+   announced, use **Report a failure** on the Cases page. The case keeps a
    snapshot of the evidence (trend, contributors, diagnosis, forecast) as it was, and
    acknowledges its alerts.
    The case page shows this evidence beside the actions; the record of everything done is below.
@@ -163,18 +169,22 @@ sensor puts it in Function check, out of every model, until the end you set.
 3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
    record what was found and done; attach photos or reports; add the work order number.
    An action's owner can mark it done even when the case is assigned to someone else.
-4. When the work is done the case is under **Monitoring**; only then can it **Close**,
-   with the outcome. Each outcome asks the model engineers for something:
+4. When the work is done the case is under **Monitoring**. **Deviation before and after the work**
+   shows whether it helped; 24 running hours are enough to tell, and closing earlier, or while an
+   alert is still active, shows a warning. Only now can the case **Close**, with the outcome. Each outcome asks the model engineers for something:
    - **True finding**: the confirmed failure mode, and when the DCS alarm and the
-     functional failure came, if they did. These give the early-warning lead time shown
-     in the failure-mode library.
+     functional failure came, if they did, also if they came before the alert. These give the
+     early-warning lead time. If the library does not have the failure mode, describe it, and the
+     model engineers are asked to add it. Say if a part was replaced or the machine realigned, which
+     asks for a retrain, and whether the work avoided a failure.
    - **False alert**: review the model's alert limits and training coverage.
    - **Known condition**: add the condition to the training data or operating mode, and
      retrain.
    - **Sensor issue**: tune the sensor's data-quality rules (choose the sensor).
 
-   The value of the finding is shown as it will be stored; write 42000 or 42000.50, without a
-   comma between the thousands.
+   The value of a finding is in the plant's currency, which the administrator chooses under
+   **Administration → Plant settings**. It is shown as it will be stored; write 42000 or 42000.50,
+   without a comma between the thousands.
 
 Maintenance users see and work on the cases assigned to them.
 
@@ -185,8 +195,11 @@ without a date of its own takes the date of its case. **Plan** sets the owner an
 **Mark done** finishes the action.
 
 **Performance** shows the indicators of PHI-001 from the case history, for the plant scope
-and a window you choose: false alerts per model-week (aim: at most one), early-warning lead
-time, diagnostic accuracy, case cycle time and avoided events. **Export CSV** saves the
+and a window you choose: false alerts per model-week (aim: at most one) with how many alerts were
+judged, warnings, early-warning lead time from the alert and from the first deviation, failures
+announced, alerted late and missed, diagnostic accuracy, case cycle time, avoided events and the
+value of the findings. A lead time "6 h late" means that the alert came after the DCS alarm or
+the failure. **Export CSV** saves the
 table with its scope and window. Below it, **Month by month** shows the last twelve calendar
 months, **Where it works** gives the same figures by unit, equipment type or month, and
 **Repeated findings** lists equipment on which the same failure mode was confirmed more than

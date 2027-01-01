@@ -7,7 +7,15 @@ import { type Asset, fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
 import { CRITICALITIES, type Level, changeAsset, createAsset } from "../../api/registry";
 import { useMe } from "../../app/session";
-import { Badge, Dialog, HowTo, PageHeader, Panel, Problems } from "../../components/ui";
+import {
+  Badge,
+  Criticality,
+  Dialog,
+  HowTo,
+  PageHeader,
+  Panel,
+  Problems,
+} from "../../components/ui";
 import { ImportTab } from "../registry/ImportTab";
 import { canEditRegistry, levelsBelow, parentChoices } from "../registry/registryModel";
 import { unread } from "../../components/unread";
@@ -505,7 +513,7 @@ export function HierarchyPage() {
                           <td className="num" style={{ textAlign: "right" }}>
                             {equipmentUnder(a)}
                           </td>
-                          <td>{a.criticality ?? "—"}</td>
+                          <td>{a.level === "equipment" ? <Criticality of={a} /> : "—"}</td>
                         </tr>
                       ))}
                     </tbody>

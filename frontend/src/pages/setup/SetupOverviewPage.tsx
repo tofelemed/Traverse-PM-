@@ -83,7 +83,7 @@ export function SetupOverviewPage() {
       to: "/setup/plant?view=list",
       title: "2. Equipment",
       value: `${rows.length} equipment`,
-      done: rows.length > 0 && rows.every((r) => r.type),
+      done: rows.length > 0 && rows.every((r) => r.type && r.node.criticality),
     },
     {
       key: "tags",
@@ -127,6 +127,15 @@ export function SetupOverviewPage() {
       to: "/setup/tags?tab=unmapped",
       needs: "registry" as const,
     })),
+    ...rows
+      .filter((r) => !r.node.criticality)
+      .map((r) => ({
+        kind: "Equipment",
+        text: `${r.node.code} has no criticality: its alerts are ranked as C, the lowest`,
+        action: "Classify",
+        to: `/setup/plant?node=${r.node.id}`,
+        needs: "registry" as const,
+      })),
     ...rows
       .filter((r) => r.missingRequired.length)
       .map((r) => ({
@@ -174,7 +183,12 @@ export function SetupOverviewPage() {
   const days = firstTs && lastTs ? `${fmtDate(firstTs)} to ${fmtDate(lastTs)}, ` : "";
   const more: Record<StepKey, string> = {
     hierarchy: "",
-    equipment: plural(rows.filter((r) => !r.type).length, "without a type"),
+    equipment: [
+      plural(rows.filter((r) => !r.type).length, "without a type"),
+      plural(rows.filter((r) => !r.node.criticality).length, "without a criticality"),
+    ]
+      .filter(Boolean)
+      .join(", "),
     tags: plural(unmappedCount, "arriving but not registered"),
     mapping: plural(
       rows.filter((r) => r.missingRequired.length).length,

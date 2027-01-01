@@ -95,3 +95,57 @@ describe("closed alerts", () => {
     expect(closed.map((c) => c.query.get("sort"))).toEqual([null, null].map(() => "newest"));
   });
 });
+
+describe("alerts that ended without a case", () => {
+  it("are judged together, and acknowledging one can judge it", async () => {
+    const ended = { ...ALERTS[0]!, severity: "Alert", state: "Normal", condition_active: false };
+    const routes = sessionRoutes(true);
+    routes["GET /alerts"] = (call) => ({
+      status: 200,
+      body: {
+        items:
+          call.query.get("to_judge") === "true"
+            ? [
+                { ...ended, id: 91, cleared_at: "2026-10-21T09:00:00Z" },
+                { ...ended, id: 92, cleared_at: "2026-10-21T09:00:00Z" },
+              ]
+            : [{ ...ended, id: 93, state: "RTN-Unacknowledged", case_id: null }],
+        next_cursor: null,
+      },
+    });
+    routes["POST /alerts/judge"] = () => ({ status: 200, body: [] });
+    routes["POST /alerts/ack"] = () => ({ status: 200, body: [] });
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    renderApp("/alerts");
+
+    await user.click(await screen.findByRole("checkbox", { name: "Select alert A-93" }));
+    await user.click(screen.getByRole("button", { name: "Acknowledge" }));
+    const ack = await screen.findByRole("dialog");
+    await user.selectOptions(within(ack).getByLabelText("What was it?"), "outage");
+    await user.click(within(ack).getByRole("button", { name: /^Acknowledge/ }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/alerts/ack")?.body).toEqual({
+        ids: [93],
+        comment: null,
+        judgement: "outage",
+      }),
+    );
+
+    await user.click(screen.getByRole("tab", { name: "To judge" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select all alerts shown" }));
+    await user.click(screen.getByRole("button", { name: "Judge" }));
+    const judge = await screen.findByRole("dialog", { name: "Judge 2 alerts" });
+    await user.click(within(judge).getByRole("button", { name: "Save" }));
+    expect(within(judge).getByText("Select what it was.")).toBeVisible();
+    await user.selectOptions(within(judge).getByLabelText("What was it?"), "false");
+    await user.click(within(judge).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/alerts/judge")?.body).toEqual({
+        ids: [91, 92],
+        judgement: "false",
+        comment: null,
+      }),
+    );
+  });
+});

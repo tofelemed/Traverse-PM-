@@ -228,6 +228,15 @@ export async function mockCases(page: Page, alerts: Alerts) {
       if (!c) return json(route, { title: "Not found", status: 404 }, 404);
       const rest = match[2] ?? "";
       if (rest === "/people") return json(route, PEOPLE);
+      if (rest === "/effect")
+        return json(route, {
+          first_done: null,
+          last_done: null,
+          until: new Date().toISOString(),
+          models: [],
+          active_alerts: c.alert_ids,
+          watch_h: 24,
+        });
       if (rest === "" && method === "PATCH") {
         if ("assignee_id" in body) {
           const person = PEOPLE.find((p) => p.id === body.assignee_id)!;

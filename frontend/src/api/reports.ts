@@ -7,20 +7,36 @@ export interface Indicators {
   start: string;
   end: string;
   scope: string | null;
+  /** Alerts raised, warnings left out. */
   alerts: number;
+  warnings: number;
+  /** Of the alerts, those judged by a case or by hand. */
+  judged: number;
   false_alerts: number;
+  /** False alerts ÷ alerts judged. */
   false_share: number | null;
   model_weeks: number;
   false_per_model_week: number | null;
   false_target: number;
   cases_closed: number;
   true_findings: number;
+  /** From the alert to the DCS alarm or the failure; below 0 when the alert came later. */
   median_lead_h: number | null;
+  /** From the first deviation, which may have been a warning. */
+  median_first_lead_h: number | null;
   lead_cases: number;
+  detected_late: number;
   accuracy: number | null;
   ranked: number;
   median_cycle_h: number | null;
   avoided: number;
+  failures_announced: number;
+  failures_late: number;
+  failures_missed: number;
+  /** The sum of the values estimated for true findings. */
+  value: number;
+  valued: number;
+  currency: string | null;
 }
 
 export type Grouping = "month" | "unit" | "type";

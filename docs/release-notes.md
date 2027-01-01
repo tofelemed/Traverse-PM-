@@ -88,6 +88,25 @@
   - **Before upgrading:** if the relay's certificate comes from a corporate authority, set
     `PMP_SMTP_CA_FILE`, or e-mails stop. A script that replaces history with an API key needs a
     user's token instead.
+- **Alerts are judged** (migration 0046). Alerts that end without a case wait under Alerts, To judge,
+  for an engineer to say what they were: a real problem, a false alert, a sensor issue, a known
+  condition, or a stop, start or maintenance. An ended alert can also be judged when it is
+  acknowledged, and the outcome of a case judges its alerts (`POST /alerts/judge`, `judgement` on
+  `POST /alerts/{id}/ack`, `GET /alerts?to_judge=true`).
+  - The false-alert rate used to miss every false alert without a case. It now counts the alerts
+    judged false, by the time they were raised, and says how many of the alerts were judged.
+- **Closing a case records what was learnt:** a failure mode the library does not have (the model
+  engineers are asked to add it), a replaced part or realignment (asks for a retrain), the basis of
+  the value, and whether a failure was avoided. An avoided event is no longer assumed from the
+  outcome: someone must confirm it, and cases closed before this release are not counted.
+  - **Deviation before and after the work** on the case page (`GET /cases/{id}/effect`). Closing
+    within 24 running hours of the work, or with an alert still active, shows a warning.
+  - **Report a failure** on the Cases page, for one that no alert announced
+    (`POST /cases/failures`).
+  - A DCS alarm or failure that came before the alert can be entered; its lead time is "late".
+- **Performance** shows failures announced, alerted late and missed, warnings as well as alerts, and
+  the value of the findings in the plant's currency (Administration, Plant settings).
+- **Equipment without a criticality** reads "Not classified" and is listed on the setup checklist.
 - **A stopped machine is "Not running"** (migration 0045), no longer "Unknown": it is not ranked
   among the equipment that needs attention and does not change the band of its unit. The page says
   since when. Unknown now always means that the model cannot judge.
