@@ -63,7 +63,10 @@ open the new pages.
 
 - **Conclusion** stands first: the state, the likely cause, the time to limit and what to do,
   with the open alert and case. The tabs below hold the evidence. When the model
-  cannot score, it says so and why, instead of naming a cause. If several models score the
+  cannot score, it says so and why, instead of naming a cause. "No clear match" means that no
+  failure mode has a symptom that deviates clearly (3 sigma) in the expected direction; the
+  sensor that deviates most is named instead. "Possibly" stands before a cause whose symptoms
+  are mostly not measured. If several models score the
   equipment, the worst is shown; choose another at the top right of the panel.
 - The **period** (at the end of the row of tabs) can be set from 1 hour to 90 days, or to your own dates. The
   time zone is shown with it: the plant time zone, which the administrator chooses under
@@ -89,7 +92,9 @@ open the new pages.
   recommended tasks. The score is a ranking, not a probability.
 - Every open alert is **forecast by itself** when it is raised and every 6 hours after: a
   warning against the alert limit, an alert on its most important sensor that nears an alarm
-  limit. If you run a forecast for the alert with other settings, the repeats keep yours.
+  limit. When a warning grows into an alert, the forecast moves on to the alarm limit. If you
+  run a forecast for the alert with other settings, the repeats keep yours. A forecast on
+  another target is a trial: it is shown on this tab only.
 - **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
   sensor that matters most: an alert's own sensor, else the one contributing most to the
   deviation. A sensor is trended **load-corrected** by default, at a reference load (the
@@ -133,10 +138,12 @@ sensor puts it in Function check, out of every model, until the end you set.
 - **Shelve** silences it for a set time with a reason, for example during known work; it
   comes back when the time ends. If the alert is an operating condition the model was not
   trained on, tick the box to ask the model engineers to retrain.
+- The alerts of one equipment are grouped under the most urgent one. Selecting a closed group
+  selects all of them; each action applies to the selected alerts that take it.
 - Filter by priority, state, severity, equipment, forecast urgency or whether it has a
   case; save filters you use often.
 - An alert returns to normal by itself when the condition clears; an unacknowledged one
-  stays in the list until it is acknowledged.
+  stays in the list until it is acknowledged, also when it comes back at warning level.
 
 ## 6. Cases: from alert to recorded outcome
 
@@ -144,7 +151,8 @@ sensor puts it in Function check, out of every model, until the end you set.
    snapshot of the evidence (trend, contributors, diagnosis, forecast) as it was, and
    acknowledges its alerts.
    The case page shows this evidence beside the actions; the record of everything done is below.
-2. Assign it, set the priority and due date, and add the likely failure mode.
+2. Assign it, set the priority and due date, and add the likely failure mode. The date offered
+   follows the priority (3, 7 or 14 days), or the forecast if a limit may be reached before.
 3. Add **actions** (inspect, replace, adjust), or copy a failure mode's recommended tasks;
    record what was found and done; attach photos or reports; add the work order number.
    An action's owner can mark it done even when the case is assigned to someone else.

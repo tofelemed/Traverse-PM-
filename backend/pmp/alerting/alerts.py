@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import case, func, literal, select, tuple_
+from sqlalchemy import and_, case, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from pmp.alerting.domain import AlertRuleSpec, RuleKind
@@ -234,7 +234,11 @@ def evaluate_cycle(
     open_alerts = {
         a.rule_id: a
         for a in session.scalars(
-            select(Alert).where(Alert.rule_id.in_(rule_ids), Alert.state.in_(_OPEN))
+            select(Alert)
+            .where(Alert.rule_id.in_(rule_ids), Alert.state.in_(_OPEN))
+            .order_by(Alert.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
     }
     changes: list[AlertChanged] = []
@@ -340,9 +344,12 @@ def _raise(
         return [_record(session, row, Trigger.RAISE.value, AlertState.NORMAL, ts, system)]
     if not alert.condition_active:  # RTN-unacknowledged comes back, or a shelved one
         alert.condition_active = True
-        alert.severity, alert.priority = severity.value, priority
+        if severity is Severity.ALERT or alert.severity != Severity.ALERT.value:
+            alert.severity, alert.priority = severity.value, priority
+        # else nobody has acknowledged the alert yet: coming back as a warning, it would move
+        # to the watch list and close by itself
         alert.trace = full_trace
-        if alert.state == AlertState.RTN_UNACK:
+        if alert.state != AlertState.SHELVED:
             return [_apply(session, alert, Trigger.RAISE, ts, system)]
         return []
     alert.severity, alert.priority = severity.value, priority  # escalation to Alert
@@ -354,9 +361,15 @@ def _raise(
 # ------------------------------------------------------------------ operator actions (UC-10)
 
 
-def _load(session: Session, alert_ids: Iterable[int]) -> list[Alert]:
+def _load(session: Session, alert_ids: Iterable[int], *, lock: bool = True) -> list[Alert]:
+    """The alerts by ID. For an action they are locked until the transaction ends, so that it
+    and the scoring cycle cannot overwrite each other's state (always in the order of the
+    IDs, so that two never wait for each other)."""
     ids = sorted(set(alert_ids))
-    rows = session.scalars(select(Alert).where(Alert.id.in_(ids)).order_by(Alert.id)).all()
+    query = select(Alert).where(Alert.id.in_(ids)).order_by(Alert.id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    rows = session.scalars(query).all()
     missing = sorted(set(ids) - {r.id for r in rows})
     if missing:
         raise AlertError(f"No alert with ID {', '.join(map(str, missing))}")
@@ -487,7 +500,10 @@ def unshelve(
 
 def expire_shelves(session: Session, now: datetime) -> list[AlertChanged]:
     rows = session.scalars(
-        select(Alert).where(Alert.state == AlertState.SHELVED, Alert.shelved_until <= now)
+        select(Alert)
+        .where(Alert.state == AlertState.SHELVED, Alert.shelved_until <= now)
+        .order_by(Alert.id)
+        .with_for_update()
     ).all()
     return [_end_shelf(session, r, now, Actor.system(), "shelving expired") for r in rows]
 
@@ -507,13 +523,18 @@ def sync_out_of_service(
     deployed = set(in_service)
     system = Actor.system()
     changes = []
-    for row in session.scalars(select(Alert).where(Alert.state.in_(_OPEN))).all():
+    out = AlertState.OUT_OF_SERVICE.value
+    differs = or_(
+        and_(Alert.state == out, Alert.model_id.in_(deployed)),
+        and_(Alert.state != out, Alert.model_id.not_in(deployed)),
+    )
+    for row in session.scalars(
+        select(Alert).where(Alert.state.in_(_OPEN), differs).order_by(Alert.id).with_for_update()
+    ).all():
+        row.condition_active = False
         if row.state == AlertState.OUT_OF_SERVICE:
-            if row.model_id in deployed:
-                row.condition_active = False
-                changes.append(_apply(session, row, Trigger.RETURN_TO_SERVICE, now, system))
-        elif row.model_id not in deployed:
-            row.condition_active = False
+            changes.append(_apply(session, row, Trigger.RETURN_TO_SERVICE, now, system))
+        else:
             row.shelved_until = row.shelve_reason = None
             changes.append(_apply(session, row, Trigger.OUT_OF_SERVICE, now, system))
 
@@ -523,9 +544,9 @@ def sync_out_of_service(
         )
     ).all()
     for memory, model_id in memories:
-        out = model_id not in deployed
-        if out != memory.out_of_service:
-            memory.out_of_service = out
+        absent = model_id not in deployed
+        if absent != memory.out_of_service:
+            memory.out_of_service = absent
             memory.levels, memory.clear_count, memory.condition_since = [], 0, None
     return changes
 
@@ -540,7 +561,10 @@ def close_rule_alerts(
     if not ids:
         return []
     rows = session.scalars(
-        select(Alert).where(Alert.rule_id.in_(ids), Alert.state.in_(_OPEN))
+        select(Alert)
+        .where(Alert.rule_id.in_(ids), Alert.state.in_(_OPEN))
+        .order_by(Alert.id)
+        .with_for_update()
     ).all()
     changes = []
     for row in rows:
@@ -822,11 +846,19 @@ def open_alerts_by_model(session: Session, *, warnings: bool = False) -> dict[in
 
 def get_alerts(session: Session, alert_ids: Iterable[int]) -> list[AlertView]:
     """Alerts by ID, in ID order; AlertError names any that do not exist."""
-    return [_view(r) for r in _load(session, alert_ids)]
+    return [_view(r) for r in _load(session, alert_ids, lock=False)]
 
 
 def get_alert(session: Session, alert_id: int) -> AlertView:
-    return _view(_load(session, [alert_id])[0])
+    return _view(_load(session, [alert_id], lock=False)[0])
+
+
+def alert_severities(session: Session, alert_ids: Iterable[int]) -> dict[int, Severity]:
+    """The severity of each of these alerts that exists."""
+    found = session.execute(
+        select(Alert.id, Alert.severity).where(Alert.id.in_(sorted(set(alert_ids))))
+    )
+    return {i: Severity(severity) for i, severity in found}
 
 
 def alert_history(session: Session, alert_id: int) -> list[AlertEvent]:

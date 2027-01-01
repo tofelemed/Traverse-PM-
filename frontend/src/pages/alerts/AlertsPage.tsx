@@ -31,11 +31,13 @@ import {
   PRIORITIES,
   SORTS,
   URGENCIES,
-  allowed,
+  applicable,
   filterQuery,
+  groupByEquipment,
   isWatchList,
   loadSaved,
   modelText,
+  needsAck,
   ruleText,
   readFilter,
   storeSaved,
@@ -106,8 +108,6 @@ export function AlertsPage() {
     queryFn: async ({ signal }) => (await fetchAllAlerts(toApiFilter(filter), signal)).items,
   });
   const inScope = (list.data ?? []).filter((a) => scope.ids === null || scope.ids.has(a.asset_id));
-  const needsAck = (a: Alert) =>
-    a.state === "Active-Unacknowledged" || a.state === "RTN-Unacknowledged";
   const open = inScope.filter((a) => !a.closed_at);
   const quickRows = inScope.filter((a) => {
     switch (quick) {
@@ -124,28 +124,15 @@ export function AlertsPage() {
     }
   });
 
-  // Group: the equipment's DI alert (or its most urgent alert) leads; the rest sit under it.
-  const groups = (() => {
-    const byAsset = new Map<number, Alert[]>();
-    quickRows.forEach((a) => byAsset.set(a.asset_id, [...(byAsset.get(a.asset_id) ?? []), a]));
-    const out: { lead: Alert; rest: Alert[] }[] = [];
-    const seen = new Set<number>();
-    quickRows.forEach((a) => {
-      if (seen.has(a.asset_id)) return;
-      seen.add(a.asset_id);
-      const all = byAsset.get(a.asset_id)!;
-      const lead = all.find((x) => x.kind === "di") ?? all[0]!;
-      out.push({ lead, rest: all.filter((x) => x.id !== lead.id) });
-    });
-    return out;
-  })();
+  const groups = groupByEquipment(quickRows);
 
   const selectable = may("alert_actions") || may("manage_cases");
   const chosen = inScope.filter((a) => selected.has(a.id));
-  const can = allowed(chosen);
+  const can = applicable(chosen);
+  const caseFor = chosen.filter((a) => !a.case_id);
   const oneAsset = chosen.length > 0 && chosen.every((a) => a.asset_id === chosen[0]!.asset_id);
   const unshelve = useMutation({
-    mutationFn: () => unshelveAlerts(chosen.map((a) => a.id)),
+    mutationFn: () => unshelveAlerts(can.unshelve.map((a) => a.id)),
     onSuccess: () => {
       setSelected(new Set());
       void client.invalidateQueries({ queryKey: ["alerts"] });
@@ -160,10 +147,10 @@ export function AlertsPage() {
     else params.set(key, value);
     setParams(params, { replace: true });
   }
-  function toggle(id: number) {
+  function toggle(alerts: readonly Alert[]) {
     const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
+    const all = alerts.every((a) => next.has(a.id));
+    alerts.forEach((a) => (all ? next.delete(a.id) : next.add(a.id)));
     setSelected(next);
   }
 
@@ -180,32 +167,38 @@ export function AlertsPage() {
     onClick: () => setParam("q", quick === key || key === "all" ? null : key),
   });
 
-  const row = (a: Alert, child: boolean, rest: number) => {
+  const row = (a: Alert, child: boolean, rest: readonly Alert[] = []) => {
     const st = alertState(a.state);
-    const isOpen = expanded.has(a.id);
+    const isOpen = expanded.has(a.asset_id);
+    // A closed group is selected as a whole: its other alerts are not in sight.
+    const picks = isOpen ? [a] : [a, ...rest];
     return (
       <tr key={a.id} className={`${child ? "sub " : ""}${detailId === a.id ? "sel" : ""}`}>
         <td>
           {selectable && (
             <input
               type="checkbox"
-              checked={selected.has(a.id)}
-              onChange={() => toggle(a.id)}
-              aria-label={`Select alert A-${a.id}`}
+              checked={picks.every((p) => selected.has(p.id))}
+              onChange={() => toggle(picks)}
+              aria-label={
+                picks.length > 1
+                  ? `Select the ${picks.length} alerts of ${a.asset_code}`
+                  : `Select alert A-${a.id}`
+              }
             />
           )}
         </td>
         <td>
-          {!child && rest > 0 && (
+          {!child && rest.length > 0 && (
             <button
               className="iconbtn"
               type="button"
               aria-expanded={isOpen}
-              aria-label={`${isOpen ? "Hide" : "Show"} ${rest} related alerts`}
+              aria-label={`${isOpen ? "Hide" : "Show"} ${rest.length} related alerts`}
               onClick={() => {
                 const next = new Set(expanded);
-                if (isOpen) next.delete(a.id);
-                else next.add(a.id);
+                if (isOpen) next.delete(a.asset_id);
+                else next.add(a.asset_id);
                 setExpanded(next);
               }}
             >
@@ -224,6 +217,7 @@ export function AlertsPage() {
         </td>
         <td>
           {ruleText(a)}
+          {rest.length > 0 && !isOpen && <span className="meta"> +{rest.length}</span>}
           {a.kind === "sensor" && chattering(a, inScope) && (
             <>
               {" "}
@@ -258,9 +252,9 @@ export function AlertsPage() {
         title="Alerts"
         actions={
           <HowTo title="How to read this view">
-            Sensor alerts sit under the main alert of their equipment. Opening an alert does not
-            acknowledge it. Warnings are on the watch list: they close by themselves, or move to
-            Alerts when they pass the alert limit.
+            Each row shows the most urgent alert of its equipment, +2 the others under it. Opening
+            an alert does not acknowledge it. Warnings are on the watch list: they close by
+            themselves, or move to Alerts when they pass the alert limit.
           </HowTo>
         }
       />
@@ -301,7 +295,7 @@ export function AlertsPage() {
                 <button
                   className="btn btn-s"
                   type="button"
-                  disabled={!can.ack}
+                  disabled={!can.ack.length}
                   onClick={() => setDialog("ack")}
                 >
                   Acknowledge
@@ -312,7 +306,7 @@ export function AlertsPage() {
                   <button
                     className="btn btn-s"
                     type="button"
-                    disabled={!can.shelve}
+                    disabled={!can.shelve.length}
                     onClick={() => setDialog("shelve")}
                   >
                     Shelve
@@ -320,7 +314,7 @@ export function AlertsPage() {
                   <button
                     className="btn btn-s"
                     type="button"
-                    disabled={!can.unshelve || unshelve.isPending}
+                    disabled={!can.unshelve.length || unshelve.isPending}
                     onClick={() => unshelve.mutate()}
                   >
                     Unshelve
@@ -331,7 +325,7 @@ export function AlertsPage() {
                 <button
                   className="btn btn-p"
                   type="button"
-                  disabled={!oneAsset}
+                  disabled={!oneAsset || !caseFor.length}
                   title={
                     chosen.length && !oneAsset ? "A case covers alerts of one equipment" : undefined
                   }
@@ -448,11 +442,11 @@ export function AlertsPage() {
                 {grouped
                   ? groups.map((g) => (
                       <Fragment key={g.lead.id}>
-                        {row(g.lead, false, g.rest.length)}
-                        {expanded.has(g.lead.id) && g.rest.map((a) => row(a, true, 0))}
+                        {row(g.lead, false, g.rest)}
+                        {expanded.has(g.lead.asset_id) && g.rest.map((a) => row(a, true))}
                       </Fragment>
                     ))
-                  : quickRows.map((a) => row(a, false, 0))}
+                  : quickRows.map((a) => row(a, false))}
               </tbody>
             </table>
             {list.isPending && <p className="sec s13">Loading…</p>}
@@ -482,7 +476,7 @@ export function AlertsPage() {
       </div>
       {dialog === "ack" && (
         <AckDialog
-          alerts={chosen}
+          alerts={can.ack}
           onClose={(done) => {
             setDialog(null);
             if (done) setSelected(new Set());
@@ -491,18 +485,18 @@ export function AlertsPage() {
       )}
       {dialog === "shelve" && (
         <ShelveDialog
-          alerts={chosen}
+          alerts={can.shelve}
           onClose={(done) => {
             setDialog(null);
             if (done) setSelected(new Set());
           }}
         />
       )}
-      {dialog === "case" && chosen[0] && (
+      {dialog === "case" && caseFor[0] && (
         <CaseDialog
-          alerts={chosen}
-          assetId={chosen[0].asset_id}
-          assetLabel={chosen[0].asset_code}
+          alerts={caseFor}
+          assetId={caseFor[0].asset_id}
+          assetLabel={caseFor[0].asset_code}
           onClose={(done) => {
             setDialog(null);
             if (done) setSelected(new Set());
@@ -673,7 +667,7 @@ export function AlertInspector({
   const a = detail.data;
   const trace = (a?.trace ?? {}) as Trace;
   const ins = Object.entries(trace.inputs ?? {});
-  const can = a ? allowed([a]) : null;
+  const can = a ? applicable([a]) : null;
   const st = a ? alertState(a.state) : null;
   return (
     <aside className="pnl" aria-labelledby="dt-h">
@@ -722,7 +716,7 @@ export function AlertInspector({
                 <button
                   className="btn btn-s btn-sm"
                   type="button"
-                  disabled={!can?.ack}
+                  disabled={!can?.ack.length}
                   onClick={() => onAck(a)}
                 >
                   Acknowledge
@@ -730,7 +724,7 @@ export function AlertInspector({
                 <button
                   className="btn btn-s btn-sm"
                   type="button"
-                  disabled={!can?.shelve}
+                  disabled={!can?.shelve.length}
                   onClick={() => onShelve(a)}
                 >
                   Shelve

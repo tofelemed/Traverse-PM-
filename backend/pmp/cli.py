@@ -1964,6 +1964,7 @@ def _run_diagnose(settings: Settings, args: argparse.Namespace) -> int:
                 else f"{d.match.score:5.1f} %"
             )
             print(f"  {d.mode.spec.name:<34} {score}")
+        print(f"Likely cause: {result.cause.match.spec.name if result.cause else 'no clear match'}")
         return 0
     finally:
         database.dispose()

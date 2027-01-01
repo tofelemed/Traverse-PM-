@@ -1,6 +1,7 @@
 import type { Forecast, Urgency } from "../../api/forecasts";
 import type { Point, TrendData } from "../../components/trendOptions";
 import type { Alert, SensorNow } from "../../api/types";
+import { formatLimit } from "../../app/format";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -166,15 +167,53 @@ export function forecastAlertId(
   return target === "di" || (top && target === String(top.tag_id)) ? alert.id : null;
 }
 
-/** "High, 4 to 9 days to alarm", or why there is no time to give. */
-export function forecastLine(f: Forecast): string {
-  if (!f.valid) return "No trend towards the limit";
-  const limit = f.threshold_kind === "custom" ? "threshold" : f.threshold_kind;
+/** A forecast's hours count from its time: an older one no longer describes the machine. */
+const FRESH_MS = 12 * HOUR;
+
+/**
+ * The forecast a page may state. For an alert: the newest one made for it, but not one
+ * against the model's own limit once the alert is past that limit. Without an alert: a recent
+ * one of the Deviation Index against its alert limit. Any other is somebody's trial and stays
+ * on the Time to limit tab.
+ */
+export function statedForecast(
+  forecasts: readonly Forecast[],
+  alert: Alert | undefined,
+  now = Date.now(),
+): Forecast | undefined {
+  const ownLimit = (f: Forecast) => f.target === "di" && f.threshold_kind !== "custom";
+  if (alert)
+    return forecasts.find(
+      (f) => f.alert_id === alert.id && !(alert.severity === "Alert" && ownLimit(f)),
+    );
+  return forecasts.find(
+    (f) =>
+      f.target === "di" &&
+      f.threshold_kind === "alert" &&
+      now - Date.parse(f.created_at) < FRESH_MS,
+  );
+}
+
+/** "alarm 95 °C", "alert limit 30.2 %": the limit a forecast is about. */
+export function limitName(f: Forecast, unit?: string | null): string {
+  const kind = {
+    alarm: "alarm",
+    alert: "alert limit",
+    warning: "warning limit",
+    custom: "limit",
+  }[f.threshold_kind];
+  const u = f.target === "di" ? "%" : (unit ?? "");
+  return `${kind} ${formatLimit(f.threshold)}${u ? ` ${u}` : ""}`;
+}
+
+/** "High, 4–9 d to alarm 95 °C", or why there is no time to give. */
+export function forecastLine(f: Forecast, unit?: string | null): string {
+  const limit = limitName(f, unit);
+  if (!f.valid) return `No trend towards ${limit}`;
   if (f.lower_h === null || f.lower_h > HORIZON_H)
     return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
   if (f.median_h === null || f.median_h > HORIZON_H)
     return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
-  if (f.upper_h === 0)
-    return `${limit.charAt(0).toUpperCase()}${limit.slice(1)} limit already passed`;
+  if (f.upper_h === 0) return `${limit.charAt(0).toUpperCase()}${limit.slice(1)} already passed`;
   return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
 }

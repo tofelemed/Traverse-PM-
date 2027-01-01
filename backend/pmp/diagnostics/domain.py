@@ -17,6 +17,11 @@ with it reaches 100. Ranking therefore also asks what a mode leaves unexplained:
     Explained = Σ |z| / z_ref over the mode's agreeing symptoms / the same over all sensors
 
 and orders by score x explained. Deviations below half a warning limit are not counted.
+
+A mode is *supported* when at least one of its symptoms is past 3 sigma in the expected
+direction; only a supported mode is named as a likely cause (`likely_cause`). Otherwise the
+order would still name one when nothing matches. A supported mode with insufficient evidence
+is ranked with the others and named as unconfirmed: leaving it out would name a weaker one.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 DEFAULT_Z_REF = 3.0
+NAMED_FROM = 3.0  # |z| in sigma from which one symptom supports naming its mode
 COUNTS_FROM = 0.5  # |z| / z_ref from which a sensor's deviation needs explaining
 MATCH_AT, MAX_TASKS, MAX_SYMPTOMS = 0.5, 20, 30
 _CODE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
@@ -138,6 +144,19 @@ class ModeMatch:
     symptoms: tuple[SymptomMatch, ...]
     explained: float = 1.0  # share of the equipment's deviation the mode accounts for
 
+    @property
+    def supported(self) -> bool:
+        """At least one symptom deviates clearly, in the direction the mode expects."""
+        return any(
+            m.g and m.reading is not None and abs(m.reading.z or 0.0) >= NAMED_FROM
+            for m in self.symptoms
+        )
+
+    @property
+    def not_measured(self) -> tuple[str, ...]:
+        """The roles of the symptoms that could not be evaluated."""
+        return tuple(m.symptom.role for m in self.symptoms if m.g is None)
+
 
 def _explained(results: Sequence[SymptomMatch], readings: Mapping[str, Reading]) -> float:
     deviating = {
@@ -185,15 +204,49 @@ def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
 
 
 def rank(matches: Sequence[ModeMatch]) -> list[ModeMatch]:
-    """Highest score x explained first; insufficient evidence and unscored modes after the
-    rest. On an equal result the mode with more matched evidence (Σ w·g) comes first: all of
-    a mode with four symptoms matching says more than all of a mode with two."""
+    """Supported modes first, then the others that could be evaluated, then insufficient
+    evidence; within each the highest score x explained. On an equal result the mode with more
+    matched evidence (Σ w·g) comes first: all of a mode with four symptoms matching says more
+    than all of a mode with two."""
     return sorted(
         matches,
         key=lambda m: (
-            m.insufficient or m.score is None,
+            0 if m.supported else 2 if m.insufficient or m.score is None else 1,
             -round((m.score or 0.0) * m.explained, 6),
             -(m.score or 0.0) * m.evaluated_weight,
             m.spec.name,
         ),
     )
+
+
+@dataclass(frozen=True)
+class LikelyCause:
+    """The one failure mode a page may name, by the same rule everywhere."""
+
+    match: ModeMatch
+    explains_largest: bool  # whether the largest deviation is one of its agreeing symptoms
+
+    @property
+    def confirmed(self) -> bool:
+        """False: too few of its symptoms are measured to tell it from other causes."""
+        return not self.match.insufficient
+
+
+def largest_deviation(readings: Mapping[str, Reading]) -> tuple[str, Reading] | None:
+    """The usable sensor furthest from its expected value, if any is past 3 sigma."""
+    usable = [(role, r) for role, r in readings.items() if r.usable and r.z is not None]
+    if not usable:
+        return None
+    role, reading = max(usable, key=lambda item: abs(item[1].z or 0.0))
+    return (role, reading) if abs(reading.z or 0.0) >= NAMED_FROM else None
+
+
+def likely_cause(
+    ranked: Sequence[ModeMatch], largest: tuple[str, Reading] | None
+) -> LikelyCause | None:
+    """The first ranked mode if a clear symptom supports it; None: no clear match."""
+    if not ranked or not ranked[0].supported:
+        return None
+    first = ranked[0]
+    agreeing = {m.symptom.role for m in first.symptoms if m.g}
+    return LikelyCause(first, largest is None or largest[0] in agreeing)

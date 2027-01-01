@@ -194,6 +194,7 @@ export async function mockCases(page: Page, alerts: Alerts) {
                   version: 1,
                   score: 82,
                   insufficient_evidence: false,
+                  supported: true,
                 },
               ],
               forecast: null,

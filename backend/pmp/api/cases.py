@@ -472,6 +472,14 @@ def get_attachment(request: Request, user: User, case_id: int, attachment_id: in
 class CaseIn(BaseModel):
     alert_ids: list[int] = Field(min_length=1, description="alerts of one asset")
     title: str | None = Field(default=None, description="default: the asset and the alert")
+    priority: Literal["P1", "P2", "P3", "P4"] | None = Field(
+        default=None, description="default: the highest of the alerts"
+    )
+    assignee_id: int | None = None
+    due: date | None = None
+    mode_id: int | None = Field(
+        default=None, description="add this failure mode's recommended tasks as actions"
+    )
 
 
 class CasePatch(BaseModel):
@@ -528,7 +536,19 @@ def _run(request: Request, command: Any) -> CaseDetailOut:
 
 @router.post("/cases", response_model=CaseDetailOut, status_code=201, summary="Create a case")
 def post_case(request: Request, user: User, body: CaseIn) -> CaseDetailOut:
-    return _run(request, lambda s: create_case(s, user.actor, body.alert_ids, body.title))
+    def opened(s: Session) -> CaseDetail:  # all of it or nothing
+        case = create_case(s, user.actor, body.alert_ids, body.title)
+        given = {"priority": body.priority, "assignee_id": body.assignee_id, "due": body.due}
+        changes: dict[str, Any] = {k: v for k, v in given.items() if v is not None}
+        if changes.get("priority") == case.priority:
+            del changes["priority"]
+        if changes:
+            case = update_case(s, user.actor, case.id, **changes)
+        if body.mode_id is not None:
+            case = add_mode_tasks(s, user.actor, case.id, body.mode_id)
+        return case
+
+    return _run(request, opened)
 
 
 @router.patch(

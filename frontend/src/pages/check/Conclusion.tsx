@@ -7,7 +7,7 @@ import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail } from "../../api/types";
 import { formatDateTime } from "../../app/format";
-import { alertState } from "../../app/words";
+import { alertState, shortTag } from "../../app/words";
 import type { Band } from "../../components/status";
 import { Pill } from "../../components/ui";
 import { bandTone } from "../../components/tones";
@@ -44,8 +44,12 @@ export function Conclusion({
   health,
   band,
   alert,
+  others,
+  alertsUrl,
+  closedAlert,
   openCase,
   forecast,
+  forecastUnit,
   facts,
   picker,
   loading,
@@ -56,21 +60,31 @@ export function Conclusion({
   health: number | null;
   band: Band | null;
   alert: Alert | undefined;
+  /** How many more alerts of this equipment are open, and where they are listed. */
+  others: number;
+  alertsUrl: string;
+  /** The alert a link named, when it is no longer open. */
+  closedAlert?: Alert;
   openCase: CaseSummary | undefined;
   forecast: Forecast | undefined;
+  forecastUnit?: string | null;
   facts: ReactNode;
   picker?: ReactNode;
 }) {
   // Without a score nothing may be said about cause or time (NE 107: no false "good").
   const blind = !model?.in_service || band === "Unknown" || band === null;
   const deviates = !!alert || band === "Alert" || band === "Watch";
+  // Of an alert that returned to normal, the cause is in the readings of its own moment.
+  const returned = !!alert && !alert.condition_active;
+  const at = returned ? alert.raised_at : null;
   const diagnosis = useQuery({
-    queryKey: ["models", model?.id, "diagnosis", "latest"],
-    queryFn: ({ signal }) => fetchDiagnosis(model!.id, null, signal),
+    queryKey: ["models", model?.id, "diagnosis", at ?? "latest"],
+    queryFn: ({ signal }) => fetchDiagnosis(model!.id, at, signal),
     enabled: !!model && deviates,
   });
-  const modes = (diagnosis.data?.modes ?? []).filter((m) => !m.insufficient_evidence);
-  const cause = modes[0];
+  const cause = diagnosis.data?.cause;
+  const largest = diagnosis.data?.largest;
+  const tasks = diagnosis.data?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode.tasks ?? [];
   const waiting = loading || (deviates && diagnosis.isPending && !!model);
   return (
     <section className="pnl" aria-label="Conclusion">
@@ -89,37 +103,73 @@ export function Conclusion({
         >
           {alert && (
             <p className="s13">
-              <Link to={`/alerts?alert=${alert.id}`}>Alert A-{alert.id}</Link>,{" "}
-              {alert.priority ?? "no priority"}, {alertState(alert.state).label.toLowerCase()} since{" "}
+              {alert.severity === "Warning" ? (
+                <>
+                  <Link to={`/alerts?severity=Warning&alert=${alert.id}`}>
+                    Warning A-{alert.id}
+                  </Link>
+                  , closes by itself, raised{" "}
+                </>
+              ) : (
+                <>
+                  <Link to={`/alerts?alert=${alert.id}`}>Alert A-{alert.id}</Link>,{" "}
+                  {alert.priority ?? "no priority"}, {alertState(alert.state).label.toLowerCase()}
+                  {alert.shelved_until && ` until ${formatDateTime(new Date(alert.shelved_until))}`}
+                  , raised{" "}
+                </>
+              )}
               {formatDateTime(new Date(alert.raised_at))}
+              {others > 0 && (
+                <>
+                  . <Link to={alertsUrl}>{others} more open</Link>
+                </>
+              )}
+            </p>
+          )}
+          {closedAlert?.closed_at && (
+            <p className="s13">
+              Alert A-{closedAlert.id} closed {formatDateTime(new Date(closedAlert.closed_at))}
             </p>
           )}
         </Answer>
         <Answer
-          label="Likely cause"
+          label={returned ? "Likely cause when raised" : "Likely cause"}
           value={
             waiting
               ? "Loading…"
               : cause
-                ? cause.mode.name
+                ? `${cause.confirmed ? "" : "Possibly "}${cause.confirmed ? cause.name : cause.name.toLowerCase()}`
                 : blind
                   ? "Cannot be assessed"
                   : deviates
-                    ? "No failure mode matches"
+                    ? "No clear match"
                     : "None"
           }
-        />
+        >
+          {!waiting && cause && !cause.confirmed && (
+            <p className="s13">
+              Not confirmed: {cause.not_measured.slice(0, 2).join(", ").replace(/_/g, " ")} not
+              measured
+            </p>
+          )}
+          {!waiting && largest?.source_name && (!cause || !cause.explains_largest) && (
+            <p className="s13">
+              {cause ? "Does not explain the largest deviation, " : "Largest deviation: "}
+              {shortTag(largest.source_name)}
+            </p>
+          )}
+        </Answer>
         <Answer
           label="Time to limit"
           value={
             forecast
-              ? together(forecastLine(forecast))
+              ? together(forecastLine(forecast, forecastUnit))
               : loading
                 ? "Loading…"
                 : blind
                   ? "Cannot be assessed"
                   : deviates
-                    ? "No forecast yet"
+                    ? "No forecast to a plant limit"
                     : "No limit ahead"
           }
         />
@@ -141,9 +191,9 @@ export function Conclusion({
                       : "Nothing needed"
           }
         >
-          {cause && cause.mode.tasks.length > 0 && (
+          {cause && tasks.length > 0 && (
             <ul className="todo s13">
-              {cause.mode.tasks.slice(0, 2).map((t) => (
+              {tasks.slice(0, 2).map((t) => (
                 <li key={t}>{t}</li>
               ))}
             </ul>

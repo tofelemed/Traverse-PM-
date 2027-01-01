@@ -7,7 +7,9 @@ synthetic data its DI sits near 30 %, so the rules here are set around that.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 
 import psycopg
 import pytest
@@ -25,6 +27,7 @@ from pmp.alerting import (
     Severity,
     acknowledge,
     alert_history,
+    evaluate_cycle,
     expire_shelves,
     get_alert,
     list_alerts,
@@ -369,6 +372,93 @@ def test_escalation_is_acknowledged_again(db: Database) -> None:
     ]
     with db.session() as s:
         assert get_alert(s, alert_id).ack_at is None
+
+
+def _play(db: Database, values: Sequence[float], start: datetime) -> list[AlertChanged]:
+    """One cycle a minute with these Deviation Index values, against limits 20 and 40."""
+    with db.session() as s:
+        model = get_model(s, "EQ-1", "main")
+    changes = []
+    for i, di in enumerate(values):
+        with db.session() as s:
+            changes += evaluate_cycle(
+                s,
+                model_id=model.id,
+                version_id=model.latest.id,
+                ts=start + timedelta(minutes=i),
+                di=di,
+                z={},
+                trace={},
+            )
+    return changes
+
+
+def test_an_unacknowledged_alert_that_returns_as_a_warning_stays_an_alert(db: Database) -> None:
+    _rules(db, AlertRuleSpec(RuleKind.DI, 20, 40, persistence_n=2, persistence_m=2))
+    (raised,) = _play(db, [60, 60], LIVE)
+    changes = _play(db, [5] * 10 + [25] * 5 + [5] * 10, LIVE + timedelta(minutes=2))
+    assert [c.state for c in changes] == [
+        AlertState.RTN_UNACK,
+        AlertState.ACTIVE_UNACK,
+        AlertState.RTN_UNACK,  # not Normal: nobody has seen it
+    ]
+    with db.session() as s:
+        view = get_alert(s, raised.alert_id)
+        assert (view.severity, view.priority) == (Severity.ALERT, "P1")
+        acknowledge(s, ACTOR, [raised.alert_id], LIVE)
+        assert get_alert(s, raised.alert_id).state is AlertState.NORMAL
+
+
+def test_an_acknowledgement_waits_for_the_cycle_that_clears_the_alert(db: Database) -> None:
+    """Both read the alert before either had written: the later one won, and the alert stayed
+    "acknowledged" with its condition over, so that the next fault raised nothing."""
+    _rules(db, AlertRuleSpec(RuleKind.DI, 20, 40, persistence_n=2, persistence_m=2))
+    (raised,) = _play(db, [60, 60], LIVE)
+    _play(db, [5] * 4, LIVE + timedelta(minutes=2))
+    with db.session() as s:
+        model = get_model(s, "EQ-1", "main")
+
+    def operator() -> AlertState:
+        with db.session() as mine:
+            acknowledge(mine, ACTOR, [raised.alert_id], LIVE)
+            return get_alert(mine, raised.alert_id).state
+
+    with ThreadPoolExecutor(1) as pool:
+        with db.session() as cycle:
+            cleared = evaluate_cycle(
+                cycle,
+                model_id=model.id,
+                version_id=model.latest.id,
+                ts=LIVE + timedelta(minutes=6),
+                di=5,
+                z={},
+                trace={},
+            )
+            assert [c.state for c in cleared] == [AlertState.RTN_UNACK]
+            waiting = pool.submit(operator)
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=0.5)
+        assert waiting.result(timeout=10) is AlertState.NORMAL
+
+
+def test_an_acknowledged_alert_left_without_its_condition_is_raised_again(db: Database) -> None:
+    """The state the race above has left behind in an installation."""
+    _rules(db, AlertRuleSpec(RuleKind.DI, 20, 40, persistence_n=2, persistence_m=2))
+    (raised,) = _play(db, [60, 60], LIVE)
+    with db.session() as s:
+        s.execute(
+            text(
+                "UPDATE alert SET state = 'Active-Acknowledged', condition_active = false "
+                "WHERE id = :id"
+            ),
+            {"id": raised.alert_id},
+        )
+    (again,) = _play(db, [60, 60], LIVE + timedelta(minutes=2))
+    assert (again.alert_id, again.action, again.state) == (
+        raised.alert_id,
+        "raise",
+        AlertState.ACTIVE_UNACK,
+    )
 
 
 def test_only_analysts_and_model_engineers_act_on_alerts_in_their_scope(db: Database) -> None:

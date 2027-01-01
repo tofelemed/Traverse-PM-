@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { Alert } from "../../api/types";
 import { ALERTS } from "../../test/fakeApi";
 import {
-  allowed,
+  applicable,
+  byUrgency,
+  groupByEquipment,
   loadSaved,
   modelText,
   persistenceText,
+  proposedDue,
   readFilter,
   storeSaved,
   toApiFilter,
@@ -81,16 +84,49 @@ describe("rows and actions", () => {
     expect(modelText(alert({ kind: "di", version: 1 }))).toBe("K-101 DI, model v1");
   });
 
-  it("allows an action only if it suits every selected alert", () => {
-    const unack = alert({ state: "Active-Unacknowledged" });
-    const acked = alert({ state: "Active-Acknowledged" });
-    const shelved = alert({ state: "Shelved" });
-    expect(allowed([unack])).toEqual({ ack: true, shelve: true, unshelve: false });
-    expect(allowed([unack, acked])).toEqual({ ack: false, shelve: true, unshelve: false });
-    expect(allowed([shelved])).toEqual({ ack: false, shelve: false, unshelve: true });
-    const rtn = alert({ state: "RTN-Unacknowledged" });
-    expect(allowed([rtn])).toEqual({ ack: true, shelve: false, unshelve: false });
-    expect(allowed([])).toEqual({ ack: false, shelve: false, unshelve: false });
+  it("gives each action the selected alerts that take it", () => {
+    const unack = alert({ id: 1, state: "Active-Unacknowledged" });
+    const acked = alert({ id: 2, state: "Active-Acknowledged" });
+    const shelved = alert({ id: 3, state: "Shelved" });
+    const rtn = alert({ id: 4, state: "RTN-Unacknowledged" });
+    const warning = alert({ id: 5, state: "Active-Unacknowledged", severity: "Warning" });
+    expect(applicable([unack, acked, shelved, rtn, warning])).toEqual({
+      ack: [unack, rtn], // nobody acknowledges a warning
+      shelve: [unack, acked, warning],
+      unshelve: [shelved],
+    });
+    expect(applicable([])).toEqual({ ack: [], shelve: [], unshelve: [] });
+  });
+
+  it("leads a group with its most urgent alert, not with an acknowledged one", () => {
+    const di = alert({ id: 1, asset_id: 7, kind: "di", state: "Active-Acknowledged" });
+    const sensor = alert({
+      id: 2,
+      asset_id: 7,
+      kind: "sensor",
+      state: "Active-Unacknowledged",
+      priority: "P3",
+    });
+    const other = alert({ id: 3, asset_id: 8 });
+    expect(groupByEquipment([di, other, sensor])).toEqual([
+      { lead: sensor, rest: [di] },
+      { lead: other, rest: [] },
+    ]);
+    const urgent = { ...sensor, id: 4, priority: "P1" } as Alert;
+    expect([sensor, urgent].sort(byUrgency)[0]).toBe(urgent);
+  });
+
+  it("offers a due date by priority, or before the forecast limit", () => {
+    const now = Date.parse("2027-01-01T00:00:00Z");
+    const days = (alerts: Alert[], priority: string) =>
+      (proposedDue(alerts, priority, now).getTime() - now) / 86_400_000;
+    const calm = alert({ forecast_urgency: null, forecast_lower_h: null });
+    expect(days([calm], "P1")).toBe(3);
+    expect(days([calm], "P2")).toBe(7);
+    expect(days([calm], "P4")).toBe(14);
+    const soon = alert({ forecast_urgency: "Immediate", forecast_lower_h: 48 });
+    expect(days([calm, soon], "P2")).toBe(2);
+    expect(days([alert({ forecast_urgency: "None", forecast_lower_h: 1 })], "P2")).toBe(7);
   });
 
   it("offers shelf lengths up to the configured maximum", () => {

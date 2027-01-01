@@ -64,6 +64,8 @@ _ANY_OPEN = (S.ACTIVE_UNACK, S.ACTIVE_ACK, S.RTN_UNACK, S.SHELVED)
 TRANSITIONS: dict[tuple[AlertState, Trigger], AlertState] = {
     (S.NORMAL, Trigger.RAISE): S.ACTIVE_UNACK,
     (S.RTN_UNACK, Trigger.RAISE): S.ACTIVE_UNACK,
+    # Not in Figure 6: an acknowledged alert whose condition had ended without closing it
+    (S.ACTIVE_ACK, Trigger.RAISE): S.ACTIVE_UNACK,
     (S.ACTIVE_UNACK, Trigger.ACK): S.ACTIVE_ACK,
     (S.ACTIVE_UNACK, Trigger.CLEAR): S.RTN_UNACK,
     (S.RTN_UNACK, Trigger.ACK): S.NORMAL,
