@@ -67,6 +67,20 @@ open the new pages.
   so an alert on one pump is never hidden by healthy neighbours. A stopped spare does not
   change the band of its unit.
 
+### Planned outages
+
+- Before a unit or an equipment is taken out, open its page and choose **⋯**, **Plan an outage**:
+  the start, the planned end (at most 90 days later) and the reason. The start may lie up to 24 hours
+  back. An outage of a unit covers everything in it.
+- While it lasts, the equipment reads **Not running**. No new alert is raised and no alert e-mail is
+  sent. Alerts that were active stay in the list, marked **Held**, without an urgency; open cases go
+  on as usual.
+- **Planned outages**, under **Units**, lists the current and the coming ones. Its **⋯** menu extends
+  an outage, ends it when the equipment is back early, or cancels it before it starts.
+- After the end, alerts are evaluated again once the equipment runs and the settling time of its
+  model has passed. An alert that is gone by then needs no judgement. Models learn nothing from the
+  time of an outage.
+
 ## 4. Checking equipment (the equipment page)
 
 - **Conclusion** stands first: the state, the likely cause, the time to limit and what to do,
@@ -212,6 +226,11 @@ and the open risks. **Open risk** lists the equipment with an active alert by cr
 soon a limit may be reached; choose a figure to list only that equipment. A limit ahead without a
 case is marked.
 
+**Alert quality** shows which alerts help nobody, with the equipment of each. **Frequent** lists the
+sources of the most alerts in the window; **Come and go** those that were back 3 times or more within
+24 hours; **Standing** the alerts that have been active for more than 7 days now. **⋯** leads a model
+engineer to the alert limits of that model. Warnings are not counted.
+
 **Indicators** follow PHI-001, from the case history, for the plant scope and a window you choose: false alerts per model-week (aim: at most one) with how many alerts were
 judged, warnings, early-warning lead time from the alert and from the first deviation, diagnostic
 accuracy and case cycle time. A lead time "6 h late" means that the alert came after the DCS alarm or
@@ -226,7 +245,8 @@ once, a candidate for a root cause analysis.
 **My notifications** (user menu, or the bell in the top bar): choose which events e-mail you (alert raised,
 escalated to an alert, case assigned to you, case overdue), the minimum priority and a part of
 the plant. At most one e-mail per alert every 30 minutes and 20 an hour are sent; the rest
-come together in one summary. Shelved alerts are not e-mailed. While the mail server is away,
+come together in one summary. Shelved alerts are not e-mailed, nor are those of equipment in a
+planned outage: an e-mail that was waiting when the outage began is sent after its end. While the mail server is away,
 e-mails about open alerts wait and are sent when it is back.
 
 ## 8. Setting up and models
@@ -362,9 +382,9 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Role | Can |
 | ---- | --- |
 | Viewer | See everything in their part of the plant |
-| Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, record maintenance, and request model reviews |
+| Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, record maintenance, plan outages, and request model reviews |
 | Manager | See everything in their part of the plant |
-| Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, record maintenance, request model reviews, create and work on cases |
+| Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, record maintenance, plan outages, request model reviews, create and work on cases |
 | Maintenance planner | See everything; record maintenance; work on cases assigned to them |
 | Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
 | Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |

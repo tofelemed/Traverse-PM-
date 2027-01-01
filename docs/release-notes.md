@@ -2,6 +2,17 @@
 
 ## Unreleased: maintenance
 
+- **New: planned outages** (migration 0051). Operators, analysts and model engineers plan the outage
+  of an area, a unit or an equipment ahead (**⋯**, **Plan an outage**; at most 90 days), and extend,
+  end or cancel it under **Units**. While it lasts everything below the place reads "Not running",
+  raises no alert, sends no alert e-mail and gives no date to act by; an alert that was active is
+  held and evaluated again afterwards, once the settling time has passed, and one that ends with the
+  outage is judged "Stop, start or maintenance" by the system. Training leaves the time out
+  (`outage_periods`). API: `GET /outages`, `POST /assets/{id}/outages`, `PATCH` and `DELETE
+  /outages/{id}`, `POST /outages/{id}/end`; alerts carry `held_until`. New permission: `plan_outage`.
+- **New: alert quality.** Performance lists the sources that raise the most alerts, those that come
+  and go (back 3 times or more within 24 hours) and those active for more than 7 days, each with the
+  way to its alert limits (`GET /reports/alert-quality`; ISA-18.2 monitoring).
 - **New: value and open risk in one view.** Performance opens with the estimated value, the avoided
   events, the failures announced and the open risks. **Open risk** lists the equipment with an
   active alert by criticality and by how soon a limit may be reached, with the latest date to act

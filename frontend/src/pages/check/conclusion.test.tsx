@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
+import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
 import { ALERTS, fakeApi } from "../../test/fakeApi";
 import { Conclusion } from "./Conclusion";
@@ -126,6 +127,30 @@ describe("the likely cause (one rule for every page)", () => {
     expect(await screen.findByRole("link", { name: "Warning A-53" })).toBeVisible();
     expect(screen.getByText(/closes by itself, raised/)).toBeVisible();
     expect(screen.queryByText(/unacknowledged/)).not.toBeInTheDocument();
+  });
+});
+
+describe("an alert held during a planned outage", () => {
+  it("is explained by its own moment, and nothing presses", async () => {
+    const forecast = {
+      valid: true,
+      at: new Date().toISOString(),
+      lower_h: 2,
+      median_h: 5,
+      upper_h: 9,
+    } as unknown as Forecast;
+    const held = { ...ALERT, held_until: "2026-10-25T06:00:00Z" };
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      { band: "Not running", health: null, alert: held, forecast },
+    );
+    expect(await screen.findByText("Likely cause when raised")).toBeVisible();
+    expect(calls()[0]!.query.get("at")).toBe(ALERT.raised_at);
+    expect(screen.getByText(/held during the outage/)).toBeVisible();
+    expect(screen.getByText("Not assessed while stopped")).toBeVisible();
+    expect(screen.queryByText(/^Act /)).not.toBeInTheDocument();
+    expect(await screen.findByText("Check it during the outage")).toBeVisible();
+    expect(screen.getByText("Inspect the bearing")).toBeVisible();
   });
 });
 

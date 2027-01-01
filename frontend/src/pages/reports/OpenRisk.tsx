@@ -5,15 +5,16 @@ import { formatDay } from "../../app/format";
 import { ActBy } from "../../components/ActBy";
 import { useFirstRows } from "../../components/useFirstRows";
 import { Criticality, Empty, HowTo, Panel, Pill, RecordLink } from "../../components/ui";
-import { RISK_TIMES, riskLevels } from "./reportsModel";
+import { type RiskTime, riskLevels, riskTime, riskTimes } from "./reportsModel";
 
-type Cell = { level: string; time: string } | null;
+type Cell = { level: string; time: RiskTime } | null;
 
 /** What may fail next, by what it matters and how soon: a risk matrix over the equipment. */
 export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
   const [cell, setCell] = useState<Cell>(null);
   const inCell = (r: OpenRisk, c: Cell) =>
-    !c || ((r.criticality ?? "") === c.level && (r.urgency ?? "") === c.time);
+    !c || ((r.criticality ?? "") === c.level && riskTime(r) === c.time);
+  const times = riskTimes(risks);
   const listed = risks.filter((r) => inCell(r, cell));
   const { shown, more } = useFirstRows(listed);
   return (
@@ -36,7 +37,7 @@ export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
               <thead>
                 <tr>
                   <th scope="col">Criticality</th>
-                  {RISK_TIMES.map((t) => (
+                  {times.map((t) => (
                     <th key={t.key} scope="col" className="num">
                       {t.label}
                     </th>
@@ -47,7 +48,7 @@ export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
                 {riskLevels(risks).map((level) => (
                   <tr key={level}>
                     <th scope="row">{level || "Not set"}</th>
-                    {RISK_TIMES.map((t) => {
+                    {times.map((t) => {
                       const here = { level, time: t.key };
                       const n = risks.filter((r) => inCell(r, here)).length;
                       const on = cell?.level === level && cell.time === t.key;
@@ -97,7 +98,13 @@ export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
                       <Criticality of={r} />
                     </td>
                     <td>{formatDay(new Date(r.raised_at))}</td>
-                    <td>{r.limit_at ? formatDay(new Date(r.limit_at)) : "—"}</td>
+                    <td>
+                      {r.held_until
+                        ? `Outage until ${formatDay(new Date(r.held_until))}`
+                        : r.limit_at
+                          ? formatDay(new Date(r.limit_at))
+                          : "—"}
+                    </td>
                     <td>{r.act_by ? <ActBy of={r} /> : "—"}</td>
                     <td>
                       {r.case_id ? (

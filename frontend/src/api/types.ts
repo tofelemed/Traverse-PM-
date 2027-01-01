@@ -118,6 +118,8 @@ export interface Alert {
   ack_at: string | null;
   shelved_until: string | null;
   shelve_reason: string | null;
+  /** The equipment is in a planned outage until then: not evaluated, mailed or forecast. */
+  held_until?: string | null;
   closed_at: string | null;
   cleared_at: string | null; // when the condition returned to normal
   asset_path: string; // "Site A / Ammonia unit / K-101"
@@ -189,6 +191,7 @@ export interface VersionDetail extends VersionSummary {
   mode_filters?: string[];
   exclusion_periods?: Period[];
   maintenance_periods?: Period[]; // left out when it was trained
+  outage_periods?: Period[]; // planned outages, left out as well
   metrics?: Record<string, unknown> | null;
   artefact_sha256?: string | null;
   approval?: VersionApproval | null;
@@ -300,6 +303,7 @@ export interface TrainingData {
   mode_removed: number;
   quality_removed: number;
   maintenance?: Period[]; // left out before any rule
+  outages?: (Period & { reason: string })[]; // planned outages, left out as well
   excluded_removed: number; // inside the periods excluded on the trend
   outlier_removed: number; // a sensor at |robust z| > 4
   multivariate_removed: number; // far from every operating cluster

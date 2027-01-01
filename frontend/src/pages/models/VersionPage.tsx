@@ -219,6 +219,14 @@ export function VersionPage() {
                       ] as [string, string],
                     ]
                   : []),
+                ...(version.outage_periods?.length
+                  ? [
+                      ["Left out for outages", version.outage_periods.map(period).join("; ")] as [
+                        string,
+                        string,
+                      ],
+                    ]
+                  : []),
                 ["Operating mode", (version.mode_filters ?? []).join(" and ") || "Always"],
                 ["Parameters", parametersText(version.params) || "—"],
                 ...cyclesKept(version),

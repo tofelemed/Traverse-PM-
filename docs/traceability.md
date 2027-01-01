@@ -38,7 +38,7 @@ Phase 1"). Status values:
 
 ## Not built and out of scope
 
-- Release 3: FR-MOD-09, -11, ALM-05, DIA-04, -05, PRG-03, ADV-02, CAS-04, NOT-02, -03,
+- Release 3: FR-MOD-09, -11, DIA-04, -05, PRG-03, ADV-02, CAS-04, NOT-02, -03,
   VIS-04, -05, SEC-03, and the screen parts that depend on them (SCR-04 similar cases and
   scheduled re-forecast, SCR-05 and SCR-12 library proposals, SCR-15 reports, UC-13 step 3
   proposal, UC-16 1a, UC-17 1a SSO). Release 4: FR-MOD-10, FR-CAS-05, C-15, C-26.
@@ -134,7 +134,7 @@ Bulk onboarding of equipment and tags with role mappings is the registry workboo
 | FR-ALM-02 | Must R1 | Manage the alert lifecycle per ANSI/ISA-18.2: Active-Unacknowledged, Active-Acknowledged, Returned-to-normal-U… | Met | plan 4.2, 6.4 |
 | FR-ALM-03 | Must R1 | Provide an alert list with filtering and sorting by hierarchy, state, priority, severity, age, persistence, li… | Gap, fixed | plan 5.2, 6.4; Fixed in 9.4: filters for linked case and forecast urgency; sorts by urgency, persistence and case (G1). |
 | FR-ALM-04 | Must R2 | Derive alert priority (P1–P4) from asset criticality and severity through a configurable matrix. | Met | plan 4.2 |
-| FR-ALM-05 | Should R3 | Report alert performance KPIs per ISA-18.2 monitoring: alerts per model per week, standing alerts, shelved cou… | Out of scope (R3/R4) | On the stretch list |
+| FR-ALM-05 | Should R3 | Report alert performance KPIs per ISA-18.2 monitoring: alerts per model per week, standing alerts, shelved cou… | Partly met | Performance, Alert quality (`GET /reports/alert-quality`): most frequent sources, alerts that come and go, standing alerts; suppression by a planned outage. Not built: the number of shelved alerts over time. Proved by `test_alert_quality.py`, `test_outages.py` |
 | FR-DIA-01 | Must R1 | Rank signal contributions to the current DI (share of Σq²) with direction and z. | Met | plan 2.3, 6.3 |
 | FR-DIA-02 | Must R2 | Maintain a failure-mode library per asset type with symptom signatures (role, expected direction, weight), cod… | Met | plan 8.2 |
 | FR-DIA-03 | Must R2 | Compute a signature match score per failure mode for the current state and as a trend. | Met | plan 8.2 |
