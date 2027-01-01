@@ -167,8 +167,11 @@ def test_a_key_may_add_history_but_not_replace_it(client: TestClient, plant: Dat
     assert answer.status_code == 403
     job = send().json()["job_id"]
     with plant.session() as s:
-        (entry,) = s.scalars(select(AuditLog).where(AuditLog.entity == "history_import")).all()
-        assert (entry.actor_type, entry.entity_id) == ("api_key", str(job))
+        ours = (AuditLog.entity == "history_import", AuditLog.entity_id == str(job))
+        # The log outlives the jobs of earlier tests, whose numbers start again.
+        entry = s.scalars(select(AuditLog).where(*ours).order_by(AuditLog.id.desc())).first()
+        assert entry is not None
+        assert entry.actor_type == "api_key"
         assert entry.before_after["after"]["api_key"].startswith("gateway (")
 
 

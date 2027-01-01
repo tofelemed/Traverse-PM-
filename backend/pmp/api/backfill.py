@@ -364,7 +364,8 @@ def list_imports(request: Request) -> list[ImportOut]:
 )
 def job_status(request: Request, job_id: int) -> JobView:
     """With an ingest key: only the history imports that key started (ARC §1.2). Signed-in
-    users see every job (training, imports)."""
+    users see the jobs of the models they may see; the others are for those who look after the
+    data."""
     by_key = request.headers.get("authorization", "").lower().startswith("apikey ")
     key = authenticate_api_key(request, ApiKeyScope.INGEST) if by_key else None
     user = None if key is not None else resolve_user(request)
