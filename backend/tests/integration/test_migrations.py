@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -135,8 +136,12 @@ def test_a_release_refuses_the_database_of_a_later_one(
     at_revision: Callable[[str], None],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
+    history = tmp_path / "history.toml"
+    history.write_text('[b]\nkind = "pi_web_api"\nsource = "B"\ntoken_env = "SITE_B_TOKEN"\n')
+    monkeypatch.setenv("PMP_HISTORY_FILE", str(history))
     get_settings.cache_clear()
     monkeypatch.setattr(cli, "outside_library", lambda session: ["type HOME_MADE"])
     at_revision("9999")
@@ -151,3 +156,4 @@ def test_a_release_refuses_the_database_of_a_later_one(
     problems = capsys.readouterr().err
     assert "at migration 9999" in problems
     assert "type HOME_MADE" in problems
+    assert "SITE_B_TOKEN, which the stack does not pass on" in problems
