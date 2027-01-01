@@ -2,6 +2,11 @@
 
 ## Unreleased: maintenance
 
+- **New: failure modes a model can detect.** The first step of the model builder and the page of a
+  model version list the failure modes of the equipment type: those the chosen sensors can confirm,
+  those that are possible only, and those they cannot detect, with the symptoms that are not
+  measured, a tag of the equipment that would measure one, and the modes that look alike
+  (`GET /library/coverage?asset=&tag_id=`; ISO 13379-1).
 - **Fixed: alert states.** An unacknowledged alert that returns at warning level stays an alert; it
   used to move to the watch list and close with nobody having seen it. An acknowledgement at the
   moment the scoring cycle clears the same alert no longer leaves it open for good, silencing the

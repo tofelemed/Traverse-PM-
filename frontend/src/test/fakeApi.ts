@@ -449,6 +449,7 @@ export const QUIET: Record<string, Handler> = {
   }),
   "GET /users": nothing,
   "GET /audit": noItems,
+  "GET /library/coverage": () => ({ status: 200, body: { asset_type: null, modes: [] } }),
   ...MODELS.map(modelRoutes).reduce((all, routes) => ({ ...all, ...routes }), {}),
 };
 

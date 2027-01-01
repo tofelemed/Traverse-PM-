@@ -61,14 +61,16 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export interface RequestOptions {
   method?: Method;
   body?: unknown;
-  query?: Record<string, string | number | boolean | null | undefined>;
+  /** A list is sent as the same name once per item. */
+  query?: Record<string, string | number | boolean | readonly number[] | null | undefined>;
   signal?: AbortSignal;
 }
 
 export function apiUrl(path: string, query?: RequestOptions["query"]): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined && value !== null) params.set(key, String(value));
+    if (Array.isArray(value)) value.forEach((item) => params.append(key, String(item)));
+    else if (value !== undefined && value !== null) params.set(key, String(value));
   }
   const search = params.toString();
   return `${API_BASE}${path}${search ? `?${search}` : ""}`;

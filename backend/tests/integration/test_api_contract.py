@@ -128,6 +128,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/sensor-exclusions/{exclusion_id}/end"): Permission.SENSOR_EXCLUSION,
     ("GET", "/api/v1/sensor-exclusions"): V,
     ("GET", "/api/v1/library"): V,
+    ("GET", "/api/v1/library/coverage"): V,
     ("GET", "/api/v1/library/{mode_id}/versions"): V,
     ("GET", "/api/v1/library.json"): V,
     ("POST", "/api/v1/library/import"): Permission.FAILURE_MODES,
@@ -826,6 +827,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/models/{model['id']}/status-periods", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/latest", 200)
     call("GET", f"{v1}/models/{model['id']}/diagnostics", 200)
+    sensor_ids = [s["tag_id"] for s in detail["versions"][0]["sensors"]]
+    call("GET", f"{v1}/library/coverage", 200, params={"asset": "EQ-1", "tag_id": sensor_ids})
+    call("GET", f"{v1}/library/coverage", 404, params={"asset": "NO-SUCH"})
     assert call("GET", f"{v1}/models/{model['id']}/versions", 200).json() == detail["versions"]
     call("GET", f"{v1}/alerts/settings", 200)
     rules = {"di": {"warning": 15, "alert": 25}, "sensors": [{"tag": "EQ1.T1"}]}

@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 
 import type { AdminUser, ApiKey, Retention, RuleSet, SensorHealth } from "../src/api/admin";
-import type { FailureMode } from "../src/api/diagnostics";
+import type { Coverage as ModeCoverage, FailureMode } from "../src/api/diagnostics";
 import type { IngestionHealth, Reject } from "../src/api/ingestion";
 import type { Delivery } from "../src/api/notifications";
 import type { AssetType, CatalogueRole, Coverage } from "../src/api/registry";
@@ -236,6 +236,19 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     revoked_at: null,
     last_used_at: AT,
   };
+  const coverageOfModes: ModeCoverage = {
+    asset_type: "centrifugal_pump",
+    modes: [
+      {
+        mode_id: 26,
+        name: mode.name,
+        detection: "possible",
+        measured: 0.4,
+        not_measured: [{ role: "seal_leakage", name: "Seal leakage", source_name: null }],
+        same_as: ["Bearing wear"],
+      },
+    ],
+  };
   const list = (items: unknown[]) => ({ items, next_cursor: null });
   const answers: Record<string, unknown> = {
     "/tags": list([tag]),
@@ -243,6 +256,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     "/asset-types": [type],
     "/roles": [role],
     "/library": [mode],
+    "/library/coverage": coverageOfModes,
     "/library/26/versions": [mode],
     "/versions/1/shadow": null, // not scored in shadow
     "/users": users,

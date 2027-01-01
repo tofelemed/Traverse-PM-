@@ -27,7 +27,7 @@ is ranked with the others and named as unconfirmed: leaving it out would name a 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -260,3 +260,58 @@ def likely_cause(
         if m.supported and m.insufficient == first.insufficient and _fit(m) == _fit(first)
     )
     return LikelyCause(first, largest is None or largest[0] in agreeing, equal)
+
+
+class Detection(StrEnum):
+    """What a model's sensors allow for one failure mode (ISO 13379-1 rates the same)."""
+
+    CONFIRMED = "confirmed"  # half the symptoms' weight or more is measured
+    POSSIBLE = "possible"  # less than half: named as unconfirmed at most
+    NONE = "none"  # no symptom is measured: the model cannot see this mode
+
+
+@dataclass(frozen=True)
+class ModeCoverage:
+    spec: ModeSpec
+    detection: Detection
+    measured: float  # 0 to 1: share of the symptoms' weight with a sensor in the model
+    not_measured: tuple[str, ...]  # roles, heaviest first
+    same_as: tuple[str, ...]  # names of modes with the same measured symptoms
+
+
+def coverage(specs: Sequence[ModeSpec], roles: Collection[str]) -> list[ModeCoverage]:
+    """Which failure modes a model with sensors in these roles can detect, by the rule that
+    `match_mode` applies to every cycle; best covered first."""
+    seen = {
+        s.code: frozenset((y.role, y.direction) for y in s.symptoms if y.role in roles)
+        for s in specs
+    }
+    result = []
+    for spec in specs:
+        total = sum(s.weight for s in spec.symptoms)
+        measured = sum(s.weight for s in spec.symptoms if s.role in roles)
+        missing = sorted(
+            (s for s in spec.symptoms if s.role not in roles), key=lambda s: (-s.weight, s.role)
+        )
+        result.append(
+            ModeCoverage(
+                spec,
+                Detection.NONE
+                if not measured
+                else Detection.POSSIBLE
+                if measured < total / 2
+                else Detection.CONFIRMED,
+                measured / total,
+                tuple(s.role for s in missing),
+                tuple(
+                    other.name
+                    for other in specs
+                    if other.code != spec.code
+                    and seen[spec.code]
+                    and seen[other.code] == seen[spec.code]
+                ),
+            )
+        )
+    return sorted(
+        result, key=lambda c: (list(Detection).index(c.detection), -c.measured, c.spec.name)
+    )

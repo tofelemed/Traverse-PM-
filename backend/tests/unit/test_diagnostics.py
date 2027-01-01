@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from pmp.diagnostics import (
+    Detection,
     Direction,
     LibraryError,
     ModeSpec,
@@ -13,6 +14,7 @@ from pmp.diagnostics import (
     SymptomResult,
     agreement,
     check_mode,
+    coverage,
     largest_deviation,
     likely_cause,
     match_mode,
@@ -206,3 +208,34 @@ def test_a_mode_needs_known_roles_and_positive_weights() -> None:
         "A task cannot be empty",
     ):
         assert part in message
+
+
+def test_coverage_says_what_a_choice_of_sensors_can_and_cannot_detect() -> None:
+    wear = ModeSpec(
+        "wear",
+        "Bearing wear",
+        (Symptom("bearing_temp", UP, 1.0), Symptom("vibration", UP, 3.0)),
+    )
+    heat = ModeSpec("heat", "Overheating", (Symptom("bearing_temp", UP, 1.0),))
+    surge = ModeSpec("surge", "Surge", (Symptom("flow", Direction.ANY, 1.0),))
+
+    by_code = {c.spec.code: c for c in coverage([surge, wear, heat], {"bearing_temp"})}
+    assert list(by_code) == ["heat", "wear", "surge"]  # best covered first
+    assert by_code["heat"].detection is Detection.CONFIRMED
+    assert by_code["wear"].detection is Detection.POSSIBLE
+    assert (by_code["wear"].measured, by_code["wear"].not_measured) == (0.25, ("vibration",))
+    assert by_code["wear"].same_as == ("Overheating",)  # only the temperature is seen
+    assert by_code["surge"].detection is Detection.NONE
+    assert by_code["surge"].same_as == ()
+
+    told_apart = {c.spec.code: c for c in coverage([wear, heat], {"bearing_temp", "vibration"})}
+    assert told_apart["wear"].same_as == ()
+
+
+@pytest.mark.parametrize("roles", [set(), {"a"}, {"b"}, {"a", "b"}])
+def test_coverage_and_the_diagnosis_agree_on_what_can_be_confirmed(roles: set[str]) -> None:
+    mode = ModeSpec("m", "M", (Symptom("a", UP, 1.0), Symptom("b", UP, 1.5)))
+    match = match_mode(mode, {r: Reading(5.0, True) for r in roles})
+    (covered,) = coverage([mode], roles)
+    assert (covered.detection is Detection.CONFIRMED) == (not match.insufficient)
+    assert (covered.detection is Detection.NONE) == (match.score is None)

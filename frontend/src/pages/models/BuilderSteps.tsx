@@ -27,6 +27,7 @@ import { TrendChart } from "../../components/TrendChart";
 import { FilterBar, FilterSelect } from "../../components/filters";
 import { HowTo, KeyValues } from "../../components/ui";
 import { Skeleton } from "../../components/Skeleton";
+import { ModeCoverage } from "../../components/ModeCoverage";
 import { unread } from "../../components/unread";
 import {
   type BuilderDraft,
@@ -186,119 +187,127 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
   }
 
   return (
-    <Step title="Equipment and sensors">
-      <div className="fline">
-        {model ? null : (
-          <>
-            <label className="fld">
-              <span>Equipment</span>
-              <select
-                className="in"
-                value={draft.asset}
-                onChange={(e) => setDraft({ ...newDraft(e.target.value), name: draft.name })}
-              >
-                <option value="">Choose…</option>
-                {(assets.data ?? [])
-                  .filter((a) => a.level === "equipment" || a.level === "component")
-                  .map((a) => (
-                    <option key={a.id} value={a.code}>
-                      {a.code} {nameBeside(a.code, a.name)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="fld">
-              <span>Model name</span>
-              <input
-                className="in"
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-            </label>
-          </>
+    <>
+      <Step title="Equipment and sensors">
+        <div className="fline">
+          {model ? null : (
+            <>
+              <label className="fld">
+                <span>Equipment</span>
+                <select
+                  className="in"
+                  value={draft.asset}
+                  onChange={(e) => setDraft({ ...newDraft(e.target.value), name: draft.name })}
+                >
+                  <option value="">Choose…</option>
+                  {(assets.data ?? [])
+                    .filter((a) => a.level === "equipment" || a.level === "component")
+                    .map((a) => (
+                      <option key={a.id} value={a.code}>
+                        {a.code} {nameBeside(a.code, a.name)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="fld">
+                <span>Model name</span>
+                <input
+                  className="in"
+                  value={draft.name}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+          <label className="fld grow">
+            <span>Description</span>
+            <input
+              className="in"
+              value={draft.description}
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+            />
+          </label>
+        </div>
+        {draft.asset &&
+          (!tags.data ? (
+            unread([tags])
+          ) : (
+            <>
+              <div className="builder-row">
+                <span className="count">
+                  {draft.sensors.length} of {tags.data.length} tags selected
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-s btn-sm"
+                  disabled={!mapped}
+                  onClick={() => setDraft(applyTemplate(draft, tags.data))}
+                >
+                  Apply equipment-type template ({mapped} tags)
+                </button>
+              </div>
+              <table className="tb">
+                <caption className="sr">Tags of {draft.asset}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Use</th>
+                    <th scope="col">Tag</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Unit</th>
+                    <th scope="col">Role</th>
+                    <th
+                      scope="col"
+                      title="The model scores only while every required sensor is usable"
+                    >
+                      Required
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tags.data.map((t) => {
+                    const pick = chosen.get(t.source_name);
+                    return (
+                      <tr key={t.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Use ${t.source_name}`}
+                            checked={!!pick}
+                            onChange={(e) => toggle(t.source_name, e.target.checked)}
+                          />
+                        </td>
+                        <td>{t.source_name}</td>
+                        <td>{t.description}</td>
+                        <td>{t.unit}</td>
+                        <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`${t.source_name} required`}
+                            checked={!!pick?.required}
+                            disabled={!pick}
+                            onChange={(e) => require(t.source_name, e.target.checked)}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </>
+          ))}
+        {taken && (
+          <p role="alert">
+            {taken.asset_code} already has a model named “{taken.name}”. Choose another name, or{" "}
+            <Link to={`/models/${taken.id}/build/1`}>build a new version of it</Link>.
+          </p>
         )}
-        <label className="fld grow">
-          <span>Description</span>
-          <input
-            className="in"
-            value={draft.description}
-            onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-          />
-        </label>
-      </div>
-      {draft.asset &&
-        (!tags.data ? (
-          unread([tags])
-        ) : (
-          <>
-            <div className="builder-row">
-              <span className="count">
-                {draft.sensors.length} of {tags.data.length} tags selected
-              </span>
-              <button
-                type="button"
-                className="btn btn-s btn-sm"
-                disabled={!mapped}
-                onClick={() => setDraft(applyTemplate(draft, tags.data))}
-              >
-                Apply equipment-type template ({mapped} tags)
-              </button>
-            </div>
-            <table className="tb">
-              <caption className="sr">Tags of {draft.asset}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Use</th>
-                  <th scope="col">Tag</th>
-                  <th scope="col">Description</th>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Role</th>
-                  <th
-                    scope="col"
-                    title="The model scores only while every required sensor is usable"
-                  >
-                    Required
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {tags.data.map((t) => {
-                  const pick = chosen.get(t.source_name);
-                  return (
-                    <tr key={t.id}>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Use ${t.source_name}`}
-                          checked={!!pick}
-                          onChange={(e) => toggle(t.source_name, e.target.checked)}
-                        />
-                      </td>
-                      <td>{t.source_name}</td>
-                      <td>{t.description}</td>
-                      <td>{t.unit}</td>
-                      <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
-                      <td>
-                        <input
-                          type="checkbox"
-                          aria-label={`${t.source_name} required`}
-                          checked={!!pick?.required}
-                          disabled={!pick}
-                          onChange={(e) => require(t.source_name, e.target.checked)}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </>
-        ))}
-      {taken && (
-        <p role="alert">
-          {taken.asset_code} already has a model named “{taken.name}”. Choose another name, or{" "}
-          <Link to={`/models/${taken.id}/build/1`}>build a new version of it</Link>.
-        </p>
+      </Step>
+      {draft.sensors.length > 0 && tags.data && (
+        <ModeCoverage
+          asset={draft.asset}
+          tagIds={tags.data.filter((t) => chosen.has(t.source_name)).map((t) => t.id)}
+        />
       )}
       <StepFooter
         step={1}
@@ -309,7 +318,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
         go={go}
         next={() => go(2)}
       />
-    </Step>
+    </>
   );
 }
 
