@@ -11,7 +11,7 @@ VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' backend/pyproject.toml)
 TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 	-v pmp-trivy-cache:/root/.cache -v "$(CURDIR)/reports:/reports" aquasec/trivy:0.58.1
 
-.PHONY: check check-unit lint format-check format types contracts test test-unit audit \
+.PHONY: check check-unit lint format-check format types contracts test test-part coverage-gate test-unit audit \
         sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
         fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
 
@@ -40,6 +40,18 @@ contracts:
 # Tests with coverage, then the limit of each module (NFR-MAIN-01).
 test:
 	$(UV) pytest --cov=pmp --cov-report=
+	$(UV) python tools/coverage_gate.py
+
+# One of PARTS parts of the test files, for machines that share the work; `coverage-gate` then
+# joins what the parts covered.
+PARTS ?= 4
+PART ?= 1
+test-part:
+	export COVERAGE_FILE=.coverage.$(PART); $(UV) pytest --cov=pmp --cov-report= \
+	  $$(find tests -name 'test_*.py' | LC_ALL=C sort | awk 'NR % $(PARTS) == $(PART) % $(PARTS)')
+
+coverage-gate:
+	$(UV) coverage combine
 	$(UV) python tools/coverage_gate.py
 
 test-unit:
