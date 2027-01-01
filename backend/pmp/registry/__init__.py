@@ -14,6 +14,7 @@ from pmp.registry.domain import (
     TagSpec,
 )
 from pmp.registry.importer import (
+    MAX_IMPORT_BYTES,
     ImportFailedError,
     ImportReport,
     Problem,
@@ -98,6 +99,7 @@ from pmp.registry.units import (
 
 __all__ = [
     "LIBRARY_FILE",
+    "MAX_IMPORT_BYTES",
     "QUANTITIES",
     "UNITS",
     "AssetLevel",

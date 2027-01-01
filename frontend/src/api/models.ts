@@ -102,7 +102,8 @@ export function changeVersion(versionId: number, action: LifecycleAction): Promi
   return api<ModelDetail>(`/versions/${versionId}/${action}`, { method: "POST" });
 }
 
-/** Ask a second engineer to approve deploying a Validated version with these limits. */
+/** Ask a second engineer to approve deploying a Validated version with these limits, or to
+ * approve these limits for the version in service. */
 export function requestApproval(
   versionId: number,
   rules: AlertRulesIn,
@@ -112,6 +113,11 @@ export function requestApproval(
     method: "POST",
     body: { rules, note },
   });
+}
+
+/** Take back or decline a request that is not approved yet. */
+export function withdrawApproval(versionId: number): Promise<ModelDetail> {
+  return api<ModelDetail>(`/versions/${versionId}/approval-request`, { method: "DELETE" });
 }
 
 /** How a version did in shadow: scored beside the version in service, without alerts. */

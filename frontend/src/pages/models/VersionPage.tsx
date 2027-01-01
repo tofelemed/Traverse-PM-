@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { fetchAudit, fetchModel, fetchScores, fetchStatusPeriods } from "../../api/models";
@@ -20,6 +21,7 @@ import { FilterSelect } from "../../components/filters";
 import { Empty, KeyValues, PageHeader, Panel, Pill, Tabs } from "../../components/ui";
 import { ComparisonPanel } from "./Comparison";
 import { ApprovalPanel } from "./Approval";
+import { ChangeLimitsButton } from "./ChangeLimits";
 import { LifecycleActions } from "./LifecycleActions";
 import { canRescore } from "./modelsModel";
 import { RescorePanel } from "./RescorePanel";
@@ -226,7 +228,14 @@ export function VersionPage() {
               <Empty>No report was kept for this version.</Empty>
             </Panel>
           ) : null}
-          <SensorsAndLimits model={m} version={version} />
+          <SensorsAndLimits
+            model={m}
+            version={version}
+            actions={
+              inService &&
+              isModelEngineer(me.data) && <ChangeLimitsButton model={m} version={version} />
+            }
+          />
           <ReviewsPanel modelId={m.id} />
           {can("audit_log") && (
             <Panel title="History">
@@ -305,7 +314,15 @@ function cyclesKept(version: VersionDetail): [string, string][] {
 }
 
 /** One row per sensor with the limits in force on it, below the rule on the Deviation Index. */
-function SensorsAndLimits({ model, version }: { model: ModelDetail; version: VersionDetail }) {
+function SensorsAndLimits({
+  model,
+  version,
+  actions,
+}: {
+  model: ModelDetail;
+  version: VersionDetail;
+  actions: ReactNode;
+}) {
   const di = model.alert_rules.find((r) => r.kind === "di");
   const ruleOf = new Map(
     model.alert_rules.filter((r) => r.kind !== "di").map((r) => [r.tag_id, r]),
@@ -326,7 +343,7 @@ function SensorsAndLimits({ model, version }: { model: ModelDetail; version: Ver
       </td>
     );
   return (
-    <Panel title={`Sensors and alert limits (${version.sensors.length})`}>
+    <Panel title={`Sensors and alert limits (${version.sensors.length})`} actions={actions}>
       <div className="tw">
         <table className="tb">
           <thead>

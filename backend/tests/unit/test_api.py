@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from pmp.api import create_app
+from pmp.core import Settings
 
 
 def test_healthz_returns_ok() -> None:
@@ -32,7 +33,8 @@ def test_an_unsafe_supplied_request_id_is_replaced() -> None:
 
 
 def test_openapi_document_is_published_under_api_v1() -> None:
-    response = TestClient(create_app()).get("/api/v1/openapi.json")
+    settings = Settings(database_url="x", secret_key="k", api_docs=True, _env_file=None)
+    response = TestClient(create_app(settings=settings)).get("/api/v1/openapi.json")
     assert response.status_code == 200
     assert response.json()["openapi"].startswith("3.1")
 

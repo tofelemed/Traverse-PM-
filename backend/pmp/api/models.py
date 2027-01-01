@@ -34,8 +34,9 @@ from pmp.alerting import (
     set_alert_rules,
     suggest_rules,
     version_approvals,
+    withdraw_request,
 )
-from pmp.api.common import can_see, not_found, utc
+from pmp.api.common import asset_for, can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, audit_change, user_names
@@ -136,6 +137,9 @@ class ModelOut(BaseModel):
         default=None,
         description="the latest version's approval; null when it is not Validated or this "
         "installation deploys without approval",
+    )
+    limits_requested: bool = Field(
+        default=False, description="new alert limits for the version in service wait for approval"
     )
     too_few_sensors: bool = Field(
         default=False,
@@ -257,8 +261,10 @@ def _model_out(
     approvals: dict[int, ApprovalView] | None = None,  # None: this installation needs none
 ) -> ModelOut:
     current = m.in_service
+    limits = (approvals or {}).get(current.id) if current else None
     return ModelOut(
         approval=None if approvals is None else _approval_state(m, approvals),
+        limits_requested=limits is not None and not limits.approved,
         alerts_30d=alerts,
         open_reviews=reviews,
         id=m.id,
@@ -368,16 +374,18 @@ def get_models(
     asset: Annotated[str | None, Query(description="asset code")] = None,
 ) -> list[ModelOut]:
     with database_of(request).session() as session:
-        try:
-            models = list_model_heads(session, asset)
-        except ModelError:
-            raise not_found("Asset") from None
+        if asset is not None:
+            asset_for(session, user, asset)
+        models = list_model_heads(session, asset)
         runtimes = {r.model_id: r for r in get_runtime_statuses(session)}
         paths = {a.code: a.path for a in list_subtree(session)}
         rates = alerts_raised_since(session, datetime.now(UTC) - timedelta(days=30))
         reviews = open_review_counts(session)
         approvals = (
-            version_approvals(session, [m.latest.id for m in models])
+            version_approvals(
+                session,
+                [v.id for m in models for v in (m.latest, m.in_service) if v is not None],
+            )
             if settings_of(request).model_approval
             else None
         )
@@ -844,7 +852,11 @@ def post_model(request: Request, user: User, body: ModelIn) -> ModelDetailOut:
             if data.get("alert_rules") is not None:
                 sensors = {s.source_name: s.tag_id for s in model.latest.sensors}
                 set_alert_rules(
-                    session, user.actor, model.id, rules_from_dict(data["alert_rules"], sensors)
+                    session,
+                    user.actor,
+                    model.id,
+                    rules_from_dict(data["alert_rules"], sensors),
+                    needs_approval=settings_of(request).model_approval,
                 )
             model_id = model.id
     except (ModelError, AlertRuleError) as error:
@@ -942,7 +954,11 @@ def put_alert_rules(
             model = _visible_model(session, user, model_id)
             sensors = {s.source_name: s.tag_id for s in model.latest.sensors}
             set_alert_rules(
-                session, user.actor, model_id, rules_from_dict(body.model_dump(), sensors)
+                session,
+                user.actor,
+                model_id,
+                rules_from_dict(body.model_dump(), sensors),
+                needs_approval=settings_of(request).model_approval,
             )
     except AlertRuleError as error:
         raise _model_problem(error) from None
@@ -1194,7 +1210,9 @@ def get_shadow(request: Request, user: User, version_id: int) -> ShadowOut | Non
 
 
 class ApprovalRequestIn(BaseModel):
-    rules: AlertRulesIn = Field(description="the limits to deploy the version with")
+    rules: AlertRulesIn = Field(
+        description="the limits to deploy the version with; in service: the new limits"
+    )
     note: str = ""
 
 
@@ -1206,7 +1224,7 @@ class ApproveIn(BaseModel):
 @versions.post(
     "/{version_id}/approval-request",
     response_model=ModelDetailOut,
-    summary="Ask a second engineer to approve a Validated version with these limits",
+    summary="Ask a second engineer to approve a version, or new limits for the one in service",
 )
 def post_approval_request(
     request: Request, user: User, version_id: int, body: ApprovalRequestIn
@@ -1221,10 +1239,26 @@ def post_approval_request(
     return _detail(request, user, model_id)
 
 
+@versions.delete(
+    "/{version_id}/approval-request",
+    response_model=ModelDetailOut,
+    summary="Withdraw or decline a request that is not approved yet",
+)
+def delete_approval_request(request: Request, user: User, version_id: int) -> ModelDetailOut:
+    try:
+        with database_of(request).session() as session:
+            _version_rules(session, user, version_id, AlertRulesIn())  # exists and is visible
+            withdraw_request(session, user.actor, version_id)
+            model_id = model_of_version(session, version_id).id
+    except ModelError as error:
+        raise _model_problem(error) from None
+    return _detail(request, user, model_id)
+
+
 @versions.post(
     "/{version_id}/approval",
     response_model=ModelDetailOut,
-    summary="Approve a version for deployment, as the second engineer",
+    summary="Approve a version, or the new limits of the one in service, as second engineer",
 )
 def post_approval(request: Request, user: User, version_id: int, body: ApproveIn) -> ModelDetailOut:
     try:

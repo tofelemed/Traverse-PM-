@@ -164,7 +164,9 @@ def get_rules(
 def post_preview(request: Request, user: User, body: RulesIn) -> PreviewOut:
     try:
         with database_of(request).session() as session:
-            _visible_scope(session, user, _scope(body.scope))
+            scope = _scope(body.scope)
+            _visible_scope(session, user, scope)
+            authorize_rule_change(session, user.actor, scope)  # as saving does
             return _visible_tags(session, user, _preview_out(_preview(session, body)))
     except DataQualityError as error:
         raise ProblemError(400, "dq_refused", "Data-quality request refused", str(error)) from None
@@ -179,6 +181,7 @@ def put_rules(request: Request, user: User, body: RulesIn) -> SavedOut:
     try:
         with database_of(request).session() as session:
             scope = _scope(body.scope)
+            _visible_scope(session, user, scope)
             authorize_rule_change(session, user.actor, scope)  # before showing any preview
             report = _preview(session, body)
             if report.warning and not body.confirm:

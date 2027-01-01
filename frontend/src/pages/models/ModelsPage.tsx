@@ -162,6 +162,8 @@ function Row({ m }: { m: ModelSummary }) {
 
 /** What the model waits for: one item, the most pressing. */
 function ToDo({ m }: { m: ModelSummary }) {
+  if (m.limits_requested && m.in_service)
+    return <Link to={`/models/${m.id}/versions/${m.in_service.version}`}>Approve new limits</Link>;
   if (m.latest.id !== m.in_service?.id) {
     const { version, status } = m.latest;
     return (

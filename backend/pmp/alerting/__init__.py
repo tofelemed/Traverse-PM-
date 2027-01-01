@@ -48,6 +48,7 @@ from pmp.alerting.approval import (
     cannot_approve,
     request_approval,
     version_approvals,
+    withdraw_request,
 )
 from pmp.alerting.domain import (
     DEFAULT_SENSOR_ALERT,
@@ -140,4 +141,5 @@ __all__ = [
     "template_rules_setter",
     "unshelve",
     "version_approvals",
+    "withdraw_request",
 ]

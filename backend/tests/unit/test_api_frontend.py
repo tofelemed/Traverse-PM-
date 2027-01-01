@@ -51,7 +51,7 @@ def test_api_and_operations_are_not_swallowed(build: Path) -> None:
     assert missing.headers["content-type"].startswith("application/problem+json")
     assert client.get("/healthz").json() == {"status": "ok"}
     assert client.get("/../backend/pyproject.toml").text.startswith("<!doctype html>")
-    assert "/{path}" not in client.get("/api/v1/openapi.json").json()["paths"]
+    assert "/{path}" not in client.app.openapi()["paths"]  # type: ignore[attr-defined]
 
 
 def test_without_a_build_only_the_api_is_served(tmp_path: Path) -> None:

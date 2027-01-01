@@ -38,7 +38,14 @@ class Settings(BaseSettings):
     scoring_grace_s: int = Field(default=3, ge=0)  # per source in `pmp ingest grace`
     late_data_days: int = Field(default=7, ge=0)
     ingest_rate_limit: float = Field(default=50.0, gt=0)  # requests per second per API key
+    # Failed sign-ins a minute from one client address, whatever the user name.
+    login_failures_per_minute: int = Field(default=10, ge=1)
+    # The interactive API page at /api/v1/docs. Its scripts come from a public server, so it is
+    # for development; signed-in users read the description at /api/v1/openapi.json always.
+    api_docs: bool = False
     backfill_max_mb: int = Field(default=2048, ge=1)  # largest history file accepted
+    # Disk space an upload must leave free, so that a full disk never stops the database.
+    upload_reserve_mb: int = Field(default=1024, ge=0)
     # A second engineer approves a model version before it is deployed (pmp.alerting.approval).
     # False for a plant with a single model engineer.
     model_approval: bool = True
@@ -96,6 +103,7 @@ class Settings(BaseSettings):
     smtp_password: SecretStr | None = None
     smtp_from: str = "pmp@localhost"
     smtp_starttls: bool = True  # port 587 STARTTLS (ARC §9.1 C3); off for a local catcher
+    smtp_ca_file: Path | None = None  # the relay's CA; the system's trust store if unset
     notify_per_alert_minutes: int = Field(default=30, ge=1)  # one e-mail per alert per period
     plant_timezone: str = "Asia/Dubai"  # until an administrator chooses one (pmp.core.plant)
     public_url: str = "http://localhost:8000"  # the base of deep links in notifications

@@ -67,6 +67,27 @@
   sensors (4 vCPU) a new sample of class A equipment is on the screen after at most 64.9 s, within
   the target of one cycle plus 5 s; the last of all models follows after at most 74.3 s.
   `make perf-latency` now measures this size; it used to measure one model of four sensors.
+- **Security and access** (migration 0044), after a review against OWASP ASVS and IEC 62443:
+  - Users limited to part of the plant can have e-mail notifications, which were refused to them.
+    Everything outside their part answers as if it did not exist, also in lists, jobs, template
+    drafts and messages; a test repeats every call of the API as such a user.
+  - **Alert limits of a model in service need the second engineer**, as the version did: **Change
+    limits** on its page sends a request, and the approval puts them in force at once. A request
+    can be withdrawn or declined (`DELETE /versions/{id}/approval-request`).
+  - Uploads are refused before they are read when the sender may not send them, when they are too
+    large, or when they would leave less than 1 GB of disk space free. A registry file that
+    cannot be read says why (CSV not saved as UTF-8, for example) instead of "Internal error".
+  - Sign-in: guesses are counted one by one, lock the account for the address they come from (and
+    everywhere after 20), and are limited to 10 failures a minute per address. Five wrong entries
+    of the current password end the session. Common passwords, sequences and repetitions are
+    refused; existing passwords stay valid.
+  - An ingest key can add history but not replace it, and its imports are in the audit log.
+  - The mail relay's certificate is checked (`PMP_SMTP_CA_FILE` for a corporate authority). The
+    interactive API page is off unless `PMP_API_DOCS=true`; the description at
+    `/api/v1/openapi.json` needs a sign-in.
+  - **Before upgrading:** if the relay's certificate comes from a corporate authority, set
+    `PMP_SMTP_CA_FILE`, or e-mails stop. A script that replaces history with an API key needs a
+    user's token instead.
 - **Long lists are read in parts.** Cases are filtered and counted on the server, so an old open case
   is no longer left out once there are more than 200 (`GET /cases` answers a page with `items`,
   `next_cursor` and `total`; new: `GET /cases/totals`). Closed alerts come 200 at a time under **Show

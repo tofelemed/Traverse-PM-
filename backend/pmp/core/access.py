@@ -181,17 +181,23 @@ def authorize(
     *,
     what: str = "",
     assigned: bool = False,
+    anywhere: bool = False,
 ) -> None:
     """Raise AccessDeniedError unless the actor may do `permission` (on the asset at
     `asset_path`). The system actor (CLI, scheduler, jobs) is trusted. API keys never
     reach these services: their scopes are checked at the endpoint (ARC §9.3). Denials
-    are security events (ARC §9.3 FR 6)."""
+    are security events (ARC §9.3 FR 6). `anywhere`: for what belongs to the user rather
+    than to the plant, such as their subscriptions, so a role for one unit is enough."""
     from pmp.core.audit import ActorType
 
     if actor.actor_type is ActorType.SYSTEM:
         return
     principal = actor.principal
-    if principal is not None and principal.grant(permission, asset_path, assigned=assigned):
+    if principal is not None and (
+        permission in grants_of(principal.assignments)
+        if anywhere
+        else principal.grant(permission, asset_path, assigned=assigned)
+    ):
         return
     security_log.warning(
         "Permission denied: %s needs %s%s",

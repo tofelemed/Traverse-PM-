@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from pmp.api.deps import (
     SignedIn,
     authenticate_api_key,
+    client_ip,
     database_of,
     resolve_user,
     settings_of,
@@ -34,7 +35,9 @@ from pmp.api.deps import (
 from pmp.api.problems import ProblemError
 from pmp.core import (
     Actor,
+    ActorType,
     ApiKeyScope,
+    ApiKeyView,
     JobStatus,
     Permission,
     audit_change,
@@ -55,7 +58,7 @@ from pmp.ingestion import (
     get_profile,
     resolve_profile,
 )
-from pmp.modelling import TRAIN_JOB, ModelError, asset_path, model_of_version
+from pmp.modelling import ModelError, asset_path, model_of_version
 
 router = APIRouter(tags=["ingestion"])
 _UPLOAD_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -153,19 +156,32 @@ def _check_columns(path: Path, options: BackfillOptions) -> None:
 
 
 class _Uploader:
-    """Who uploads: an ingest key, or a signed-in user (audited)."""
+    """Who uploads: an ingest key, or a signed-in user. Both are audited."""
 
-    def __init__(self, key_id: int | None = None, actor: Actor | None = None) -> None:
-        self.key_id = key_id
+    def __init__(self, actor: Actor, key: ApiKeyView | None = None) -> None:
         self.actor = actor
+        self.key = key
 
 
 def _uploader(request: Request) -> _Uploader:
     if request.headers.get("authorization", "").lower().startswith("apikey "):
-        return _Uploader(key_id=authenticate_api_key(request, ApiKeyScope.INGEST).id)
+        key = authenticate_api_key(request, ApiKeyScope.INGEST)
+        return _Uploader(Actor(ActorType.API_KEY, ip=client_ip(request)), key)
     user = resolve_user(request)
     authorize(user.actor, Permission.REGISTRY, what="history imports")
-    return _Uploader(actor=user.actor)
+    return _Uploader(user.actor)
+
+
+def _may_overwrite(who: _Uploader, mode: OverlapMode) -> None:
+    """History that models were trained on is replaced only by a person who answers for it:
+    a key names no source, so it could replace the past of any equipment."""
+    if who.key is not None and mode is OverlapMode.OVERWRITE:
+        raise ProblemError(
+            403,
+            "forbidden",
+            "Not allowed with an API key",
+            "Only a signed-in model engineer or administrator may overwrite stored history.",
+        )
 
 
 def _queue(
@@ -174,15 +190,17 @@ def _queue(
     name_file = _find_upload(request, upload_id).with_suffix(".name")
     payload = {
         "filename": name_file.read_text() if name_file.exists() else None,
-        "user": who.actor.user_id if who.actor is not None else None,
-        "key_id": who.key_id,  # only this key may read the job (ARC §1.2: keys write only)
+        "user": who.actor.user_id,
+        # Only this key may read the job (ARC §1.2: keys write only).
+        "key_id": who.key.id if who.key else None,
         "upload": _find_upload(request, upload_id).name,
         "options": options.to_payload(),
         "preview": preview,
     }
     with database_of(request).session() as session:
         job_id = enqueue(session, BACKFILL_JOB, payload, max_attempts=MAX_ATTEMPTS)
-        if who.actor is not None and not preview:
+        if not preview:
+            by = {"api_key": f"{who.key.name} ({who.key.prefix})"} if who.key else {}
             audit_change(
                 session,
                 who.actor,
@@ -190,7 +208,7 @@ def _queue(
                 entity_id=job_id,
                 action="queue",
                 before=None,
-                after={"upload": upload_id, "options": options.to_payload()},
+                after={"upload": upload_id, "options": options.to_payload(), **by},
             )
     return QueuedJob(job_id=job_id, upload_id=upload_id, preview=preview)
 
@@ -223,6 +241,7 @@ def upload_history(
     profile_id: Annotated[int | None, Form()] = None,
 ) -> QueuedJob:
     who = _uploader(request)
+    _may_overwrite(who, mode)
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUFFIXES:
         raise ProblemError(
@@ -277,6 +296,7 @@ def upload_history(
 )
 def load_history(request: Request, upload_id: str, body: LoadRequest) -> QueuedJob:
     who = _uploader(request)
+    _may_overwrite(who, body.mode)
     path = _find_upload(request, upload_id)
     fields = body.model_dump(exclude={"profile_id"})
     options = _with_profile(request, BackfillOptions(**fields), body.profile_id)
@@ -284,21 +304,18 @@ def load_history(request: Request, upload_id: str, body: LoadRequest) -> QueuedJ
     return _queue(request, who, upload_id, options, preview=False)
 
 
-def _user_sees_job(
-    session: Session, user: SignedIn, job_type: str, payload: Mapping[str, Any]
-) -> bool:
-    """ARC §9.2 scope: a training job is seen by users who may see its model's asset; a
-    history import by users who may import (it can hold any tag); others by all."""
+def _user_sees_job(session: Session, user: SignedIn, payload: Mapping[str, Any]) -> bool:
+    """ARC §9.2 scope: the job of a model version (training, re-scoring ...) is seen by users
+    who may see its asset. A history import can hold any tag, and the others cover the whole
+    plant: those are for the people who look after the data."""
     principal = user.session.principal
-    if job_type in (BACKFILL_JOB, HISTORY_JOB):
-        return principal.grant(Permission.REGISTRY, None)
-    if job_type == TRAIN_JOB and "version_id" in payload:
+    if "version_id" in payload:
         try:
             model = model_of_version(session, int(payload["version_id"]))
         except ModelError:
             return principal.grant(Permission.VIEW, None)
         return principal.grant(Permission.VIEW, asset_path(session, model.asset_code))
-    return True
+    return principal.grant(Permission.REGISTRY, None)
 
 
 class ImportOut(BaseModel):
@@ -356,7 +373,7 @@ def job_status(request: Request, job_id: int) -> JobView:
         visible = job is not None and (
             job.payload.get("key_id") == key.id and job.type == BACKFILL_JOB
             if key is not None
-            else _user_sees_job(session, user, job.type, job.payload)  # type: ignore[arg-type]
+            else _user_sees_job(session, user, job.payload)  # type: ignore[arg-type]
         )
     if job is None or not visible:
         raise ProblemError(404, "not_found", "Job not found")

@@ -1609,6 +1609,7 @@ def _run_model(settings: Settings, args: argparse.Namespace) -> int:
                         data.get("alert_rules"),
                         {x.source_name: x.tag_id for x in model.latest.sensors},
                     ),
+                    needs_approval=settings.model_approval,
                 )
                 version = model.latest.version
                 print(f"Saved {model.asset_code} / {model.name} version {version} (Draft)")
@@ -2002,7 +2003,7 @@ def _run_template(settings: Settings, args: argparse.Namespace) -> int:
                 now=datetime.now(UTC),
                 preview=args.preview,
                 confirmed_healthy=args.confirm_healthy,
-                on_created=template_rules_setter(actor),
+                on_created=template_rules_setter(actor, settings.model_approval),
             )
         for r in results:
             gaps = f"; gaps: {', '.join(r.missing_optional)}" if r.missing_optional else ""

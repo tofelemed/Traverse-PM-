@@ -10,9 +10,27 @@
 {$PMP_HOSTNAME:localhost} {
 	tls {$PMP_TLS:internal}
 
-	# Gateway batches (ARC §7.1.1): at most 5 MB. History files (backfill) are larger.
-	request_body /api/v1/ingest/samples {
+	# What a request may carry: gateway batches 5 MB (ARC §7.1.1), history files
+	# PMP_BACKFILL_MAX_MB, registry files and attachments 20 MB and the form around them,
+	# anything else 2 MB. PMP checks who is asking, and the same limits, before it reads a file.
+	@batch path /api/v1/ingest/samples
+	@history path /api/v1/ingest/backfill
+	@files path_regexp ^/api/v1/(tags/import|cases/[0-9]+/attachments)$
+	@rest {
+		not path /api/v1/ingest/samples /api/v1/ingest/backfill
+		not path_regexp ^/api/v1/(tags/import|cases/[0-9]+/attachments)$
+	}
+	request_body @batch {
 		max_size 5MB
+	}
+	request_body @history {
+		max_size {$PMP_BACKFILL_MAX_MB:2048}MiB
+	}
+	request_body @files {
+		max_size 21MiB
+	}
+	request_body @rest {
+		max_size 2MiB
 	}
 
 	# Prometheus reads web:8000/metrics on the internal network; not through the proxy.

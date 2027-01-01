@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from pmp import cli
 from pmp.api import create_app
@@ -26,14 +27,18 @@ from pmp.core import (
     Settings,
     SignInError,
     UserError,
+    WrongPasswordError,
+    change_own_password,
     create_user,
     get_settings,
     issue_api_key,
+    list_users,
     reset_password,
     resolve_session,
     set_active,
     set_roles,
     sign_in,
+    users,
 )
 from pmp.dataquality import RuleScope, save_rule_set
 from pmp.registry import AssetLevel, AssetSpec, Criticality, find_asset, upsert_asset
@@ -75,11 +80,13 @@ def _asset_id(db: Database, code: str) -> int:
         return asset.id
 
 
-def _sign_in(db: Database, username: str, password: str, now: datetime) -> Any:
+def _sign_in(
+    db: Database, username: str, password: str, now: datetime, ip: str | None = None
+) -> Any:
     """Like the API: the transaction commits even when sign-in fails."""
     with db.session() as s:
         try:
-            return sign_in(s, username, password, now)
+            return sign_in(s, username, password, now, ip=ip)
         except SignInError:
             return None
 
@@ -133,6 +140,78 @@ def test_lockout_after_five_failures_for_fifteen_minutes(db: Database) -> None:
         assert _sign_in(db, "bob", "wrong password!!", T0 + timedelta(seconds=i)) is None
     assert _sign_in(db, "bob", PASSWORD, T0 + timedelta(minutes=14)) is None  # locked
     assert _sign_in(db, "bob", PASSWORD, T0 + timedelta(minutes=15, seconds=5)) is not None
+
+
+def test_guessing_from_one_address_does_not_lock_the_user_out_elsewhere(db: Database) -> None:
+    _create(db, "bob")
+    for _ in range(5):
+        assert _sign_in(db, "bob", "wrong password!!", T0, "10.0.0.66") is None
+    assert _sign_in(db, "bob", PASSWORD, T0, "10.0.0.66") is None  # locked there
+    assert _sign_in(db, "bob", PASSWORD, T0, "10.0.0.7") is not None
+    with db.session() as s:
+        (bob,) = [u for u in list_users(s, SYSTEM) if u.username == "bob"]
+    assert bob.locked_until == T0 + timedelta(minutes=15)  # the administrator sees it
+
+
+def test_guesses_spread_over_addresses_lock_the_account_everywhere(db: Database) -> None:
+    _create(db, "bob")
+    for i in range(20):
+        assert _sign_in(db, "bob", "wrong password!!", T0, f"10.0.1.{i}") is None
+    assert _sign_in(db, "bob", PASSWORD, T0, "10.0.0.7") is None
+    later = T0 + timedelta(minutes=15, seconds=1)
+    assert _sign_in(db, "bob", PASSWORD, later, "10.0.0.7") is not None
+
+
+def test_attempts_sent_together_are_counted_one_by_one(db: Database) -> None:
+    """Thirty guesses at once, the right one among them: no more than five are judged."""
+    _create(db, "bob")
+    with db.session() as s:
+        before = s.scalar(select(func.max(AuditLog.id))) or 0
+    guesses = ["wrong password!!"] * 29 + [PASSWORD]
+    with ThreadPoolExecutor(10) as pool:
+        found = list(pool.map(lambda g: _sign_in(db, "bob", g, T0, "10.0.0.66"), guesses))
+    assert [f for f in found if f is not None] == []
+    with db.session() as s:
+        refused = s.scalars(select(AuditLog.action).where(AuditLog.id > before)).all()
+    assert refused.count("account_locked") == 1
+    assert refused.count("sign_in_refused") == 25
+
+
+def test_an_unknown_and_a_locked_account_cost_the_same_work(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _create(db, "bob")
+    for _ in range(5):
+        _sign_in(db, "bob", "wrong password!!", T0)
+    checked: list[str] = []
+    real = users._verify
+
+    def counted(stored: str, given: str) -> bool:
+        checked.append(stored)
+        return real(stored, given)
+
+    monkeypatch.setattr(users, "_verify", counted)
+    for name in ("bob", "nobody"):
+        assert _sign_in(db, name, "wrong password!!", T0) is None
+    assert len(checked) == 2
+
+
+def test_five_wrong_current_passwords_end_the_session(db: Database) -> None:
+    _create(db, "bob")
+    new = _sign_in(db, "bob", PASSWORD, T0)
+    for attempt in range(5):
+        with db.session() as s:
+            active = resolve_session(s, new.token, T0)
+            assert active is not None, attempt
+            actor = Actor.user(active.principal, "10.0.0.7")
+            with pytest.raises(WrongPasswordError):
+                change_own_password(
+                    s, actor, "a guess of mine", "a new long passphrase", active.session_id
+                )
+    with db.session() as s:
+        assert resolve_session(s, new.token, T0) is None
+        actions = s.scalars(select(AuditLog.action).where(AuditLog.entity == "user")).all()
+    assert (actions.count("password_check_failed"), actions.count("session_ended")) == (5, 1)
 
 
 def test_a_reset_password_unlocks_and_ends_sessions(db: Database) -> None:

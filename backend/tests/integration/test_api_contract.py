@@ -45,7 +45,16 @@ from pmp.demo import VALVES, valve_messages
 from pmp.ingestion import BACKFILL_JOB, make_backfill_handler
 from pmp.loops import handle_message as handle_loop_message
 from pmp.modelling import save_comparison
-from pmp.registry import RoleSpec, create_role, upsert_asset_type, upsert_role
+from pmp.registry import (
+    AssetLevel,
+    AssetSpec,
+    RoleSpec,
+    create_role,
+    find_asset,
+    upsert_asset,
+    upsert_asset_type,
+    upsert_role,
+)
 from tests.integration.test_alerts import _raise_one
 from tests.integration.test_prognostics import seed_di_ramp
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -97,7 +106,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/asset-types"): V,
     ("GET", "/api/v1/roles"): V,
     ("GET", "/api/v1/roles.csv"): V,
-    ("GET", "/api/v1/gateway-sources"): V,
+    ("GET", "/api/v1/gateway-sources"): Permission.REGISTRY,
     ("POST", "/api/v1/gateway-sources"): Permission.REGISTRY,
     ("PATCH", "/api/v1/gateway-sources/{code}"): Permission.REGISTRY,
     ("DELETE", "/api/v1/gateway-sources/{code}"): Permission.REGISTRY,
@@ -107,7 +116,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/roles/{code}/restore"): Permission.REGISTRY,
     ("GET", "/api/v1/units"): V,
     ("GET", "/api/v1/reference/iso14224"): V,
-    ("GET", "/api/v1/unmapped-tags"): V,
+    ("GET", "/api/v1/unmapped-tags"): Permission.REGISTRY,
     ("GET", "/api/v1/tags/coverage"): V,
     ("GET", "/api/v1/tags/{tag_id}/trend"): V,
     ("POST", "/api/v1/unmapped-tags/promote"): Permission.REGISTRY,
@@ -187,6 +196,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/versions/{version_id}/{action}"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/rescore"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/approval-request"): Permission.MODELS,
+    ("DELETE", "/api/v1/versions/{version_id}/approval-request"): Permission.MODELS,
     ("POST", "/api/v1/versions/{version_id}/approval"): Permission.MODELS,
     ("GET", "/api/v1/versions/{version_id}/shadow"): V,
     ("POST", "/api/v1/versions/{version_id}/false-alerts"): V,
@@ -204,7 +214,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("PUT", "/api/v1/priority-matrix"): Permission.MODELS,  # decision 5.1
     ("GET", "/api/v1/fleet/kpis"): V,
     ("GET", "/api/v1/dq/rules"): V,
-    ("POST", "/api/v1/dq/rules/preview"): V,
+    ("POST", "/api/v1/dq/rules/preview"): Permission.DATA_QUALITY_RULES,
     ("PUT", "/api/v1/dq/rules"): Permission.DATA_QUALITY_RULES,
     ("GET", "/api/v1/users"): Permission.ADMINISTRATION,
     ("POST", "/api/v1/users"): Permission.ADMINISTRATION,
@@ -218,7 +228,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/ingest/history-connections/{name}/test"): Permission.REGISTRY,
     ("GET", "/api/v1/ingest/history-connections/{name}/tags"): Permission.REGISTRY,
     ("POST", "/api/v1/ingest/history-connections/{name}/import"): Permission.REGISTRY,
-    ("GET", "/api/v1/import-profiles"): V,
+    ("GET", "/api/v1/import-profiles"): Permission.REGISTRY,
     ("GET", "/api/v1/import-profiles/units"): V,
     ("POST", "/api/v1/import-profiles"): Permission.REGISTRY,
     ("PUT", "/api/v1/import-profiles/{profile_id}"): Permission.REGISTRY,
@@ -332,6 +342,8 @@ def api(
         secret_key="t",
         artefact_dir=tmp_path,
         history_file=_history_file(tmp_path),
+        api_docs=True,
+        login_failures_per_minute=100,
         _env_file=None,
     )
     request.getfixturevalue("monkeypatch").setenv("HISTORY_URL", database_url)
@@ -347,6 +359,52 @@ def test_the_document_is_valid_openapi_3_1(api: tuple[Recorder, Database, Path])
     for path in call.schema["paths"].values():
         for operation in path.values():
             assert "422" not in operation["responses"]  # the API answers 400 (problem details)
+
+
+# What belongs to the user or to no part of the plant: open to a role for one unit.
+NOT_ABOUT_EQUIPMENT = {
+    "/metrics",  # not through the proxy
+    "/api/v1/notifications/subscriptions",
+    "/api/v1/notifications/subscriptions/{subscription_id}",
+    "/api/v1/notifications/preferences",
+}
+PLANT = re.compile(r"EQ-?1|SITE-A|gw-1")  # the equipment, its tags, its site and its gateway
+
+
+def _nothing_leaks_to_another_unit(call: Recorder, db: Database) -> None:
+    """Every call again, by someone with every role for one other unit: refused, unknown, or
+    an answer that names nothing of this part of the plant (FR-SEC-02)."""
+    with db.session() as s:
+        upsert_asset(s, ACTOR, AssetSpec("ELSEWHERE", "Elsewhere", AssetLevel.SITE))
+        elsewhere = find_asset(s, "ELSEWHERE")
+        assert elsewhere is not None
+        create_user(
+            s,
+            ACTOR,
+            username="limited",
+            display_name="Limited",
+            password=PASSWORD,
+            assignments=[RoleAssignment(role, elsewhere.id) for role in Role],
+        )
+    answer = call.client.post(
+        "/api/v1/auth/token", json={"username": "limited", "password": PASSWORD}
+    )
+    headers = {"Authorization": f"Bearer {answer.json()['access_token']}"}
+    open_to_them, leaks = set(), []
+    for made in call.made:
+        if "/auth/" in made.template or made.template == "/api/v1/events":
+            continue
+        response = call.client.request(made.method, made.url, headers=headers, **made.kwargs)
+        if response.status_code in (403, 404):
+            continue
+        open_to_them.add(made.template)
+        read_only = made.method == "GET" and response.status_code == 200
+        if made.template in NOT_ABOUT_EQUIPMENT or (read_only and not PLANT.search(response.text)):
+            continue
+        leaks.append((made.method, made.url, response.status_code, response.text[:200]))
+    assert not leaks, leaks
+    own = ("subscriptions", "preferences")  # what such a user must be able to do
+    assert {f"/api/v1/notifications/{x}" for x in own} <= open_to_them
 
 
 def test_every_operation_is_exercised_and_matches_its_schema(
@@ -697,8 +755,16 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert call("GET", f"{v1}/models/{model['id']}/versions", 200).json() == detail["versions"]
     call("GET", f"{v1}/alerts/settings", 200)
     rules = {"di": {"warning": 15, "alert": 25}, "sensors": [{"tag": "EQ1.T1"}]}
-    call("PUT", f"{v1}/models/{model['id']}/alert-rules", 200, json=rules)
     deployed_version = detail["in_service"]["id"]
+    # New limits for a model in service go through a second engineer (FR-MDL-08)
+    call("PUT", f"{v1}/models/{model['id']}/alert-rules", 200, json=rules)  # no change
+    higher = {"di": {"warning": 200, "alert": 300}, "sensors": []}
+    call("PUT", f"{v1}/models/{model['id']}/alert-rules", 400, json=higher)
+    wanted = {"rules": higher, "note": "quiet on the hold-out"}
+    call("POST", f"{v1}/versions/{deployed_version}/approval-request", 200, json=wanted)
+    read = {"requested_at": LIVE.isoformat()}
+    call("POST", f"{v1}/versions/{deployed_version}/approval", 400, json=read)
+    call("DELETE", f"{v1}/versions/{deployed_version}/approval-request", 200)
     # One false-alert estimate (PHI-001 §7.6), rule by rule, and limits suggested from it
     estimate = call("POST", f"{v1}/versions/{deployed_version}/false-alerts", 200, json=rules)
     estimate = estimate.json()
@@ -716,11 +782,6 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("POST", f"{v1}/versions/{deployed_version}/pause", 200)
     call("POST", f"{v1}/versions/{deployed_version}/pause", 409)
     call("POST", f"{v1}/versions/{deployed_version}/resume", 200)
-    # Only a Validated version is submitted and approved (tests/integration/test_model_approval.py)
-    wanted = {"rules": rules, "note": "quiet on the hold-out"}
-    call("POST", f"{v1}/versions/{deployed_version}/approval-request", 400, json=wanted)
-    read = {"requested_at": LIVE.isoformat()}
-    call("POST", f"{v1}/versions/{deployed_version}/approval", 400, json=read)
     call("POST", f"{v1}/versions/{deployed_version}/deploy", 409)  # already in service
     assert call("GET", f"{v1}/versions/{deployed_version}/shadow", 200).json() is None
     call("GET", f"{v1}/models/999999/comparisons", 404)
@@ -1004,6 +1065,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
             assert response.status_code == 403, (role, made.method, made.url, response.text)
             refusals += 1
     assert refusals > 50
+
+    _nothing_leaks_to_another_unit(call, db)
 
     # own password, then sign out
     change_pw = {"current_password": PASSWORD, "new_password": "another long passphrase"}

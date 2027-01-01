@@ -12,6 +12,7 @@ import {
 import { type ModelTemplate, fetchTemplates } from "../../api/templates";
 import type { AssetNode, ModelSummary, Tag } from "../../api/types";
 import { numberField } from "../../app/numbers";
+import { useCan } from "../../app/permissions";
 import { useModels } from "../../app/data";
 import { useScope } from "../../app/scope";
 import type { ToneName } from "../../components/ui";
@@ -34,10 +35,13 @@ export function useCoverage() {
     queryFn: ({ signal }) => fetchCoverage(signal),
   });
 }
+/** Tags that arrive without being registered: for those who may register them. */
 export function useUnmapped() {
+  const registers = useCan()("registry");
   return useQuery({
     queryKey: ["tags", "unmapped"],
     queryFn: ({ signal }) => fetchUnmapped(signal),
+    enabled: registers,
   });
 }
 

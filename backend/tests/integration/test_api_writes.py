@@ -211,8 +211,6 @@ def test_every_response_carries_the_security_headers(api: Any) -> None:
     assert response.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
     assert response.headers["Strict-Transport-Security"].startswith("max-age=")
-    docs = client.get("/api/v1/docs")
-    assert "Content-Security-Policy" not in docs.headers  # Swagger UI loads its own assets
 
 
 def test_stored_history_is_reported_per_tag(api: Any, deployed: Database) -> None:  # noqa: F811

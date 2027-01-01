@@ -55,7 +55,9 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | ---- | ----- |
 | Add a user, give roles (optionally limited to part of the hierarchy) | Administration → Users, or `$DC exec -it web pmp user create <name> --name "Full Name" --email <e-mail> --role analyst` |
 | Leaver | Deactivate (Users and roles, or `pmp user deactivate <name>`): sign-in stops and sessions end; the account stays for the audit trail. |
-| Forgotten password or locked account (5 failures lock for 15 minutes) | Reset the password (Users and roles, or `pmp user reset-password <name>`): unlocks and ends their sessions. The password is temporary: at the next sign-in the user chooses their own before anything else, as after an account is created. |
+| Forgotten password or locked account (5 failures from one address lock it there for 15 minutes, 20 in all lock it everywhere) | Reset the password (Users and roles, or `pmp user reset-password <name>`): unlocks and ends their sessions. The password is temporary: at the next sign-in the user chooses their own before anything else, as after an account is created. |
+| "Too many failed sign-ins from this address" | After 10 failures in a minute, whatever the user name; it passes by itself within a minute. Where many users share one address (remote desktop, NAT), raise `PMP_LOGIN_FAILURES_PER_MINUTE`. |
+| "Not enough disk space" at an upload | An upload must leave 1 GB free (`PMP_UPLOAD_RESERVE_MB`), so that the databases never stop for lack of space. Free or add disk space. |
 | Plant time zone | Administration → Plant settings. Times are stored in UTC; the zone sets how every screen shows them and when quiet hours and the daily digest fall. Until it is chosen, `PMP_PLANT_TIMEZONE` applies. |
 | Who changed what | Administration → Audit log (filter, export CSV), or `pmp audit --from -7d`. Sign-ins of known users (and failed or refused ones) and refused deployments are there too; attempts with an unknown user name are only in the security log. |
 
@@ -115,4 +117,4 @@ proxy). The metric names and their meaning are in
 
 Collect before calling the PMP developer: the time of the problem, `$DC ps`, the last
 200 log lines of `web` and `worker`, the Operational alerts shown, and the release
-(`pmp:<version>`; the version is also at the top of `/api/v1/docs`).
+(`pmp:<version>`; the version is also in the user menu).

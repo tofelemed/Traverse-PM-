@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -11,7 +12,9 @@ from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
@@ -45,7 +48,8 @@ from pmp.api import (
     templates,
     users,
 )
-from pmp.api.deps import database_of
+from pmp.api.bodies import BodyLimits
+from pmp.api.deps import database_of, resolve_user
 from pmp.api.frontend import mount_frontend
 from pmp.api.problems import ProblemError, problem_response
 from pmp.api.ratelimit import RateLimiter
@@ -60,6 +64,7 @@ from pmp.core import (
 from pmp.notifications import configure_tuning
 
 DOCS_PATH = "/api/v1/docs"
+OPENAPI_PATH = "/api/v1/openapi.json"
 # The front end is served from this origin only: its scripts, styles (ECharts and React
 # set inline styles), canvas images and the API, and it may not be framed.
 CONTENT_SECURITY_POLICY = (
@@ -67,10 +72,18 @@ CONTENT_SECURITY_POLICY = (
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
     "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 )
+# Only with PMP_API_DOCS: FastAPI's page loads Swagger UI from here and starts it inline.
+DOCS_POLICY = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; object-src 'none'; base-uri 'self'; "
+    "form-action 'self'; frame-ancestors 'none'"
+)
 logger = logging.getLogger(__name__)
 REQUEST_ID_HEADER = "X-Request-ID"
 _VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 DEFAULT_INGEST_RATE = 50.0
+DEFAULT_LOGIN_FAILURES = 10
 
 
 def _database_says(error: DBAPIError) -> str:
@@ -78,6 +91,23 @@ def _database_says(error: DBAPIError) -> str:
     diag = getattr(error.orig, "diag", None)
     primary = getattr(diag, "message_primary", None)
     return str(primary) if primary else "The database refused the change."
+
+
+def _protect(request: Request, response: Response, *, secure: bool) -> None:
+    """ARC §9.3 / ASVS headers on every response (plan 6.7)."""
+    headers = response.headers
+    path = request.url.path
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("Referrer-Policy", "same-origin")
+    headers.setdefault("X-Frame-Options", "DENY")
+    if path.startswith("/api/"):  # ASVS 8.2.1: no API data in caches
+        headers.setdefault("Cache-Control", "no-store")
+    headers.setdefault(
+        "Content-Security-Policy",
+        DOCS_POLICY if path == DOCS_PATH else CONTENT_SECURITY_POLICY,
+    )
+    if secure:
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000")
 
 
 def _request_id(request: Request) -> str:
@@ -154,8 +184,8 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         lifespan=lifespan,
         title="Predictive Maintenance Platform",
         version=pmp.__version__,
-        openapi_url="/api/v1/openapi.json",
-        docs_url=DOCS_PATH,
+        openapi_url=None,  # both are routes below, with their own rules on who may read them
+        docs_url=None,
         redoc_url=None,
     )
     app.state.settings = settings
@@ -167,11 +197,20 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         settings.ingest_rate_limit / settings.web_workers if settings else DEFAULT_INGEST_RATE
     )
 
+    per_process = math.ceil(
+        (settings.login_failures_per_minute if settings else DEFAULT_LOGIN_FAILURES)
+        / (settings.web_workers if settings else 1)
+    )
+    app.state.sign_in_limiter = RateLimiter(per_process / 60, burst=per_process)
+
+    # Added first, so innermost: a refusal also gets the request id and the headers below.
+    app.add_middleware(BodyLimits)
+
     @app.middleware("http")
     async def request_id_middleware(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request_id = _request_id(request)
+        request_id = request.state.request_id = _request_id(request)
         with log_context(request_id=request_id):
             response = await call_next(request)
         response.headers[REQUEST_ID_HEADER] = request_id
@@ -183,18 +222,8 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
     async def security_headers_middleware(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        """ARC §9.3 / ASVS L1 headers on every response (plan 6.7)."""
         response = await call_next(request)
-        headers = response.headers
-        headers.setdefault("X-Content-Type-Options", "nosniff")
-        headers.setdefault("Referrer-Policy", "same-origin")
-        headers.setdefault("X-Frame-Options", "DENY")
-        if request.url.path.startswith("/api/"):  # ASVS 8.2.1: no API data in caches
-            headers.setdefault("Cache-Control", "no-store")
-        if not request.url.path.startswith(DOCS_PATH):  # Swagger UI loads its own assets
-            headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY)
-        if secure:
-            headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        _protect(request, response, secure=secure)
         return response
 
     @app.exception_handler(ProblemError)
@@ -217,7 +246,7 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http(_request: Request, error: StarletteHTTPException) -> Response:
         """404, 405 and the like as problem+json too (ARC §7.3)."""
-        codes = {404: "not_found", 405: "method_not_allowed"}
+        codes = {404: "not_found", 405: "method_not_allowed", 413: "payload_too_large"}
         title = str(error.detail) if error.detail else "HTTP error"
         return problem_response(
             ProblemError(
@@ -266,11 +295,17 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         )  # fmt: skip
 
     @app.exception_handler(Exception)
-    async def handle_unexpected(_request: Request, error: Exception) -> Response:
-        logger.exception("Unhandled error", exc_info=error)
-        return problem_response(
+    async def handle_unexpected(request: Request, error: Exception) -> Response:
+        """Runs outside the middlewares above, so it adds what they would have."""
+        request_id = getattr(request.state, "request_id", "")
+        with log_context(request_id=request_id):
+            logger.exception("Unhandled error", exc_info=error)
+        response = problem_response(
             ProblemError(500, "internal_error", "Internal error", "See the server log.")
         )
+        response.headers[REQUEST_ID_HEADER] = request_id
+        _protect(request, response, secure=secure)
+        return response
 
     @app.exception_handler(AccessDeniedError)
     async def handle_denied(_request: Request, error: AccessDeniedError) -> Response:
@@ -292,6 +327,21 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
         return {"status": "ready"}
 
     app.openapi = lambda: _openapi(app)  # type: ignore[method-assign]
+    docs = settings is not None and settings.api_docs
+
+    @app.get(OPENAPI_PATH, include_in_schema=False)
+    def api_description(request: Request) -> JSONResponse:
+        """For the signed-in, except beside the interactive page, which reads it first."""
+        if not docs:
+            resolve_user(request)
+        return JSONResponse(app.openapi())
+
+    if docs:
+
+        @app.get(DOCS_PATH, include_in_schema=False)
+        def interactive_description() -> Response:
+            return get_swagger_ui_html(openapi_url=OPENAPI_PATH, title=app.title)
+
     app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(assets.router)

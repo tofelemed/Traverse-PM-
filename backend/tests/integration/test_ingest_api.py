@@ -193,7 +193,7 @@ def test_10000_samples_accepted_and_queryable_within_5_s(
 
 
 def test_openapi_documents_the_ingest_endpoint(client: TestClient) -> None:
-    spec = client.get("/api/v1/openapi.json").json()
+    spec = client.app.openapi()  # type: ignore[attr-defined]
     operation = spec["paths"][URL]["post"]
     assert "202" in operation["responses"]
     assert "requestBody" in operation

@@ -119,7 +119,7 @@ def test_a_version_is_deployed_with_the_limits_a_second_engineer_approved(api: A
     own = api(
         "eng", "POST", f"/versions/{version}/approval", 400, requested_at=asked["requested_at"]
     )
-    assert "you built this version or asked" in own["detail"]
+    assert "you asked for the approval" in own["detail"]
     _, _, seen = _only(api, "vera")
     assert seen["versions"][0]["approval"]["cannot_approve"] == "Your role cannot approve models"
     api("vera", "POST", f"/versions/{version}/approval", 403, requested_at=asked["requested_at"])
@@ -144,6 +144,47 @@ def test_a_version_is_deployed_with_the_limits_a_second_engineer_approved(api: A
     assert live["approval"] is None
     assert [(r["warning"], r["alert"]) for r in live["alert_rules"]] == [(96, 131)]
     assert api("eng", "GET", f"/models/{model_id}", 200)["versions"][0]["approval"]
+
+
+def test_new_limits_for_the_version_in_service_need_the_second_engineer(
+    api: Api,
+    plant: Database,  # noqa: F811
+    users: dict[str, int],
+) -> None:
+    model_id, version, _ = _only(api)
+    request = f"/versions/{version}/approval-request"
+    asked = api("eng", "POST", request, 200, rules=RULES)
+    at = asked["versions"][0]["approval"]["requested_at"]
+    api("amy", "POST", f"/versions/{version}/approval", 200, requested_at=at)
+    api("eng", "POST", f"/versions/{version}/deploy", 200)
+
+    # Not directly, whatever the way in; the same limits again are no change.
+    quiet = {"di": {"warning": 200, "alert": 300}, "sensors": []}
+    refused = api("eng", "PUT", f"/models/{model_id}/alert-rules", 400, **quiet)
+    assert "approval of a second engineer" in refused["detail"]
+    api("eng", "PUT", f"/models/{model_id}/alert-rules", 200, **RULES)
+    assert "in force already" in api("eng", "POST", request, 400, rules=RULES)["detail"]
+
+    asked = api("eng", "POST", request, 200, rules=quiet, note="new seal")
+    assert (asked["limits_requested"], asked["approval"]) == (True, None)
+    assert [m["limits_requested"] for m in api("amy", "GET", "/models", 200)] == [True]
+    assert [(r["warning"], r["alert"]) for r in asked["alert_rules"]] == [(95, 130)]  # not yet
+    at = asked["versions"][0]["approval"]["requested_at"]
+    own = api("eng", "POST", f"/versions/{version}/approval", 400, requested_at=at)
+    assert "you asked for the approval" in own["detail"]
+
+    # Declined, the limits stay; asked again and approved, they are in force at once.
+    declined = api("amy", "DELETE", request, 200)
+    assert (declined["limits_requested"], declined["versions"][0]["approval"]) == (False, None)
+    assert [(r["warning"], r["alert"]) for r in declined["alert_rules"]] == [(95, 130)]
+    api("amy", "DELETE", request, 400)
+    asked = api("eng", "POST", request, 200, rules=quiet)
+    at = asked["versions"][0]["approval"]["requested_at"]
+    done = api("amy", "POST", f"/versions/{version}/approval", 200, requested_at=at)
+    assert [(r["warning"], r["alert"]) for r in done["alert_rules"]] == [(200, 300)]
+    assert not done["limits_requested"]
+    assert done["in_service"]["id"] == version
+    api("amy", "DELETE", request, 400)  # approved: nothing waits
 
 
 def test_the_engineer_who_built_a_version_cannot_approve_it(
