@@ -17,9 +17,47 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend checks and tests
+    name: Backend checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.0"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install Python 3.12 and dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - name: Lint
+        run: make lint
+
+      - name: Format check
+        run: make format-check
+
+      - name: Type check
+        run: make types
+
+      - name: Import contracts
+        run: make contracts
+
+      - name: Dependency audit
+        run: make audit
+
+  # Each part has its own databases: one after the other the tests take half an hour.
+  backend-tests:
+    name: Backend tests, part ${{ matrix.part }} of 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
 
     services:
       db:
@@ -62,26 +100,47 @@ jobs:
         working-directory: backend
         run: uv sync --frozen
 
-      - name: Lint
-        run: make lint
-
-      - name: Format check
-        run: make format-check
-
-      - name: Type check
-        run: make types
-
-      - name: Import contracts
-        run: make contracts
-
-      - name: Unit and integration tests, coverage gate
+      - name: Unit and integration tests
         env:
           PMP_TEST_DATABASE_URL: postgresql+psycopg://pmp:pmp@localhost:5433/pmp
           PMP_TEST_IOTDB_URL: http://localhost:18080
-        run: make test
+        run: make test-part PART=${{ matrix.part }} PARTS=4
 
-      - name: Dependency audit
-        run: make audit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.part }}
+          path: backend/.coverage.${{ matrix.part }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    name: Backend coverage gate
+    runs-on: ubuntu-24.04
+    needs: backend-tests
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.3.0
+        with:
+          version: "0.13.0"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install Python 3.12 and dependencies
+        working-directory: backend
+        run: uv sync --frozen
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: backend
+          merge-multiple: true
+
+      - name: Coverage of each module
+        run: make coverage-gate
 
   frontend:
     name: Front-end checks, tests and build
@@ -120,7 +179,7 @@ jobs:
   image:
     name: Container image and smoke test
     runs-on: ubuntu-24.04
-    needs: backend
+    needs: [backend, coverage]
     timeout-minutes: 35
     env:
       # Not 80 and 443: on GitHub's runners 443 is sometimes taken already ("address already
