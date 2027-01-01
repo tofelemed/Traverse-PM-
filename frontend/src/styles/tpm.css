@@ -889,7 +889,7 @@ a.kpi:hover {
   background: var(--traverse-surface-panel);
   border: 1px solid var(--traverse-border-strong);
   border-radius: 6px;
-  z-index: 20;
+  z-index: 60; /* also over a dialog */
   display: flex;
   flex-direction: column;
   gap: 6px;

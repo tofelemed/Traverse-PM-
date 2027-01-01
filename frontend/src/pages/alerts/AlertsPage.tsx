@@ -847,8 +847,7 @@ export function AlertInspector({
               : trace.limit
                 ? valueText(trace.value)
                 : trace.value.toFixed(1)}{" "}
-            at
-            {trace.cycle ? formatDateTime(new Date(trace.cycle)) : "—"}.{" "}
+            at {trace.cycle ? formatDateTime(new Date(trace.cycle)) : "—"}.{" "}
             {trace.limit
               ? `${trace.limit.text}.`
               : `Limits: warning ${trace.rule?.warning ?? "—"}, alert ${trace.rule?.alert ?? "—"}.`}

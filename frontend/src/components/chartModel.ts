@@ -208,10 +208,13 @@ const bounds = (s: ZoneBounds) => [s.zone_ab ?? null, s.zone_bc ?? null, s.zone_
 
 export const hasZones = (s: ZoneBounds) => bounds(s).some((v) => v !== null);
 
-/** The boundaries as limit lines: above B/C is a warning, above C/D an alert. */
-export function zoneLimits(s: ZoneBounds) {
+/** The boundaries as limit lines: above B/C is a warning, above C/D an alert. Of those above
+ * `highest`, the highest reading shown, only the next: the axis then keeps the detail of the
+ * readings. */
+export function zoneLimits(s: ZoneBounds, highest = Number.POSITIVE_INFINITY) {
+  const next = bounds(s).find((v) => v !== null && v > highest) ?? Number.POSITIVE_INFINITY;
   return bounds(s).flatMap((value, i) =>
-    value === null
+    value === null || value > next
       ? []
       : {
           value,

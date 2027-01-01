@@ -726,7 +726,9 @@ function TrendsTab({
               const s = sensors.find((x) => x.source_name === name);
               const t = outputs.data?.find((o) => o.source_name === name);
               const unused = sensorGaps(t?.unused ?? []);
+              const actual = t ? trendPoints(t, "actual") : [];
               const pred = t ? trendPoints(t, "predicted") : [];
+              const highest = Math.max(...[...actual, ...pred].map(([, v]) => v ?? -Infinity));
               const width = s?.sigma ? s.warning * s.sigma : null;
               const band =
                 width === null
@@ -752,7 +754,7 @@ function TrendsTab({
                     faults={unused.faults}
                     unit={s?.unit}
                     zones={s && zoneRanges(s)}
-                    limits={s && zoneLimits(s)}
+                    limits={s && zoneLimits(s, actual.length ? highest : undefined)}
                     events={events.filter(
                       (e) =>
                         e.kind === "deploy" ||
@@ -765,7 +767,7 @@ function TrendsTab({
                       t
                         ? [
                             {
-                              points: trendPoints(t, "actual"),
+                              points: actual,
                               cls: "pv1",
                               name: "Actual",
                               unit: s?.unit,
@@ -1421,9 +1423,9 @@ function SensorsTab({
               <th>Kind</th>
               <th>Unit</th>
               <th className="r">Actual</th>
+              {showZone && <th>Zone</th>}
               <th className="r">Predicted</th>
               <th className="r">z</th>
-              {showZone && <th>Vibration zone</th>}
               <th>Signal status (NE 107)</th>
               <th className="r">Actions</th>
             </tr>
@@ -1444,15 +1446,15 @@ function SensorsTab({
                   </td>
                   <td className="sec">{s.unit}</td>
                   <td className="r num">{fmt(s.actual)}</td>
-                  <td className="r num">{fmt(s.predicted)}</td>
-                  <td className="r num">
-                    {s.z === null ? "n/a" : `${s.z > 0 ? "+" : "−"}${Math.abs(s.z).toFixed(1)}`}
-                  </td>
                   {showZone && (
                     <td>
                       <ZonePill of={s} />
                     </td>
                   )}
+                  <td className="r num">{fmt(s.predicted)}</td>
+                  <td className="r num">
+                    {s.z === null ? "n/a" : `${s.z > 0 ? "+" : "−"}${Math.abs(s.z).toFixed(1)}`}
+                  </td>
                   <td>
                     <span className="ne">
                       {ne?.code && <span className={`diag ${ne.cls}`}>{ne.code}</span>}
@@ -1497,11 +1499,11 @@ function SensorsTab({
                 </td>
                 <td className="sec">{s.unit}</td>
                 <td className="r num">{fmt(s.actual)}</td>
-                <td className="r num">n/a</td>
-                <td className="r num">n/a</td>
                 <td>
                   <ZonePill of={s} />
                 </td>
+                <td className="r num">n/a</td>
+                <td className="r num">n/a</td>
                 <td />
                 <td />
               </tr>

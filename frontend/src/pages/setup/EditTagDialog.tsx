@@ -143,7 +143,10 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
         />
         {takesZones && <ZoneField id="et-z" unit={unit.trim()} value={zones} onChange={setZones} />}
       </div>
-      <p className="meta">Forecasts give the time to the alarm limit, then to the trip limit.</p>
+      <p className="meta">
+        Forecasts give the time to the alarm limit{takesZones && ", or else to zone D"}, then to the
+        trip limit.
+      </p>
       {unitChanges && (
         <label className="chk">
           <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />

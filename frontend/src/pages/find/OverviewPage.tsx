@@ -79,12 +79,15 @@ export function OverviewPage() {
   const current: AssetNode | undefined =
     attention.find((n) => n.id === picked) ?? attention[0] ?? monitored[0];
 
+  // Without a health the band comes from a fixed limit: the model has nothing to say on it.
+  const diagnosed = (n: AssetNode) =>
+    (n.band === "Alert" || n.band === "Watch") && (worstModel(n.models)?.health ?? null) !== null;
   const causes = useQueries({
     queries: attention.slice(0, 8).map((n) => ({
       queryKey: ["models", worstModel(n.models)?.model_id, "diagnosis", "now"],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         fetchDiagnosis(worstModel(n.models)!.model_id, null, signal),
-      enabled: !!worstModel(n.models) && (n.band === "Alert" || n.band === "Watch"),
+      enabled: diagnosed(n),
       staleTime: 60_000,
     })),
   });
@@ -181,9 +184,11 @@ export function OverviewPage() {
                         : plainReason(worstModel(n.models)?.reason)
                       : n.band === "Not running"
                         ? "Stopped with an open alert"
-                        : diag?.cause
-                          ? `${causeName(diag.cause)}${diag.cause.confirmed ? "" : ", not confirmed"}`
-                          : known(causes[i]!, "No clear match");
+                        : !diagnosed(n)
+                          ? "Cannot be assessed"
+                          : diag?.cause
+                            ? `${causeName(diag.cause)}${diag.cause.confirmed ? "" : ", not confirmed"}`
+                            : known(causes[i]!, "No clear match");
                   return (
                     <tr
                       key={n.id}

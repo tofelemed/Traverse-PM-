@@ -182,4 +182,10 @@ describe("vibration zones", () => {
       { value: 7, cls: "la", label: "Zone limit C/D" },
     ]);
   });
+
+  it("draws only the next boundary above the readings", () => {
+    const z = { zone_ab: 2, zone_bc: 4, zone_cd: 7 };
+    expect(zoneLimits(z, 2.5).map((l) => l.value)).toEqual([2, 4]);
+    expect(zoneLimits(z, 4.5).map((l) => l.value)).toEqual([2, 4, 7]);
+  });
 });
