@@ -8,6 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from pmp.alerting import (
@@ -22,7 +23,8 @@ from pmp.alerting import (
     get_alert,
     list_alerts,
 )
-from pmp.core import Database
+from pmp.api import create_app
+from pmp.core import Database, Role, RoleAssignment, Settings, create_user
 from pmp.dataquality import ExclusionKind, add_exclusion
 from pmp.modelling import (
     Action,
@@ -42,6 +44,7 @@ from pmp.scoring import Band, RuntimeStatus, Scheduler, get_runtime_statuses, he
 from tests.integration.conftest import clear_samples
 from tests.integration.stored import stored_scores
 from tests.integration.test_alerts import _rules, _run, _scheduler
+from tests.integration.test_api_reads import PASSWORD
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -272,3 +275,50 @@ def test_an_alarm_limit_counts_only_while_the_model_settles(
     with db.session() as s:
         s.execute(text("TRUNCATE alert, alert_limit_state CASCADE"))
     assert _run(scheduler, 10) == []
+
+
+def test_a_start_is_shown_beside_the_earlier_ones(
+    starting: Database, tmp_path: Path, database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = starting
+    _train(db, tmp_path)
+    _history(db, 3.0)
+    began = LIVE + timedelta(minutes=90)
+    monkeypatch.setattr("pmp.api.starts.server_now", lambda _: began + timedelta(minutes=30))
+    with db.session() as s:
+        s.execute(text("TRUNCATE app_user RESTART IDENTITY CASCADE"))
+        site = find_asset(s, "SITE-A")
+        assert site is not None
+        create_user(
+            s,
+            ACTOR,
+            username="olga",
+            display_name="Olga",
+            password=PASSWORD,
+            assignments=[RoleAssignment(Role.OPERATOR, site.id)],
+        )
+        sensors = {x.source_name: x.tag_id for x in get_model(s, "EQ-1", "main").latest.sensors}
+        model_id = get_model(s, "EQ-1", "main").id
+    settings = Settings(database_url=database_url, secret_key="t", _env_file=None)
+    with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
+        login = {"username": "olga", "password": PASSWORD}
+        token = client.post("/api/v1/auth/token", json=login).json()["access_token"]
+        client.headers["Authorization"] = f"Bearer {token}"
+        found = client.get(f"/api/v1/models/{model_id}/starts").json()
+        assert found["learnt"] == STARTS
+        assert len(found["starts"]) == STARTS + 3  # two in the validation period, and today's
+        assert found["starts"][0]["settling"]
+        assert [x["learnt"] for x in found["starts"]] == [False] * 3 + [True] * STARTS
+        path = f"/api/v1/models/{model_id}/starts/curve"
+        at, tag = found["starts"][0]["at"], sensors["EQ1.T2"]
+        curve = client.get(path, params={"at": at, "tag_id": tag}).json()
+        assert [p["after_s"] for p in curve["band"][:3]] == [0, 300, 600]
+        assert len(curve["band"]) == SETTLE // 5 + 1
+        assert curve["actual"][-1]["after_s"] == 30 * 60  # no further than now
+        later = curve["band"][4]  # after 20 minutes
+        value = next(p["value"] for p in curve["actual"] if p["after_s"] == later["after_s"])
+        assert later["low"] <= later["median"] <= later["high"] < later["warn_high"] < value
+        other = (began + timedelta(minutes=7)).isoformat()
+        assert client.get(path, params={"at": other, "tag_id": tag}).status_code == 404
+        coming = (began + timedelta(days=9)).isoformat()
+        assert client.get(path, params={"at": coming, "tag_id": tag}).status_code == 400

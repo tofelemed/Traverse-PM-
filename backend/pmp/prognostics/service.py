@@ -81,7 +81,12 @@ class ThresholdKind(StrEnum):
     ALERT = "alert"  # the model's DI alert limit
     ALARM = "alarm"  # the tag's DCS alarm limit: high for an upper limit, low for a lower one
     TRIP = "trip"  # the tag's trip limit, where the plant stops the equipment
+    ZONE = "zone"  # the tag's vibration zone limit C/D, where zone D begins
     CUSTOM = "custom"
+
+
+# The limits of a tag an alert is forecast against, the first it has first.
+PLANT_LIMITS = (ThresholdKind.ALARM, ThresholdKind.ZONE, ThresholdKind.TRIP)
 
 
 @dataclass(frozen=True)
@@ -95,7 +100,7 @@ class ForecastRequest:
     window_days: float = DEFAULT_WINDOW_DAYS
     alert_id: int | None = None
     reference: Reference = Reference.MEDIAN  # for the load-corrected value
-    then_trip: bool = False  # alarm: once it is passed, forecast the trip limit instead
+    then_trip: bool = False  # alarm, zone: once it is passed, forecast the trip limit instead
 
 
 @dataclass(frozen=True)
@@ -192,6 +197,8 @@ def plant_limits(tag: TagView, kind: ThresholdKind) -> dict[int, float | None]:
     """The tag's high (+1) and low (-1) limit of this kind."""
     if kind is ThresholdKind.TRIP:
         return {1: tag.trip_hi, -1: tag.trip_lo}
+    if kind is ThresholdKind.ZONE:
+        return {1: tag.zones.cd, -1: None}
     return {1: tag.alarm_hi, -1: tag.alarm_lo}
 
 
@@ -213,8 +220,8 @@ def _scored_version(session: Session, model: ModelView) -> tuple[int, datetime]:
 def _plant_limit(
     session: Session, request: ForecastRequest, kind: ThresholdKind
 ) -> tuple[float, int]:
-    """The tag's alarm or trip limit (PHI-001 §12.2): high for an upper limit, low for a
-    lower one."""
+    """The tag's alarm, zone or trip limit (PHI-001 §12.2): high for an upper limit, low for
+    a lower one."""
     if request.target not in (Target.ACTUAL, Target.CORRECTED):
         raise ForecastError(
             f"A tag's {kind} limit is in the sensor's units: forecast the sensor value or the "
@@ -252,12 +259,12 @@ def _threshold(session: Session, request: ForecastRequest) -> tuple[float, int |
         if request.threshold is None or not np.isfinite(request.threshold):
             raise ForecastError("Give the custom threshold")
         return float(request.threshold), request.direction
-    if request.threshold_kind in (ThresholdKind.ALARM, ThresholdKind.TRIP):
+    if request.threshold_kind in PLANT_LIMITS:
         return _plant_limit(session, request, request.threshold_kind)
     if request.target is not Target.DI:
         raise ForecastError(
-            "A sensor target takes the tag's alarm or trip limit, or a custom threshold in the "
-            "sensor's units"
+            "A sensor target takes the tag's alarm, zone or trip limit, or a custom threshold in "
+            "the sensor's units"
         )
     rules = [r for r in list_alert_rules(session, request.model_id) if r.spec.kind is RuleKind.DI]
     if not rules:
@@ -339,7 +346,7 @@ def run_forecast(
     values = np.array([v for _, v in means])
     kind = request.threshold_kind
     result: Forecast = forecast(t_days, values, threshold, direction=direction, bands=bands)
-    if request.then_trip and result.passed and kind is ThresholdKind.ALARM:
+    if request.then_trip and result.passed and kind in (ThresholdKind.ALARM, ThresholdKind.ZONE):
         (tag,) = get_tags(session, [request.tag_id or 0])
         trip = plant_limits(tag, ThresholdKind.TRIP)[result.direction]
         if trip is not None:

@@ -203,6 +203,8 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/models/{model_id}/outputs"): V,
     ("GET", "/api/v1/models/{model_id}/status-periods"): V,
     ("GET", "/api/v1/models/{model_id}/latest"): V,
+    ("GET", "/api/v1/models/{model_id}/starts"): V,
+    ("GET", "/api/v1/models/{model_id}/starts/curve"): V,
     ("POST", "/api/v1/models/training-data"): Permission.MODELS,
     ("PUT", "/api/v1/models/{model_id}/alert-rules"): Permission.MODELS,
     ("POST", "/api/v1/models/{model_id}/versions"): Permission.MODELS,
@@ -744,6 +746,7 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     limits = call("PATCH", f"{v1}/tags/{tag['id']}", 200, json={"trip_hi": 9}).json()
     assert (limits["alarm_hi"], limits["trip_hi"]) == (8, 9)
     call("PATCH", f"{v1}/tags/{tag['id']}", 400, json={"trip_hi": 7})
+    call("PATCH", f"{v1}/tags/{tag['id']}", 400, json={"zone_cd": 7})  # not a vibration
     call("PATCH", f"{v1}/tags/{tag['id']}", 400, json={"alarm_lo": 9})  # not below alarm high
     listed = call("GET", f"{v1}/tags", 200, params={"asset": "EQ-1"}).json()["items"]
     used = next(t for t in listed if t["source_name"] != "EQ1.T9")
@@ -838,6 +841,11 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/models/{model['id']}/outputs", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/status-periods", 200, params=period)
     call("GET", f"{v1}/models/{model['id']}/latest", 200)
+    starts = call("GET", f"{v1}/models/{model['id']}/starts", 200).json()
+    assert (starts["learnt"], starts["starts"]) == (0, [])  # it has no settling time
+    curve = f"{v1}/models/{model['id']}/starts/curve"
+    call("GET", curve, 404, params={"at": LIVE.isoformat(), "tag_id": 1})
+    call("GET", curve, 400, params={"at": "yesterday", "tag_id": 1})
     call("GET", f"{v1}/models/{model['id']}/diagnostics", 200)
     sensor_ids = [s["tag_id"] for s in detail["versions"][0]["sensors"]]
     call("GET", f"{v1}/library/coverage", 200, params={"asset": "EQ-1", "tag_id": sensor_ids})

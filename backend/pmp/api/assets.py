@@ -62,6 +62,9 @@ class ModelHealthOut(BaseModel):
     reason: str | None = Field(description="why there is no score; null with one")
     last_cycle: datetime | None
     since: datetime | None = Field(default=None, description="when this status began")
+    settling_until: datetime | None = Field(
+        default=None, description="after a start: when it is scored again; else null"
+    )
 
 
 class AssetNodeOut(BaseModel):
@@ -115,6 +118,7 @@ def _model_out(m: ModelHealth) -> ModelHealthOut:
         reason=m.why,
         last_cycle=m.last_cycle,
         since=m.since,
+        settling_until=m.settling_until,
     )
 
 

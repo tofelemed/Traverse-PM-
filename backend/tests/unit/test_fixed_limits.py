@@ -50,8 +50,9 @@ def test_the_zone_of_a_value(zones: VibrationZones, value: float, zone: str | No
 @pytest.mark.parametrize("limits", [(4.0, 2.0, None), (None, 7.0, 7.0), (0.0, 4.0, None)])
 def test_zone_limits_rise_from_above_zero(limits: tuple[float | None, ...]) -> None:
     ab, bc, cd = limits
+    spec = TagSpec("gw", "VI-1", "P-1", "mm/s", 0, 20, 60, zone_ab=ab, zone_bc=bc, zone_cd=cd)
     with pytest.raises(RegistryError, match="zone"):
-        TagSpec("gw", "VI-1", "P-1", "mm/s", 0, 20, 60, zone_ab=ab, zone_bc=bc, zone_cd=cd)
+        spec.validated()
 
 
 @pytest.mark.parametrize(

@@ -172,6 +172,27 @@ def test_a_blank_cell_keeps_the_stored_value_and_a_dash_clears_it(
     assert (found["T2"].description, found["T2"].alarm_hi) == ("", None)
 
 
+def test_zone_limits_come_with_a_vibration_role(
+    equipment_library: Database, tmp_path: Path
+) -> None:
+    (tmp_path / "assets.csv").write_text(
+        "code,name,level,parent,criticality,asset_type\nS,S,site,,,\n"
+        "P-1,Pump,equipment,S,A,centrifugal_pump\n"
+    )
+    header = "source,source_name,asset,unit,range_lo,range_hi,interval_s,role,zone_bc,zone_cd\n"
+    good = "gw,VI-1,P-1,mm/s,0,20,60,de_vibration,4,8\n"
+    tags = tmp_path / "tags.csv"
+    tags.write_text(header + good + "gw,TI-1,P-1,°C,0,150,60,de_bearing_temp,4,\n")
+    refused = _import(equipment_library, [tmp_path / "assets.csv", tags])
+    assert [p.line for p in refused.problems] == [3]
+    assert "zone limits are for" in refused.problems[0].message
+    tags.write_text(header + good)
+    assert _import(equipment_library, [tmp_path / "assets.csv", tags]).ok
+    with equipment_library.session() as s:
+        (tag,) = list_tags(s, "P-1")
+    assert (tag.zones.ab, tag.zones.bc, tag.zones.cd) == (None, 4.0, 8.0)
+
+
 def test_a_file_cannot_add_types_or_roles(equipment_library: Database, tmp_path: Path) -> None:
     """Data governance G14: types and roles come from the equipment library only."""
     (tmp_path / "asset_types.csv").write_text("code,name\nscrew_compressor,Screw compressor\n")

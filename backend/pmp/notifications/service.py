@@ -79,7 +79,7 @@ from pmp.notifications.models import (
     NotificationRow,
     SubscriptionRow,
 )
-from pmp.registry import AssetView, RegistryError, find_asset, get_asset_by_id
+from pmp.registry import AssetView, RegistryError, find_asset, get_asset_by_id, get_tags
 from pmp.scoring import cycle_outputs, get_runtime_statuses
 
 logger = logging.getLogger(__name__)
@@ -445,8 +445,14 @@ def _alert_content(
     except ModelError:
         model_text, names = f"model {alert.model_id}", {}
     runtime = next((r for r in get_runtime_statuses(session) if r.model_id == alert.model_id), None)
+    if alert.tag_id is not None and alert.tag_id not in names:  # a zoned tag beside the model
+        names |= {t.id: t.source_name for t in get_tags(session, [alert.tag_id])}
     outputs = sorted(
-        cycle_outputs(session, alert.version_id, event_time),
+        (
+            o
+            for o in cycle_outputs(session, alert.version_id, event_time)
+            if o.contribution is not None  # none in a cycle that was not scored
+        ),
         key=lambda o: -(o.contribution or 0),
     )[:3]
     what = "DI" if alert.kind.value == "di" else names.get(alert.tag_id or 0, "sensor")
@@ -456,6 +462,7 @@ def _alert_content(
     health = "—" if runtime is None or runtime.health is None else f"{runtime.health:.0f}"
     lines = [
         f"{severity} {verb} on {asset.code} ({what}).",
+        *([f"{alert.limit_text}."] if alert.limit_text else []),
         *(["This e-mail is late: notification was interrupted."] if late else []),
         "",
         f"Asset:     {_path_label(session, asset)}",
