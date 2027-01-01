@@ -23,7 +23,7 @@ import numpy.typing as npt
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from pmp.dataquality import RULE_ORDER, Rule, assess_series
+from pmp.dataquality import RULE_ORDER, Rule, assess_series, held_values
 from pmp.modelling.expressions import Expression
 
 MAX_SETTLE_S = 7 * 86_400
@@ -50,21 +50,35 @@ def settling(
 
 def last_outside(
     session: Session,
-    filters: Sequence[Expression],
-    tag_ids: Mapping[str, int],
+    filters: Sequence[tuple[Sequence[Expression], Mapping[str, int]]],
     cycle: datetime,
     cycle_s: int,
     settle_s: int,
-) -> datetime | None:
-    """The last cycle outside the operating mode, if `cycle` is within the settling time
-    after it, itself included."""
-    if settle_s <= 0 or not filters:
-        return None
+) -> list[datetime | None]:
+    """For the filters of each of several models, with their tags: the last cycle outside the
+    operating mode, if `cycle` is within the settling time after it, itself included."""
     step = cycle_s * _NS
     at = int(cycle.timestamp()) * _NS
     grid = np.arange(at - (settle_s * _NS - 1) // step * step, at + 1, step, dtype=np.int64)
-    found = np.flatnonzero(outside_mode(session, filters, tag_ids, grid))
-    return cycle - timedelta(seconds=(at - int(grid[found[-1]])) // _NS) if len(found) else None
+    names = [sorted(set().union(*(f.names for f in own))) for own, _ in filters]
+    used = {t[n] for own, (_, t) in zip(names, filters, strict=True) for n in own if n in t}
+    values = held_values(session, used, grid) if used else {}
+    found: list[datetime | None] = []
+    for own, (expressions, tags) in zip(names, filters, strict=True):
+        outside = np.zeros(len(grid), dtype=bool)
+        if set(own) <= set(tags):  # a tag that is gone: no cycle is in the mode anyway
+            held = pd.DataFrame({n: values[tags[n]] for n in own})
+            for expression in expressions:
+                outside |= _known(expression, held) & ~expression.evaluate_frame(held)
+        last = np.flatnonzero(outside)
+        found.append(
+            cycle - timedelta(seconds=(at - int(grid[last[-1]])) // _NS) if len(last) else None
+        )
+    return found
+
+
+def _known(expression: Expression, held: pd.DataFrame) -> npt.NDArray[np.bool_]:
+    return np.asarray(held[sorted(expression.names)].notna().all(axis=1))
 
 
 @dataclass(frozen=True)
@@ -92,7 +106,7 @@ def mode_states(
     held = pd.DataFrame({n: assessed[tag_ids[n]].values for n in names})
     inside |= True
     for expression in filters:
-        known = held[sorted(expression.names)].notna().all(axis=1).to_numpy()
+        known = _known(expression, held)
         within = expression.evaluate_frame(held)
         outside |= known & ~within
         inside &= within

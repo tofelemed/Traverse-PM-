@@ -29,7 +29,7 @@ def new_database(name: str) -> Settings:
     admin.dispose()
     url = make_url(admin_url).set(database=name).render_as_string(hide_password=False)
     run_migrations(url)
-    settings = Settings(database_url=SecretStr(url), secret_key=SecretStr("perf"), _env_file=None)
+    settings = Settings(database_url=SecretStr(url), _env_file=None)
     store = time_series_store(settings)
     store.prepare()
     store.execute(f"delete database {store.database}")

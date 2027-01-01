@@ -112,6 +112,26 @@ def authenticate_api_key(request: Request, scope: ApiKeyScope) -> ApiKeyView:
     return view
 
 
+def check_key_source(request: Request, key: ApiKeyView, source: str) -> None:
+    """403 for data of a gateway source the key was not issued for, and a security event."""
+    if key.may_send_for(source):
+        return
+    client = request.client.host if request.client else "unknown"
+    security_log.warning(
+        "API key %s refused for source %r from %s",
+        key.prefix,
+        source[:100],
+        client,
+        extra={"event": "api_key_source_refused", "key_prefix": key.prefix, "ip": client},
+    )
+    raise ProblemError(
+        403,
+        "source_not_allowed",
+        "Key not allowed for this source",
+        f"The key may send for {', '.join(key.sources or ())}, not for {source[:100]}.",
+    )
+
+
 def _log_key_use(view: ApiKeyView, client: str) -> None:
     """Key use is a security event (ARC §9.3 FR 6); the gateway calls many times a
     minute, so each key is logged at most every 5 minutes."""

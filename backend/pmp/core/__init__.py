@@ -18,6 +18,11 @@ from pmp.core.access import (
     authorize,
     grants_of,
 )
+from pmp.core.accounts import (
+    AccountError,
+    application_password,
+    prepare_application_account,
+)
 from pmp.core.apikeys import (
     ApiKeyError,
     ApiKeyScope,
@@ -27,6 +32,7 @@ from pmp.core.apikeys import (
     list_api_keys,
     revoke_api_key,
     rotate_api_key,
+    set_key_sources,
     verify_api_key,
 )
 from pmp.core.audit import (
@@ -162,6 +168,7 @@ __all__ = [
     "RUN_EVERY",
     "SCORING_STATE",
     "AccessDeniedError",
+    "AccountError",
     "ActiveSession",
     "Actor",
     "ActorType",
@@ -220,6 +227,7 @@ __all__ = [
     "WrongPasswordError",
     "active_people",
     "advisory_lock",
+    "application_password",
     "apply_retention",
     "audit_change",
     "audit_csv",
@@ -258,6 +266,7 @@ __all__ = [
     "plant_day",
     "plant_time_zone",
     "plant_zone",
+    "prepare_application_account",
     "query_audit",
     "queue_depth",
     "read_state",
@@ -279,6 +288,7 @@ __all__ = [
     "series_of",
     "set_active",
     "set_details",
+    "set_key_sources",
     "set_plant_currency",
     "set_plant_time_zone",
     "set_retention",

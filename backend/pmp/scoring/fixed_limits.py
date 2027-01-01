@@ -46,8 +46,11 @@ def watched(
     first that knows whether the equipment runs."""
     zones: dict[int, list[TagLimits]] = {m.version_id: [] for m in models}
     alarms: dict[int, list[TagLimits]] = {m.version_id: [] for m in models}
+    by_asset: dict[int, list[LoadedModel]] = {}
+    for m in models:
+        by_asset.setdefault(asset_of[m.version_id], []).append(m)
     for tag in limits:
-        of_asset = [m for m in models if asset_of[m.version_id] == tag.asset_id]
+        of_asset = by_asset.get(tag.asset_id, [])
         using = [m for m in of_asset if tag.tag_id in m.tag_ids.values()]
         if tag.zones.bc is not None or tag.zones.cd is not None:
             best = [*using, *(m for m in of_asset if m.mode_filters), *of_asset]

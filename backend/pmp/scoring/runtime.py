@@ -27,21 +27,29 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence, Set
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from pmp.alerting import (
     AlertChanged,
+    AlertRuleView,
+    CycleAlerts,
+    CycleInput,
+    LimitCheck,
     RuleKind,
     Source,
-    active_sensor_alerts,
-    evaluate_cycle,
+    evaluate_cycles,
     list_alert_rules,
+    list_rules_of_models,
 )
 from pmp.core import (
     Database,
@@ -65,6 +73,7 @@ from pmp.modelling import (
     outside_duty,
     parse_expression,
     read_start,
+    settling_at,
     start_value,
 )
 from pmp.registry import OutagePlan, outage_plan, tag_limits
@@ -84,11 +93,12 @@ from pmp.scoring.outputs import (
     health_of,
 )
 from pmp.scoring.recovery import queue_recovery
-from pmp.scoring.series import score_store
+from pmp.scoring.series import is_new, score_store
 from pmp.scoring.store import LatestScore, OutputRecord, ScoreRecord
 
 logger = logging.getLogger(__name__)
 SENSORS_AT_ONCE = 500
+MODELS_AT_ONCE = 50  # a group's alerts stay locked until it is written: keep that short
 OUTSIDE_DUTY = "Outside the trained duty"  # how the reason of such a cycle begins
 OUTSIDE_MODE = "Outside the operating-mode filter"
 SETTLING = "Settling after a start"
@@ -145,10 +155,14 @@ class CycleResult:
 
 def limits_for(session: Session, model: LoadedModel) -> Limits:
     """The model's active limits: its DI rule and sensor |z| rules (pmp.alerting)."""
+    return _limits_from(model, list_alert_rules(session, model.model_id))
+
+
+def _limits_from(model: LoadedModel, rules: Iterable[AlertRuleView]) -> Limits:
     names = {tag_id: name for name, tag_id in model.tag_ids.items()}
     di = None
     sensors: dict[str, SensorLimits] = {}
-    for rule in list_alert_rules(session, model.model_id):
+    for rule in rules:
         spec = rule.spec
         if not spec.enabled:
             continue
@@ -249,11 +263,10 @@ def outage_at(session: Session, plan: OutagePlan, model: LoadedModel, cycle: dat
 
 
 def _settling(
-    session: Session, model: LoadedModel, cycle: datetime, outage: OutageAt
+    model: LoadedModel, found: Settling | None, cycle: datetime, outage: OutageAt
 ) -> Settling | None:
-    """The settling time the cycle is in, after a start or after a planned outage, in which
-    the equipment may have been started: whichever ends later."""
-    found = model.settling_at(session, cycle)
+    """The settling time the cycle is in, after a start (`found`) or after a planned outage,
+    in which the equipment may have been started: whichever ends later."""
     if not outage.settling or outage.ended is None:
         return found
     until = outage.ended + timedelta(seconds=model.settle_s)
@@ -330,13 +343,15 @@ def evaluate(
             return float("nan")
         return (value - model.medians[name]) / model.scales[name].range
 
-    scaled = pd.DataFrame([[scaled_value(n) for n in model.sensors]], columns=list(model.sensors))
-    predicted = model.detector.predict(scaled)
+    values = np.array([[scaled_value(n) for n in model.sensors]])
+    scaled = pd.DataFrame(values, columns=list(model.sensors))
+    estimate = model.detector.predict(scaled)
+    predicted = dict(zip(estimate.columns, estimate.to_numpy()[0], strict=True))
     inputs = [
         SensorInput(
             n,
             _value(by_name[n]),
-            float(predicted[n].iloc[0]) * model.scales[n].range + model.medians[n],
+            float(predicted[n]) * model.scales[n].range + model.medians[n],
             usable[n] is not None,
         )
         for n in model.sensors
@@ -386,9 +401,9 @@ def _set_runtime_status(
         row.di, row.health = (output.di, output.health) if output else (None, None)
 
 
-def _notify(session: Session, result: CycleResult) -> None:
+def _announcement(result: CycleResult) -> dict[str, Any]:
     output = result.output
-    payload = {
+    return {
         "type": "score.updated",
         "model_id": result.model_id,
         "ts": result.ts.isoformat(),
@@ -397,7 +412,6 @@ def _notify(session: Session, result: CycleResult) -> None:
         "health": output.health if output else None,
         "di": output.di if output else None,
     }
-    notify(session, payload)
 
 
 def score_record(
@@ -443,34 +457,43 @@ def score_record(
     )
 
 
-def _write_result(
+def _write_results(
     session: Session,
-    model: LoadedModel | None,
-    result: CycleResult,
-    cycle_s: int,
-    readings: Mapping[int, SensorReading] | None = None,
+    results: Sequence[CycleResult],
+    records: Sequence[ScoreRecord],
+    cycle_s: Mapping[int, int],
     left_over: Set[int] | None = None,
-) -> bool:
-    """Write one model's live cycle, with its runtime status in the caller's transaction.
-    The cycles an outage left out before it are queued with it. False if already written."""
-    if not score_store(session).add(score_record(model, result, readings), left_over):
-        return False
-    queue_recovery(session, result.model_id, result.version_id, result.ts, cycle_s)
-    _set_runtime_status(
-        session,
-        result.model_id,
-        result.version_id,
-        result.status,
-        result.reason,
-        result.ts,
-        result.output,
-        result.settling_until,
-    )
-    _notify(session, result)
-    return True
+) -> None:
+    """Write live cycles that are new, with their runtime statuses in the caller's
+    transaction. The cycles an outage left out before them are queued with them."""
+    score_store(session).add(records, left_over)
+    for r in results:
+        queue_recovery(session, r.model_id, r.version_id, r.ts, cycle_s[r.version_id])
+        _set_runtime_status(
+            session,
+            r.model_id,
+            r.version_id,
+            r.status,
+            r.reason,
+            r.ts,
+            r.output,
+            r.settling_until,
+        )
+    notify(session, *(_announcement(r) for r in results))
 
 
 # ------------------------------------------------------------------ one cycle
+
+
+@dataclass(frozen=True)
+class _Cycle:
+    """What all models of one cycle share."""
+
+    database: Database
+    at: datetime
+    left_over: Set[int]  # versions with a score from an attempt that failed
+    limits: Mapping[int, Watched]  # by version
+    outages: OutagePlan
 
 
 def score_models(
@@ -481,43 +504,62 @@ def score_models(
     *,
     bus: EventBus | None = None,
 ) -> list[CycleResult]:
-    """Score every Deployed version in `active` at `cycle`; record Paused ones. The most
-    critical equipment comes first, a few models at a time, so its result does not wait for
-    the sensors of the whole plant (NFR-PERF-02)."""
+    """Score every Deployed version in `active` at `cycle`; record Paused ones.
+
+    The models are taken in groups, the most critical equipment first, so its result does not
+    wait for the sensors of the whole plant (NFR-PERF-02). A group is read, scored and written
+    together: nearly all the time of a cycle used to be spent asking for each model what one
+    statement answers for twenty. While a group is scored, the sensors of the next are read.
+    """
     results: list[CycleResult] = []
     loaded: list[LoadedModel] = []
-    for version in sorted(active, key=lambda v: (v.criticality.value, v.version_id)):
-        if version.status.value == "Paused":
-            with database.session() as session:
+    unloadable: list[tuple[ActiveVersion, str]] = []
+    with database.session() as session:
+        for version in sorted(active, key=lambda v: (v.criticality.value, v.version_id)):
+            if version.status.value == "Paused":
                 _set_runtime_status(
                     session, version.model_id, version.version_id, RuntimeStatus.PAUSED, None, None
                 )
-            continue
-        try:
-            with database.session() as session:
+                continue
+            try:
                 loaded.append(cache.get(session, version.version_id))
-        except ModelError as error:
-            results.append(_record_error(database, version, cycle, f"Cannot load model: {error}"))
+            except ModelError as error:
+                unloadable.append((version, f"Cannot load model: {error}"))
+    results += [_record_error(database, v, cycle, reason) for v, reason in unloadable]
+    if not loaded:
+        return _published(results, bus)
 
-    if loaded:
-        references = references_for(loaded)
-        asset_of = {v.version_id: v.asset_id for v in active}
+    references = references_for(loaded)
+    asset_of = {v.version_id: v.asset_id for v in active}
+    with database.session() as session:
+        left_over = score_store(session).left_over(cycle)
+        limited = tag_limits(session, set(asset_of.values()))
+        outages = outage_plan(session, cycle - OUTAGE_REMEMBERED)
+    shared = _Cycle(database, cycle, left_over, watched(loaded, asset_of, limited), outages)
+
+    def read(tag_ids: Set[int]) -> dict[int, SensorReading]:
         with database.session() as session:
-            left_over = score_store(session).left_over(cycle)
-            limited = tag_limits(session, set(asset_of.values()))
-            outages = outage_plan(session, cycle - OUTAGE_REMEMBERED)
-        limits = watched(loaded, asset_of, limited)
+            return read_sensors(session, cycle, tag_ids, references=references, bus=bus)
+
+    groups = list(_groups(loaded))
+    wanted: list[Set[int]] = []
+    seen: set[int] = set()
+    for group in groups:
+        tag_ids = {t for m in group for t in (*_tags_of(m), *shared.limits[m.version_id].tag_ids)}
+        wanted.append(tag_ids - seen)
+        seen |= tag_ids
     readings: dict[int, SensorReading] = {}
-    for group in _groups(loaded):
-        tag_ids = {t for m in group for t in _tags_of(m)} - readings.keys()
-        tag_ids |= {t for m in group for t in limits[m.version_id].tag_ids} - readings.keys()
-        with database.session() as session:
-            readings |= read_sensors(session, cycle, tag_ids, references=references, bus=bus)
-        results += [
-            _score_one(database, m, readings, cycle, left_over, limits[m.version_id], outages)
-            for m in group
-        ]
+    with ThreadPoolExecutor(1, thread_name_prefix="sensors") as reader:
+        reading = reader.submit(read, wanted[0])
+        for group, following in zip(groups, [*wanted[1:], None], strict=True):
+            readings |= reading.result()
+            if following is not None:
+                reading = reader.submit(read, following)
+            results += _score_group(shared, group, readings)
+    return _published(results, bus)
 
+
+def _published(results: list[CycleResult], bus: EventBus | None) -> list[CycleResult]:
     if bus is not None:
         for result in results:
             if result.written:
@@ -538,84 +580,158 @@ def _groups(models: Iterable[LoadedModel]) -> Iterator[list[LoadedModel]]:
     for model in models:
         group.append(model)
         sensors += len(_tags_of(model))
-        if sensors >= SENSORS_AT_ONCE:
+        if sensors >= SENSORS_AT_ONCE or len(group) >= MODELS_AT_ONCE:
             yield group
             group, sensors = [], 0
     if group:
         yield group
 
 
-def _score_one(
-    database: Database,
-    model: LoadedModel,
-    readings: Mapping[int, SensorReading],
-    cycle: datetime,
-    left_over: Set[int],
-    tags: Watched,
-    outages: OutagePlan,
-) -> CycleResult:
-    with log_context(model_id=str(model.model_id)):  # ARC §10.3
-        return _score_one_logged(database, model, readings, cycle, left_over, tags, outages)
-
-
-def _score_one_logged(
-    database: Database,
-    model: LoadedModel,
-    readings: Mapping[int, SensorReading],
-    cycle: datetime,
-    left_over: Set[int],
-    tags: Watched,
-    outages: OutagePlan,
-) -> CycleResult:
+def _score_group(
+    shared: _Cycle, models: Sequence[LoadedModel], readings: Mapping[int, SensorReading]
+) -> list[CycleResult]:
+    """Score some models and write them in one transaction. If that fails they are scored one
+    by one, so that the model at fault stops no other (ARC §5.1)."""
     try:
-        with database.session() as session:
-            limits = limits_for(session, model)
-            outage = outage_at(session, outages, model, cycle)
-            settling = _settling(session, model, cycle, outage)
-            status, reason, output = evaluate(
-                model, readings, limits, settling=settling is not None, outage=outage.reason
-            )
-            settles = settling is not None and (reason or "").startswith(SETTLING)
-            result = CycleResult(
-                model.model_id,
-                model.version_id,
-                cycle,
-                status,
-                reason,
-                output,
-                False,
-                settling_until=settling.until if settling is not None and settles else None,
-            )
-            lock_for_transaction(session, LockKey.SCORE_CYCLE, model.version_id)
-            # Held here, or the session would read the row again at each use below.
-            row = session.get(RuntimeStatusRow, model.model_id)
-            # Checked under the lock: alerts must never count a cycle twice.
-            if not score_store(session).is_new(model.model_id, model.version_id, cycle):
-                return result
-            changes: list[AlertChanged] = []
-            stands = output.band is Band.NOT_RUNNING or (
-                settling is not None and settling.began > cycle
-            )
-            if not stands:
-                changes, output = _alerts(
-                    session, model, readings, limits, output, cycle, tags, settling, outage.ended
-                )
-                result = replace(result, output=output)
-            written = _write_result(session, model, result, model.cycle_s, readings, left_over)
-            del row
-        return replace(result, written=written, alerts=tuple(changes))
+        return _score_together(shared, models, readings)
     except TimeSeriesError:
         raise  # nothing can be stored now: the scheduler tries the cycle again
-    except Exception as error:  # one model failing never stops the others
-        logger.exception("Scoring model %s at %s failed", model.model_id, cycle)
-        return _record_error_ids(
-            database,
-            model.model_id,
-            model.version_id,
-            cycle,
-            model.cycle_s,
-            f"{type(error).__name__}: {error}",
+    except Exception as error:
+        if len(models) > 1:
+            logger.warning(
+                "Scoring %s models together failed (%s: %s); scoring them one by one",
+                len(models),
+                type(error).__name__,
+                error,
+            )
+            return [r for m in models for r in _score_group(shared, [m], readings)]
+        with log_context(model_id=str(models[0].model_id)):  # ARC §10.3
+            return [_failed(shared, models[0], error)]
+
+
+def _failed(shared: _Cycle, model: LoadedModel, error: Exception) -> CycleResult:
+    logger.error("Scoring model %s at %s failed", model.model_id, shared.at, exc_info=error)
+    return _record_error_ids(
+        shared.database,
+        model.model_id,
+        model.version_id,
+        shared.at,
+        model.cycle_s,
+        f"{type(error).__name__}: {error}",
+    )
+
+
+@dataclass(frozen=True)
+class _Scored:
+    """One model's cycle before its alerts are judged."""
+
+    model: LoadedModel
+    limits: Limits
+    result: CycleResult
+    output: ModelOutput
+    outage: OutageAt
+    settling: Settling | None
+
+    @property
+    def stands(self) -> bool:
+        """The equipment does not run: no alert is judged."""
+        return self.output.band is Band.NOT_RUNNING or (
+            self.settling is not None and self.settling.began > self.result.ts
         )
+
+
+def _score_together(
+    shared: _Cycle, models: Sequence[LoadedModel], readings: Mapping[int, SensorReading]
+) -> list[CycleResult]:
+    results: dict[int, CycleResult] = {}
+    failed: list[tuple[LoadedModel, Exception]] = []
+    with shared.database.session() as session:
+        rules = list_rules_of_models(session, [m.model_id for m in models])
+        settling = settling_at(session, models, shared.at)
+        scored = []
+        for model in models:
+            with log_context(model_id=str(model.model_id)):  # ARC §10.3
+                try:
+                    found = settling.get(model.version_id)
+                    scored.append(
+                        _evaluated(session, shared, model, rules[model.model_id], readings, found)
+                    )
+                except (TimeSeriesError, SQLAlchemyError):
+                    raise
+                except Exception as error:  # one model failing never stops the others
+                    failed.append((model, error))
+        # Checked under the locks: alerts must never count a cycle twice.
+        new = _not_yet_written(session, [s.result for s in scored])
+        alerts = _judge_alerts(
+            session, shared, [s for s in scored if s.model.model_id in new], rules, readings
+        )
+        records = []
+        for s in scored:
+            result = s.result
+            if s.model.model_id in new:
+                changes, output = alerts.get(s.model.model_id, ((), s.output))
+                result = replace(result, output=output, written=True, alerts=changes)
+                records.append(score_record(s.model, result, readings))
+            results[s.model.version_id] = result
+        if records:
+            _write_results(
+                session,
+                [r for r in results.values() if r.written],
+                records,
+                {m.version_id: m.cycle_s for m in models},
+                shared.left_over,
+            )
+    for model, why in failed:
+        with log_context(model_id=str(model.model_id)):
+            results[model.version_id] = _failed(shared, model, why)
+    return [results[m.version_id] for m in models]
+
+
+def _evaluated(
+    session: Session,
+    shared: _Cycle,
+    model: LoadedModel,
+    rules: Sequence[AlertRuleView],
+    readings: Mapping[int, SensorReading],
+    settles: Settling | None,
+) -> _Scored:
+    limits = _limits_from(model, rules)
+    outage = outage_at(session, shared.outages, model, shared.at)
+    settling = _settling(model, settles, shared.at, outage)
+    status, reason, output = evaluate(
+        model, readings, limits, settling=settling is not None, outage=outage.reason
+    )
+    is_settling = settling is not None and (reason or "").startswith(SETTLING)
+    result = CycleResult(
+        model.model_id,
+        model.version_id,
+        shared.at,
+        status,
+        reason,
+        output,
+        False,
+        settling_until=settling.until if settling is not None and is_settling else None,
+    )
+    return _Scored(model, limits, result, output, outage, settling)
+
+
+def _not_yet_written(session: Session, results: Sequence[CycleResult]) -> dict[int, object]:
+    """Lock these versions and return the models whose cycle has not been completed, with
+    their status rows: held by the caller, or the session would read each again later."""
+    lock_for_transaction(session, LockKey.SCORE_CYCLE, *(r.version_id for r in results))
+    rows = {
+        row.model_id: row
+        for row in session.scalars(
+            select(RuntimeStatusRow)
+            .where(RuntimeStatusRow.model_id.in_([r.model_id for r in results]))
+            .execution_options(populate_existing=True)
+        )
+    }
+    return {
+        r.model_id: rows.get(r.model_id)
+        for r in results
+        if is_new(rows.get(r.model_id), r.version_id, r.ts)
+    }
 
 
 def _trace(
@@ -644,59 +760,81 @@ def _trace(
     }
 
 
-def _alerts(
+type _Alerts = tuple[tuple[AlertChanged, ...], ModelOutput]
+
+
+def _judge_alerts(
     session: Session,
-    model: LoadedModel,
+    shared: _Cycle,
+    scored: Iterable[_Scored],
+    rules: Mapping[int, Sequence[AlertRuleView]],
     readings: Mapping[int, SensorReading],
-    limits: Limits,
-    output: ModelOutput,
-    cycle: datetime,
-    tags: Watched,
-    settling: Settling | None,
-    outage_ended: datetime | None,
-) -> tuple[list[AlertChanged], ModelOutput]:
-    """Run the alert engine for a cycle in which the equipment runs, then set the band from
-    the DI limits and the active sensor alerts (not the raw |z|, UCS §6.5). In a cycle that is
-    not scored only the limits beside the model count."""
-    told = _usable_value if settling is None else start_value
-    values = {t: told(readings.get(t)) for t in {*tags.tag_ids, *model.tag_ids.values()}}
-    checks = limit_checks(model, tags, values, cycle, settling, _at_start(session, model, settling))
-    z = {
-        model.tag_ids[s.tag]: s.z
-        for s in output.sensors
-        if s.usable and s.z is not None and math.isfinite(s.z)
+) -> dict[int, _Alerts]:
+    """Run the alert engine for the models whose equipment runs, then set each band from the DI
+    limits and the active sensor alerts (not the raw |z|, UCS §6.5). In a cycle that is not
+    scored only the limits beside the model count."""
+    judged = [s for s in scored if not s.stands]
+    if not judged:
+        return {}
+    inputs, seen = [], []
+    for s in judged:
+        model, tags = s.model, shared.limits[s.model.version_id]
+        told = _usable_value if s.settling is None else start_value
+        values = {t: told(readings.get(t)) for t in {*tags.tag_ids, *model.tag_ids.values()}}
+        start = _at_start(session, model, s.settling)
+        checks = limit_checks(model, tags, values, shared.at, s.settling, start)
+        seen.append((values, checks))
+        inputs.append(
+            CycleInput(
+                model_id=model.model_id,
+                version_id=model.version_id,
+                di=s.output.di,
+                z={
+                    model.tag_ids[o.tag]: o.z
+                    for o in s.output.sensors
+                    if o.usable and o.z is not None and math.isfinite(o.z)
+                },
+                trace=partial(_trace, model, readings, s.output),
+                checks=checks,
+                outage_ended=s.outage.ended,
+            )
+        )
+    found = evaluate_cycles(session, shared.at, inputs, rules)
+    return {
+        s.model.model_id: (
+            found[s.model.model_id].changes,
+            _with_alerts(s, shared.limits[s.model.version_id], *seen[i], found[s.model.model_id]),
+        )
+        for i, s in enumerate(judged)
     }
-    changes = evaluate_cycle(
-        session,
-        model_id=model.model_id,
-        version_id=model.version_id,
-        ts=cycle,
-        di=output.di,
-        z=z,
-        trace=_trace(model, readings, output),
-        checks=checks,
-        outage_ended=outage_ended,
-    )
-    scored = output.di is not None
+
+
+def _with_alerts(
+    s: _Scored,
+    tags: Watched,
+    values: Mapping[int, float | None],
+    checks: Sequence[LimitCheck],
+    alerts: CycleAlerts,
+) -> ModelOutput:
+    """The band and the Health of the cycle, now that its alerts are known."""
+    model, output = s.model, s.output
     active = {
         tag_id: Severity(severity.value)
-        for tag_id, severity in active_sensor_alerts(
-            session, model.model_id, limits_only=not scored
-        ).items()
+        for tag_id, severity in (alerts.by_limits if output.di is None else alerts.active).items()
         if values.get(tag_id) is not None
     }
     if output.di is None:
         worst = Band.ALERT if Severity.ALERT in active.values() else Band.WATCH
-        return changes, replace(output, band=worst) if active else output
+        return replace(output, band=worst) if active else output
     beyond = {
-        s.tag: s.z for s in output.sensors if model.tag_ids[s.tag] in active and s.z is not None
+        o.tag: o.z for o in output.sensors if model.tag_ids[o.tag] in active and o.z is not None
     }
     zoned = {c.tag_id for c in checks if c.source is Source.ZONE and not c.clear}
-    return changes, replace(
+    return replace(
         output,
-        band=band_for(output.di, limits, list(active.values())),
+        band=band_for(output.di, s.limits, list(active.values())),
         health=min(
-            health_of(output.di, limits, beyond),
+            health_of(output.di, s.limits, beyond),
             zone_health(tags, values, zoned & active.keys()),
         ),
     )
@@ -727,21 +865,25 @@ def _record_error_ids(
 ) -> CycleResult:
     result = CycleResult(model_id, version_id, cycle, RuntimeStatus.ERROR, reason, None, False)
     with database.session() as session:
-        written = _write_result(session, None, result, cycle_s)
-    return CycleResult(model_id, version_id, cycle, RuntimeStatus.ERROR, reason, None, written)
+        new = _not_yet_written(session, [result])
+        if new:
+            _write_results(session, [result], [score_record(None, result)], {version_id: cycle_s})
+    return replace(result, written=bool(new))
 
 
 def mark_out_of_service(database: Database, active_model_ids: Iterable[int]) -> list[int]:
     """Models that have a runtime status but no version in service any more (retired)."""
-    active = set(active_model_ids)
+    gone = select(RuntimeStatusRow).where(
+        RuntimeStatusRow.model_id != func.all(list(active_model_ids)),
+        RuntimeStatusRow.status != RuntimeStatus.OUT_OF_SERVICE.value,
+    )
     changed = []
     with database.session() as session:
-        for row in session.scalars(select(RuntimeStatusRow)).all():
-            if row.model_id not in active and row.status != RuntimeStatus.OUT_OF_SERVICE.value:
-                _set_runtime_status(
-                    session, row.model_id, row.version_id, RuntimeStatus.OUT_OF_SERVICE, None, None
-                )
-                changed.append(row.model_id)
+        for row in session.scalars(gone).all():
+            _set_runtime_status(
+                session, row.model_id, row.version_id, RuntimeStatus.OUT_OF_SERVICE, None, None
+            )
+            changed.append(row.model_id)
     return changed
 
 

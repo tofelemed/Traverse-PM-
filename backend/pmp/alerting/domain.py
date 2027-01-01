@@ -119,3 +119,10 @@ class AlertRuleSpec:
     @property
     def key(self) -> tuple[RuleKind, int | None]:
         return (self.kind, self.tag_id)
+
+
+@dataclass(frozen=True)
+class AlertRuleView:
+    id: int
+    model_id: int
+    spec: AlertRuleSpec

@@ -252,6 +252,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     created_at: AT,
     revoked_at: null,
     last_used_at: AT,
+    sources: ["gw-1"],
   };
   const coverageOfModes: ModeCoverage = {
     asset_type: "centrifugal_pump",

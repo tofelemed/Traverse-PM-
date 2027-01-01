@@ -21,7 +21,7 @@ All commands run on the PMP host, in the folder of the installation (deploy/READ
 
 | Task | Command |
 | ---- | ------- |
-| Status of every service | `$DC ps` (all `running`; web `healthy`) |
+| Status of every service | `$DC ps -a` (all `running`, web `healthy`; `migrate` `exited (0)`, because it only runs at the start) |
 | Start everything | `$DC up -d --wait` |
 | Stop everything | `$DC down` (data stays in the volumes) |
 | Restart one service | `$DC restart worker` (or `web`, `proxy`, `backup`) |
@@ -32,6 +32,10 @@ All commands run on the PMP host, in the folder of the installation (deploy/READ
 The worker runs scoring, jobs (training, imports, re-scores, retention) and e-mails. Only
 one worker leads scoring, sends e-mails and subscribes to MQTT at a time, so a second worker
 is safe but does not score more; it takes over when the first one stops.
+One process scores all models, and there is nothing to set: on 4 vCPU a cycle of 100 models with
+50 sensors each, or of 500 models with 10, takes about 2 s, and up to 4 s when all of them raise
+alerts at once. The first cycle after a start loads the models and takes longer (4 s for 100
+models, 10 s for 500).
 Logs are JSON, one line per event, with the request ID, user and model.
 
 ## 3. Operational alerts and what to do
@@ -44,7 +48,7 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | The last scoring cycle is N min in the future | The clock of the worker's host was or is ahead | Correct the host's NTP. Scoring goes on with the present cycle by itself. |
 | The time-series store cannot be read | IoTDB stopped, disk full, or the network to it | `$DC ps`; the IoTDB log. Nothing is lost: senders keep their data, and missed cycles are scored afterwards (section 6). |
 | No scoring cycle for N min | Worker stopped or stuck | `$DC ps worker`; `$DC logs --tail 200 worker`; `$DC restart worker`. Missed cycles are added by themselves (section 6). |
-| Scoring took N s, over half the cycle | Host overloaded, many models, slow disk | Check `docker stats` and disk I/O. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
+| Scoring took N s, over half the cycle | Host overloaded or short of memory, slow disk; seldom the number of models (section 2) | Check `docker stats`, the free memory and disk I/O: most of a cycle is waiting for IoTDB and PostgreSQL. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
 | N jobs waiting over 10 min | Worker stopped, or long jobs (big import, 30-day re-score, cycles missed in a long outage) ahead of them | `$DC ps worker`; the jobs' progress is in the screen that started them. Restart the worker if it is down; jobs resume. |
 | N background jobs failed in the last 24 h; the latest (type): reason | A job that cannot succeed: a file it cannot read, a model that cannot train, or a defect | The reason names the cause. Fix the input and start it again from the screen that started it. A job that keeps failing for the same reason is a defect: send the reason and `$DC logs --tail 200 worker`. The worker keeps running after any failure. |
 | N e-mails of the last 24 h could not be sent: reason | The mail relay is down, refuses PMP, or its certificate is not trusted | The reason names the cause: check `PMP_SMTP_*` and the relay, then **Send a test e-mail** (My notifications). E-mails about open alerts are sent once it answers. |
@@ -71,10 +75,13 @@ that action done.
 
 ## 5. API keys
 
-Issue one key per gateway and per reading system (Administration → API keys). To change a
+Issue one key per gateway and per reading system (Administration → API keys), and choose the
+gateway's own source for it. A key shown with **All sources** may send data in the name of every
+gateway: limit it with **Change sources** in its menu. To change a
 key without a gap: **Rotate** gives a replacement; give it to the gateway, check Ingestion
 health shows data still arriving, then **Revoke** the old one. Revoke at once if a key may
-have leaked. Key use is logged in the security log.
+have leaked. Key use is logged in the security log, and so are data
+refused because of the key's sources (`api_key_source_refused`; the gateway gets 403).
 
 ## 6. Data tasks
 
@@ -100,15 +107,29 @@ copies; copy them off the host as the site's policy requires.
 | ----- | ------------ |
 | Server settings | `enable_rest_service=true` (off by default). Use HTTPS (`enable_https=true`); plain HTTP needs `PMP_IOTDB_ALLOW_HTTP=true` and sends the password unencrypted |
 | Database | PMP's own (`PMP_IOTDB_DATABASE`). PMP deletes by age there, so never name a database that another application writes. |
-| Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. The web role logs it at start. |
+| Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. `$DC logs migrate` shows it after each start. |
 | Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are scored afterwards (section 6). |
 | Re-score | An hour of scores is replaced at a time. If the store fails in the middle of one, that hour is incomplete until the job runs again (three attempts). |
+| Version | 1.3; tested with 1.3.7, which the stack runs. A volume that a newer version has used cannot be opened by an older one: never set back the image in `compose.yaml`. |
 | Power failure | IoTDB confirms a write before its log reaches the disk (`wal_mode=ASYNC`, flushed within about a second). Set `wal_mode=SYNC` if that second matters. |
 | Backup | `pmp backup` copies PMP's database there with the rest, while the server runs ([deploy/README.md](../deploy/README.md)). A server the plant shares needs no other backup for PMP. |
 
+### Accounts of the database
+
+Web and worker sign in to PostgreSQL as `pmp_app`, an account that owns nothing and can only add to the
+audit log; `migrate` and `backup` use the owner, `pmp`. If web stops with "password authentication
+failed" or "permission denied", `$DC up -d --wait` runs `migrate` again, which sets the account's
+password and rights anew. To give it a new password: `$DC down`,
+`docker volume rm pmp-<name>_account`, `$DC up -d --wait`.
+Entries of the audit log older than 7 years are removed once a day by a function of the database, which
+refuses anything newer; no account of web or worker can change or remove others.
+
+A container that is killed for lack of memory (`docker inspect`: `OOMKilled`) has reached its limit:
+raise `PMP_WORKER_MEMORY_LIMIT` or `PMP_WEB_MEMORY_LIMIT` in `.env`, then `$DC up -d --wait`.
+
 ## 8. Monitoring from outside
 
-Prometheus can scrape `http://web:8000/metrics` from the stack's network (not through the
+Prometheus can scrape `http://web:8000/metrics` from the stack's network `front` (not through the
 proxy). The metric names and their meaning are in
 [deploy/README.md](../deploy/README.md#monitoring-arc-103). Alert on
 `pmp_ingest_source_stale == 1`, `time() - pmp_scoring_last_cycle_timestamp_seconds > 600`,

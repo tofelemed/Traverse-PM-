@@ -13,6 +13,7 @@ test.describe("SCR-14 administration", () => {
       name: string;
       scope: string;
       revoked_at: string | null;
+      sources: string[] | null;
     };
     const keys: Key[] = [];
     const calls: string[] = [];
@@ -29,13 +30,14 @@ test.describe("SCR-14 administration", () => {
         keys[0]!.revoked_at = new Date().toISOString();
         return route.fulfill({ status: 204 });
       }
-      const body = route.request().postDataJSON() as { name: string; scope: string };
+      const body = route.request().postDataJSON() as Omit<Key, "id">;
       keys.push({
         id: 1,
         prefix: "a1b2c3d4",
         name: body.name,
         scope: body.scope,
         revoked_at: null,
+        sources: body.sources,
       });
       return json(route, { id: 1, key: "pmp_a1b2c3d4_the-secret-part", prefix: "a1b2c3d4" }, 201);
     });

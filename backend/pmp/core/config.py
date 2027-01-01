@@ -11,10 +11,11 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -32,8 +33,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # The account web and worker use. Its password may stand in a file instead, which the first
+    # `pmp migrate` makes (pmp/core/accounts.py).
     database_url: SecretStr
-    secret_key: SecretStr
+    database_password_file: Path | None = None
+    # The owner of the tables, for migrations, backups and restores. None: one account does all,
+    # as in development.
+    owner_database_url: SecretStr | None = None
     artefact_dir: Path = Path("/data/artefacts")
     scoring_grace_s: int = Field(default=3, ge=0)  # per source in `pmp ingest grace`
     late_data_days: int = Field(default=7, ge=0)
@@ -130,6 +136,26 @@ class Settings(BaseSettings):
         if value is None:
             return None
         return value if value.is_absolute() else BACKEND_DIR / value
+
+    @model_validator(mode="after")
+    def _read_database_password(self) -> Self:
+        file = self.database_password_file
+        if file is not None and file.is_file():
+            url = make_url(self.database_url.get_secret_value()).set(
+                password=file.read_text().strip()
+            )
+            self.database_url = SecretStr(url.render_as_string(hide_password=False))
+        return self
+
+    @property
+    def owner_url(self) -> str:
+        """For migrations, backups and restores."""
+        return (self.owner_database_url or self.database_url).get_secret_value()
+
+    @property
+    def is_owner(self) -> bool:
+        """Whether this process may migrate: not where only the application's account is known."""
+        return self.owner_database_url is not None or self.database_password_file is None
 
 
 @lru_cache

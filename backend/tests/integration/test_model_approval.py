@@ -65,7 +65,6 @@ def users(plant: Database, tmp_path: Path) -> dict[str, int]:  # noqa: F811
 def _client(db: Database, database_url: str, folder: Path, **settings: Any) -> TestClient:
     made = Settings(
         database_url=database_url,
-        secret_key="t",
         artefact_dir=folder,
         _env_file=None,
         **settings,
@@ -243,7 +242,6 @@ def test_the_command_line_needs_the_approval_or_records_its_absence(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "t")
     get_settings.cache_clear()
 
     def deploy(*extra: str) -> int:

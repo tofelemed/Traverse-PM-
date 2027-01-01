@@ -5,8 +5,8 @@
 set -eu
 
 password=${PMP_IOTDB_PASSWORD:?set PMP_IOTDB_PASSWORD in deploy/.env}
-if [[ ! $password =~ ^[A-Za-z0-9_.-]{4,32}$ ]]; then
-    echo "PMP_IOTDB_PASSWORD: 4 to 32 letters, digits, '_', '.' or '-'" >&2
+if [[ ! $password =~ ^[A-Za-z0-9_-]{4,32}$ ]]; then
+    echo "PMP_IOTDB_PASSWORD: 4 to 32 letters, digits, '_' or '-'" >&2
     exit 1
 fi
 

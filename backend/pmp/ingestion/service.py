@@ -39,7 +39,7 @@ from pmp.ingestion.domain import (
     map_quality,
     to_utc,
 )
-from pmp.ingestion.store import Mean, SampleRow, TagCoverage, store_of
+from pmp.ingestion.store import LatestSamples, Mean, SampleRow, TagCoverage, store_of
 from pmp.registry import (
     RegistryError,
     TagSpec,
@@ -467,6 +467,13 @@ def read_last_samples_many(
     """The latest `limit` samples at or before `at` for many tags in one query, oldest
     first per tag (the scoring cycle reads thousands of tags)."""
     return store_of(session).last_many(sorted(set(tag_ids)), at, limit)
+
+
+def read_last_samples_side_by_side(
+    session: Session, tag_ids: Iterable[int], at: datetime, limit: int
+) -> LatestSamples:
+    """The same in arrays, for the rules of a scoring cycle."""
+    return store_of(session).last_side_by_side(sorted(set(tag_ids)), at, limit)
 
 
 def read_samples_many(

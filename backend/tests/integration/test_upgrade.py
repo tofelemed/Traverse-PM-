@@ -105,7 +105,6 @@ def test_an_installation_in_use_is_upgraded(
 
     settings = Settings(
         database_url=old_url,
-        secret_key="t",
         artefact_dir=artefacts,
         iotdb_database=other.database,
         _env_file=None,

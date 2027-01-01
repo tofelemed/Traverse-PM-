@@ -102,7 +102,6 @@ def test_algorithms_list_shows_each_detector(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("PMP_DATABASE_URL", "postgresql+psycopg://u:p@localhost/db")
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     get_settings.cache_clear()
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["algorithms", "list"])

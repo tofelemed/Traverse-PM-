@@ -13,8 +13,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pmp.api import create_app
-from pmp.core import Actor, ApiKeyScope, Database, Settings, issue_api_key, revoke_api_key
-from pmp.ingestion import count_samples, server_now
+from pmp.core import (
+    Actor,
+    ApiKeyScope,
+    Database,
+    Settings,
+    issue_api_key,
+    revoke_api_key,
+    set_key_sources,
+)
+from pmp.ingestion import count_samples, list_rejections, server_now
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
 
 pytestmark = pytest.mark.integration
@@ -40,9 +48,7 @@ def setup(clean_ingestion: Database, database_url: str) -> dict[str, Any]:
 
 
 def _client(setup: dict[str, Any], rate: float = 1000.0) -> TestClient:
-    settings = Settings(
-        database_url=setup["url"], secret_key="test", ingest_rate_limit=rate, _env_file=None
-    )
+    settings = Settings(database_url=setup["url"], ingest_rate_limit=rate, _env_file=None)
     return TestClient(create_app(settings=settings, database=setup["db"]))
 
 
@@ -197,3 +203,25 @@ def test_openapi_documents_the_ingest_endpoint(client: TestClient) -> None:
     operation = spec["paths"][URL]["post"]
     assert "202" in operation["responses"]
     assert "requestBody" in operation
+
+
+def test_a_key_sends_only_for_its_gateway_sources(
+    setup: dict[str, Any], client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """SEC-07: a key taken from one gateway writes nothing for another."""
+    with setup["db"].session() as s:
+        other = issue_api_key(
+            s, ACTOR, name="Site B", scope=ApiKeyScope.INGEST, sources=["gw-site-b"]
+        )
+    batch = _arc_batch(setup["now"])
+    with caplog.at_level("WARNING", logger="pmp.security"):
+        refused = client.post(URL, json=batch, headers=_auth(other.key))
+    assert refused.status_code == 403
+    assert refused.headers["content-type"].startswith("application/problem+json")
+    assert refused.json()["code"] == "source_not_allowed"
+    assert [getattr(r, "event", None) for r in caplog.records] == ["api_key_source_refused"]
+    assert _count(setup) == 0
+    with setup["db"].session() as s:
+        assert list_rejections(s)[0].reason == "source_not_allowed"
+        set_key_sources(s, ACTOR, other.id, ["gw-site-b", SOURCE])
+    assert client.post(URL, json=batch, headers=_auth(other.key)).status_code == 202

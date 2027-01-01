@@ -46,6 +46,8 @@ const REASON: Record<string, string> = {
   too_old: "Older than the late-data window",
   no_value: "No value",
   malformed: "Message not readable",
+  too_large: "Batch too large",
+  source_not_allowed: "Key not allowed for this source",
   source_mismatch: "Source differs from the topic",
   not_stored: "Could not be stored",
   calculated: "PMP calculates this tag",

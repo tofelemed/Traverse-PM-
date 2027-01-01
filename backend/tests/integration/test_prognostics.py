@@ -132,7 +132,6 @@ def test_the_forecast_command(
 ) -> None:
     seed_di_ramp(deployed)
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
 

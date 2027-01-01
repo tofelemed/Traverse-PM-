@@ -1430,6 +1430,21 @@
      },
      "scope": {
       "$ref": "#/components/schemas/ApiKeyScope"
+     },
+     "sources": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the gateway sources an ingest key may send for; null: all",
+      "title": "Sources"
      }
     },
     "required": [
@@ -1439,7 +1454,8 @@
      "scope",
      "created_at",
      "revoked_at",
-     "last_used_at"
+     "last_used_at",
+     "sources"
     ],
     "title": "ApiKeyOut",
     "type": "object"
@@ -7006,6 +7022,32 @@
     "title": "Judgement",
     "type": "string"
    },
+   "KeySources": {
+    "properties": {
+     "sources": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 100,
+         "type": "string"
+        },
+        "maxItems": 200,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "gateway sources an ingest key may send for; null: all",
+      "title": "Sources"
+     }
+    },
+    "required": [
+     "sources"
+    ],
+    "title": "KeySources",
+    "type": "object"
+   },
    "LatestOut": {
     "properties": {
      "sensors": {
@@ -8734,6 +8776,23 @@
      },
      "scope": {
       "$ref": "#/components/schemas/ApiKeyScope"
+     },
+     "sources": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 100,
+         "type": "string"
+        },
+        "maxItems": 200,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "gateway sources an ingest key may send for; null: all",
+      "title": "Sources"
      }
     },
     "required": [
@@ -16752,6 +16811,73 @@
     ]
    }
   },
+  "/api/v1/api-keys/{key_id}": {
+   "patch": {
+    "operationId": "patch_api_key_api_v1_api_keys__key_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "key_id",
+      "required": true,
+      "schema": {
+       "title": "Key Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KeySources"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiKeyOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Invalid request"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Error (problem details)"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Change the gateway sources an ingest key may send for",
+    "tags": [
+     "administration"
+    ]
+   }
+  },
   "/api/v1/api-keys/{key_id}/revoke": {
    "post": {
     "operationId": "post_revoke_api_v1_api_keys__key_id__revoke_post",
@@ -22145,7 +22271,7 @@
       "description": "Missing or invalid API key"
      },
      "403": {
-      "description": "Key lacks the 'ingest' scope"
+      "description": "Key lacks the 'ingest' scope, or may not send for this source"
      },
      "413": {
       "description": "Over 10,000 samples or 5 MB"

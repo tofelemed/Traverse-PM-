@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
+import numpy.typing as npt
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -12,8 +14,10 @@ from pmp.dataquality import DEFAULTS, Ne107, Rule
 from pmp.dataquality.domain import (
     RULE_ORDER,
     STATUS_OF,
+    RuleParams,
     Samples,
     SensorConfig,
+    evaluate_latest,
     evaluate_rules,
     evaluate_sensor,
     state_for,
@@ -105,3 +109,78 @@ def test_a_constant_signal_is_always_a_flatline(level: float, n: int) -> None:
         Samples.from_rows(rows), CONFIG, DEFAULTS, T0 + timedelta(minutes=n - 1)
     )
     assert state.rule is Rule.FLATLINE
+
+
+@dataclass(frozen=True)
+class Table:
+    ts: npt.NDArray[np.int64]
+    value: npt.NDArray[np.float64]
+    quality: npt.NDArray[np.int8]
+    count: npt.NDArray[np.int64]
+
+
+SETTINGS = (
+    DEFAULTS,
+    RuleParams(flatline_window=5, flatline_std_pct=5.0),
+    RuleParams(flatline_window=45, spike_pct=5.0),
+    RuleParams(flatline=False, uncertain_quality=False, stale_factor=1.0),
+)
+CONFIGS = (
+    CONFIG,
+    SensorConfig(0.0, 100.0, 60, reference_range=40.0, training_std=0.1, scatter=0.5),
+    SensorConfig(0.0, 100.0, 120, reference_range=10.0, training_std=5.0, scatter=3.0),
+)
+# Mostly steady, so that flat lines and single spikes come up, not only noise.
+steady = st.lists(
+    st.tuples(st.sampled_from([50.0, 50.0, 50.0, 50.01, 52.0, 58.0, 90.0, 130.0]), qualities),
+    max_size=60,
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    sensors=st.lists(
+        st.tuples(
+            st.one_of(signals, steady),
+            gaps,
+            st.sampled_from(SETTINGS),
+            st.sampled_from(CONFIGS),
+            st.booleans(),
+            st.booleans(),
+        ),
+        min_size=1,
+        max_size=6,
+    ),
+    wait=st.integers(min_value=0, max_value=400),
+)
+def test_sensors_judged_together_get_what_each_gets_alone(
+    sensors: list[tuple[list[tuple[float, int]], list[int], RuleParams, SensorConfig, bool, bool]],
+    wait: int,
+) -> None:
+    """A scoring cycle judges all sensors at once. The rules for one sensor stay the
+    reference, as for the preview and a re-score."""
+    each = [build(signal, gap_s) for signal, gap_s, *_ in sensors]
+    at_ns = max([int(s.ts[-1]) for s in each if len(s.ts)], default=int(to_ns(T0)[0]))
+    at = datetime.fromtimestamp(at_ns / 1e9, tz=UTC) + timedelta(seconds=wait)
+    params, configs = [s[2] for s in sensors], [s[3] for s in sensors]
+    size = max(p.samples_needed for p in params)
+    table = Table(
+        np.zeros((len(each), size), dtype=np.int64),
+        np.full((len(each), size), np.nan),
+        np.zeros((len(each), size), dtype=np.int8),
+        np.array([min(size, len(s.ts)) for s in each]),
+    )
+    for row, s in enumerate(each):
+        if n := int(table.count[row]):
+            table.ts[row, -n:] = s.ts[-n:]
+            table.value[row, -n:] = s.value[-n:]
+            table.quality[row, -n:] = s.quality[-n:]
+    excluded = np.array([s[4] for s in sensors])
+    overridden = np.array([s[5] for s in sensors])
+    together = evaluate_latest(table, configs, params, at, excluded, overridden)
+    alone = []
+    for s, p, c, *flags in zip(each, params, configs, excluded, overridden, strict=True):
+        n = p.samples_needed
+        tail = Samples(s.ts[-n:], s.value[-n:], s.quality[-n:])
+        alone.append(evaluate_sensor(tail, c, p, at, *map(bool, flags)).rule)
+    assert [RULE_ORDER[code] for code in together] == alone

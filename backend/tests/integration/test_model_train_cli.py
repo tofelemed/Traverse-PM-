@@ -26,7 +26,6 @@ def k101_file(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[Path]:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     monkeypatch.setenv("PMP_ARTEFACT_DIR", str(tmp_path / "artefacts"))
     get_settings.cache_clear()

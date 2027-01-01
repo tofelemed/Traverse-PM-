@@ -111,7 +111,6 @@ def test_subtree_and_command(
     assert [r.code for r in roots] == ["EQ-1"]
 
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
     for argv, code in ((["health", "tree"], 0), (["health", "tree", "NOPE"], 1)):

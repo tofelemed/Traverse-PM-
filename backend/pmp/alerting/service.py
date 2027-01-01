@@ -8,19 +8,20 @@ changed or removed rule is audited.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from pmp.alerting.alerts import close_rule_alerts
+from pmp.alerting.alerts import close_rule_alerts, list_rules_of_models, rule_spec
 from pmp.alerting.domain import (
     DEFAULT_SENSOR_ALERT,
     DEFAULT_SENSOR_WARNING,
     AlertRuleError,
     AlertRuleSpec,
+    AlertRuleView,
     RuleKind,
 )
 from pmp.alerting.models import AlertRule
@@ -50,21 +51,6 @@ _FIELDS = (
 )
 
 
-@dataclass(frozen=True)
-class AlertRuleView:
-    id: int
-    model_id: int
-    spec: AlertRuleSpec
-
-
-def _spec(row: AlertRule) -> AlertRuleSpec:
-    return AlertRuleSpec(
-        kind=RuleKind(row.kind),
-        tag_id=row.tag_id,
-        **{name: getattr(row, name) for name in _FIELDS},
-    )
-
-
 def _snapshot(spec: AlertRuleSpec) -> dict[str, Any]:
     data = asdict(spec)
     data["kind"] = spec.kind.value
@@ -73,12 +59,7 @@ def _snapshot(spec: AlertRuleSpec) -> dict[str, Any]:
 
 def list_alert_rules(session: Session, model_id: int) -> list[AlertRuleView]:
     """The DI rule first, then sensor rules by tag."""
-    rows = session.scalars(
-        select(AlertRule)
-        .where(AlertRule.model_id == model_id)
-        .order_by(AlertRule.kind, AlertRule.tag_id)
-    ).all()
-    return [AlertRuleView(r.id, r.model_id, _spec(r)) for r in rows]
+    return list_rules_of_models(session, [model_id])[model_id]
 
 
 def di_alert_limits(session: Session, model_ids: Iterable[int]) -> dict[int, float]:
@@ -129,7 +110,11 @@ def set_alert_rules(
     }
     wanted = {r.key: r for r in rules}
     live = model.in_service
-    if needs_approval and live is not None and wanted != {k: _spec(r) for k, r in existing.items()}:
+    if (
+        needs_approval
+        and live is not None
+        and wanted != {k: rule_spec(r) for k, r in existing.items()}
+    ):
         raise AlertRuleError(
             f"Version {live.version} is in service: its alert limits change only with the "
             "approval of a second engineer. Request it for that version"
@@ -152,7 +137,7 @@ def set_alert_rules(
     for key, row in existing.items():
         if key not in wanted:
             close_rule_alerts(session, [row.id], actor, now, "alert rule removed")
-            audit("remove", key, _snapshot(_spec(row)), None)
+            audit("remove", key, _snapshot(rule_spec(row)), None)
             session.delete(row)
         elif row.enabled and not wanted[key].enabled:
             close_rule_alerts(session, [row.id], actor, now, "alert rule switched off")
@@ -168,8 +153,8 @@ def set_alert_rules(
                 )
             )
             audit("create", key, None, _snapshot(spec))
-        elif _spec(current) != spec:
-            before = _snapshot(_spec(current))
+        elif rule_spec(current) != spec:
+            before = _snapshot(rule_spec(current))
             for name in _FIELDS:
                 setattr(current, name, getattr(spec, name))
             audit("update", key, before, _snapshot(spec))

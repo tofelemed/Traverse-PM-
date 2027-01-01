@@ -15,6 +15,7 @@ from pmp.core import (
     list_api_keys,
     revoke_api_key,
     rotate_api_key,
+    set_key_sources,
     verify_api_key,
 )
 
@@ -87,3 +88,33 @@ def test_key_administration_is_audited_without_the_secret(clean_ingestion: Datab
         ).all()
     assert [e.action for e in entries][-2:] == ["issue", "revoke"]
     assert all(issued.key not in str(e.before_after) for e in entries)
+
+
+def test_a_key_is_limited_to_its_sources_and_the_change_is_audited(
+    clean_ingestion: Database,
+) -> None:
+    with clean_ingestion.session() as s:
+        issued = issue_api_key(s, ACTOR, name="gw", scope=ApiKeyScope.INGEST, sources=["gw-1"])
+        replacement = rotate_api_key(s, ACTOR, issued.id)
+        for key in (issued.key, replacement.key):
+            view = verify_api_key(s, key)
+            assert view is not None
+            assert view.may_send_for(" GW-1")
+            assert not view.may_send_for("gw-2")
+        assert set_key_sources(s, ACTOR, issued.id, ["gw-2", "gw-1"]).sources == ("gw-1", "gw-2")
+        assert set_key_sources(s, ACTOR, issued.id, None).may_send_for("any")
+        set_key_sources(s, ACTOR, issued.id, None)  # nothing changes, so nothing is written
+        with pytest.raises(ApiKeyError, match="at least one"):
+            set_key_sources(s, ACTOR, issued.id, [])
+        with pytest.raises(ApiKeyError, match="sends data"):
+            issue_api_key(s, ACTOR, name="r", scope=ApiKeyScope.RESULTS_READ, sources=["gw-1"])
+        changes = [
+            (e.before_after["before"]["sources"], e.before_after["after"]["sources"])
+            for e in s.scalars(
+                select(AuditLog)
+                .where(AuditLog.entity == "api_key", AuditLog.action == "update")
+                .order_by(AuditLog.id.desc())
+                .limit(2)
+            )
+        ]
+    assert changes == [(["gw-1", "gw-2"], None), (["gw-1"], ["gw-1", "gw-2"])]

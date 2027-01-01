@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, TypeVar
@@ -56,10 +56,10 @@ class EventBus:
 EVENT_CHANNEL = "pmp_events"  # LISTEN/NOTIFY channel from the worker role to the web role
 
 
-def notify(session: Session, payload: dict[str, Any]) -> None:
-    """Queue a NOTIFY in the caller's transaction: delivered only if it commits (5.3 relays
-    these to browsers as server-sent events)."""
+def notify(session: Session, *payloads: Mapping[str, Any]) -> None:
+    """Queue a NOTIFY for each payload in the caller's transaction: delivered only if it
+    commits (5.3 relays these to browsers as server-sent events)."""
     session.execute(
-        text("SELECT pg_notify(:channel, :payload)"),
-        {"channel": EVENT_CHANNEL, "payload": json.dumps(payload, default=str)},
+        text("SELECT pg_notify(:channel, payload) FROM unnest(CAST(:payloads AS text[])) payload"),
+        {"channel": EVENT_CHANNEL, "payloads": [json.dumps(p, default=str) for p in payloads]},
     )

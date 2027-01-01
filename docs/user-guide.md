@@ -13,7 +13,8 @@ normally, and a **Health** score from 100 down to 0; 50 means that the DI or a s
 its alert limit. The **band** sums it up: **Healthy**, **Watch** (past a warning limit),
 **Alert** (past an alert limit), **Unknown** (the model cannot judge, for example because data
 is missing) or **Not running** (the machine is stopped, so there is nothing to judge). A band
-always has a word and a shape as well as a colour.
+always has a word and a shape as well as a colour. With the usual cycle of one minute a new
+measurement shows in the figures after little more than a minute, without loading the page again.
 
 ## 2. Finding your way
 
@@ -463,6 +464,10 @@ exist. Five failed sign-ins lock your account for 15 minutes at that computer, a
 all lock it everywhere. A password has at least 12 characters, and common words, sequences and
 repeated characters are refused: several unrelated words make a good one. Five wrong entries of
 your current password, when you change it, end the session.
+
+Administrators choose for each ingest key (**Administration**, **API keys**) the gateway sources it may
+send for; data for another source is refused. **Change sources** in the key's menu alters the list and
+the gateway keeps its key. **All sources** means no limit.
 
 ## 10. Help
 

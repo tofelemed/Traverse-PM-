@@ -16,7 +16,7 @@ docs/       implementation plan and project documents
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) (installs and manages Python 3.12)
-- Docker Desktop (PostgreSQL 16 and Apache IoTDB 1.3.2)
+- Docker Desktop (PostgreSQL 16 and Apache IoTDB 1.3.7)
 - Node.js (front end, from phase 6)
 
 ## Getting started
@@ -214,14 +214,15 @@ missed cycles are not filled in.
 
 ```
 make worker                                   # terminal 1: jobs and the scoring scheduler
-uv run pmp demo replay --key <key> --from -3m # terminal 2 (in backend/): live demo data
+PMP_REPLAY_KEY=<key> uv run pmp demo replay --from -3m # terminal 2 (in backend/): live demo data
 cd backend
 uv run pmp score status                       # each model's status, band, DI and Health
 uv run pmp score once K-101 main              # score the latest cycle by hand
 ```
 
-`make perf-scoring` runs the NFR-PERF-01 check (100 AAKR models, 5,000 tags, within 30 s;
-`median` as an argument for the baseline) in a separate `pmp_perf` database.
+`make perf-scoring` runs the NFR-PERF-01 check (100 AAKR models, 5,000 tags, within 30 s) in a
+separate `pmp_perf` database; `uv run python tools/perf_scoring.py --help` names the options for
+another size. It prints the CPU time and the number of statements beside the seconds.
 `make perf-ingest` checks NFR-PERF-04 (10,000 samples/s through the REST endpoint, about a
 minute) and `make perf-latency` NFR-PERF-02 and AC-05 (sample to browser within one cycle
 plus 5 s, 100 models of 50 sensors, on the wall clock, about 8 minutes); each uses its own database.
@@ -388,7 +389,7 @@ cd backend
 uv run pmp registry import ../data/demo/registry/registry.xlsx
 uv run pmp demo history                       # 430 days through the history import
 uv run pmp apikey create --name "Demo gateway" --scope ingest
-uv run pmp demo replay --key <key> --from -2h # catch up 2 h quickly, then live every minute
+PMP_REPLAY_KEY=<key> uv run pmp demo replay --from -2h # catch up 2 h quickly, then live every minute
 ```
 
 History alone shows no health: only live cycles are scored. To open the screens on a running

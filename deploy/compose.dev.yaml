@@ -4,8 +4,8 @@ name: pmp-dev
 
 services:
   db:
-    # Pinned to the image digest verified on 30-Dec-2026.
-    image: postgres:16.15-bookworm@sha256:5264710be20f409750ac6dc4e5706dcef929c87e241605463f0f9aefa932a8d9
+    # Pinned to the image digest verified on 1 January 2027.
+    image: postgres:16.16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
     environment:
       POSTGRES_USER: pmp
       POSTGRES_PASSWORD: pmp
@@ -22,7 +22,7 @@ services:
 
   iotdb:
     # The version in production.
-    image: apache/iotdb:1.3.2-standalone@sha256:fedbedbf12b43ee857cc37dc41a1029adb9056994869373b89aea76d47db8ba8
+    image: apache/iotdb:1.3.7-standalone@sha256:faf0f6e476eae6f377d6f8921f676ab1180940b34553963bbc2c47b24711a076
     environment:
       enable_rest_service: "true"
     ports:
@@ -37,8 +37,7 @@ services:
 
   mail:
     # Mailpit: accepts any e-mail on port 1025 and shows it at http://localhost:8025.
-    # Pinned by version; pin the digest too after the first `docker pull` (as for db).
-    image: axllent/mailpit:v1.21.8
+    image: axllent/mailpit:v1.21.8@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
     ports:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"

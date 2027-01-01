@@ -14,6 +14,7 @@ release 0.1.0. Items marked **To confirm** are open until the gateway owner agre
 | TLS | TLS 1.2 or 1.3; the certificate is issued by the client's corporate CA. Mutual TLS at the proxy is possible. **To confirm** whether it is required. |
 | Authentication | `Authorization: ApiKey <key>` on every request. Keys are issued by a PMP administrator (Administration → API keys, or `pmp apikey create --name "Site A gateway" --scope ingest`), shown once, and can be revoked or rotated: a rotated key gets a replacement, and the old one is revoked once the gateway has switched. |
 | Key scopes | `ingest`: send samples and history. `results-read`: read current health. A key has one scope; using it for anything else gets 403. |
+| Sources of a key | An `ingest` key can be limited to named sources (Administration → API keys, or `--source gw-site-a-01`, once for each). Give each gateway a key for its own source. Data for another source gets 403 with the code `source_not_allowed`, nothing of the request is stored, and the refusal is in PMP's security log. A key without a list may send for every source. An administrator can change the list at any time; the key stays the same. |
 | Firewall | Allow the gateway's address to the PMP host on 443 only. |
 
 ## 2. Live samples: REST batch (primary)
@@ -51,7 +52,7 @@ over 5 MB). Rate limit: 50 requests per second per key by default
 | ------ | ------- | -------------- |
 | 202 | Stored (committed before the answer). Body: `{"accepted": n, "rejected": [{"index": i, "reason": "…"}]}` | Nothing; log the rejections. |
 | 400 | Not valid JSON or not the schema; nothing stored; `errors` lists what is wrong | Fix the payload; do not resend unchanged. |
-| 401 / 403 | Key missing, unknown or revoked / key without the `ingest` scope | Check the key. |
+| 401 / 403 | Key missing, unknown or revoked / key without the `ingest` scope, or not for this `source` (`source_not_allowed`) | Check the key and its sources. |
 | 413 | Over 10,000 samples or 5 MB | Split the batch. |
 | 429 | Rate limit; `Retry-After` gives the seconds to wait | Wait, then resend. |
 | 503 | Database or time-series store unavailable | Buffer and resend later (D-3). |
@@ -153,7 +154,10 @@ system it has, and the import is the same for all of them:
 The system administrator lists the connections in a TOML file on the server and names it in
 `PMP_HISTORY_FILE`. With the shipped Compose file, put it at `deploy/config/history.toml` and set
 `PMP_HISTORY_FILE=/config/history.toml`; the web and worker containers both read that folder. Passwords stay out of
-the file: `password_env`, `token_env` and `url_env` name the environment variable to read.
+the file: `password_env`, `token_env` and `url_env` name the environment variable to read. The shipped
+Compose file passes these names on, to the worker alone: `PMP_HISTORY_PI_PASSWORD`,
+`PMP_HISTORY_IOTDB_PASSWORD`, `PMP_HISTORY_SQL_URL`, and `PMP_HISTORY_SECRET_1` to
+`PMP_HISTORY_SECRET_4` for further connections. Set them in `deploy/.env`.
 
 ```toml
 [plant-pi]
@@ -187,6 +191,8 @@ find_query = "SELECT tag, unit, description FROM tags WHERE tag LIKE :pattern OR
 
 `tag_pattern` may use `{tag}`, `{device}`, `{item}` and `{item_lower}`; the default is the
 registry name itself. Use a read-only account in every system.
+
+With the shipped Compose file, put `docker compose exec worker` before each command:
 
 ```text
 pmp history list

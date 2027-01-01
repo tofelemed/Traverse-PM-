@@ -54,9 +54,7 @@ def api(pumps: Database, database_url: str, tmp_path: Path) -> Iterator[dict[str
         save_rule_set(
             s, ACTOR, RuleScope(ScopeKind.ROLE, "pump/de_bearing_temp"), {"spike_pct": 30}
         )
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     with TestClient(create_app(settings=settings, database=pumps), base_url="https://t") as client:
         headers = {}
         for name in ("vera", "eng"):

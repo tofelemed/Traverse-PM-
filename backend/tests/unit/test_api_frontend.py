@@ -15,7 +15,6 @@ from pmp.core import Settings
 def settings(frontend: Path | None) -> Settings:
     return Settings(
         database_url="postgresql+psycopg://x:y@localhost:1/z",  # never connected here
-        secret_key="k",
         frontend_dir=frontend,
     )
 

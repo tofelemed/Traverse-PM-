@@ -18,12 +18,14 @@ from pmp.registry import (
     find_tag,
     get_asset_type,
     get_role,
+    list_asset_types,
     list_roles,
     upsert_asset,
     upsert_asset_type,
     upsert_role,
     upsert_tag,
 )
+from tests.integration.conftest import statements
 
 pytestmark = pytest.mark.integration
 ACTOR = Actor.system()
@@ -53,6 +55,23 @@ def test_a_role_is_defined_once_and_shared_by_types(clean_registry: Database) ->
         assert (role.quantity, role.unit) == ("temperature", "°C")
         assert [r.code for r in list_roles(s)] == ["main_bearing_temp"]
         assert get_asset_type(s, "pump").roles[0].quantity == "temperature"
+
+
+def test_types_and_roles_are_read_in_two_statements(equipment_library: Database) -> None:
+    """Not in one for each of them: every page reads the types, and some have 30 roles."""
+    with equipment_library.session() as s:
+        with statements(equipment_library) as sent:
+            types = list_asset_types(s)
+        assert len(sent) == 2
+        with statements(equipment_library) as sent:
+            roles = list_roles(s)
+        assert len(sent) == 2
+        assert types == [get_asset_type(s, t.code) for t in types]
+        assert roles == [get_role(s, r.code) for r in roles]
+    assert max(len(t.roles) for t in types) >= 30
+    assert {(t.code, r.code) for t in types for r in t.roles} == {
+        (code, r.code) for r in roles for code in r.types
+    }
 
 
 def test_a_new_role_needs_a_unit_of_its_quantity_and_a_free_code(clean_registry: Database) -> None:

@@ -63,9 +63,7 @@ def test_live_replay_feeds_the_ingestion_api(
     with demo_db.session() as s:
         key = issue_api_key(s, ACTOR, name="demo", scope=ApiKeyScope.INGEST).key
         tags = demo_tags(s)
-    settings = Settings(
-        database_url=database_url, secret_key="t", artefact_dir=tmp_path, _env_file=None
-    )
+    settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     with TestClient(create_app(settings=settings, database=demo_db)) as client:
 
         def post(url: str, api_key: str, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:

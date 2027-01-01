@@ -31,7 +31,6 @@ def plant(
     clean_dq: Database, database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[Database]:
     monkeypatch.setenv("PMP_DATABASE_URL", database_url)
-    monkeypatch.setenv("PMP_SECRET_KEY", "k")
     monkeypatch.setenv("PMP_LOG_FORMAT", "text")
     get_settings.cache_clear()
     now = datetime.now(UTC).replace(second=0, microsecond=0)
