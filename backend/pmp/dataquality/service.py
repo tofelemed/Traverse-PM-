@@ -774,6 +774,9 @@ def assess_series(
     rows = _current_rows(session)
     excl = _exclusions(session, (t.id for t in tags), start, end)
     refs = references or {}
+    steps = np.diff(cycle_ns)
+    step = int(steps.min()) if len(steps) else 0
+    gaps = bool(len(steps)) and int(steps.max()) > step
     result = {}
     for tag in tags:
         params = _params_for(tag, rows)
@@ -782,9 +785,13 @@ def assess_series(
         reference = refs.get(tag.id)
         if reference is None:  # training: the period's own range and spread
             basis = samples
-            if reference_cycles is not None:
+            if reference_cycles is not None or gaps:
                 cycle = np.searchsorted(cycle_ns, samples.ts, side="right") - 1
-                marked = (cycle >= 0) & reference_cycles[np.maximum(cycle, 0)]
+                marked = cycle >= 0
+                if reference_cycles is not None:
+                    marked &= reference_cycles[np.maximum(cycle, 0)]
+                if gaps:  # what lies between the periods is not part of them
+                    marked &= samples.ts - cycle_ns[np.maximum(cycle, 0)] < step
                 basis = Samples(samples.ts[marked], samples.value[marked], samples.quality[marked])
             span = _period_range(basis)
             if span is not None:
