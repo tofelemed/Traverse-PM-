@@ -12,6 +12,7 @@ Rules that protect against a false "good":
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
@@ -36,6 +37,8 @@ from pmp.loops.messages import (
 )
 from pmp.loops.models import ConditionRow, InstrumentRow, LinkRow, LoopResultRow, SourceRow
 from pmp.registry import get_asset_by_id, list_tags
+
+logger = logging.getLogger(__name__)
 
 WINDOW = "12h"  # the results are also published for 24 h
 PURPOSES = {"LIVE": False, "BACKFILL": True}  # the others are trials of the producer
@@ -184,6 +187,8 @@ def _store_result(session: Session, site: str, m: LoopResult, now: datetime) -> 
     end = m.window_end
     if m.window_kind != WINDOW or m.purpose not in PURPOSES or end.minute or end.second:
         return Outcome.IGNORED
+    if not m.understood:
+        logger.warning("Loop %s: unknown diagnosis %r", m.loop_id, m.diagnosis[:100])
     stiction = m.hypotheses.get("STICTION") if m.judged else None
     values: dict[str, Any] = {
         "window_start": m.window_start,

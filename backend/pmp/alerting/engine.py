@@ -165,6 +165,12 @@ class ReplayStep:
     severity: Severity | None
 
 
+def clearing(severity: Severity | str | None) -> Trigger:
+    """What the end of the condition does to an open alert. A warning is on the watch list and
+    asks nobody to respond (ISA-18.2), so it closes without an acknowledgement."""
+    return Trigger.WARNING_OVER if severity == Severity.WARNING else Trigger.CLEAR
+
+
 def replay(
     spec: AlertRuleSpec,
     values: Sequence[float | None],
@@ -191,7 +197,7 @@ def replay(
                     state = transition(state, Trigger.ESCALATE)
                 severity = result.raise_to
             elif result.cleared:
-                state = transition(state, Trigger.CLEAR)
+                state = transition(state, clearing(severity))
                 condition_active = False
         if i in acknowledge_at and state in (AlertState.ACTIVE_UNACK, AlertState.RTN_UNACK):
             state = transition(state, Trigger.ACK)

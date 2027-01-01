@@ -35,6 +35,12 @@ CASE_CHECKS = (
         "SELECT string_agg(source || '/' || source_name, ', ') FROM tag "
         "GROUP BY lower(source), lower(source_name) HAVING count(*) > 1",
     ),
+    (
+        "gateway sources",
+        "SELECT string_agg(code, ', ') FROM "
+        "(SELECT source AS code FROM tag UNION SELECT source FROM ingest_source) s "
+        "GROUP BY lower(code) HAVING count(*) > 1",
+    ),
 )
 
 

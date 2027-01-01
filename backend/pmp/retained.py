@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from pmp.alerting import ALERT_RECORDS
 from pmp.cases import CASE_RECORDS
-from pmp.core import KeptPeriod, RetainedFiles, RetainedRecords, RetentionPlan
+from pmp.core import KeptPeriod, RetainedFiles, RetainedFolders, RetainedRecords, RetentionPlan
 from pmp.ingestion import SAMPLES, series_name
 from pmp.loops import INSTRUMENT_CONDITION_RECORDS, LOOP_RESULT_RECORDS
 from pmp.modelling import training_data_in_service
@@ -18,7 +18,20 @@ from pmp.prognostics import FORECAST_RECORDS
 from pmp.scoring import SCORE_TABLES
 
 REJECT_RECORDS = RetainedRecords("rejects", "reject_log", "received_at")
-AUDIT_RECORDS = RetainedRecords("audit", "audit_log", "ts")
+# The table refuses to lose younger rows (migration 0023), and seven years have leap days.
+AUDIT_RECORDS = RetainedRecords("audit", "audit_log", "ts", "ts < now() - interval '7 years'")
+# What only grows otherwise. The last good backup stays, whatever its age.
+WORK_RECORDS = (
+    RetainedRecords("work", "job", "finished_at"),
+    RetainedRecords("work", "user_session", "last_seen_at"),
+    RetainedRecords("work", "unmapped_tag", "last_seen"),
+    RetainedRecords(
+        "work",
+        "backup_run",
+        "finished_at",
+        "id <> (SELECT coalesce(max(id), 0) FROM backup_run WHERE status = 'succeeded')",
+    ),
+)
 
 
 def _training_data(session: Session) -> list[KeptPeriod]:
@@ -41,7 +54,9 @@ def retention_plan(artefact_dir: Path) -> RetentionPlan:
             LOOP_RESULT_RECORDS,
             INSTRUMENT_CONDITION_RECORDS,
             REJECT_RECORDS,
+            *WORK_RECORDS,
             AUDIT_RECORDS,
         ),
         files=(RetainedFiles("uploads", Path(artefact_dir) / "uploads"),),
+        folders=(RetainedFolders(Path(artefact_dir) / "cases", "case"),),
     )

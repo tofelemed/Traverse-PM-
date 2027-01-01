@@ -12,6 +12,7 @@ DIGEST_HOUR = 7  # the daily digest goes out at 07:00 plant time
 PER_ALERT = timedelta(minutes=30)  # no more than one notification per alert per 30 minutes
 PER_HOUR = 20  # at most 20 per user per hour, after which a summary is sent
 HISTORY_LAG = timedelta(minutes=10)  # an event written this long after its time is history
+RETRY_AT_LEAST = timedelta(minutes=30)  # the longest wait between two attempts
 RETRY_FOR = timedelta(hours=1)  # retry with exponential back-off for up to 1 hour
 PRIORITIES = ("P1", "P2", "P3", "P4")
 
@@ -132,10 +133,15 @@ def is_history(event_time: datetime, recorded_at: datetime) -> bool:
     return recorded_at - event_time > HISTORY_LAG
 
 
-def next_attempt(created_at: datetime, attempts: int, now: datetime) -> datetime | None:
-    """Exponential back-off (1, 2, 4 … minutes) for up to an hour; None: give up."""
-    retry_at = now + timedelta(minutes=2 ** max(attempts - 1, 0))
-    return retry_at if retry_at - created_at <= RETRY_FOR else None
+def next_attempt(
+    created_at: datetime, attempts: int, now: datetime, alert_open: bool = False
+) -> datetime | None:
+    """Exponential back-off (1, 2, 4 … minutes) for up to an hour; None: give up. An e-mail
+    about an alert that is still open is not given up: it is tried every half hour."""
+    retry_at = now + min(timedelta(minutes=2 ** min(max(attempts - 1, 0), 10)), RETRY_AT_LEAST)
+    if alert_open or retry_at - created_at <= RETRY_FOR:
+        return retry_at
+    return None
 
 
 def summary_text(subjects: Sequence[str], link: str) -> tuple[str, str]:

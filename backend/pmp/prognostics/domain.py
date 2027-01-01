@@ -101,17 +101,12 @@ def _growth(power: bool, rate: float, u: NDArray[np.float64]) -> NDArray[np.floa
 
 @dataclass(frozen=True)
 class Fit:
-    """The curve shown for a forecast: level + size · g(1 + t / age_days), t in days."""
+    """The curve shown for a forecast: level + size · g(1 + t / age_days), t in days, with
+    g(u) = u^rate, or (e^(rate·u) - 1) / (e^rate - 1) for the exponential."""
 
     method: Method
     params: dict[str, float]  # level, size, age_days, rate (power or e-folds)
     r2: float
-
-    def value(self, t_days: NDArray[np.float64] | float) -> NDArray[np.float64]:
-        p = self.params
-        u = 1 + np.asarray(t_days, dtype=float) / p["age_days"]
-        grown = _growth(self.method in (Method.LINEAR, Method.POWER), p["rate"], u)
-        return np.asarray(p["level"] + p["size"] * grown)
 
 
 @dataclass(frozen=True)

@@ -58,7 +58,7 @@ from pmp.cases import (
     update_case,
     work_effect,
 )
-from pmp.core import active_people, user_names
+from pmp.core import active_people, plant_day, user_names
 from pmp.prognostics import latest_for_alerts
 from pmp.registry import AssetLevel, assets_within, list_subtree
 
@@ -157,11 +157,11 @@ class PersonOut(BaseModel):
     roles: list[str]
 
 
-def _today() -> date:
-    return datetime.now(UTC).date()
+def _today(session: Session) -> date:
+    return plant_day(session, datetime.now(UTC))
 
 
-def _summary_fields(c: CaseSummary, names: dict[int, str]) -> dict[str, Any]:
+def _summary_fields(c: CaseSummary, names: dict[int, str], today: date) -> dict[str, Any]:
     return {
         "id": c.id,
         "number": c.number,
@@ -175,7 +175,7 @@ def _summary_fields(c: CaseSummary, names: dict[int, str]) -> dict[str, Any]:
         "assignee": names.get(c.assignee_id) if c.assignee_id else None,
         "due": c.due,
         "work_order": c.work_order,
-        "overdue": c.overdue(_today()),
+        "overdue": c.overdue(today),
         "outcome": c.outcome.value if c.outcome else None,
         "review_requested": c.review_requested,
         "alert_ids": list(c.alert_ids),
@@ -200,7 +200,7 @@ def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
         | {a.owner_id for a in c.actions},
     )
     return CaseDetailOut(
-        **_summary_fields(c, names),
+        **_summary_fields(c, names, _today(session)),
         priority_set=c.priority_set,
         confirmed_mode_id=c.confirmed_mode_id,
         mode_other=c.mode_other,
@@ -334,15 +334,16 @@ def get_cases(
             open_only=open_only,
             priorities=tuple(priority or ()),
             assignee_id=user.session.principal.user_id if mine else assignee_id,
-            overdue_on=_today() if overdue else None,
+            overdue_on=_today(session) if overdue else None,
             outcome=Outcome(outcome) if outcome else None,
             assets=_assets(session, user, asset),
             text=q,
         )
         cases, following = page_of_cases(session, query, after, limit)
         names = _display_names(session, {c.assignee_id for c in cases})
+        today = _today(session)
         return CasePage(
-            items=[CaseOut(**_summary_fields(c, names)) for c in cases],
+            items=[CaseOut(**_summary_fields(c, names, today)) for c in cases],
             next_cursor=encode_cursor(following) if following else None,
             total=count_cases(session, query),
         )
@@ -363,7 +364,7 @@ def get_case_totals(
             action_required=count_cases(
                 session, replace(every, statuses=(CaseStatus.ACTION_REQUIRED,))
             ),
-            overdue=count_cases(session, replace(every, overdue_on=_today())),
+            overdue=count_cases(session, replace(every, overdue_on=_today(session))),
             closed_30d=count_cases(session, replace(every, closed_since=month)),
         )
 
@@ -406,8 +407,8 @@ def get_actions(
     asset: Annotated[str | None, Query(description="asset code: at or below it")] = None,
 ) -> list[PlannedActionOut]:
     me = user.session.principal.user_id
-    today = _today()
     with database_of(request).session() as session:
+        today = _today(session)
         assets = {a.id: a for a in list_subtree(session)}
         visible = {i for i, a in assets.items() if can_see(user, a.path)}
         if asset is not None:

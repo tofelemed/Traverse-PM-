@@ -27,6 +27,7 @@ from pmp.alerting.alerts import (
     alerts_raised_between,
     alerts_raised_since,
     cleared_times,
+    close_ruleless_alerts,
     evaluate_cycle,
     expire_shelves,
     get_alert,
@@ -82,7 +83,11 @@ from pmp.core import RetainedRecords
 
 # Closed alerts past their period; alerts still in a case are kept with the case.
 ALERT_RECORDS = RetainedRecords(
-    "alerts", "alert", "closed_at", "id NOT IN (SELECT alert_id FROM case_alert)"
+    "alerts",
+    "alert",
+    "closed_at",
+    "id NOT IN (SELECT alert_id FROM case_alert)",
+    children=(("alert_event", "alert_id"),),
 )
 
 __all__ = [
@@ -122,6 +127,7 @@ __all__ = [
     "approve_version",
     "cannot_approve",
     "cleared_times",
+    "close_ruleless_alerts",
     "di_alert_limits",
     "estimate_rules",
     "evaluate_cycle",

@@ -1,5 +1,5 @@
 {
-  "description": "Hand-authored alert sequences (UCS §6.6, ISA-18.2). DI rule warning 15, alert 25 unless stated; 60 s cycles; null = cycle not evaluated. 'expect' is the state after each cycle: N Normal, AU Active-Unacknowledged, AA Active-Acknowledged, RU RTN-Unacknowledged; severity W Warning, A Alert.",
+  "description": "Hand-authored alert sequences (UCS §6.6, ISA-18.2). DI rule warning 15, alert 25 unless stated; 60 s cycles; null = cycle not evaluated. 'expect' is the state after each cycle: N Normal, AU Active-Unacknowledged, AA Active-Acknowledged, RU RTN-Unacknowledged; severity W Warning, A Alert. A warning asks nobody to respond, so it closes by itself; an alert waits for an acknowledgement.",
   "cases": [
     {
       "name": "3-of-5 ignores two isolated exceedances and raises on the third",
@@ -32,10 +32,16 @@
       "expect": ["N", "N", "AU:A", "AU:A", "AU:A", "AU:A", "AU:A"]
     },
     {
-      "name": "clears after 5 cycles below warning less 10 % deadband (13.5); unacknowledged -> RTN",
+      "name": "a warning closes after 5 cycles below warning less 10 % deadband (13.5)",
       "rule": {"warning": 15, "alert": 25},
       "values": [20, 20, 20, 13, 13, 13, 13, 13],
-      "expect": ["N", "N", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "RU:W"]
+      "expect": ["N", "N", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "N"]
+    },
+    {
+      "name": "an unacknowledged alert clears by the same rule and waits as RTN",
+      "rule": {"warning": 15, "alert": 25},
+      "values": [30, 30, 30, 13, 13, 13, 13, 13],
+      "expect": ["N", "N", "AU:A", "AU:A", "AU:A", "AU:A", "AU:A", "RU:A"]
     },
     {
       "name": "inside the deadband (14) does not count towards clearing",
@@ -47,20 +53,20 @@
       "name": "a cycle above the threshold restarts the clearing count",
       "rule": {"warning": 15, "alert": 25},
       "values": [20, 20, 20, 10, 10, 10, 10, 14, 10, 10, 10, 10, 10],
-      "expect": ["N", "N", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "RU:W"]
+      "expect": ["N", "N", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "N"]
     },
     {
       "name": "acknowledged then cleared goes to Normal",
       "rule": {"warning": 15, "alert": 25},
-      "values": [20, 20, 20, 10, 10, 10, 10, 10],
+      "values": [30, 30, 30, 10, 10, 10, 10, 10],
       "acknowledge_at": [3],
-      "expect": ["N", "N", "AU:W", "AA:W", "AA:W", "AA:W", "AA:W", "N"]
+      "expect": ["N", "N", "AU:A", "AA:A", "AA:A", "AA:A", "AA:A", "N"]
     },
     {
       "name": "RTN-unacknowledged that returns goes back to Active-Unacknowledged",
       "rule": {"warning": 15, "alert": 25},
-      "values": [20, 20, 20, 10, 10, 10, 10, 10, 20, 20, 20],
-      "expect": ["N", "N", "AU:W", "AU:W", "AU:W", "AU:W", "AU:W", "RU:W", "RU", "RU", "AU:W"]
+      "values": [30, 30, 30, 10, 10, 10, 10, 10, 30, 30, 30],
+      "expect": ["N", "N", "AU:A", "AU:A", "AU:A", "AU:A", "AU:A", "RU:A", "RU", "RU", "AU:A"]
     },
     {
       "name": "on-delay of 180 s holds the raise until the condition has lasted 3 minutes",
@@ -84,7 +90,7 @@
       "name": "2-of-2 raises on the second exceedance, never on one reading",
       "rule": {"warning": 15, "alert": 25, "persistence_n": 2, "persistence_m": 2, "clear_cycles": 1},
       "values": [16, 16, 10],
-      "expect": ["N", "AU:W", "RU:W"]
+      "expect": ["N", "AU:W", "N"]
     }
   ]
 }

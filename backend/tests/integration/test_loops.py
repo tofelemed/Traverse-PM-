@@ -168,12 +168,18 @@ def test_a_window_that_was_not_judged_is_not_healthy(db: Database) -> None:
     assert latest.figures["rmse"] is None
 
 
+NO_CALL = {"diagnosis": "NO_CALL", "hypotheses": {"STICTION": {"score": 0, "state": "NO_EVIDENCE"}}}
+
+
 @pytest.mark.parametrize(
     ("changes", "grade"),
     [
-        ({"diagnosis": "NO_CALL"}, "ACCEPTABLE"),
-        ({"diagnosis": "NO_CALL", "auto_pct": 0.8}, "NO_FAULT_LIMITED"),
-        ({"diagnosis": "NO_CALL", "saturation_pct": None}, "NO_FAULT_LIMITED"),
+        (NO_CALL, "ACCEPTABLE"),
+        ({**NO_CALL, "auto_pct": 0.8}, "NO_FAULT_LIMITED"),
+        ({**NO_CALL, "saturation_pct": None}, "NO_FAULT_LIMITED"),
+        ({"diagnosis": "NO_CALL"}, "SYMPTOM_ONLY"),  # sticking is judged by its hypothesis
+        ({**NO_CALL, "diagnosis": "TUNING_SLUGGISH"}, "NO_FAULT_LIMITED"),  # an unknown verdict
+        ({**NO_CALL, "diagnosis": ""}, "NO_FAULT_LIMITED"),
         ({"diagnosis": "CLASSIFIED_OSCILLATION"}, "SYMPTOM_ONLY"),
         ({"diagnosis": "INSUFFICIENT_DATA"}, "NOT_ASSESSABLE"),
     ],

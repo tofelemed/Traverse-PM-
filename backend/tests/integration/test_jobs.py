@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from collections.abc import Mapping
 from datetime import date
@@ -335,6 +336,32 @@ def test_a_result_that_cannot_be_stored_fails_at_once_and_says_where(
     assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
     assert "result.tags[0].handle (object) cannot be stored" in (job.last_error or "")
     assert seen == [job.last_error]
+
+
+@pytest.mark.parametrize("result", [{"mean": math.nan}, {"note": "a\x00b"}])
+def test_a_result_postgresql_refuses_fails_at_once_too(
+    clean_jobs: Database, result: dict[str, Any]
+) -> None:
+    registry = JobRegistry()
+    registry.register("check", lambda payload: result)
+    with clean_jobs.session() as session:
+        job_id = enqueue(session, "check")
+    assert Worker(clean_jobs, registry, name="w").run_once()
+    job = _job(clean_jobs, job_id)
+    assert (job.status, job.attempts) == (JobStatus.FAILED, 1)
+    assert "result could not be saved" in (job.last_error or "")
+
+
+def test_an_error_with_a_nul_character_is_kept(clean_jobs: Database) -> None:
+    def broken(payload: Any) -> None:
+        raise ValueError("bad byte \x00 in the file")
+
+    registry = JobRegistry()
+    registry.register("check", broken)
+    with clean_jobs.session() as session:
+        job_id = enqueue(session, "check", max_attempts=1)
+    assert Worker(clean_jobs, registry, name="w").run_once()
+    assert _job(clean_jobs, job_id).last_error == "ValueError: bad byte  in the file"
 
 
 def test_the_worker_carries_on_after_an_unexpected_error(

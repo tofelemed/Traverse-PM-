@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import ANY
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -235,7 +236,7 @@ def test_cases_by_page_keep_their_order_and_totals(api: dict[str, Any]) -> None:
     assert get(api, path, cursor=first["next_cursor"][:-4]).status_code == 400
 
     totals = get(api, f"{path}/totals").json()
-    today = datetime.now(UTC).date().isoformat()
+    today = datetime.now(ZoneInfo("Asia/Dubai")).date().isoformat()  # the plant's date
     still = [c for c in every if c["status"] in ("Open", "Action required")]
     assert totals == {
         "total": 24,

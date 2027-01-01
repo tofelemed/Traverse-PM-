@@ -1799,11 +1799,21 @@ class CaseEvent:
 
 
 def case_events_since(
-    session: Session, after_id: int, types: Iterable[ActivityType], limit: int = 1000
+    session: Session,
+    after_id: int,
+    types: Iterable[ActivityType],
+    limit: int = 1000,
+    *,
+    settle: timedelta = timedelta(0),
 ) -> list[CaseEvent]:
+    """With `settle`, only what is at least that old by the database's clock."""
     rows = session.scalars(
         select(ActivityRow)
-        .where(ActivityRow.id > after_id, ActivityRow.type.in_([t.value for t in types]))
+        .where(
+            ActivityRow.id > after_id,
+            ActivityRow.type.in_([t.value for t in types]),
+            ActivityRow.ts <= func.now() - settle,
+        )
         .order_by(ActivityRow.id)
         .limit(limit)
     ).all()

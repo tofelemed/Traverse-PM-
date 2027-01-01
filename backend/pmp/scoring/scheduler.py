@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pmp.alerting import expire_shelves, sync_out_of_service
+from pmp.alerting import close_ruleless_alerts, expire_shelves, sync_out_of_service
 from pmp.core import (
     RETENTION_JOB,
     SCORING_STATE,
@@ -265,6 +265,7 @@ class Scheduler:
             changes = expire_shelves(session, now)
         with self.database.session() as session:  # its own locks, in the order of the alerts
             changes += sync_out_of_service(session, deployed, now)
+            changes += close_ruleless_alerts(session, now)
         for change in changes:
             self.bus.publish(change)
 
@@ -317,6 +318,7 @@ def make_retention_handler(
                 scores=plan.scores,
                 records=plan.records,
                 files=plan.files,
+                folders=plan.folders,
                 kept=plan.kept(session),
             )
         return {"summary": summary}

@@ -568,3 +568,15 @@ def test_an_alert_closes_when_its_rule_is_removed_or_switched_off(
     assert last.comment == (
         "alert rule removed" if change == "remove" else "alert rule switched off"
     )
+
+
+def test_an_alert_raised_while_its_rule_is_switched_off_closes(db: Database) -> None:
+    """A cycle that had not committed yet is not seen by the change of the rule."""
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        s.execute(text("UPDATE alert_rule SET enabled = false"))
+    _run(_scheduler(db, 3), 1)
+    with db.session() as s:
+        alert = get_alert(s, alert_id)
+        assert (alert.state, alert.closed_at is not None) == (AlertState.NORMAL, True)
+        assert alert_history(s, alert_id)[-1].comment == "alert rule is off"

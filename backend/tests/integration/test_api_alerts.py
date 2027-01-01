@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +17,7 @@ from sqlalchemy import text
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
 from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
-from tests.integration.test_alerts import _raise_one
+from tests.integration.test_alerts import _raise_one, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -99,24 +99,14 @@ def test_the_alert_list_with_filters_and_scope(api: dict[str, Any]) -> None:
 def test_cleared_at_is_when_the_condition_returned_to_normal(api: dict[str, Any]) -> None:
     (active,) = call(api, "GET", "/api/v1/alerts", "vera").json()["items"]
     assert active["cleared_at"] is None  # still active
-    with api["db"].session() as s:
-        s.execute(
-            text(
-                "INSERT INTO alert_event (alert_id, ts, action, from_state, to_state, severity, "
-                "priority) VALUES (:a, '2026-10-20T03:00:00Z', 'clear', 'Active-Unacknowledged', "
-                "'RTN-Unacknowledged', 'Warning', 'P2')"
-            ),
-            {"a": active["id"]},
-        )
-        s.execute(
-            text(
-                "UPDATE alert SET state = 'RTN-Unacknowledged', condition_active = false "
-                "WHERE id = :a"
-            ),
-            {"a": active["id"]},
-        )
-    (cleared,) = call(api, "GET", "/api/v1/alerts", "vera").json()["items"]
-    assert cleared["cleared_at"].startswith("2026-10-20T03:00:00")
+    with api["db"].session() as s:  # the same readings, now below the limits
+        s.execute(text("UPDATE alert_rule SET warning = 90, alert = 95"))
+    (change,) = _run(_scheduler(api["db"], minutes=3), 6)
+    assert change.action == "warning_over"  # after 5 cycles in a row: a warning closes by itself
+    (cleared,) = call(api, "GET", "/api/v1/alerts", "vera", params={"include_closed": True}).json()[
+        "items"
+    ]
+    assert datetime.fromisoformat(cleared["cleared_at"]) == LIVE + timedelta(minutes=7)
 
 
 def test_one_alert_with_trace_and_history(api: dict[str, Any]) -> None:
