@@ -7,6 +7,7 @@ Every rule triggers on a synthetic signal and clears when the condition ends
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -28,6 +29,7 @@ from pmp.dataquality.domain import (
     SensorState,
     evaluate_rules,
     evaluate_sensor,
+    normal_scatter,
     parse_overrides,
     resolve_params,
     to_ns,
@@ -264,13 +266,77 @@ def test_flatline_clears_when_the_signal_moves_again() -> None:
     assert rules[-1] is Rule.NONE
 
 
-def test_spike_lasts_only_its_own_sample() -> None:
+def spikes_in(
+    values: Sequence[float], reference_range: float | None = None, scatter: float | None = None
+) -> list[int]:
+    found = replace(CONFIG, reference_range=reference_range, scatter=scatter)
+    codes = evaluate_rules(
+        samples(values), found, DEFAULTS, to_ns([minute(i) for i in range(len(values))])
+    )
+    return [i for i, code in enumerate(codes) if RULE_ORDER[code] is Rule.SPIKE]
+
+
+@pytest.mark.parametrize("length", [1, 2, 3])
+def test_a_burst_of_bad_readings_is_set_aside_as_a_whole(length: int) -> None:
+    """The first good reading after it is kept."""
     values = healthy(20)
-    values[10] = values[9] + 30.0
-    values[11] = values[10]  # holds high: no new jump
-    rules = rules_over_time(values)
-    assert rules[10] is Rule.SPIKE
-    assert rules[11] is Rule.NONE
+    for i in range(10, 10 + length):
+        values[i] += 40.0
+    assert spikes_in(values) == list(range(10, 10 + length))
+
+
+def test_a_new_level_is_accepted_after_three_samples() -> None:
+    values = [v + (35.0 if i >= 20 else 0.0) for i, v in enumerate(healthy(40))]
+    assert spikes_in(values) == [20, 21, 22]
+
+
+def test_a_steep_ramp_is_not_a_spike() -> None:
+    assert spikes_in([10.0] * 10 + [10.0 + 15 * i for i in range(1, 6)] + [85.0] * 10) == []
+
+
+def test_the_reading_after_a_bad_one_is_compared_with_the_last_good_one() -> None:
+    values, quality = healthy(20), [GOOD] * 20
+    values[10], quality[10] = 0.0, BAD
+    values[14] = 120.0  # out of range
+    assert [r for r in rules_over_time(values, quality) if r is not Rule.NONE] == [
+        Rule.BAD_QUALITY,
+        Rule.OUT_OF_RANGE,
+    ]
+
+
+def test_the_normal_noise_of_a_sensor_is_never_a_spike() -> None:
+    """A signal that hardly follows the load: its training range is mostly noise."""
+    values = 50.0 + np.random.default_rng(3).normal(0, 1, 5000)
+    spread = float(np.subtract(*np.percentile(values, [99, 1])))
+    without = spikes_in(list(values), reference_range=spread)
+    assert len(without) > 100
+    scatter = normal_scatter(values)
+    assert scatter == pytest.approx(1.0, rel=0.05)
+    assert spikes_in(list(values), reference_range=spread, scatter=scatter) == []
+    values[2500] += 12.0
+    assert spikes_in(list(values), reference_range=spread, scatter=scatter) == [2500]
+
+
+def test_scatter_ignores_slow_changes_and_spikes() -> None:
+    noise = np.random.default_rng(4).normal(0, 0.5, 5000)
+    ramp = np.linspace(0, 40, 5000)
+    ramp[::50] += 30.0
+    assert normal_scatter(noise + ramp) == pytest.approx(0.5, rel=0.1)
+    assert normal_scatter(np.array([1.0])) is None
+
+
+def test_the_latest_samples_are_enough_to_judge_a_moment() -> None:
+    """The live cycle reads only these; training judges the whole period at once."""
+    rng = np.random.default_rng(5)
+    values = 50.0 + rng.normal(0, 1, 2000) + (rng.random(2000) < 0.1) * 35.0
+    whole = set(spikes_in(list(values)))
+    needed = replace(DEFAULTS, flatline_window=2).samples_needed
+    alone = {
+        i
+        for i in range(needed, 2000)
+        if spikes_in(list(values[i + 1 - needed : i + 1]))[-1:] == [needed - 1]
+    }
+    assert len(whole ^ alone - set(range(needed))) <= 4
 
 
 def test_stale_clears_when_data_arrives() -> None:
@@ -328,6 +394,7 @@ def test_defaults_are_the_ucs_defaults() -> None:
     ("overrides", "message"),
     [
         ({"spike_pct": 0}, "greater than 0"),
+        ({"spike_pct": 1_000_000}, "at most 1000"),
         ({"spike_pct": "abc"}, "must be a number"),
         ({"spike_pct": True}, "must be a number"),
         ({"spike_pct": "nan"}, "finite"),

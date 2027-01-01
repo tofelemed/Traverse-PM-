@@ -40,6 +40,10 @@ QUALITY_BAD = 2
 _BAD = QUALITY_BAD
 
 MIN_COVERAGE = 0.70  # UCS §6.1 model coverage rule
+SPIKE_NEIGHBOURS = 5  # a value is a spike against the median of this many before it
+SPIKE_SCATTER = 6.0  # and only beyond this many times the signal's normal scatter
+MAX_SPIKE_PCT = 1000.0
+MIN_SAMPLES = 12  # what the spike rule needs to have recovered from an earlier step
 PREVIEW_WARN_SHARE = 0.20  # UC-04 3a
 
 
@@ -129,8 +133,13 @@ class RuleParams:
     flatline_guard_pct: float = 1.0  # % of range (training standard deviation)
     flatline_used: bool = False  # True: flatlined sensors stay in scoring
     spike: bool = True
-    spike_pct: float = 25.0  # % of range, between consecutive samples
+    spike_pct: float = 25.0  # % of range, against the samples before it
     uncertain_quality: bool = True
+
+    @property
+    def samples_needed(self) -> int:
+        """The latest samples from which the rules can judge one moment."""
+        return max(self.flatline_window, MIN_SAMPLES)
 
     def with_overrides(self, overrides: Mapping[str, Any]) -> RuleParams:
         return replace(self, **parse_overrides(overrides))
@@ -181,6 +190,8 @@ def parse_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
             value = _parse_number(name, raw)
             if value <= 0:
                 raise DataQualityError(f"{name} must be greater than 0")
+            if name == "spike_pct" and value > MAX_SPIKE_PCT:
+                raise DataQualityError(f"{name} must be at most {MAX_SPIKE_PCT:g}")
             parsed[name] = value
     return parsed
 
@@ -225,6 +236,7 @@ class SensorConfig:
     interval_s: int
     reference_range: float | None = None  # training range; None → instrument range
     training_std: float | None = None  # None → flatline guard skipped
+    scatter: float | None = None  # normal difference between neighbouring samples (sigma)
 
     @property
     def range(self) -> float:
@@ -366,9 +378,7 @@ def _evaluate(
     flat_at_sample = np.nan_to_num(rolling_std, nan=np.inf) < params.flatline_std_pct / 100 * width
     flat = has & flat_at_sample[safe] & guard_ok
 
-    jump = np.zeros(len(samples.value))
-    jump[1:] = np.abs(np.diff(samples.value))
-    spike = has & (jump[safe] > params.spike_pct / 100 * width)
+    spike = has & _spikes(samples, config, params)[safe]
     uncertain = has & (quality == _UNCERTAIN)
 
     conditions = [
@@ -382,6 +392,44 @@ def _evaluate(
     ]
     choices = list(range(len(conditions)))
     return np.select(conditions, choices, default=RULE_ORDER.index(Rule.NONE)).astype(np.int8)
+
+
+def normal_scatter(values: npt.NDArray[np.float64]) -> float | None:
+    """The noise of a signal (sigma), from the differences between neighbouring samples:
+    slow changes hardly count, and the median ignores spikes and steps."""
+    if len(values) < 2:
+        return None
+    return float(1.4826 * np.median(np.abs(np.diff(values))) / np.sqrt(2))
+
+
+def _spikes(samples: Samples, config: SensorConfig, params: RuleParams) -> npt.NDArray[np.bool_]:
+    """The samples that are spikes: further than the limit both from the last accepted value
+    and from the median of the values before it. So a burst of bad readings is set aside as a
+    whole and the good reading after it is kept, a steep ramp passes, and a new level is
+    accepted once it makes up most of the values before (three samples).
+
+    Bad and out-of-range samples have rules of their own and are not compared with."""
+    limit = max(params.spike_pct / 100 * config.range, SPIKE_SCATTER * (config.scatter or 0.0))
+    found = np.zeros(len(samples.value), dtype=bool)
+    sound = np.flatnonzero(
+        (samples.quality != _BAD)
+        & (samples.value >= config.range_lo)
+        & (samples.value <= config.range_hi)
+    )
+    values = samples.value[sound]
+    at = 0
+    for jump in np.flatnonzero(np.abs(np.diff(values)) > limit) + 1:
+        if jump < at:
+            continue
+        at, accepted = int(jump), values[jump - 1]
+        while at < len(values):
+            before = np.median(values[max(0, at - SPIKE_NEIGHBOURS) : at])
+            if min(abs(values[at] - accepted), abs(values[at] - before)) <= limit:
+                break
+            found[sound[at]] = True
+            at += 1
+        at += 1  # `at` was accepted: only a later jump can start another spike
+    return found
 
 
 def evaluate_sensor(

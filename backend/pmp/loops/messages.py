@@ -24,12 +24,26 @@ from pydantic import (
 MAX_BYTES = 256 * 1024
 Flag = Literal["F", "C", "S", "M"]
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
-Utc = Annotated[AwareDatetime, AfterValidator(lambda t: t.astimezone(UTC))]
+
+
+def _utc(moment: datetime) -> datetime:
+    try:
+        return moment.astimezone(UTC)
+    except OverflowError:
+        raise ValueError("the time is outside the calendar") from None
+
+
+Utc = Annotated[AwareDatetime, AfterValidator(_utc)]
 Fraction = Annotated[float, Field(ge=0, le=1)]
 
 
 class MessageError(ValueError):
     """The message cannot be used; the text says why."""
+
+
+def _read(text: str | bytes) -> Any:
+    """JSON; NaN and Infinity, which some producers write for "no figure", are null."""
+    return json.loads(text, parse_constant=lambda _: None)
 
 
 # ------------------------------------------------------------------ instrument health
@@ -261,7 +275,7 @@ def parse(topic: str, payload: bytes | str, site: str | None = None) -> tuple[st
     if len(payload) > MAX_BYTES:
         raise MessageError(f"larger than {MAX_BYTES // 1024} KiB")
     try:
-        data = json.loads(payload)
+        data = _read(payload)
     except (ValueError, UnicodeDecodeError) as error:
         raise MessageError(f"not JSON: {error}") from None
     if not isinstance(data, dict):
@@ -317,10 +331,10 @@ def _site(topic: list[str], message: Message, default: str | None) -> str:
 def as_lines(text: str) -> list[tuple[str, Any]]:
     """Messages in a file: one per line or one in all, bare or in a wrapper with the topic."""
     try:
-        whole = json.loads(text)
+        whole = _read(text)
         items = whole if isinstance(whole, list) else [whole]
     except ValueError:
-        items = [json.loads(line) for line in text.splitlines() if line.strip()]
+        items = [_read(line) for line in text.splitlines() if line.strip()]
     return [_unwrapped(i) for i in items]
 
 
@@ -329,5 +343,5 @@ def _unwrapped(item: Any) -> tuple[str, Any]:
         for name in ("payload", "value"):
             if "topic" in item and name in item:
                 body = item[name]
-                return str(item["topic"]), json.loads(body) if isinstance(body, str) else body
+                return str(item["topic"]), _read(body) if isinstance(body, str) else body
     return "", item

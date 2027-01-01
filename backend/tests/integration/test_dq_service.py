@@ -303,9 +303,10 @@ def test_training_assesses_a_steady_signal_against_its_own_training_range(
     with clean_dq.session() as s:
         training = assess_series(s, [flow], grid)[flow]
         instrument = assess_series(s, [flow], grid, references={flow: Reference(range=100.0)})
-    assert training.usable.mean() > 0.99
+    assert training.usable.sum() == len(grid) - 7 * 3  # after each step, until it is accepted
     assert training.reference is not None
     assert training.reference.range == pytest.approx(20.0, abs=1.0)
+    assert training.reference.scatter == pytest.approx(0.05, rel=0.1)
     assert instrument[flow].usable.mean() < 0.5
 
 

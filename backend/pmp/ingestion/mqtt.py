@@ -31,9 +31,17 @@ from urllib.parse import urlparse
 from paho.mqtt import client as mqtt
 from paho.mqtt.enums import CallbackAPIVersion
 from pydantic import ValidationError
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import Connection
+from sqlalchemy.exc import InterfaceError, OperationalError
 
-from pmp.core import Database, Settings, TimeSeriesError
+from pmp.core import (
+    Database,
+    LockKey,
+    Settings,
+    TimeSeriesError,
+    holds_advisory_lock,
+    try_advisory_lock,
+)
 from pmp.ingestion.domain import BatchIn, SampleIn
 from pmp.ingestion.gateway import DEFAULT_IGNORED, DEFAULT_TOPICS, Point, Refusal, parse_point
 from pmp.ingestion.service import (
@@ -47,6 +55,7 @@ from pmp.registry import resolve_tag_ids
 logger = logging.getLogger(__name__)
 TRANSPORT = "mqtt"
 STATE_EVERY = timedelta(seconds=5)  # the last-message time is written at most this often
+LOOK_EVERY = timedelta(seconds=15)  # the connection and the lock are looked at this often
 MAX_GROUP = 500  # single-value messages stored in one transaction
 # The broker holds back new messages while too many wait for their acknowledgement (20 by
 # default in Mosquitto), so a group is stored as soon as no further message is at hand.
@@ -228,7 +237,9 @@ def handle_points(
 
 
 class Subscriber:
-    """Subscribes and stores until stopped. One instance per process."""
+    """Subscribes and stores until stopped. One instance per process, and of several workers
+    one at a time (an advisory lock): the broker knows them by the same client ID and would
+    disconnect the one with each connection of the other."""
 
     def __init__(
         self,
@@ -244,6 +255,8 @@ class Subscriber:
         self.clock = clock
         self.stopping = threading.Event()
         self._last_state: datetime | None = None
+        self._looked: datetime | None = None
+        self._error: str | None = None  # why the connection is away
         self._waiting: queue.Queue[mqtt.MQTTMessage] = queue.Queue()
         self.client = make_client(config, clean_start=False)
         self.client.manual_ack_set(True)
@@ -271,23 +284,65 @@ class Subscriber:
     def _on_connect(self, client: mqtt.Client, _u: Any, _f: Any, reason: Any, _p: Any) -> None:
         if reason.is_failure:
             logger.warning("MQTT connection refused: %s", reason)
-            self._state(False, f"Connection refused: {reason}")
+            self._error = f"Connection refused: {reason}"
+            self._state(False, self._error)
             return
         client.subscribe([(topic, 1) for topic in self.config.filters])
         logger.info("Subscribed to %s on %s", self.config.topic, self.config.display_url)
+        self._error = None
         self._state(True)
 
     def _on_disconnect(self, _c: mqtt.Client, _u: Any, _f: Any, reason: Any, _p: Any) -> None:
         if not self.stopping.is_set():
             logger.warning("MQTT connection lost: %s", reason)
-        self._state(False, None if self.stopping.is_set() else f"Connection lost: {reason}")
+            self._error = f"Connection lost: {reason}"
+        self._state(False, None if self.stopping.is_set() else self._error)
 
-    def _on_message(self, client: mqtt.Client, _u: Any, message: mqtt.MQTTMessage) -> None:
+    def _on_message(self, _c: mqtt.Client, _u: Any, message: mqtt.MQTTMessage) -> None:
+        self._waiting.put(message)  # stored and acknowledged by _store_groups
+
+    def _note_message(self, now: datetime) -> None:
+        if self._last_state is None or now - self._last_state >= STATE_EVERY:
+            self._last_state = now
+            self._state(True, message=True)
+
+    def _next_group(self) -> list[mqtt.MQTTMessage]:
+        """The messages at hand, up to MAX_GROUP; empty when none arrives for a while. A
+        batch is a transaction by itself."""
+        most = MAX_GROUP if self.config.message_format is MessageFormat.TRAVERSE else 1
+        group: list[mqtt.MQTTMessage] = []
+        with contextlib.suppress(queue.Empty):
+            group.append(self._waiting.get(timeout=0.5))
+            while len(group) < most:
+                group.append(self._waiting.get(timeout=GROUP_WAIT_S))
+        return group
+
+    def _store_groups(self, connection: Connection) -> None:
+        """Until stopped, or until another worker may have taken over."""
+        while not self.stopping.is_set():
+            group = self._next_group()
+            if group:
+                self._store(group)
+            now = self.clock()
+            if self._looked is None or now - self._looked >= LOOK_EVERY:
+                self._looked = now
+                if not holds_advisory_lock(connection, LockKey.SUBSCRIBER):
+                    logger.warning("The MQTT subscriber lost its lock; stepping down")
+                    return
+                connected = self.client.is_connected()
+                self._state(connected, None if connected else self._error)
+
+    def _keep(self, group: list[mqtt.MQTTMessage], now: datetime) -> None:
         if self.config.message_format is MessageFormat.TRAVERSE:
-            self._waiting.put(message)  # stored and acknowledged by _store_groups
+            handle_points(
+                self.database,
+                self.config,
+                [(m.topic, bytes(m.payload)) for m in group],
+                now=now,
+                late_window=self.late_window,
+            )
             return
-        now = self.clock()
-        try:
+        for message in group:
             handle_message(
                 self.database,
                 self.config,
@@ -296,32 +351,6 @@ class Subscriber:
                 now=now,
                 late_window=self.late_window,
             )
-        except Exception:
-            # Not acknowledged: the broker delivers it again after a reconnect.
-            logger.exception("Could not store an MQTT message on %s", message.topic)
-            return
-        client.ack(message.mid, message.qos)  # PUBACK only after the commit
-        self._note_message(now)
-
-    def _note_message(self, now: datetime) -> None:
-        if self._last_state is None or now - self._last_state >= STATE_EVERY:
-            self._last_state = now
-            self._state(True, message=True)
-
-    def _next_group(self) -> list[mqtt.MQTTMessage]:
-        """The messages at hand, up to MAX_GROUP; empty when none arrives for a while."""
-        group: list[mqtt.MQTTMessage] = []
-        with contextlib.suppress(queue.Empty):
-            group.append(self._waiting.get(timeout=0.5))
-            while len(group) < MAX_GROUP:
-                group.append(self._waiting.get(timeout=GROUP_WAIT_S))
-        return group
-
-    def _store_groups(self) -> None:
-        while not self.stopping.is_set():
-            group = self._next_group()
-            if group:
-                self._store(group)
 
     def _store(self, group: list[mqtt.MQTTMessage]) -> None:
         """Store and acknowledge a group. While the database is away the group is tried
@@ -330,14 +359,8 @@ class Subscriber:
         while not self.stopping.is_set():
             now = self.clock()
             try:
-                handle_points(
-                    self.database,
-                    self.config,
-                    [(m.topic, bytes(m.payload)) for m in group],
-                    now=now,
-                    late_window=self.late_window,
-                )
-            except (OperationalError, TimeSeriesError):
+                self._keep(group, now)
+            except (OperationalError, InterfaceError, TimeSeriesError):
                 logger.exception("Storage not available; %d messages wait", len(group))
                 self.stopping.wait(RETRY_S)
                 continue
@@ -350,7 +373,7 @@ class Subscriber:
                 if not self._refuse(group[0], now, error):
                     self.stopping.wait(RETRY_S)
                     continue
-            for message in group:
+            for message in group:  # PUBACK only after the commit
                 self.client.ack(message.mid, message.qos)
             self._note_message(now)
             return
@@ -377,19 +400,40 @@ class Subscriber:
         self.client.reconnect_delay_set(min_delay=1, max_delay=60)
         while not self.stopping.is_set():
             try:
+                self._lead()
+            except Exception:
+                logger.exception("The MQTT subscriber failed; trying to lead again")
+                self.stopping.wait(RETRY_S)
+
+    def _lead(self) -> None:
+        with self.database.engine.connect() as connection:
+            while not self.stopping.is_set():
+                if try_advisory_lock(connection, LockKey.SUBSCRIBER):
+                    try:
+                        self._read(connection)
+                    finally:  # closed and not kept in the pool, so the lock is free again
+                        connection.invalidate()
+                    return
+                self.stopping.wait(RETRY_S)
+
+    def _read(self, connection: Connection) -> None:
+        while not self.stopping.is_set():
+            try:
                 self.client.connect(self.config.host, self.config.port, keepalive=30)
                 break
             except OSError as error:
                 logger.warning("Cannot reach the MQTT broker: %s", error)
-                self._state(False, f"Cannot reach the broker: {error}")
+                self._error = f"Cannot reach the broker: {error}"
+                self._state(False, self._error)
                 self.stopping.wait(10)
         self.client.loop_start()
-        if self.config.message_format is MessageFormat.TRAVERSE:
-            self._store_groups()
-        else:
-            self.stopping.wait()
-        self.client.disconnect()
-        self.client.loop_stop()
+        try:
+            self._store_groups(connection)
+        finally:
+            self.client.disconnect()
+            self.client.loop_stop()
+            # Not acknowledged, so the broker sends them again to whoever connects next.
+            self._waiting = queue.Queue()
 
     def stop(self) -> None:
         self.stopping.set()

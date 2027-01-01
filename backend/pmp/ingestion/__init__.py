@@ -34,6 +34,7 @@ from pmp.ingestion.health import (
     SourceHealth,
     TagHealth,
     ingestion_health,
+    refusal_text,
     source_health,
 )
 from pmp.ingestion.history.connections import (
@@ -205,6 +206,7 @@ __all__ = [
     "read_last_samples_many",
     "read_samples",
     "read_samples_many",
+    "refusal_text",
     "resolve_profile",
     "run_backfill",
     "run_history_import",

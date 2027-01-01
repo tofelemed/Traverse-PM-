@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from pmp.core import enqueue
+from pmp.ingestion import MAX_GRACE_S
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.outputs import RuntimeStatus
 
@@ -28,7 +29,14 @@ MIN_MISSED = timedelta(minutes=5)
 MAX_RECOVERY = timedelta(days=7)
 # Time for the senders to deliver what they kept during the outage.
 RECOVERY_DELAY = timedelta(minutes=10)
+# Live cycles follow the clock. One this far after the present cycle was scored while the clock
+# was ahead; a longer grace of a source moves the present cycle back by less.
+CLOCK_SLACK = timedelta(seconds=MAX_GRACE_S + 60)
 _NOT_SCORED = (RuntimeStatus.PAUSED.value, RuntimeStatus.OUT_OF_SERVICE.value)
+
+
+def clock_was_ahead(last: datetime, cycle: datetime, cycle_s: int = 0) -> bool:
+    return last - cycle > CLOCK_SLACK + timedelta(seconds=cycle_s)
 
 
 def missed_period(

@@ -6,6 +6,8 @@ totals, a stale warning and a clock-skew warning; per tag: its newest sample.
 * A source is stale when nothing has arrived for more than STALE_INTERVALS of its
   shortest tag scan interval (DEFAULT_INTERVAL_S if it has no registered tag), so a
   stopped feed shows, and is e-mailed, within 3 scan intervals (FR-ING-07).
+* A source is refused when it does send, but for as long as that every sample of a
+  registered tag has been refused: a gateway with a wrong clock, for example.
 * Clock skew is receive time minus the newest sample time, warned above 60 s
   (ARC T-02): sample times come from the gateway's clock.
 * A tag is stale on the same rule with its own interval; a tag that never sent is "never".
@@ -21,11 +23,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Permission, authorize
+from pmp.ingestion.domain import RejectReason
 from pmp.ingestion.service import IngestSource, read_last_samples_many
 from pmp.ingestion.store import store_of
 from pmp.registry import TagView, list_tags
 
 STALE_INTERVALS = 2
+_REFUSALS = {
+    RejectReason.IN_FUTURE.value: "time stamps in the future: check the gateway clock",
+    RejectReason.TOO_OLD.value: "time stamps too old: check the gateway clock",
+    RejectReason.NO_VALUE.value: "samples without a value",
+}
+
+
+def refusal_text(reason: str | None) -> str:
+    return _REFUSALS.get(reason or "", "see the reject log")
+
+
 DEFAULT_INTERVAL_S = 60
 MAX_SKEW_S = 60
 THROUGHPUT_WINDOW = timedelta(minutes=5)
@@ -55,6 +69,8 @@ class SourceHealth:
     stale: bool
     skew_s: float | None  # receive time minus newest sample time
     skewed: bool
+    refused_since: datetime | None = None  # sends, but nothing is accepted
+    refused_reason: str | None = None
 
     @property
     def stale_after(self) -> timedelta:
@@ -81,9 +97,10 @@ def _per_minute(session: Session, tags: Sequence[TagView], now: datetime) -> dic
     return rates
 
 
-def source_health(session: Session, now: datetime) -> list[SourceHealth]:
+def source_health(session: Session, now: datetime, *, rates: bool = True) -> list[SourceHealth]:
     """Every source that has sent data or has registered tags, by name. No access check:
-    the notifier calls it; people go through ingestion_health."""
+    the notifier calls it; people go through ingestion_health. Without `rates` the
+    time-series store is not read."""
     tags = list_tags(session)
     intervals: dict[str, int] = {}
     counts: dict[str, int] = {}
@@ -91,7 +108,7 @@ def source_health(session: Session, now: datetime) -> list[SourceHealth]:
         intervals[tag.source] = min(intervals.get(tag.source, tag.interval_s), tag.interval_s)
         counts[tag.source] = counts.get(tag.source, 0) + 1
     rows = {r.source: r for r in session.scalars(select(IngestSource)).all()}
-    rates = _per_minute(session, tags, now)
+    per_minute = _per_minute(session, tags, now) if rates else {}
     out = []
     for source in sorted({*rows, *intervals}):
         row = rows.get(source)
@@ -99,6 +116,9 @@ def source_health(session: Session, now: datetime) -> list[SourceHealth]:
         received = row.last_received_at if row else None
         newest = row.last_sample_ts if row else None
         skew = (received - newest).total_seconds() if received and newest else None
+        stale = _is_stale(received, interval, now)
+        since = row.refused_since if row else None
+        refused = since is not None and not stale and _is_stale(since, interval, now)
         out.append(
             SourceHealth(
                 source=source,
@@ -106,12 +126,14 @@ def source_health(session: Session, now: datetime) -> list[SourceHealth]:
                 last_sample_ts=newest,
                 accepted_total=row.accepted_total if row else 0,
                 rejected_total=row.rejected_total if row else 0,
-                per_minute=round(rates.get(source, 0.0), 1),
+                per_minute=round(per_minute.get(source, 0.0), 1),
                 interval_s=interval,
                 tags=counts.get(source, 0),
-                stale=_is_stale(received, interval, now),
+                stale=stale,
                 skew_s=skew,
                 skewed=skew is not None and abs(skew) > MAX_SKEW_S,
+                refused_since=since if refused else None,
+                refused_reason=row.refused_reason if row and refused else None,
             )
         )
     return out

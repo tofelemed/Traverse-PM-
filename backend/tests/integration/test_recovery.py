@@ -46,6 +46,18 @@ def _tick(db: Database, *minutes: int) -> None:
         assert [r.ts for r in scheduler.tick()] == [_at(minute)]
 
 
+def test_a_clock_that_was_ahead_does_not_stop_scoring(plant: Database) -> None:
+    _tick(plant, 1, 2)
+    _tick(plant, 6 * 60)  # six hours ahead for one cycle
+    _tick(plant, 3)  # a new process
+    clock = Clock(_at(6 * 60 + 1) + timedelta(seconds=30))
+    scheduler = Scheduler(plant, clock=clock)
+    scheduler.tick()
+    for minute in (4, 5):  # and within one
+        clock.now = _at(minute) + timedelta(seconds=30)
+        assert [(r.ts, r.written) for r in scheduler.tick()] == [(_at(minute), True)]
+
+
 def _jobs(db: Database) -> list[dict[str, Any]]:
     with db.session() as s:
         rows = s.execute(

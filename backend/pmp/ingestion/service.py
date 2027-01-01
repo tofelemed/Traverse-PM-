@@ -60,6 +60,9 @@ class IngestSource(Base):
     accepted_total: Mapped[int] = mapped_column(BigInteger)
     rejected_total: Mapped[int] = mapped_column(BigInteger)
     grace_s: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None: the default
+    # Set while the source sends samples of registered tags and every one is refused.
+    refused_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    refused_reason: Mapped[str | None] = mapped_column(String(30))
 
 
 class RejectLogRow(Base):
@@ -115,6 +118,16 @@ class TransportView:
     updated_at: datetime
 
 
+def _storable(text: str, length: int) -> str:
+    """PostgreSQL cannot store the character NUL, which a damaged message may hold."""
+    return text.replace("\x00", "\ufffd")[:length]
+
+
+def _plausible(ts: datetime | None) -> datetime | None:
+    """Times of a broken clock that not every reader can handle are left out."""
+    return ts if ts is not None and 1900 <= ts.year < 2200 else None
+
+
 def log_rejection(
     session: Session,
     *,
@@ -131,13 +144,13 @@ def log_rejection(
     session.add(
         RejectLogRow(
             received_at=now,
-            source=source[:100],
+            source=_storable(source, 100),
             transport=transport,
-            tag=tag[:200] if tag else None,
-            sample_ts=sample_ts,
+            tag=_storable(tag, 200) if tag else None,
+            sample_ts=_plausible(sample_ts),
             value=value,
             reason=reason[:30],
-            detail=detail,
+            detail=_storable(detail, 500) if detail else None,
         )
     )
 
@@ -248,8 +261,9 @@ def ingest_batch(
     late_window: timedelta,
     transport: str = "rest",
 ) -> IngestResult:
-    """Map, check and store one batch; every refused sample goes to the reject log. Writes
-    in the caller's transaction."""
+    """Map, check and store one batch. A refused sample goes to the reject log; one of an
+    unregistered tag is only counted, because its source sends it again every minute.
+    Writes in the caller's transaction."""
     result = IngestResult()
     tag_ids = resolve_tag_ids(session, batch.source, (s.tag for s in batch.samples))
     rows: dict[tuple[int, datetime], SampleRow] = {}
@@ -275,6 +289,8 @@ def ingest_batch(
         result.accepted += 1
 
     for rejection in result.rejected:
+        if rejection.reason is RejectReason.UNREGISTERED_TAG:
+            continue
         sample = batch.samples[rejection.index]
         log_rejection(
             session,
@@ -323,16 +339,26 @@ def _update_source_stats(
     now: datetime,
 ) -> None:
     latest = max((r.ts for r in rows), default=None)
+    refusals = Counter(
+        r.reason.value for r in result.rejected if r.reason is not RejectReason.UNREGISTERED_TAG
+    )
+    refused = result.accepted == 0 and bool(refusals)
     session.execute(
         text(
             "INSERT INTO ingest_source "
-            "(source, last_received_at, last_sample_ts, accepted_total, rejected_total) "
-            "VALUES (:source, :now, :latest, :accepted, :rejected) "
+            "(source, last_received_at, last_sample_ts, accepted_total, rejected_total, "
+            "refused_since, refused_reason) "
+            "VALUES (:source, :now, :latest, :accepted, :rejected, "
+            "CAST(:refused_since AS timestamptz), :reason) "
             "ON CONFLICT (source) DO UPDATE SET "
             "last_received_at = EXCLUDED.last_received_at, "
             "last_sample_ts = GREATEST(ingest_source.last_sample_ts, EXCLUDED.last_sample_ts), "
             "accepted_total = ingest_source.accepted_total + EXCLUDED.accepted_total, "
-            "rejected_total = ingest_source.rejected_total + EXCLUDED.rejected_total"
+            "rejected_total = ingest_source.rejected_total + EXCLUDED.rejected_total, "
+            "refused_since = CASE WHEN EXCLUDED.accepted_total > 0 THEN NULL "
+            "ELSE COALESCE(ingest_source.refused_since, EXCLUDED.refused_since) END, "
+            "refused_reason = CASE WHEN EXCLUDED.accepted_total > 0 THEN NULL "
+            "ELSE COALESCE(EXCLUDED.refused_reason, ingest_source.refused_reason) END"
         ),
         {
             "source": source,
@@ -340,6 +366,8 @@ def _update_source_stats(
             "latest": latest,
             "accepted": result.accepted,
             "rejected": len(result.rejected),
+            "refused_since": now if refused else None,
+            "reason": refusals.most_common(1)[0][0] if refused else None,
         },
     )
 

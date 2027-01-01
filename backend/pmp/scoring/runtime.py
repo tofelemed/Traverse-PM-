@@ -157,7 +157,9 @@ def references_for(models: Iterable[LoadedModel]) -> dict[int, Reference]:
     for model in models:
         for name in model.sensors:
             refs[model.tag_ids[name]] = Reference(
-                range=model.scales[name].range, std=model.training_std.get(name)
+                range=model.scales[name].range,
+                std=model.training_std.get(name),
+                scatter=model.training_scatter.get(name),
             )
     return refs
 

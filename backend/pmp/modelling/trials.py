@@ -106,6 +106,7 @@ def run_trials(
             training,
             holdout,
             view.exclusion_periods,
+            sources.scatter(references),
         )
         training_s = time.perf_counter() - began
         assert result.report is not None

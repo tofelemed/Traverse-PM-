@@ -35,8 +35,9 @@ def test_at_most_20_an_hour_then_held_for_the_summary() -> None:
 
 
 def test_history_is_not_notified() -> None:
-    assert not is_history(NOW - timedelta(minutes=2), NOW)
-    assert is_history(NOW - timedelta(minutes=11), NOW)
+    """History is written long after its time, whenever the notifier comes to it."""
+    assert not is_history(NOW - timedelta(minutes=2), recorded_at=NOW)
+    assert is_history(NOW - timedelta(minutes=11), recorded_at=NOW)
 
 
 def test_retries_back_off_for_an_hour() -> None:

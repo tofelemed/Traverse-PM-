@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from pmp.core import Actor, Database
 from pmp.ingestion import (
@@ -13,6 +14,7 @@ from pmp.ingestion import (
     Quality,
     count_samples,
     ingest_batch,
+    list_rejections,
     list_unmapped_tags,
     promote_unmapped_tag,
     read_samples,
@@ -84,6 +86,48 @@ def test_arc_example_returns_the_documented_counts(clean_ingestion: Database) ->
     with clean_ingestion.session() as s:
         assert count_samples(s) == 2
     assert stored(clean_ingestion, ids["K101.TI1012.PV"], datetime.fromisoformat(ts))[0][1] == 78.42
+
+
+def test_samples_of_unregistered_tags_are_counted_and_not_logged(
+    clean_ingestion: Database,
+) -> None:
+    """A gateway sends them again every minute, and there may be thousands."""
+    now = now_of(clean_ingestion).isoformat()
+    for _ in range(3):
+        response = ingest(clean_ingestion, [{"tag": "NEW.1", "ts": now, "v": 1.0}])
+        assert response["rejected"] == [{"index": 0, "reason": "unregistered_tag"}]
+    with clean_ingestion.session() as s:
+        (seen,) = list_unmapped_tags(s)
+        assert (seen.source_name, seen.count) == ("NEW.1", 3)
+        assert [r for r in list_rejections(s) if r.tag == "NEW.1"] == []
+
+
+@pytest.mark.parametrize(
+    ("moment", "reason"),
+    [
+        ("0001-01-01T00:00:00+05:00", "too_old"),
+        ("9999-12-31T23:59:59-05:00", "in_future"),
+    ],
+)
+def test_the_time_of_a_broken_clock_is_refused_on_its_own(
+    clean_ingestion: Database, moment: str, reason: str
+) -> None:
+    register(clean_ingestion, "T1", "T2")
+    good = now_of(clean_ingestion).isoformat()
+    response = ingest(
+        clean_ingestion,
+        [{"tag": "T1", "ts": moment, "v": 1.0}, {"tag": "T2", "ts": good, "v": 1.0}],
+    )
+    assert response == {"accepted": 1, "rejected": [{"index": 0, "reason": reason}]}
+    with clean_ingestion.session() as s:
+        (row,) = [r for r in list_rejections(s, 1) if r.tag == "T1"]
+    assert (row.reason, row.sample_ts) == (reason, None)
+
+
+def test_a_name_with_a_control_character_is_refused() -> None:
+    for name in ("T\x001", "T\n1"):
+        with pytest.raises(ValidationError):
+            BatchIn.model_validate({"source": name, "samples": []})
 
 
 def test_resending_a_batch_creates_no_duplicates(clean_ingestion: Database) -> None:

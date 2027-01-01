@@ -53,7 +53,7 @@ def _reasons(records: list[ScoreRecord]) -> dict[int, str | None]:
 def test_live_and_past_cycles_soon_after_a_start_are_not_scored(plant: Database) -> None:
     clock = Clock(LIVE)
     scheduler = Scheduler(plant, clock=clock)
-    minutes = (4, 7, 12, SETTLED - 1, SETTLED, SETTLED + 1)
+    minutes = (4, 7, 13, SETTLED - 1, SETTLED, SETTLED + 1)
     for minute in minutes:
         clock.now = _at(minute) + timedelta(seconds=30)
         scheduler.tick()
@@ -61,7 +61,7 @@ def test_live_and_past_cycles_soon_after_a_start_are_not_scored(plant: Database)
     assert _reasons(live) == {
         4: None,
         7: "Outside the operating-mode filter",
-        12: REASON,
+        13: REASON,  # before that the new level is still taken for a spike
         SETTLED - 1: REASON,
         SETTLED: None,
         SETTLED + 1: None,
@@ -70,9 +70,9 @@ def test_live_and_past_cycles_soon_after_a_start_are_not_scored(plant: Database)
 
     # The re-score starts within the settling time and must still know of the stop.
     version = live[0].version_id
-    rescore_period(plant, RescoreRequest(version, _at(12), _at(SETTLED + 1)))
-    again = {m: r for m, r in _reasons(stored_scores(plant)).items() if 12 <= m <= SETTLED}
-    assert again == {**dict.fromkeys(range(12, SETTLED), REASON), SETTLED: None}
+    rescore_period(plant, RescoreRequest(version, _at(13), _at(SETTLED + 1)))
+    again = {m: r for m, r in _reasons(stored_scores(plant)).items() if 13 <= m <= SETTLED}
+    assert again == {**dict.fromkeys(range(13, SETTLED), REASON), SETTLED: None}
 
 
 def test_training_data_leaves_the_same_cycles_out(plant: Database) -> None:

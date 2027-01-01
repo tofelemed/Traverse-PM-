@@ -654,6 +654,11 @@ class DataSources:
             references,
         )
 
+    def scatter(self, references: Mapping[int, Reference]) -> dict[str, float | None]:
+        """Each sensor's normal scatter in the training period, for the spike rule."""
+        found = {name: references.get(tag_id) for name, tag_id in self.tag_ids.items()}
+        return {name: r.scatter for name, r in found.items() if r is not None}
+
 
 def data_sources(session: Session, asset_code: str, view: VersionView) -> DataSources:
     tags = {t.source_name: t for t in list_tags(session, asset_code)}
@@ -846,6 +851,7 @@ def run_training(database: Database, version_id: int, artefact_base: Path) -> di
                 training_data,
                 validation_data,
                 view.exclusion_periods,
+                sources.scatter(references),
             )
             report_progress(85)
 

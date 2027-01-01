@@ -30,7 +30,8 @@ All commands run on the PMP host, in the folder of the installation (deploy/READ
 | Scoring status | `$DC exec web pmp score status` (each model's status and last cycle) |
 
 The worker runs scoring, jobs (training, imports, re-scores, retention) and e-mails. Only
-one worker leads scoring at a time, so a second worker is safe but does not score more.
+one worker leads scoring, sends e-mails and subscribes to MQTT at a time, so a second worker
+is safe but does not score more; it takes over when the first one stops.
 Logs are JSON, one line per event, with the request ID, user and model.
 
 ## 3. Operational alerts and what to do
@@ -38,14 +39,15 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | Alert | Likely cause | Action |
 | ----- | ------------ | ------ |
 | Source X has sent nothing for N min | Gateway stopped, network or firewall change, key revoked | Check the gateway and the path to PMP. `$DC logs web` shows refused keys (401). Affected models show "Insufficient data" until data returns; nothing is lost if the gateway buffers (it resends up to 7 days). |
+| Every sample of source X has been refused for N min (reason) | The gateway's clock is wrong, or it sends no values | For a time stamp reason correct the gateway's NTP. The refused samples are in the reject log on Live data; they have to be sent again or imported as history. |
+| The newest sample of source X is N s behind or ahead of the server time | Clock skew, or a gateway that delivers late | Correct the gateway's NTP; scores use sample times, so a skewed clock shifts them. |
+| The last scoring cycle is N min in the future | The clock of the worker's host was or is ahead | Correct the host's NTP. Scoring goes on with the present cycle by itself. |
+| The time-series store cannot be read | IoTDB stopped, disk full, or the network to it | `$DC ps`; the IoTDB log. Nothing is lost: senders keep their data, and missed cycles are scored afterwards (section 6). |
 | No scoring cycle for N min | Worker stopped or stuck | `$DC ps worker`; `$DC logs --tail 200 worker`; `$DC restart worker`. Missed cycles are added by themselves (section 6). |
 | Scoring took N s, over half the cycle | Host overloaded, many models, slow disk | Check `docker stats` and disk I/O. If it persists, raise the host's CPU or lengthen cycles of less critical models. |
 | N jobs waiting over 10 min | Worker stopped, or long jobs (big import, 30-day re-score, cycles missed in a long outage) ahead of them | `$DC ps worker`; the jobs' progress is in the screen that started them. Restart the worker if it is down; jobs resume. |
 | N background jobs failed in the last 24 h; the latest (type): reason | A job that cannot succeed: a file it cannot read, a model that cannot train, or a defect | The reason names the cause. Fix the input and start it again from the screen that started it. A job that keeps failing for the same reason is a defect: send the reason and `$DC logs --tail 200 worker`. The worker keeps running after any failure. |
 | Backup failed / no successful backup for N h | Disk full, database unreachable, backup service stopped | `$DC logs --tail 50 backup`; `df -h`; then run one now: `$DC run --rm --no-deps backup backup`. |
-
-Clock skew on a source (Live data): the gateway's clock differs from PMP's by over
-60 s. Fix the gateway's NTP; scores use sample times, so a skewed clock shifts them.
 
 ## 4. Users and access
 

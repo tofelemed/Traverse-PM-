@@ -59,7 +59,7 @@ over 5 MB). Rate limit: 50 requests per second per key by default
 
 | Reason | Cause |
 | ------ | ----- |
-| `unregistered_tag` | The tag is not registered for this source. PMP lists it under Plant data → Tags and mapping, where an engineer can register it. |
+| `unregistered_tag` | The tag is not registered for this source. PMP counts it under Plant data → Tags and mapping, where an engineer can register it; it is not written to the reject log. |
 | `no_value` | `v` is null. |
 | `too_old` | More than 7 days old (`PMP_LATE_DATA_DAYS`). Send older history as a backfill (section 4). |
 | `in_future` | More than 5 minutes ahead of PMP's clock. |
@@ -76,7 +76,8 @@ that delivers later than that can be given a longer grace (`pmp ingest grace <so
 
 **Health:** PMP shows per source and tag what arrived (Plant data → Live data).
 A source that sends nothing for 2 of its scan intervals is stale and administrators are
-e-mailed. A clock difference over 60 s between receive time and sample time is flagged.
+e-mailed, and likewise of a source whose samples are all refused for that long. A clock
+difference over 60 s between receive time and sample time is flagged.
 
 ## 3. Live samples: MQTT (optional)
 

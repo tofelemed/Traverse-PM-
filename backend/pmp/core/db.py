@@ -32,6 +32,7 @@ class LockKey(IntEnum):
     SCHEDULER = 7_410_002
     SCORE_CYCLE = 7_410_003  # with a model version ID: one writer per version and cycle
     NOTIFIER = 7_410_004  # one notifier leads (plan 8.5)
+    SUBSCRIBER = 7_410_005  # one MQTT subscriber: a broker drops the older of two with one ID
 
 
 class Database:

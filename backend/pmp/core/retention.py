@@ -117,6 +117,7 @@ PERIODS: tuple[Period, ...] = (
     Period("loops", "Control-loop results and instrument conditions", 730, 90, "days", ""),
     Period("uploads", "Uploaded history files", 90, 30, "days", "Imported samples stay stored"),
     Period("notifications", "Notification log", 180, 30, "days", ""),
+    Period("rejects", "Reject log", 30, 7, "days", "Refused samples and messages"),
     Period("audit", "Audit log", 10 * YEAR, 7 * YEAR, "years", "Cannot be edited or removed early"),
 )
 PERIOD = {p.kind: p for p in PERIODS}

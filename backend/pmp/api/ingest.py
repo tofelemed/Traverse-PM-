@@ -30,6 +30,7 @@ from pmp.ingestion import (
     MAX_SAMPLES,
     MQTT_TRANSPORT,
     BatchIn,
+    TransportView,
     broker_config,
     check_broker,
     count_rejections,
@@ -46,6 +47,7 @@ from pmp.ingestion import (
 router = APIRouter(prefix="/api/v1/ingest", tags=["ingestion"])
 
 User = Annotated[SignedIn, Depends(signed_in)]
+STATE_TRUSTED = timedelta(minutes=2)
 MAX_DECOMPRESSED_BYTES = 10 * MAX_BODY_BYTES  # guard against compression bombs
 
 
@@ -209,6 +211,10 @@ class SourceHealthOut(BaseModel):
     topic: str | None = Field(default=None, description="where this source's messages arrive")
     skew_s: float | None = Field(description="receive time minus the newest sample time")
     skewed: bool = Field(description="clock skew above 60 s (ARC T-02)")
+    refused_since: datetime | None = Field(
+        default=None, description="set while every sample is refused, for longer than stale_after_s"
+    )
+    refused_reason: str | None = None
 
 
 class TagHealthOut(BaseModel):
@@ -261,6 +267,11 @@ class BrokerTestOut(BaseModel):
     message: str
 
 
+def _connected(state: TransportView | None, now: datetime) -> bool:
+    """The worker confirms the connection every 15 s; without that it is not known."""
+    return state is not None and state.connected and now - state.updated_at < STATE_TRUSTED
+
+
 @router.get(
     "/health",
     response_model=IngestionHealthOut,
@@ -281,7 +292,7 @@ def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
             url=config.display_url if config else (state.url if state else None),
             tls=config.tls if config else None,
             topic=config.topic if config else (state.topic if state else None),
-            connected=bool(config and state and state.connected),
+            connected=bool(config and _connected(state, now)),
             last_message_at=state.last_message_at if state else None,
             last_error=state.last_error if state else None,
             updated_at=state.updated_at if state else None,
@@ -291,7 +302,7 @@ def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
             url=cluster.servers if cluster else None,
             tls=cluster.encrypted if cluster else None,
             topic=", ".join(cluster.topics) if cluster else None,
-            connected=bool(cluster and reader and reader.connected),
+            connected=bool(cluster and _connected(reader, now)),
             last_message_at=reader.last_message_at if reader else None,
             last_error=reader.last_error if reader else None,
             updated_at=reader.updated_at if reader else None,

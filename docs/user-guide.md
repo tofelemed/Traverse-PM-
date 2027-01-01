@@ -301,7 +301,8 @@ close when rules covering that sensor are saved. **Re-score** computes a past pe
 **Failure modes** holds the library of failure modes per equipment type, with their
 symptoms and recommended tasks, and what closed cases have confirmed. **Data-quality
 rules** (a tab of **Sensor health**) sets the checks run on every sample before any analytics. The stale, out-of-range
-and spike checks are always on; only their thresholds change. A genuinely constant sensor
+and spike checks are always on; only their thresholds change. After a step to a new level the
+spike check leaves out three samples before it accepts it. A genuinely constant sensor
 can be kept in scoring despite the flatline rule, with a reason and an end date.
 
 ## 9. Roles

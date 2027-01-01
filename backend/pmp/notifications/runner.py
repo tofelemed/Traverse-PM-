@@ -14,13 +14,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sqlalchemy.orm import Session
+
 from pmp.core import Database, LockKey, holds_advisory_lock, try_advisory_lock
 from pmp.notifications.service import (
     Sender,
     collect_alerts,
     collect_cases,
     collect_overdue,
-    collect_stale_sources,
+    collect_sources,
     deliver,
     send_digests,
     summarise,
@@ -54,23 +56,33 @@ class Notifier:
         self.interval_s = interval_s
 
     def run_once(self) -> PassResult:
-        now = self.clock()
-        result = PassResult()
-        with self.database.session() as session:
-            result.queued += collect_alerts(session, now, self.public_url)
-        with self.database.session() as session:
-            result.queued += collect_cases(session, now, self.public_url)
-        with self.database.session() as session:
-            result.queued += collect_overdue(session, now, self.public_url, now.date())
-        with self.database.session() as session:
-            result.queued += collect_stale_sources(session, now, self.public_url)
-        with self.database.session() as session:
-            result.summaries = summarise(session, now, self.public_url)
-        with self.database.session() as session:
-            result.summaries += send_digests(session, now, self.public_url)
+        now, url = self.clock(), self.public_url
+        result = PassResult(
+            queued=sum(
+                self._step(step)
+                for step in (
+                    lambda s: collect_alerts(s, now, url),
+                    lambda s: collect_cases(s, now, url),
+                    lambda s: collect_overdue(s, now, url, now.date()),
+                    lambda s: collect_sources(s, now, url),
+                )
+            ),
+            summaries=self._step(lambda s: summarise(s, now, url))
+            + self._step(lambda s: send_digests(s, now, url)),
+        )
         with self.database.session() as session:
             result.sent, result.failed = deliver(session, self.sender, now)
         return result
+
+    def _step(self, step: Callable[[Session], int]) -> int:
+        """One step in its own transaction. If it fails, for example because the time series
+        cannot be read, the others still run and what is queued is still sent."""
+        try:
+            with self.database.session() as session:
+                return step(session)
+        except Exception:
+            logger.exception("A step of the notifier failed; trying again with the next pass")
+            return 0
 
     def run_forever(self, stop: threading.Event) -> None:
         while not stop.is_set():

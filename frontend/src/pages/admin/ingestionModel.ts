@@ -12,10 +12,11 @@ export function ageText(iso: string | null, now: string): string {
   return `${Math.floor(hours / 24)} d ago`;
 }
 
-/** The source's state in words, worst first: never sent, stale, clock skew, receiving. */
+/** The source's state in words, worst first. */
 export function sourceState(s: SourceHealth): { text: string; warn: boolean } {
   if (!s.last_received_at) return { text: "Nothing received yet", warn: true };
   if (s.stale) return { text: "Stale", warn: true };
+  if (s.refused_since) return { text: "All samples refused", warn: true };
   if (s.skewed) return { text: "Receiving, clock skew", warn: true };
   return { text: "Receiving", warn: false };
 }

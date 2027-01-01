@@ -50,10 +50,11 @@ from pmp.core import (
     plant_time_zone,
     plant_zone,
 )
-from pmp.ingestion import MAX_SKEW_S, source_health
+from pmp.ingestion import MAX_SKEW_S, refusal_text, source_health
 from pmp.modelling import ModelError, get_model_by_id, model_asset_code
 from pmp.notifications.domain import (
     DIGEST_HOUR,
+    HISTORY_LAG,
     PER_ALERT,
     PER_HOUR,
     Decision,
@@ -411,6 +412,7 @@ def _alert_content(
     severity: str,
     asset: AssetView,
     public_url: str,
+    late: bool = False,
 ) -> tuple[str, str]:
     try:
         model = get_model_by_id(session, alert.model_id)
@@ -431,6 +433,7 @@ def _alert_content(
     health = "—" if runtime is None or runtime.health is None else f"{runtime.health:.0f}"
     lines = [
         f"{severity} {verb} on {asset.code} ({what}).",
+        *(["This e-mail is late: notification was interrupted."] if late else []),
         "",
         f"Asset:     {_path_label(session, asset)}",
         f"Model:     {model_text}",
@@ -471,8 +474,11 @@ def collect_alerts(session: Session, now: datetime, public_url: str) -> int:
         alert = alerts.get(ev.alert_id)
         if alert is None or alert.state in SILENT_STATES or not ev.priority:
             continue  # shelved or out of service (UCS §6.10 suppression)
-        if is_history(ev.ts, now):
-            continue  # re-scored or replayed history
+        if is_history(ev.ts, ev.recorded_at):
+            continue
+        late = now - ev.ts > HISTORY_LAG  # the notifier or the worker was away
+        if late and alert.closed_at is not None:
+            continue
         asset = find_asset(session, model_asset_code(session, alert.model_id))
         if asset is None:
             continue
@@ -490,7 +496,7 @@ def collect_alerts(session: Session, now: datetime, public_url: str) -> int:
         if not people:
             continue
         subject, body = _alert_content(
-            session, alert, kind, ev.ts, ev.priority, ev.severity, asset, public_url
+            session, alert, kind, ev.ts, ev.priority, ev.severity, asset, public_url, late
         )
         queued += _queue(session, people, kind, subject, body, now, alert_id=alert.id)
     return queued
@@ -576,26 +582,36 @@ def collect_overdue(session: Session, now: datetime, public_url: str, today: dat
     return queued
 
 
-def _stale_subject(source: str) -> str:
-    return f"[PMP] Data source stale · {source}"
-
-
-def collect_stale_sources(session: Session, now: datetime, public_url: str) -> int:
-    """FR-ING-07: a source that stops sending warns subscribed administrators once per
-    stop: nothing more until it has sent data again and stopped again. A source that
-    never sent anything is shown on the screen but not e-mailed."""
+def collect_sources(session: Session, now: datetime, public_url: str) -> int:
+    """FR-ING-07: a source that stops sending, or whose samples are all refused, warns
+    subscribed administrators once: nothing more until its data has been accepted again and
+    stopped again. A source that never sent anything is shown on the screen but not
+    e-mailed."""
     queued = 0
-    for source in source_health(session, now):
-        if not source.stale or source.last_received_at is None:
+    for source in source_health(session, now, rates=False):
+        if source.refused_since is not None:
+            since = source.refused_since
+            subject = f"[PMP] Data source refused · {source.source}"
+            what = (
+                f"Every sample of source {source.source} has been refused since "
+                f"{since:%Y-%m-%d %H:%M} UTC ({refusal_text(source.refused_reason)})."
+            )
+        elif source.stale and source.last_received_at is not None:
+            since = source.last_received_at
+            subject = f"[PMP] Data source stale · {source.source}"
+            what = (
+                f"Source {source.source} has sent nothing for "
+                f"{int((now - since).total_seconds())} s (scan interval {source.interval_s} s)."
+            )
+        else:
             continue
-        subject = _stale_subject(source.source)
         already = session.scalar(
             select(func.count())
             .select_from(NotificationRow)
             .where(
                 NotificationRow.event == EventKind.SOURCE_STALE.value,
                 NotificationRow.subject == subject,
-                NotificationRow.created_at > source.last_received_at,
+                NotificationRow.created_at > since,
             )
         )
         if already:
@@ -603,7 +619,6 @@ def collect_stale_sources(session: Session, now: datetime, public_url: str) -> i
         people = recipients(session, EventKind.SOURCE_STALE, None, None)
         if not people:
             continue
-        quiet = int((now - source.last_received_at).total_seconds())
         skew = (
             f"{source.skew_s:+.0f} s (above {MAX_SKEW_S} s: check the gateway clock)"
             if source.skewed and source.skew_s is not None
@@ -611,14 +626,14 @@ def collect_stale_sources(session: Session, now: datetime, public_url: str) -> i
         )
         body = "\n".join(
             [
-                f"Source {source.source} has sent nothing for {quiet} s "
-                f"(scan interval {source.interval_s} s).",
+                what,
                 "Models scoring its sensors will show Insufficient data.",
                 "",
-                f"Last received:  {source.last_received_at.isoformat()}",
+                "Last received:  "
+                + (source.last_received_at.isoformat() if source.last_received_at else "—"),
                 "Newest sample:  "
                 + (source.last_sample_ts.isoformat() if source.last_sample_ts else "—"),
-                f"Clock skew:     {skew}",
+                *([f"Clock skew:     {skew}"] if source.refused_since is None else []),
                 "",
                 f"Live data: {public_url.rstrip('/')}/system/ingestion",
             ]

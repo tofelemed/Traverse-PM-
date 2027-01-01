@@ -11,7 +11,7 @@ DELIVERIES = ("immediate", "daily")
 DIGEST_HOUR = 7  # the daily digest goes out at 07:00 plant time
 PER_ALERT = timedelta(minutes=30)  # no more than one notification per alert per 30 minutes
 PER_HOUR = 20  # at most 20 per user per hour, after which a summary is sent
-HISTORY_LAG = timedelta(minutes=10)  # an event older than this is re-scored history
+HISTORY_LAG = timedelta(minutes=10)  # an event written this long after its time is history
 RETRY_FOR = timedelta(hours=1)  # retry with exponential back-off for up to 1 hour
 PRIORITIES = ("P1", "P2", "P3", "P4")
 
@@ -126,9 +126,10 @@ def decide(
     return Decision.SEND
 
 
-def is_history(event_time: datetime, now: datetime) -> bool:
-    """Re-scored or replayed history is not notified (UCS §6.10 suppression)."""
-    return now - event_time > HISTORY_LAG
+def is_history(event_time: datetime, recorded_at: datetime) -> bool:
+    """Replayed history is not notified (UCS §6.10 suppression). A present event stays one
+    however late the notifier comes to it."""
+    return recorded_at - event_time > HISTORY_LAG
 
 
 def next_attempt(created_at: datetime, attempts: int, now: datetime) -> datetime | None:

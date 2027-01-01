@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from pmp.core import Database, SeriesRows, TimeSeriesStore, series_of
 from pmp.scoring.models import RuntimeStatusRow
+from pmp.scoring.recovery import clock_was_ahead
 from pmp.scoring.store import (
     OUTPUT_SERIES,
     RUNNING,
@@ -89,13 +90,15 @@ class SeriesScores:
     # -------------------------------------------------------------- writing
 
     def is_new(self, model_id: int, version_id: int, ts: datetime) -> bool:
-        """Whether the live cycle at `ts` has not been completed yet."""
+        """Whether the live cycle at `ts` has not been completed yet. A completed cycle far
+        ahead of it comes from a clock that was wrong, and says nothing."""
         row = self.session.get(RuntimeStatusRow, model_id)
         return (
             row is None
             or row.version_id != version_id
             or row.last_cycle is None
             or row.last_cycle < ts
+            or clock_was_ahead(row.last_cycle, ts)
         )
 
     def add(self, record: ScoreRecord) -> bool:
