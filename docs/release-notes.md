@@ -8,7 +8,7 @@
   drives the delivered stack from a sample over the limit to the acknowledged alert in a browser
   (`make test-live` does the same on a test installation of yours). Dependencies and the image are
   also scanned every week. [Traceability](traceability.md) names the proving test of each
-  requirement.
+  requirement and physics rule.
 - **New: calculated values** (migration 0053). **Tags and mapping**, **Add a calculated value** makes
   a tag from other tags with a fixed library of formulas: head, hydraulic power and efficiency of a
   pump, exponent, head and efficiency of a compressor, duty and UA of an exchanger or boiler, flow
