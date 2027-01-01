@@ -13,7 +13,7 @@ TRIVY := docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 
 .PHONY: check check-unit lint format-check format types contracts test test-part coverage-gate test-unit audit \
         openapi sync db-up db-down db-reset migrate web worker image bundle test-install release-check sbom scan up down logs perf-backfill perf-scoring perf-api perf-ingest perf-latency \
-        fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e
+        fe-install fe-dev fe-check fe-lint fe-format fe-test fe-build fe-audit fe-e2e test-live
 
 check: lint format-check types contracts test fe-check
 
@@ -98,6 +98,13 @@ fe-audit:
 # Once per machine first: cd frontend && npx playwright install chromium
 fe-e2e:
 	$(NPM) run e2e
+
+# From the sensor to the screen, on a test installation that runs: a limit is crossed, the alert
+# is in the API within three minutes and is acknowledged in a browser. It imports the demo plant.
+# By default the stack of `make up`; another one by PMP_LIVE_URL, and PMP_LIVE_COMMAND for what
+# runs `pmp` there. Once per machine first: make fe-install, npx playwright install chromium.
+test-live:
+	$(NPM) run e2e:live
 
 db-up:
 	$(COMPOSE) up -d --wait
