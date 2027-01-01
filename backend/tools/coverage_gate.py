@@ -17,6 +17,7 @@ import coverage
 LIMITS = {
     "alerting": 95,
     "api": 93,
+    "calculated": 93,
     "cases": 91,
     "content": 80,
     "core": 93,

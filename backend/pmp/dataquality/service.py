@@ -717,7 +717,8 @@ class SeriesAssessment:
     tag_id: int
     values: npt.NDArray[np.float64]  # latest sample at or before each cycle; NaN if none
     usable: npt.NDArray[np.bool_]  # the rules' effect is "used" or "used, flagged"
-    rules: npt.NDArray[np.int8]  # index into the rule order, for reports
+    rules: npt.NDArray[np.int8]  # index into RULE_ORDER
+    held_ns: npt.NDArray[np.int64]  # when that sample was taken; 0 if there is none
     reference: Reference | None = None  # the range and spread the rules were applied with
 
 
@@ -809,8 +810,11 @@ def assess_series(
         )
         idx = np.searchsorted(samples.ts, cycle_ns, side="right") - 1
         values = np.full(len(cycle_ns), np.nan)  # a tag without any sample stays so
+        held = np.zeros(len(cycle_ns), dtype=np.int64)
         if len(samples.value):
             values = np.where(idx >= 0, samples.value[np.maximum(idx, 0)], np.nan)
+            held = np.where(idx >= 0, samples.ts[np.maximum(idx, 0)], 0)
         usable_by_rule = np.array([state_for(r, params).usable for r in RULE_ORDER])
-        result[tag.id] = SeriesAssessment(tag.id, values, usable_by_rule[codes], codes, reference)
+        usable = usable_by_rule[codes]
+        result[tag.id] = SeriesAssessment(tag.id, values, usable, codes, held, reference)
     return result

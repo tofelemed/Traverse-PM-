@@ -103,7 +103,7 @@ name = "Layers: api on top, feature modules in the middle, core at the bottom"
 type = "layers"
 layers = [
     "pmp.api",
-    "pmp.ingestion : pmp.registry : pmp.dataquality : pmp.modelling : pmp.scoring : pmp.alerting : pmp.diagnostics : pmp.prognostics : pmp.advisory : pmp.cases : pmp.notifications : pmp.reporting : pmp.demo : pmp.content : pmp.loops",
+    "pmp.ingestion : pmp.registry : pmp.dataquality : pmp.calculated : pmp.modelling : pmp.scoring : pmp.alerting : pmp.diagnostics : pmp.prognostics : pmp.advisory : pmp.cases : pmp.notifications : pmp.reporting : pmp.demo : pmp.content : pmp.loops",
     "pmp.core",
 ]
 
@@ -111,7 +111,7 @@ layers = [
 # ARC §4 / ADR-01: feature modules depend downward only, so there are no cycles. scoring
 # calls alerting directly (not only through ScoreComputed) because ARC §5.1 needs the
 # score and its alert changes in one transaction (decision 6.7).
-name = "Feature modules depend downward only: notifications, cases, prognostics, diagnostics, scoring, alerting, modelling, dataquality, ingestion, registry"
+name = "Feature modules depend downward only: notifications, cases, prognostics, diagnostics, scoring, alerting, modelling, calculated, dataquality, ingestion, registry"
 type = "layers"
 layers = [
     "pmp.notifications",
@@ -121,6 +121,7 @@ layers = [
     "pmp.scoring",
     "pmp.alerting",
     "pmp.modelling",
+    "pmp.calculated",
     "pmp.dataquality",
     "pmp.ingestion",
     "pmp.registry",
@@ -134,6 +135,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -157,6 +159,7 @@ forbidden_modules = [
     "pmp.core.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -180,6 +183,7 @@ forbidden_modules = [
     "pmp.core.**",
     "pmp.ingestion.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -203,6 +207,31 @@ forbidden_modules = [
     "pmp.core.**",
     "pmp.ingestion.**",
     "pmp.registry.**",
+    "pmp.calculated.**",
+    "pmp.modelling.**",
+    "pmp.scoring.**",
+    "pmp.alerting.**",
+    "pmp.diagnostics.**",
+    "pmp.prognostics.**",
+    "pmp.advisory.**",
+    "pmp.cases.**",
+    "pmp.notifications.**",
+    "pmp.reporting.**",
+    "pmp.content.**",
+    "pmp.loops.**",
+    "pmp.demo.**",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "calculated uses other modules only through their public interface"
+type = "forbidden"
+source_modules = ["pmp.calculated"]
+forbidden_modules = [
+    "pmp.core.**",
+    "pmp.ingestion.**",
+    "pmp.registry.**",
+    "pmp.dataquality.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -227,6 +256,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
     "pmp.diagnostics.**",
@@ -250,6 +280,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.alerting.**",
     "pmp.diagnostics.**",
@@ -273,6 +304,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.diagnostics.**",
@@ -296,6 +328,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -319,6 +352,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -342,6 +376,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -365,6 +400,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -388,6 +424,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -411,6 +448,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -432,6 +470,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -454,6 +493,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -476,6 +516,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -500,6 +541,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",
@@ -525,6 +567,7 @@ forbidden_modules = [
     "pmp.ingestion.**",
     "pmp.registry.**",
     "pmp.dataquality.**",
+    "pmp.calculated.**",
     "pmp.modelling.**",
     "pmp.scoring.**",
     "pmp.alerting.**",

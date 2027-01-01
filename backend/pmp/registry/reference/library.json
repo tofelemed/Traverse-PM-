@@ -89,6 +89,13 @@
       "description": "Sum of the controller output's movements in the last hour"
     },
     {
+      "code": "differential_head",
+      "name": "Differential head",
+      "quantity": "length",
+      "unit": "m",
+      "description": "Head of a pump, calculated from its pressures"
+    },
+    {
       "code": "discharge_pressure",
       "name": "Discharge pressure",
       "quantity": "pressure_gauge",
@@ -131,6 +138,13 @@
       "description": ""
     },
     {
+      "code": "flow_coefficient",
+      "name": "Flow coefficient",
+      "quantity": "flow_coefficient",
+      "unit": "Kv",
+      "description": "Kv of a valve, calculated from flow and pressures"
+    },
+    {
       "code": "frame_vibration",
       "name": "Frame vibration",
       "quantity": "vibration_velocity",
@@ -159,6 +173,13 @@
       "description": ""
     },
     {
+      "code": "heat_transfer",
+      "name": "Heat transfer UA",
+      "quantity": "heat_transfer",
+      "unit": "kW/K",
+      "description": "UA of an exchanger or boiler, calculated"
+    },
+    {
       "code": "lube_oil_pressure",
       "name": "Lube oil supply pressure",
       "quantity": "pressure_gauge",
@@ -184,6 +205,13 @@
       "name": "Motor current",
       "quantity": "current",
       "unit": "A",
+      "description": ""
+    },
+    {
+      "code": "motor_power",
+      "name": "Motor power",
+      "quantity": "power",
+      "unit": "kW",
       "description": ""
     },
     {
@@ -222,11 +250,25 @@
       "description": "Highest autocorrelation of the control error after its first zero crossing: 100 for a steady cycle"
     },
     {
+      "code": "polytropic_efficiency",
+      "name": "Polytropic efficiency",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Of a compressor, calculated from pressures and temperatures"
+    },
+    {
       "code": "process_value",
       "name": "Process value",
       "quantity": "any",
       "unit": "%",
       "description": "What the controller holds at the set point, in the unit of its transmitter"
+    },
+    {
+      "code": "pump_efficiency",
+      "name": "Pump efficiency",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Hydraulic over shaft power, calculated"
     },
     {
       "code": "rod_drop",
@@ -351,7 +393,8 @@
         "nde_vibration_y",
         "lube_oil_supply_temp",
         "lube_oil_pressure",
-        "seal_gas_dp"
+        "seal_gas_dp",
+        "polytropic_efficiency"
       ]
     },
     {
@@ -367,7 +410,8 @@
         "discharge_temp",
         "crosshead_vibration",
         "rod_drop",
-        "main_bearing_temp"
+        "main_bearing_temp",
+        "polytropic_efficiency"
       ]
     },
     {
@@ -383,7 +427,10 @@
         "de_bearing_temp",
         "nde_bearing_temp",
         "de_vibration",
-        "nde_vibration"
+        "nde_vibration",
+        "motor_power",
+        "differential_head",
+        "pump_efficiency"
       ]
     },
     {
@@ -397,7 +444,9 @@
         "discharge_pressure",
         "flow",
         "crankcase_temp",
-        "frame_vibration"
+        "frame_vibration",
+        "motor_power",
+        "pump_efficiency"
       ]
     },
     {
@@ -410,7 +459,8 @@
         "gas_outlet_temp",
         "steam_pressure",
         "steam_flow",
-        "drum_level"
+        "drum_level",
+        "heat_transfer"
       ]
     },
     {
@@ -442,7 +492,8 @@
         "oscillation_regularity",
         "supply_pressure",
         "stiction_index",
-        "downstream_pressure"
+        "downstream_pressure",
+        "flow_coefficient"
       ]
     }
   ]

@@ -33,6 +33,7 @@ _REFUSALS = {
     RejectReason.IN_FUTURE.value: "time stamps in the future: check the gateway clock",
     RejectReason.TOO_OLD.value: "time stamps too old: check the gateway clock",
     RejectReason.NO_VALUE.value: "samples without a value",
+    RejectReason.CALCULATED.value: "its tags are calculated here and take no samples",
 }
 
 
@@ -97,6 +98,11 @@ def _per_minute(session: Session, tags: Sequence[TagView], now: datetime) -> dic
     return rates
 
 
+def _measured(tags: Sequence[TagView]) -> list[TagView]:
+    """Without those PMP calculates: nothing sends them."""
+    return [t for t in tags if not t.calculated]
+
+
 def source_health(
     session: Session,
     now: datetime,
@@ -107,7 +113,7 @@ def source_health(
     """Every source that has sent data or has registered tags, by name. No access check:
     the notifier calls it; people go through ingestion_health. Without `rates` the
     time-series store is not read; `tags` are the registered ones, if already at hand."""
-    tags = list_tags(session) if tags is None else tags
+    tags = _measured(list_tags(session) if tags is None else tags)
     intervals: dict[str, int] = {}
     counts: dict[str, int] = {}
     for tag in tags:
@@ -148,7 +154,7 @@ def source_health(
 def ingestion_health(session: Session, actor: Actor, now: datetime) -> IngestionHealth:
     """The live-data screen (SCR-14): those who map tags and administrators."""
     authorize(actor, Permission.REGISTRY, what="ingestion health")
-    tags = list_tags(session)
+    tags = _measured(list_tags(session))
     last = store_of(session).newest_by_tag()
     tag_health = [
         TagHealth(

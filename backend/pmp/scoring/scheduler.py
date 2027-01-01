@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pmp.alerting import close_ruleless_alerts, expire_shelves, sync_out_of_service
+from pmp.calculated import calculate_due, calculated_graces
 from pmp.core import (
     RETENTION_JOB,
     SCORING_STATE,
@@ -116,6 +117,7 @@ class Scheduler:
         self._retention(now)
         self._shadow(now)
         self._drift(now)
+        self._calculate(now)  # first: the models read these values at the same cycle
 
         graces = self._graces(active)
         due: dict[datetime, list[ActiveVersion]] = defaultdict(list)
@@ -166,21 +168,23 @@ class Scheduler:
             logger.warning("Scoring took %.1f s, over half of the %s s cycle", seconds, cycle_s)
 
     def _graces(self, active: list[ActiveVersion]) -> dict[int, int]:
-        """Each version's grace: the longest of its sensors' sources (ARC §5.1)."""
+        """Each version's grace: the longest of its sensors' sources (ARC §5.1); a calculated
+        sensor waits for those of its inputs."""
         try:
             with self.database.session() as session:
                 per_source = source_graces(session)
                 if not per_source:
                     return {}
+                waits = calculated_graces(session)
                 graces = {}
                 for version in active:
                     try:
                         model = self.cache.get(session, version.version_id)
                     except ModelError:
                         continue
-                    sources = {t.source for t in get_tags(session, model.tag_ids.values())}
+                    tags = get_tags(session, model.tag_ids.values())
                     graces[version.version_id] = max(
-                        (per_source.get(s, self.grace_s) for s in sources),
+                        (waits.get(t.id, per_source.get(t.source, self.grace_s)) for t in tags),
                         default=self.grace_s,
                     )
                 return graces
@@ -188,11 +192,20 @@ class Scheduler:
             logger.exception("Reading the sources' grace failed; using the default")
             return {}
 
+    def _calculate(self, now: datetime) -> None:
+        """The calculated values due by now. Without them the models are scored all the same:
+        the last value holds for a few minutes, then the sensor is stale."""
+        try:
+            calculate_due(self.database, now, self.grace_s)
+        except Exception:
+            logger.exception("Calculating the calculated values failed; trying again next tick")
+
     def _sweep_statuses(self, now: datetime, active: list[ActiveVersion]) -> None:
         """FR-DQ-02: every registered sensor shows its current NE 107 status. Sensors of
         Deployed models are checked by their scoring cycle; every other sensor (paused or
         retired models, or none yet) is checked here once a minute, so no status goes
         stale (plan 6.7). Paused models' training statistics still apply to their sensors.
+        A calculated value is no instrument: without a model it has no status.
         """
         cycle = latest_due_cycle(now, STATUS_CYCLE_S, self.grace_s)
         if self._swept is not None and cycle <= self._swept:
@@ -211,7 +224,8 @@ class Scheduler:
                         scored |= {*model.tag_ids.values(), *model.filter_tag_ids.values()}
                     else:
                         paused.append(model)
-                rest = [t.id for t in list_tags(session) if t.id not in scored]
+                tags = list_tags(session)
+                rest = [t.id for t in tags if t.id not in scored and not t.calculated]
                 if rest:
                     read_sensors(
                         session, cycle, rest, references=references_for(paused), bus=self.bus

@@ -141,15 +141,47 @@ class Samples:
                 ),
             )
 
-    def refresh(self, start: datetime, end: datetime) -> None:
-        """Recalculate the hourly roll-up for the hours [start, end] touches. Hours without
-        raw samples are left as they are: the roll-up is kept longer than the samples."""
+    def replace(
+        self, tag_id: int, start: datetime, end: datetime, rows: Sequence[SampleRow]
+    ) -> None:
+        """Make `rows` all there is of one tag in [start, end), its roll-up included."""
+        device = f"{self.raw}.t{int(tag_id)}"
+        low, high = self.series.tick_after(start), self.series.tick_after(end)
+        kept = {self.series.tick(r.ts) for r in rows}
+        stored = self.series.query(
+            f"select value from {device} where time >= {low} and time < {high}"
+        ).times
+        if not kept.issuperset(stored):
+            self.series.execute(f"delete from {device}.* where time >= {low} and time < {high}")
+            first, last = self.series.tick(_hour(start)), self.series.tick_after(end)
+            self.series.execute(
+                f"delete from {self.hourly}.t{int(tag_id)}.* "
+                f"where time >= {first} and time < {last}"
+            )
+        if rows:
+            self.write(rows)
+        self.refresh(start, end - timedelta(microseconds=1), tag_id)
+
+    def erase(self, tag_id: int, before: datetime | None = None) -> None:
+        """Forget one tag's samples and roll-up, or those before a time."""
+        where = f" where time < {self.series.tick_after(before)}" if before else ""
+        for branch in (self.raw, self.hourly):
+            series = f"{branch}.t{int(tag_id)}.*"
+            if self.series.has(series):
+                what = "timeseries" if before is None else "from"
+                self.series.execute(f"delete {what} {series}{where}")
+
+    def refresh(self, start: datetime, end: datetime, tag_id: int | None = None) -> None:
+        """Recalculate the hourly roll-up for the hours [start, end] touches, of every tag or
+        of one. Hours without raw samples are left as they are: the roll-up is kept longer
+        than the samples."""
         low = self.series.tick(_hour(start))
         high = self.series.tick(_hour(end) + HOUR)
+        device = "*" if tag_id is None else f"t{int(tag_id)}"
         self.series.query(
             "select count(value), avg(value), min_value(value), max_value(value) "
             f"into {self.hourly}.::(n, value_mean, value_min, value_max) "
-            f"from {self.raw}.* group by ([{low}, {high}), 1h) "
+            f"from {self.raw}.{device} group by ([{low}, {high}), 1h) "
             "having count(value) > 0 align by device"
         )
 
@@ -272,6 +304,21 @@ class Samples:
             f"group by level = {self.raw.count('.')}"
         )
         return sum(int(n) for column in rows.columns.values() for n in column if n)
+
+    def first(self, tag_ids: Sequence[int]) -> dict[int, datetime]:
+        """When each tag's raw samples begin, for those that have any."""
+        out: dict[int, datetime] = {}
+        for ids in _chunks(tag_ids, _TAGS):
+            rows = self.series.query(
+                f"select min_time(value) from {self._devices(ids)} align by device"
+            )
+            times = rows.columns.get("min_time(value)", [])
+            out |= {
+                tag: self.series.moment(t)
+                for tag, t in zip(self._tags(rows), times, strict=True)
+                if t is not None
+            }
+        return out
 
     def newest(self) -> datetime | None:
         return max(self.newest_by_tag().values(), default=None)

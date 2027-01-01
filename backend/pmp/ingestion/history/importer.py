@@ -31,7 +31,7 @@ from pmp.ingestion.history.contract import (
     HistoryUnavailableError,
     Reading,
 )
-from pmp.registry import list_tags
+from pmp.registry import is_calculated_source, list_tags
 
 HISTORY_JOB = "ingest.history"
 MIN_INTERVAL = timedelta(seconds=1)
@@ -176,6 +176,8 @@ def run_history_import(
 
 def _tag_names(database: Database, connection: Connection, wanted: Iterable[str]) -> list[str]:
     source = connection.source.lower()
+    if is_calculated_source(source):
+        raise HistoryError(f"The tags of {connection.source} are calculated; choose another source")
     with database.session() as session:
         known = {t.source_name for t in list_tags(session) if t.source.lower() == source}
     unknown = sorted(set(wanted) - known)
