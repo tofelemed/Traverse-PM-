@@ -28,6 +28,10 @@ export interface FailureMode {
   confirmed_cases?: number;
   acted_before_failure?: number;
   median_lead_h?: number | null;
+  lead_days?: number | null; // this plant's days for the parts and crew of the repair
+  pf_cases?: number; // cases that show the time from the first deviation to the failure
+  pf_median_h?: number | null;
+  pf_shortest_h?: number | null;
 }
 
 export interface FailureModeIn {
@@ -125,6 +129,11 @@ export function fetchCoverage(
   signal?: AbortSignal,
 ): Promise<Coverage> {
   return api<Coverage>("/library/coverage", { query: { asset, tag_id: tagIds }, signal });
+}
+
+/** How long the parts and crew of a mode's repair take; null: not known. */
+export function saveLeadTime(id: number, days: number | null): Promise<FailureMode> {
+  return api<FailureMode>(`/library/${id}/lead-time`, { method: "PUT", body: { days } });
 }
 
 export function fetchModeVersions(id: number, signal?: AbortSignal): Promise<FailureMode[]> {

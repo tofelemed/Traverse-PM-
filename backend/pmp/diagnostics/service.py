@@ -50,6 +50,7 @@ from pmp.registry import (
 )
 from pmp.scoring import cycle_outputs, latest_cycle, z_history
 
+MAX_LEAD_DAYS = 365
 TREND_HOURS = 168  # the sparkline: 7 days, hourly
 
 
@@ -63,6 +64,7 @@ class ModeView:
     updated_at: datetime
     updated_by: int | None
     retired_at: datetime | None
+    lead_days: int | None = None  # this plant's days for parts and crew
 
 
 def _spec(code: str, row: FailureModeVersion) -> ModeSpec:
@@ -116,6 +118,7 @@ def _views(session: Session, modes: Sequence[FailureMode]) -> list[ModeView]:
                 row.created_at,
                 row.created_by,
                 m.retired_at,
+                m.lead_days,
             )
         )
     return views
@@ -157,6 +160,7 @@ def mode_history(session: Session, mode_id: int) -> list[ModeView]:
             r.created_at,
             r.created_by,
             mode.retired_at,
+            mode.lead_days,
         )
         for r in rows
     ]
@@ -254,6 +258,24 @@ def retire_mode(session: Session, actor: Actor, mode_id: int, now: datetime) -> 
             action="retire",
             after={"retired_at": now.isoformat()},
         )
+    return _views(session, [mode])[0]
+
+
+def set_lead_days(session: Session, actor: Actor, mode_id: int, days: int | None) -> ModeView:
+    """How long this plant needs for the parts and crew of a mode's repair; None: not known."""
+    authorize(actor, Permission.FAILURE_MODES, None, what="the failure-mode library")
+    mode = session.get(FailureMode, mode_id)
+    if mode is None:
+        raise LibraryError(f"Failure mode {mode_id} does not exist")
+    if days is not None and not 0 <= days <= MAX_LEAD_DAYS:
+        raise LibraryError(f"Parts and crew take from 0 to {MAX_LEAD_DAYS} days")
+    if days != mode.lead_days:
+        before, mode.lead_days = mode.lead_days, days
+        session.flush()
+        audit_change(
+            session, actor, entity="failure_mode", entity_id=mode.id, action="lead_time",
+            before={"lead_days": before}, after={"lead_days": days},
+        )  # fmt: skip
     return _views(session, [mode])[0]
 
 

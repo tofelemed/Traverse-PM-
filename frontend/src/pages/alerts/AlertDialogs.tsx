@@ -332,10 +332,14 @@ export function CaseDialog({
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState(prio);
   const [assignee, setAssignee] = useState<number | null>(null);
-  const [due, setDue] = useState(() => toZoneInput(proposedDue(alerts, prio)).slice(0, 10));
   // Until the person decides: only the tasks of a cause that its symptoms confirm.
   const [picked, setTasks] = useState<boolean | null>(null);
   const tasks = picked ?? !!cause?.confirmed;
+  const repair = diag.data?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode;
+  const [opened] = useState(() => Date.now());
+  const [ownDue, setDue] = useState<string | null>(null); // follows the case until it is set
+  const offered = proposedDue(alerts, priority, opened, tasks ? (repair?.lead_days ?? 0) : 0);
+  const due = ownDue ?? toZoneInput(offered).slice(0, 10);
   const shownTitle =
     title ||
     (cause ? `${assetLabel.split(" ")[0]} ${causeName(cause).toLowerCase()} suspected` : "");

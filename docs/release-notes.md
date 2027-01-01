@@ -2,6 +2,14 @@
 
 ## Unreleased: maintenance
 
+- **New: the latest date to act** (migration 0049). The action plan, the case and the equipment page
+  give the day by which the work must start: the earliest end of the forecast, less the days for
+  parts and crew. A case has its own number of days, or takes that of its failure mode (Failure
+  modes, **Parts and crew**; `PUT /library/{id}/lead-time`). The plan lists the most pressing action
+  first and marks a due date that lies after this day; a new case is offered a due date before it.
+  A failure mode shows the time from the first deviation to the failure in closed cases (the P-F
+  interval), and warns when the parts take longer. The plan no longer counts the forecast of an
+  alert that has returned to normal.
 - **New: maintenance of the equipment** (migration 0048). The equipment page records overhauls,
   repairs, replaced parts, realignments and sensor changes (**Maintenance** tab,
   `/assets/{id}/maintenance`), and every trend marks them. Training leaves out the time from the

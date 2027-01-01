@@ -8,7 +8,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Identity, Integer, String, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,11 +27,14 @@ from pmp.core import Base
 
 class FailureMode(Base):
     __tablename__ = "failure_mode"
+    __table_args__ = (CheckConstraint("lead_days BETWEEN 0 AND 365", name="lead_days_valid"),)
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     asset_type_id: Mapped[int] = mapped_column(ForeignKey("asset_type.id", ondelete="RESTRICT"))
     code: Mapped[str] = mapped_column(String(64))
     current_version: Mapped[int] = mapped_column(Integer)
+    # Planning data of this plant, not engineering knowledge, so it has no versions.
+    lead_days: Mapped[int | None] = mapped_column(SmallInteger)
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

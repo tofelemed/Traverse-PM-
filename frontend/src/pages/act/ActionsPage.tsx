@@ -27,10 +27,11 @@ import {
   Problems,
 } from "../../components/ui";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
-import { formatDay } from "../../app/format";
+import { dayText, formatDay } from "../../app/format";
+import { ActBy } from "../../components/ActBy";
 import { known } from "../../components/readState";
 import { unread } from "../../components/unread";
-import { type Planning, dayText, inView, limitShort, limitText, planOf } from "./actionsModel";
+import { type Planning, inView, limitText, planOf } from "./actionsModel";
 
 /** Every open action across the cases, the earliest due first: the planner's work list. */
 export function ActionsPage() {
@@ -92,9 +93,9 @@ export function ActionsPage() {
         title="Action plan"
         actions={
           <HowTo title="How the plan works">
-            Actions of open cases, the earliest due first. An action without a date takes the date
-            of its case. Immediate, High and Medium: the limit may be reached within 1, 7 or 30
-            days.
+            Actions of open cases, the most pressing first. Act by: the earliest the limit may be
+            reached, less the days for parts and crew. An action without a date takes the date of
+            its case.
           </HowTo>
         }
       />
@@ -169,7 +170,7 @@ export function ActionsPage() {
                   <th>Equipment</th>
                   <th>Case</th>
                   <th>Work order</th>
-                  <th>Time to limit</th>
+                  <th>Act by</th>
                   <th>Owner</th>
                   <th>
                     <span className="sr">Actions</span>
@@ -192,7 +193,7 @@ export function ActionsPage() {
                       <Badge>{a.priority}</Badge>
                     </td>
                     <td>{a.work_order ?? "—"}</td>
-                    <td title={limitText(a)}>{limitShort(a)}</td>
+                    <td>{a.act_by ? <ActBy of={a} due={a.due} /> : "—"}</td>
                     <td>{a.owner ?? <span className="sec">Nobody</span>}</td>
                     <td className="r">
                       {a.status === "done" ? (
