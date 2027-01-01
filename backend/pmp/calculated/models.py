@@ -1,4 +1,4 @@
-"""Tables of the calculated values (migration 0054)."""
+"""Tables of the calculated values (migration 0053)."""
 
 from __future__ import annotations
 

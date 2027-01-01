@@ -11,6 +11,26 @@ export interface ModelHealth {
   reason: string | null;
   last_cycle: string | null;
   since?: string | null; // when this status began
+  settling_until?: string | null; // while the machine settles after a start
+}
+
+export type Consequence = "High" | "Medium" | "Low";
+
+/** What a failure of the equipment would do; null: not answered. */
+export interface ConsequenceAnswers {
+  safety: Consequence | null;
+  environment: Consequence | null;
+  production: Consequence | null;
+  repair_cost: Consequence | null;
+  spare_installed: boolean | null;
+}
+
+/** Why the equipment has its class. */
+export interface CriticalityBasis extends ConsequenceAnswers {
+  /** The class the answers lead to; null without a consequence. */
+  proposed: string | null;
+  /** Why the equipment has another class than proposed. */
+  reason: string | null;
 }
 
 export interface AssetNode {
@@ -19,6 +39,7 @@ export interface AssetNode {
   name: string;
   level: string;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   asset_type_name: string | null;
   open_alerts: number;
@@ -43,6 +64,7 @@ export interface AssetDetail {
   level: string;
   parent_id: number | null;
   criticality: string | null;
+  criticality_basis: CriticalityBasis | null;
   asset_type: string | null;
   description: string;
   ancestors: Crumb[];
@@ -58,6 +80,7 @@ export interface Runtime {
   band: Band;
   di: number | null;
   health: number | null;
+  settling_until?: string | null; // while the machine settles after a start
 }
 
 export interface VersionSummary {
@@ -101,6 +124,12 @@ export interface ModelSummary {
   too_few_sensors?: boolean; // in service with fewer than 3 sensors (made before the minimum)
 }
 
+export interface AlertCondition {
+  source: "model" | "zone" | "alarm" | "startup";
+  severity: "Alert" | "Warning";
+  text: string; // "Zone D, above 7.1 mm/s"
+}
+
 export interface Alert {
   id: number;
   model_id: number;
@@ -118,6 +147,8 @@ export interface Alert {
   ack_at: string | null;
   shelved_until: string | null;
   shelve_reason: string | null;
+  /** The equipment is in a planned outage until then: not evaluated, mailed or forecast. */
+  held_until?: string | null;
   closed_at: string | null;
   cleared_at: string | null; // when the condition returned to normal
   asset_path: string; // "Site A / Ammonia unit / K-101"
@@ -136,6 +167,8 @@ export interface Alert {
   case_number?: string | null;
   /** What the alert turned out to be, once someone said so. */
   judgement?: Judgement | null;
+  /** What holds or held the alert when a fixed limit or a start did, worst first. */
+  conditions?: AlertCondition[];
 }
 
 /** "outage": the equipment was being stopped, started or worked on. */
@@ -189,6 +222,7 @@ export interface VersionDetail extends VersionSummary {
   mode_filters?: string[];
   exclusion_periods?: Period[];
   maintenance_periods?: Period[]; // left out when it was trained
+  outage_periods?: Period[]; // planned outages, left out as well
   metrics?: Record<string, unknown> | null;
   artefact_sha256?: string | null;
   approval?: VersionApproval | null;
@@ -249,13 +283,56 @@ export interface SensorNow {
   alarm_hi?: number | null;
   trip_lo?: number | null; // where the plant stops the equipment
   trip_hi?: number | null;
+  zone_ab?: number | null; // the boundaries between the vibration zones A to D
+  zone_bc?: number | null;
+  zone_cd?: number | null;
+  /** "C", or "B/C" when the boundary between the two is not given. */
+  zone?: string | null;
 }
+
+/** A tag of the equipment with vibration zones that the model does not use. */
+export type ZonedTag = Pick<
+  SensorNow,
+  | "tag_id"
+  | "source_name"
+  | "description"
+  | "unit"
+  | "actual"
+  | "zone_ab"
+  | "zone_bc"
+  | "zone_cd"
+  | "zone"
+>;
 
 export interface LatestCycle {
   version_id: number;
   version: number;
   ts: string | null;
   sensors: SensorNow[];
+  zoned?: ZonedTag[];
+}
+
+/** The starts of the machine that a version learnt from, and those since. */
+export interface Starts {
+  settle_s: number;
+  learnt: number; // 0: the version has no start-up range
+  sensors: Pick<SensorNow, "tag_id" | "source_name" | "description" | "unit">[];
+  starts: { at: string; learnt: boolean; settling: boolean }[]; // latest first
+}
+
+/** One sensor over one start, and its usual range over the earlier ones. */
+export interface StartCurve {
+  start: string;
+  settle_s: number;
+  band: {
+    after_s: number;
+    median: number | null;
+    low: number | null;
+    high: number | null;
+    warn_low: number | null;
+    warn_high: number | null;
+  }[];
+  actual: { after_s: number; value: number | null }[];
 }
 
 export interface StatusPeriod {
@@ -300,6 +377,7 @@ export interface TrainingData {
   mode_removed: number;
   quality_removed: number;
   maintenance?: Period[]; // left out before any rule
+  outages?: (Period & { reason: string })[]; // planned outages, left out as well
   excluded_removed: number; // inside the periods excluded on the trend
   outlier_removed: number; // a sensor at |robust z| > 4
   multivariate_removed: number; // far from every operating cluster
@@ -345,6 +423,10 @@ export interface Tag {
   alarm_hi: number | null;
   trip_lo: number | null; // where the plant stops the equipment
   trip_hi: number | null;
+  takes_zones: boolean; // its role measures a vibration or shaft displacement
+  zone_ab: number | null; // the boundaries between the vibration zones A to D
+  zone_bc: number | null;
+  zone_cd: number | null;
   role: string | null;
   has_history?: boolean; // samples are stored, so the unit is fixed
   calculated?: boolean; // PMP calculates it from other tags

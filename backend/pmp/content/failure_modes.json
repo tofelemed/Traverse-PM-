@@ -1,6 +1,6 @@
 {
   "kind": "pmp.failure-mode-library",
-  "format": 1,
+  "format": 2,
   "modes": [
     {
       "asset_type": "centrifugal_compressor",
@@ -26,11 +26,83 @@
         }
       ],
       "tasks": [
-        "Check thrust bearing pad temperatures against vendor limits",
-        "Review axial position trend after last start-up",
-        "Check the balance line differential pressure",
-        "Sample lube oil: particle count, water, viscosity",
-        "Verify lube oil cooler outlet temperature and fouling"
+        { "description": "Check thrust bearing pad temperatures against vendor limits", "by": "Engineering", "needs": "Running" },
+        { "description": "Review axial position trend after last start-up", "by": "Engineering", "needs": "Either" },
+        { "description": "Check the balance line differential pressure", "by": "Operator", "needs": "Running" },
+        { "description": "Sample lube oil: particle count, water, viscosity", "by": "Maintenance", "needs": "Running" },
+        { "description": "Verify lube oil cooler outlet temperature and fouling", "by": "Operator", "needs": "Running" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "de_journal_bearing_wear",
+      "name": "Drive-end journal bearing wear",
+      "iso_code": "STD",
+      "description": "Wear or damage of the bearing metal: the bearing runs hot and the shaft changes its position in it. Misalignment also warms the drive-end bearing, but raises the vibration at both ends.",
+      "symptoms": [
+        {
+          "role": "de_bearing_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "de_vibration_x",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "de_vibration_y",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "de_shaft_position",
+          "direction": "any",
+          "weight": 3,
+          "need": "extra"
+        }
+      ],
+      "tasks": [
+        { "description": "Compare the shaft position with that after the last start", "by": "Engineering", "needs": "Running" },
+        { "description": "Sample the lube oil for bearing metal", "by": "Maintenance", "needs": "Running" },
+        { "description": "Check the oil pressure and flow to this bearing", "by": "Operator", "needs": "Running" },
+        { "description": "Plan an inspection of the bearing at the next stop", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "nde_journal_bearing_wear",
+      "name": "Non-drive-end journal bearing wear",
+      "iso_code": "STD",
+      "description": "Wear or damage of the bearing metal: the bearing runs hot and the shaft changes its position in it.",
+      "symptoms": [
+        {
+          "role": "nde_bearing_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "nde_vibration_x",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_vibration_y",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_shaft_position",
+          "direction": "any",
+          "weight": 3,
+          "need": "extra"
+        }
+      ],
+      "tasks": [
+        { "description": "Compare the shaft position with that after the last start", "by": "Engineering", "needs": "Running" },
+        { "description": "Sample the lube oil for bearing metal", "by": "Maintenance", "needs": "Running" },
+        { "description": "Check the oil pressure and flow to this bearing", "by": "Operator", "needs": "Running" },
+        { "description": "Plan an inspection of the bearing at the next stop", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -67,9 +139,9 @@
         }
       ],
       "tasks": [
-        "Check cooler water inlet and outlet temperatures",
-        "Inspect and clean the cooler tube side",
-        "Verify the oil temperature control valve"
+        { "description": "Check cooler water inlet and outlet temperatures", "by": "Operator", "needs": "Running" },
+        { "description": "Inspect and clean the cooler tube side", "by": "Maintenance" },
+        { "description": "Verify the oil temperature control valve", "by": "Maintenance", "needs": "Running" }
       ]
     },
     {
@@ -77,7 +149,7 @@
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can.",
+      "description": "Shaft misalignment: drive-end vibration rises on both axes, with some bearing heating. Overall vibration alone cannot tell it from imbalance; the 2x component can, unless most of it is at 1x. Looseness and a worn coupling give the same signs.",
       "symptoms": [
         {
           "role": "de_vibration_x",
@@ -103,12 +175,25 @@
           "role": "de_bearing_temp",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "de_vibration_2x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        },
+        {
+          "role": "nde_vibration_2x",
+          "direction": "up",
+          "weight": 2,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Review vibration spectra for 2x running-speed components",
-        "Check coupling alignment at the next stop",
-        "Inspect foundation bolts and soft foot"
+        { "description": "Review vibration spectra for 2x running-speed components", "by": "Engineering", "needs": "Running" },
+        { "description": "Check coupling alignment at the next stop", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Inspect the coupling for wear and lack of lubrication", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Inspect foundation bolts and soft foot", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -125,9 +210,9 @@
         }
       ],
       "tasks": [
-        "Check seal gas filter differential pressure",
-        "Verify primary vent flow",
-        "Inspect the seal gas supply regulator"
+        { "description": "Check seal gas filter differential pressure", "by": "Operator", "needs": "Running" },
+        { "description": "Verify primary vent flow", "by": "Operator", "needs": "Running" },
+        { "description": "Inspect the seal gas supply regulator", "by": "Maintenance" }
       ]
     },
     {
@@ -156,12 +241,49 @@
           "role": "motor_current",
           "direction": "any",
           "weight": 1
+        },
+        {
+          "role": "surge_margin",
+          "direction": "down",
+          "weight": 1,
+          "need": "extra"
+        },
+        {
+          "role": "polytropic_efficiency",
+          "direction": "down",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Calculate polytropic efficiency and compare with the last clean run",
-        "Check the inlet filter and separator",
-        "Plan an online or offline wash"
+        { "description": "Calculate polytropic efficiency and compare with the last clean run", "by": "Engineering", "needs": "Running" },
+        { "description": "Check the inlet filter and separator", "by": "Operator", "needs": "Running" },
+        { "description": "Plan an online or offline wash", "needs": "Either" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "recycle_valve_leak",
+      "name": "Recycle valve leak",
+      "iso_code": "INL",
+      "description": "The closed anti-surge valve lets gas through: the pipe behind it warms up, and the gas is compressed again for nothing.",
+      "symptoms": [
+        {
+          "role": "recycle_valve_outlet_temp",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "suction_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Compare the valve position with its demand", "by": "Operator", "needs": "Running" },
+        { "description": "Check the closed valve for noise (ultrasonic) and a warm outlet", "by": "Maintenance", "needs": "Running" },
+        { "description": "Plan an inspection of plug and seat", "by": "Maintenance", "needs": "Stopped", "parts": "Plug and seat" }
       ]
     },
     {
@@ -190,12 +312,73 @@
           "role": "nde_vibration_y",
           "direction": "up",
           "weight": 2
+        },
+        {
+          "role": "de_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        },
+        {
+          "role": "nde_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Review vibration spectra for a 1x running-speed component and its phase",
-        "Check whether the vibration follows the speed",
-        "Plan inspection and balancing of the rotor"
+        { "description": "Review vibration spectra for a 1x running-speed component and its phase", "by": "Engineering", "needs": "Running" },
+        { "description": "Check whether the vibration follows the speed", "by": "Engineering", "needs": "Running" },
+        { "description": "Plan inspection and balancing of the rotor", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "motor_winding_overheating",
+      "name": "Motor winding overheating",
+      "iso_code": "OHE",
+      "description": "The winding runs hotter than the load explains: poor cooling, unbalanced voltage or a winding fault. The bearings warm up with it.",
+      "symptoms": [
+        {
+          "role": "motor_winding_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Check the cooling: air inlet, fan, filters or cooler", "by": "Operator", "needs": "Running" },
+        { "description": "Compare the currents and voltages of the three phases", "by": "Maintenance", "needs": "Running" },
+        { "description": "Measure the insulation resistance at the next stop", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_compressor",
+      "code": "motor_bearing_wear",
+      "name": "Motor bearing wear",
+      "iso_code": "STD",
+      "description": "Bearing wear in the drive motor.",
+      "symptoms": [
+        {
+          "role": "motor_vibration",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        { "description": "Check the bearing lubrication (quantity and condition)", "by": "Maintenance", "needs": "Running" },
+        { "description": "Take vibration spectra for bearing defect frequencies", "by": "Engineering", "needs": "Running" },
+        { "description": "Check for shaft currents if the motor has a frequency converter", "by": "Maintenance", "needs": "Running" },
+        { "description": "Plan bearing replacement", "by": "Maintenance", "needs": "Stopped", "parts": "Bearings" }
       ]
     },
     {
@@ -217,9 +400,9 @@
         }
       ],
       "tasks": [
-        "Trend rod drop against the alarm limit",
-        "Plan rider band replacement at the next opportunity",
-        "Check cylinder lubrication rate"
+        { "description": "Trend rod drop against the alarm limit", "by": "Engineering", "needs": "Running" },
+        { "description": "Plan rider band replacement at the next opportunity", "by": "Maintenance", "needs": "Stopped", "parts": "Rider bands" },
+        { "description": "Check cylinder lubrication rate", "by": "Operator", "needs": "Running" }
       ]
     },
     {
@@ -227,7 +410,36 @@
       "code": "valve_failure",
       "name": "Compressor valve failure",
       "iso_code": "INL",
-      "description": "A leaking suction or discharge valve recycles hot gas.",
+      "description": "A leaking suction or discharge valve recycles hot gas. Worn piston rings give the same signs, except that one valve cover is hotter than the others.",
+      "symptoms": [
+        {
+          "role": "discharge_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "suction_mass_flow",
+          "direction": "down",
+          "weight": 2
+        },
+        {
+          "role": "valve_cover_temp_spread",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        }
+      ],
+      "tasks": [
+        { "description": "Measure valve cover temperatures", "by": "Operator", "needs": "Running" },
+        { "description": "Inspect suspect valves for broken plates or springs", "by": "Maintenance", "needs": "Stopped", "parts": "Valve plates and springs" }
+      ]
+    },
+    {
+      "asset_type": "reciprocating_compressor",
+      "code": "piston_ring_wear",
+      "name": "Piston ring wear",
+      "iso_code": "INL",
+      "description": "Worn piston rings let gas pass the piston: the discharge runs hotter for less flow. A leaking valve gives the same signs, and in addition one hot valve cover.",
       "symptoms": [
         {
           "role": "discharge_temp",
@@ -241,8 +453,34 @@
         }
       ],
       "tasks": [
-        "Measure valve cover temperatures",
-        "Inspect suspect valves for broken plates or springs"
+        { "description": "Take a pressure-volume diagram of both cylinder ends", "by": "Engineering", "needs": "Running" },
+        { "description": "Check the cylinder lubrication rate and the gas for liquid and dirt", "by": "Operator", "needs": "Running" },
+        { "description": "Plan replacement of rings and rider bands together", "by": "Maintenance", "needs": "Stopped", "parts": "Piston rings and rider bands" }
+      ]
+    },
+    {
+      "asset_type": "reciprocating_compressor",
+      "code": "rod_packing_leak",
+      "name": "Rod packing leak",
+      "iso_code": "ELP",
+      "description": "Worn packing rings let gas out along the piston rod: more gas to the vent, and a hotter packing case.",
+      "symptoms": [
+        {
+          "role": "packing_vent_flow",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "packing_temp",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        { "description": "Check for gas around the distance piece before going near", "by": "Operator", "needs": "Running" },
+        { "description": "Check the packing lubrication and cooling", "by": "Operator", "needs": "Running" },
+        { "description": "Measure the rod for wear, taper and run-out", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Plan packing replacement", "by": "Maintenance", "needs": "Stopped", "parts": "Packing set" }
       ]
     },
     {
@@ -264,8 +502,8 @@
         }
       ],
       "tasks": [
-        "Sample crankcase oil for wear metals",
-        "Check main bearing clearances at the next stop"
+        { "description": "Sample crankcase oil for wear metals", "by": "Maintenance", "needs": "Running" },
+        { "description": "Check main bearing clearances at the next stop", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -289,12 +527,18 @@
           "role": "nde_vibration",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "de_bearing_band",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Check bearing lubrication (grease quantity and condition)",
-        "Take vibration spectra for bearing defect frequencies",
-        "Plan bearing replacement"
+        { "description": "Check bearing lubrication (grease quantity and condition)", "by": "Maintenance", "needs": "Either" },
+        { "description": "Take vibration spectra for bearing defect frequencies", "by": "Engineering", "needs": "Running" },
+        { "description": "Plan bearing replacement", "by": "Maintenance", "needs": "Stopped", "parts": "Bearings" }
       ]
     },
     {
@@ -318,13 +562,19 @@
           "role": "de_vibration",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "nde_bearing_band",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Check bearing lubrication (grease quantity and condition)",
-        "Take vibration spectra for bearing defect frequencies",
-        "Check the axial load, if this is the thrust bearing",
-        "Plan bearing replacement"
+        { "description": "Check bearing lubrication (grease quantity and condition)", "by": "Maintenance", "needs": "Either" },
+        { "description": "Take vibration spectra for bearing defect frequencies", "by": "Engineering", "needs": "Running" },
+        { "description": "Check the axial load, if this is the thrust bearing", "by": "Engineering", "needs": "Running" },
+        { "description": "Plan bearing replacement", "by": "Maintenance", "needs": "Stopped", "parts": "Bearings" }
       ]
     },
     {
@@ -358,12 +608,54 @@
           "role": "flow",
           "direction": "down",
           "weight": 1
+        },
+        {
+          "role": "de_bearing_band",
+          "direction": "up",
+          "weight": 1,
+          "need": "extra"
+        },
+        {
+          "role": "nde_bearing_band",
+          "direction": "up",
+          "weight": 1,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Check suction strainer differential pressure",
-        "Verify NPSH available against required",
-        "Check suction valve position"
+        { "description": "Check suction strainer differential pressure", "by": "Operator", "needs": "Running" },
+        { "description": "Verify NPSH available against required", "by": "Engineering", "needs": "Running" },
+        { "description": "Check suction valve position", "by": "Operator", "needs": "Running" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "blocked_strainer",
+      "name": "Blocked suction strainer",
+      "iso_code": "PLU",
+      "description": "Debris blocks the suction strainer: its pressure difference rises and the suction pressure falls. It ends in cavitation if it is not cleaned.",
+      "symptoms": [
+        {
+          "role": "suction_strainer_dp",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "suction_pressure",
+          "direction": "down",
+          "weight": 1
+        },
+        {
+          "role": "flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Change over to the standby pump or strainer", "by": "Operator", "needs": "Either" },
+        { "description": "Clean the strainer and identify the debris", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Check the suction pressure against the NPSH required", "by": "Engineering", "needs": "Running" }
       ]
     },
     {
@@ -387,12 +679,67 @@
           "role": "motor_current",
           "direction": "any",
           "weight": 1
+        },
+        {
+          "role": "pump_efficiency",
+          "direction": "down",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Compare head and flow with the pump curve at the same speed",
-        "Check wear-ring clearance at the next opening",
-        "Inspect the impeller for erosion and corrosion"
+        { "description": "Compare head and flow with the pump curve at the same speed", "by": "Engineering", "needs": "Running" },
+        { "description": "Check wear-ring clearance at the next opening", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Inspect the impeller for erosion and corrosion", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "motor_winding_overheating",
+      "name": "Motor winding overheating",
+      "iso_code": "OHE",
+      "description": "The winding runs hotter than the load explains: poor cooling, unbalanced voltage or a winding fault. The bearings warm up with it.",
+      "symptoms": [
+        {
+          "role": "motor_winding_temp",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Check the cooling: air inlet, fan, filters or cooler", "by": "Operator", "needs": "Running" },
+        { "description": "Compare the currents and voltages of the three phases", "by": "Maintenance", "needs": "Running" },
+        { "description": "Measure the insulation resistance at the next stop", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "motor_bearing_wear",
+      "name": "Motor bearing wear",
+      "iso_code": "STD",
+      "description": "Bearing wear in the drive motor.",
+      "symptoms": [
+        {
+          "role": "motor_vibration",
+          "direction": "up",
+          "weight": 3
+        },
+        {
+          "role": "motor_bearing_temp",
+          "direction": "up",
+          "weight": 2
+        }
+      ],
+      "tasks": [
+        { "description": "Check the bearing lubrication (quantity and condition)", "by": "Maintenance", "needs": "Running" },
+        { "description": "Take vibration spectra for bearing defect frequencies", "by": "Engineering", "needs": "Running" },
+        { "description": "Check for shaft currents if the motor has a frequency converter", "by": "Maintenance", "needs": "Running" },
+        { "description": "Plan bearing replacement", "by": "Maintenance", "needs": "Stopped", "parts": "Bearings" }
       ]
     },
     {
@@ -400,7 +747,7 @@
       "code": "misalignment",
       "name": "Misalignment",
       "iso_code": "VIB",
-      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end.",
+      "description": "Shaft misalignment: vibration rises at both bearings, with some heating at the drive end. Overall vibration alone cannot tell it from imbalance; the 2x component and the axial vibration can, unless most of it is at 1x. Looseness and a worn coupling give the same signs.",
       "symptoms": [
         {
           "role": "de_vibration",
@@ -416,12 +763,96 @@
           "role": "de_bearing_temp",
           "direction": "up",
           "weight": 1
+        },
+        {
+          "role": "de_vibration_2x",
+          "direction": "up",
+          "weight": 3,
+          "need": "extra"
+        },
+        {
+          "role": "nde_vibration_2x",
+          "direction": "up",
+          "weight": 2,
+          "need": "extra"
+        },
+        {
+          "role": "de_axial_vibration",
+          "direction": "up",
+          "weight": 2,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Review vibration spectra for 2x running-speed components",
-        "Check coupling alignment, hot and cold",
-        "Inspect pipe strain, foundation bolts and soft foot"
+        { "description": "Review vibration spectra for 2x running-speed components", "by": "Engineering", "needs": "Running" },
+        { "description": "Check coupling alignment, hot and cold", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Inspect pipe strain, foundation bolts and soft foot", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "rotor_imbalance",
+      "name": "Rotor imbalance",
+      "iso_code": "VIB",
+      "description": "Deposits, erosion or lost material unbalance the impeller: vibration rises at running speed. Judged only with the 1x amplitude, because overall vibration alone cannot tell it from misalignment.",
+      "symptoms": [
+        {
+          "role": "de_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "nde_vibration_1x",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "de_vibration",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "nde_vibration",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Review the 1x component and its phase", "by": "Engineering", "needs": "Running" },
+        { "description": "Inspect the impeller for deposits, erosion and lodged material", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Balance the rotor", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "centrifugal_pump",
+      "code": "mechanical_seal_leak",
+      "name": "Mechanical seal leak",
+      "iso_code": "ELP",
+      "description": "The seal faces let liquid through. In a pot without pressure the level or the pressure rises; in a pressurised one they fall. Worn or dry faces also warm the flush.",
+      "symptoms": [
+        {
+          "role": "seal_pot_level",
+          "direction": "any",
+          "weight": 3
+        },
+        {
+          "role": "seal_pot_pressure",
+          "direction": "any",
+          "weight": 2
+        },
+        {
+          "role": "seal_flush_temp",
+          "direction": "up",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Look for leakage at the seal, the drain and the pot", "by": "Operator", "needs": "Running" },
+        { "description": "Compare the refills of the pot with the record", "by": "Operator", "needs": "Either" },
+        { "description": "Check that the flush and its cooler are open and clean", "by": "Operator", "needs": "Running" },
+        { "description": "Plan seal replacement; check the shaft run-out and alignment", "by": "Maintenance", "needs": "Stopped", "parts": "Mechanical seal" }
       ]
     },
     {
@@ -443,9 +874,41 @@
         }
       ],
       "tasks": [
-        "Inspect valve seats and springs",
-        "Check for flow pulsation",
-        "Check the packing for leakage"
+        { "description": "Inspect valve seats and springs", "by": "Maintenance", "needs": "Stopped", "parts": "Valve seats and springs" },
+        { "description": "Check for flow pulsation", "by": "Operator", "needs": "Running" },
+        { "description": "Check the packing for leakage", "by": "Operator", "needs": "Running" }
+      ]
+    },
+    {
+      "asset_type": "plunger_pump",
+      "code": "packing_leak",
+      "name": "Packing leak",
+      "iso_code": "ELP",
+      "description": "Worn plunger packing lets liquid out: more leak-off and a warmer stuffing box. Judged only with one of these, because the lost flow alone also fits worn valves.",
+      "symptoms": [
+        {
+          "role": "packing_leak_flow",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "packing_temp",
+          "direction": "up",
+          "weight": 2,
+          "need": "key"
+        },
+        {
+          "role": "flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Look at the leak-off and compare it with the limit", "by": "Operator", "needs": "Running" },
+        { "description": "Check the packing lubrication or flush", "by": "Operator", "needs": "Running" },
+        { "description": "Inspect the plunger for scoring", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Plan packing replacement", "by": "Maintenance", "needs": "Stopped", "parts": "Packing set" }
       ]
     },
     {
@@ -467,9 +930,9 @@
         }
       ],
       "tasks": [
-        "Check crankcase oil level and condition",
-        "Check oil cooler",
-        "Sample the oil for wear metals"
+        { "description": "Check crankcase oil level and condition", "by": "Operator", "needs": "Either" },
+        { "description": "Check oil cooler", "by": "Operator", "needs": "Running" },
+        { "description": "Sample the oil for wear metals", "by": "Maintenance", "needs": "Running" }
       ]
     },
     {
@@ -477,7 +940,7 @@
       "code": "tube_fouling",
       "name": "Gas-side tube fouling",
       "iso_code": "IHT",
-      "description": "Deposits on the tubes reduce heat transfer.",
+      "description": "Deposits on the gas side of the tubes reduce heat transfer. Deposits on the water side give the same signs, except that the tube metal runs hotter.",
       "symptoms": [
         {
           "role": "gas_outlet_temp",
@@ -488,11 +951,79 @@
           "role": "steam_flow",
           "direction": "down",
           "weight": 2
+        },
+        {
+          "role": "tube_metal_temp",
+          "direction": "down",
+          "weight": 2,
+          "need": "extra"
         }
       ],
       "tasks": [
-        "Review soot-blowing records",
-        "Inspect tubes at the next shutdown"
+        { "description": "Review soot-blowing records", "by": "Engineering", "needs": "Either" },
+        { "description": "Inspect tubes at the next shutdown", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "waste_heat_boiler",
+      "code": "water_side_deposits",
+      "name": "Water-side deposits",
+      "iso_code": "IHT",
+      "description": "Scale inside the tubes holds the heat in the metal: the tubes run hotter, and less steam is made. Judged only with the tube metal temperature, because gas-side fouling gives the other signs too.",
+      "symptoms": [
+        {
+          "role": "tube_metal_temp",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "gas_outlet_temp",
+          "direction": "up",
+          "weight": 1
+        },
+        {
+          "role": "steam_flow",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Review the boiler water analyses and the blowdown", "by": "Engineering", "needs": "Either" },
+        { "description": "Check the condensate return for contamination", "by": "Operator", "needs": "Running" },
+        { "description": "Plan a tube sample and, if needed, chemical cleaning", "by": "Maintenance", "needs": "Stopped" }
+      ]
+    },
+    {
+      "asset_type": "waste_heat_boiler",
+      "code": "tube_leak",
+      "name": "Tube leak",
+      "iso_code": "INL",
+      "description": "A tube lets water into the gas: more feedwater than steam and blowdown explain, and a cooler gas outlet.",
+      "symptoms": [
+        {
+          "role": "water_steam_difference",
+          "direction": "up",
+          "weight": 3,
+          "need": "key"
+        },
+        {
+          "role": "feedwater_flow",
+          "direction": "up",
+          "weight": 2,
+          "need": "key"
+        },
+        {
+          "role": "gas_outlet_temp",
+          "direction": "down",
+          "weight": 1
+        }
+      ],
+      "tasks": [
+        { "description": "Compare the make-up water with last month", "by": "Engineering", "needs": "Either" },
+        { "description": "Check the blowdown valves for leakage first", "by": "Operator", "needs": "Running" },
+        { "description": "Check the gas side for water or moisture", "by": "Operator", "needs": "Running" },
+        { "description": "Plan the shutdown and a pressure test", "by": "Engineering", "needs": "Either" }
       ]
     },
     {
@@ -509,9 +1040,9 @@
         }
       ],
       "tasks": [
-        "Take gearbox vibration spectra for gear-mesh frequencies",
-        "Sample gearbox oil for wear metals",
-        "Inspect gear teeth through the inspection cover"
+        { "description": "Take gearbox vibration spectra for gear-mesh frequencies", "by": "Engineering", "needs": "Running" },
+        { "description": "Sample gearbox oil for wear metals", "by": "Maintenance", "needs": "Running" },
+        { "description": "Inspect gear teeth through the inspection cover", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -533,8 +1064,8 @@
         }
       ],
       "tasks": [
-        "Inspect and clean the blades",
-        "Balance the rotor"
+        { "description": "Inspect and clean the blades", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Balance the rotor", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -566,10 +1097,10 @@
         }
       ],
       "tasks": [
-        "Put the controller in manual: the cycle stops when the valve sticks or the tuning is too tight; a disturbance from outside continues",
-        "Check packing friction and gland tightness",
-        "Check the actuator bench set and supply pressure",
-        "Run a valve signature test"
+        { "description": "Put the controller in manual: the cycle stops when the valve sticks or the tuning is too tight; a disturbance from outside continues", "by": "Operator", "needs": "Running" },
+        { "description": "Check packing friction and gland tightness", "by": "Maintenance" },
+        { "description": "Check the actuator bench set and supply pressure", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Run a valve signature test", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -596,9 +1127,9 @@
         }
       ],
       "tasks": [
-        "Check diaphragm, tubing and fittings for leaks",
-        "Check the instrument air supply pressure",
-        "Measure the stroke time against the last record"
+        { "description": "Check diaphragm, tubing and fittings for leaks", "by": "Maintenance", "needs": "Running" },
+        { "description": "Check the instrument air supply pressure", "by": "Operator", "needs": "Running" },
+        { "description": "Measure the stroke time against the last record", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -620,9 +1151,9 @@
         }
       ],
       "tasks": [
-        "Compare demand and stem position at 0, 25, 50, 75 and 100 %",
-        "Check the feedback linkage",
-        "Recalibrate the positioner"
+        { "description": "Compare demand and stem position at 0, 25, 50, 75 and 100 %", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Check the feedback linkage", "by": "Maintenance", "needs": "Either" },
+        { "description": "Recalibrate the positioner", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -644,9 +1175,9 @@
         }
       ],
       "tasks": [
-        "Compare demand and stem position at 0, 25, 50, 75 and 100 %",
-        "Check the feedback linkage",
-        "Recalibrate the positioner"
+        { "description": "Compare demand and stem position at 0, 25, 50, 75 and 100 %", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Check the feedback linkage", "by": "Maintenance", "needs": "Either" },
+        { "description": "Recalibrate the positioner", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -668,9 +1199,9 @@
         }
       ],
       "tasks": [
-        "Compare flow, opening and pressure drop with the valve data sheet",
-        "Check the upstream strainer",
-        "Plan inspection and cleaning of the trim"
+        { "description": "Compare flow, opening and pressure drop with the valve data sheet", "by": "Engineering", "needs": "Running" },
+        { "description": "Check the upstream strainer", "by": "Operator", "needs": "Running" },
+        { "description": "Plan inspection and cleaning of the trim", "by": "Maintenance", "needs": "Stopped" }
       ]
     },
     {
@@ -692,10 +1223,10 @@
         }
       ],
       "tasks": [
-        "Compare flow, opening and pressure drop with the valve data sheet",
-        "Test the seat leakage (IEC 60534-4)",
-        "Check for cavitation or flashing",
-        "Plan replacement of plug and seat"
+        { "description": "Compare flow, opening and pressure drop with the valve data sheet", "by": "Engineering", "needs": "Running" },
+        { "description": "Test the seat leakage (IEC 60534-4)", "by": "Maintenance", "needs": "Stopped" },
+        { "description": "Check for cavitation or flashing", "by": "Engineering", "needs": "Running" },
+        { "description": "Plan replacement of plug and seat", "by": "Maintenance", "needs": "Stopped", "parts": "Plug, seat and gaskets" }
       ]
     },
     {
@@ -722,8 +1253,8 @@
         }
       ],
       "tasks": [
-        "Review the controller gain and integral time and their last change",
-        "Retune the loop before working on the valve"
+        { "description": "Review the controller gain and integral time and their last change", "by": "Engineering", "needs": "Either" },
+        { "description": "Retune the loop before working on the valve", "by": "Engineering", "needs": "Running" }
       ]
     },
     {
@@ -755,9 +1286,9 @@
         }
       ],
       "tasks": [
-        "Look for loops that cycle with the same period",
-        "Put the controller in manual: a disturbance from outside continues",
-        "Work on the source, not on this valve"
+        { "description": "Look for loops that cycle with the same period", "by": "Engineering", "needs": "Running" },
+        { "description": "Put the controller in manual: a disturbance from outside continues", "by": "Operator", "needs": "Running" },
+        { "description": "Work on the source, not on this valve" }
       ]
     }
   ]

@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from email.message import EmailMessage
 from typing import Protocol
 
-from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from pmp.alerting import (
@@ -54,7 +54,7 @@ from pmp.core import (
     plant_zone,
 )
 from pmp.ingestion import MAX_SKEW_S, refusal_text, source_health
-from pmp.modelling import ModelError, get_model_by_id, model_asset_code
+from pmp.modelling import ModelError, get_model_by_id, model_asset_code, model_assets
 from pmp.notifications.domain import (
     DIGEST_HOUR,
     HISTORY_LAG,
@@ -79,7 +79,15 @@ from pmp.notifications.models import (
     NotificationRow,
     SubscriptionRow,
 )
-from pmp.registry import AssetView, RegistryError, find_asset, get_asset_by_id
+from pmp.registry import (
+    AssetView,
+    RegistryError,
+    find_asset,
+    get_asset_by_id,
+    get_tags,
+    outage_plan,
+    sources_in_outage,
+)
 from pmp.scoring import cycle_outputs, get_runtime_statuses
 
 logger = logging.getLogger(__name__)
@@ -445,8 +453,14 @@ def _alert_content(
     except ModelError:
         model_text, names = f"model {alert.model_id}", {}
     runtime = next((r for r in get_runtime_statuses(session) if r.model_id == alert.model_id), None)
+    if alert.tag_id is not None and alert.tag_id not in names:  # a zoned tag beside the model
+        names |= {t.id: t.source_name for t in get_tags(session, [alert.tag_id])}
     outputs = sorted(
-        cycle_outputs(session, alert.version_id, event_time),
+        (
+            o
+            for o in cycle_outputs(session, alert.version_id, event_time)
+            if o.contribution is not None  # none in a cycle that was not scored
+        ),
         key=lambda o: -(o.contribution or 0),
     )[:3]
     what = "DI" if alert.kind.value == "di" else names.get(alert.tag_id or 0, "sensor")
@@ -456,6 +470,7 @@ def _alert_content(
     health = "—" if runtime is None or runtime.health is None else f"{runtime.health:.0f}"
     lines = [
         f"{severity} {verb} on {asset.code} ({what}).",
+        *([f"{alert.limit_text}."] if alert.limit_text else []),
         *(["This e-mail is late: notification was interrupted."] if late else []),
         "",
         f"Asset:     {_path_label(session, asset)}",
@@ -491,6 +506,7 @@ def collect_alerts(session: Session, now: datetime, public_url: str) -> int:
     if not events:
         return 0
     alerts = {a.id: a for a in get_alerts(session, sorted({e.alert_id for e in events}))}
+    in_outage = outage_plan(session, now).covered(now)
     queued = 0
     for ev in events:
         cursor.position = ev.id
@@ -503,7 +519,7 @@ def collect_alerts(session: Session, now: datetime, public_url: str) -> int:
         if late and alert.closed_at is not None:
             continue
         asset = find_asset(session, model_asset_code(session, alert.model_id))
-        if asset is None:
+        if asset is None or asset.id in in_outage:
             continue
         if ev.severity == Severity.WARNING.value:
             continue  # on the watch list: nobody has to respond, so nobody is told (ISA-18.2)
@@ -617,6 +633,7 @@ def collect_sources(session: Session, now: datetime, public_url: str) -> int:
     stopped again. A source that never sent anything is shown on the screen but not
     e-mailed."""
     queued = 0
+    in_outage = sources_in_outage(session, now)
     for source in source_health(session, now, rates=False):
         if source.refused_since is not None:
             since = source.refused_since
@@ -625,7 +642,9 @@ def collect_sources(session: Session, now: datetime, public_url: str) -> int:
                 f"Every sample of source {source.source} has been refused since "
                 f"{since:%Y-%m-%d %H:%M} UTC ({refusal_text(source.refused_reason)})."
             )
-        elif source.stale and source.last_received_at is not None:
+        elif (
+            source.stale and source.last_received_at is not None and source.source not in in_outage
+        ):
             since = source.last_received_at
             subject = f"[PMP] Data source stale · {source.source}"
             what = (
@@ -714,9 +733,10 @@ class SmtpSender:
 
 def summarise(session: Session, now: datetime, public_url: str) -> int:
     """Users over the hourly cap get one summary of what was held, once below it again."""
+    may_go = _may_go(session, now)
     users = session.scalars(
         select(NotificationRow.user_id)
-        .where(NotificationRow.status == Status.HELD.value)
+        .where(NotificationRow.status == Status.HELD.value, may_go)
         .distinct()
     ).all()
     made = 0
@@ -728,7 +748,11 @@ def summarise(session: Session, now: datetime, public_url: str) -> int:
             continue
         held = session.scalars(
             select(NotificationRow)
-            .where(NotificationRow.user_id == user_id, NotificationRow.status == Status.HELD.value)
+            .where(
+                NotificationRow.user_id == user_id,
+                NotificationRow.status == Status.HELD.value,
+                may_go,
+            )
             .order_by(NotificationRow.id)
             .with_for_update()
         ).all()
@@ -760,9 +784,12 @@ def send_digests(session: Session, now: datetime, public_url: str) -> int:
     cut = local.replace(hour=DIGEST_HOUR, minute=0, second=0, microsecond=0)
     if local < cut:
         cut -= timedelta(days=1)
+    may_go = _may_go(session, now)
     users = session.scalars(
         select(NotificationRow.user_id)
-        .where(NotificationRow.status == Status.DIGEST.value, NotificationRow.created_at < cut)
+        .where(
+            NotificationRow.status == Status.DIGEST.value, NotificationRow.created_at < cut, may_go
+        )
         .distinct()
     ).all()
     made = 0
@@ -773,6 +800,7 @@ def send_digests(session: Session, now: datetime, public_url: str) -> int:
                 NotificationRow.user_id == user_id,
                 NotificationRow.status == Status.DIGEST.value,
                 NotificationRow.created_at < cut,
+                may_go,
             )
             .order_by(NotificationRow.id)
             .with_for_update()
@@ -880,9 +908,31 @@ def set_quiet_hours(
     return get_preferences(session, actor)
 
 
+WAITING = (Status.PENDING.value, Status.HELD.value, Status.DIGEST.value)
+
+
+def _may_go(session: Session, now: datetime) -> ColumnElement[bool]:
+    """An e-mail about an alert whose equipment went into a planned outage before it was sent
+    waits until the outage is over."""
+    in_outage = outage_plan(session, now).covered(now)
+    if not in_outage:
+        return true()
+    about = session.scalars(
+        select(NotificationRow.alert_id)
+        .where(NotificationRow.status.in_(WAITING), NotificationRow.alert_id.is_not(None))
+        .distinct()
+    ).all()
+    assets = model_assets(session)
+    found = get_alerts(session, [i for i in about if i is not None])
+    held = [a.id for a in found if assets[a.model_id][0] in in_outage]
+    return or_(NotificationRow.alert_id.is_(None), NotificationRow.alert_id.not_in(held))
+
+
 def _due(session: Session, now: datetime) -> Select[int]:
     return select(NotificationRow.id).where(
-        NotificationRow.status == Status.PENDING.value, NotificationRow.next_attempt_at <= now
+        NotificationRow.status == Status.PENDING.value,
+        NotificationRow.next_attempt_at <= now,
+        _may_go(session, now),
     )
 
 
@@ -898,13 +948,14 @@ def deliver(database: Database, sender: Sender, now: datetime) -> tuple[int, int
     alert is open. After some failures in a row the rest waits for the next pass: the relay is
     away, and each attempt can take as long as its time-out."""
     with database.session() as session:
-        ids = session.scalars(_due(session, now).order_by(NotificationRow.id).limit(BATCH)).all()
+        due = _due(session, now)
+        ids = session.scalars(due.order_by(NotificationRow.id).limit(BATCH)).all()
     sent = failed = in_a_row = 0
     for i in ids:
         with database.session() as session:
             row = session.scalars(
                 select(NotificationRow)
-                .where(NotificationRow.id.in_(_due(session, now)), NotificationRow.id == i)
+                .where(NotificationRow.id.in_(due), NotificationRow.id == i)
                 .with_for_update(skip_locked=True)
             ).one_or_none()
             if row is None:

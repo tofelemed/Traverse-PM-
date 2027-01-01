@@ -1,8 +1,8 @@
 """Calculated values: a tag whose samples PMP calculates from other tags with a formula of its
 library, the tags it is made from, and the periods of the past still to calculate.
 
-Revision ID: 0054
-Revises: 0049
+Revision ID: 0053
+Revises: 0052
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision: str = "0054"
-down_revision: str | None = "0049"
+revision: str = "0053"
+down_revision: str | None = "0052"
 branch_labels: str | None = None
 depends_on: str | None = None
 

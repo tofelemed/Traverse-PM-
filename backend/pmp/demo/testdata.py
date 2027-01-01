@@ -7,8 +7,8 @@
                     messages of the Traverse OT gateway
     valves          simulated control valves with slow faults (pmp.demo.valves): a value a
                     minute and hourly loop results, for models of the valve's behaviour
-    machines        simulated centrifugal pumps and compressors (pmp.demo.machines), a value
-                    a minute, as history or live like the loops
+    machines        simulated pumps, compressors and a boiler (pmp.demo.machines), a value a
+                    minute; the ten standard ones as history or live like the loops
 
 Each comes with an event file in the format `pmp evaluate` reads: what was wrong, and when.
 The equipment sits under its own site TEST and its own sources, apart from plant data.
@@ -23,7 +23,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -168,7 +168,7 @@ def register_machines(session: Session, actor: Actor, fleet: Sequence[Machine]) 
     """The test site and these machines. Nothing there tells which of them has a fault."""
     _register_site(session, actor)
     for machine in fleet:
-        name = "pump" if machine.kind is Kind.PUMP else "compressor"
+        name = NAME_OF_KIND[machine.kind]
         upsert_asset(
             session,
             actor,
@@ -181,7 +181,7 @@ def register_machines(session: Session, actor: Actor, fleet: Sequence[Machine]) 
                 machine.kind.value,
             ),
         )
-        for x in SIGNALS[machine.kind]:
+        for x in machine.signals:
             tag = f"{machine.device(x)}.PV"
             spec = TagSpec(
                 MACHINE_SOURCE, tag, machine.asset, x.unit, 0, x.hi, 60, f"{machine.code} {x.name}"
@@ -461,7 +461,7 @@ def _machine_ticks(start: datetime, seed: int) -> Iterator[Tick]:
     faults are under way and others follow; it ends after 10 days."""
     begin = start - timedelta(days=20)
     period = begin, begin + timedelta(days=30)
-    devices = {f"{m.device(x)}.PV": (m.device(x), x) for m in FLEET for x in SIGNALS[m.kind]}
+    devices = {f"{m.device(x)}.PV": (m.device(x), x) for m in FLEET for x in m.signals}
     data = pd.concat(
         [f[f["ts"] >= pd.Timestamp(start)] for f in machine_frames(FLEET, *period, seed)]
     )
@@ -558,24 +558,42 @@ def load_machines(
 
 MODEL_NAME = "main"
 TEMPLATE_NAME = "PMP standard"
-RUNNING_ABOVE = {Kind.PUMP: 90, Kind.COMPRESSOR: 150}  # motor current, A
+MACHINE_PARAMS = {"cycle_s": 600, "settle_s": 4 * 3600}  # as in the standard templates
+BASIC_NAME = "basic"
+NAME_OF_KIND = {
+    Kind.PUMP: "pump",
+    Kind.COMPRESSOR: "compressor",
+    Kind.RECIPROCATING: "reciprocating compressor",
+    Kind.PLUNGER: "plunger pump",
+    Kind.BOILER: "waste heat boiler",
+}
+RUNNING = {  # the operating mode of the models
+    Kind.PUMP: "{motor_current} > 90",
+    Kind.COMPRESSOR: "{motor_current} > 150",
+    Kind.RECIPROCATING: "{motor_current} > 90",
+    Kind.PLUNGER: "{motor_current} > 80",
+    Kind.BOILER: "{steam_flow} > 15",
+}
 
 
-def _from_standard(
+def _standard(asset_type: str) -> dict[str, Any]:
+    template = standard_content()[ItemKey(ContentKind.TEMPLATE, asset_type, TEMPLATE_NAME)]
+    definition: dict[str, Any] = template["definition"]
+    return definition
+
+
+def _on_equipment(
     session: Session,
+    definition: Mapping[str, Any],
     asset_code: str,
-    asset_type: str,
+    name: str,
     start: datetime,
     period: timedelta,
-    mode_filters: tuple[str, ...] = (),
 ) -> ModelDefinition:
-    """The shipped template on this equipment, with the periods of the test data: what the
+    """A template's definition on this equipment, with the periods of the test data: what the
     comparison and the library back-test judge is then what a plant gets."""
-    template = standard_content()[ItemKey(ContentKind.TEMPLATE, asset_type, TEMPLATE_NAME)]
-    definition = {**template["definition"]}
-    definition["mode_filters"] = [*definition.get("mode_filters", []), *mode_filters]
     tags = {t.role_code: t.source_name for t in list_tags(session, asset_code) if t.role_code}
-    data = resolve_roles(definition, tags, asset_code, MODEL_NAME)
+    data = resolve_roles(definition, tags, asset_code, name)
     trained, held_out = start + 0.40 * period, start + 0.53 * period
     data["training_periods"] = [{"start": start.isoformat(), "end": trained.isoformat()}]
     data["validation_period"] = {"start": trained.isoformat(), "end": held_out.isoformat()}
@@ -585,15 +603,30 @@ def _from_standard(
 def draft_machine_models(
     session: Session, actor: Actor, fleet: Sequence[Machine], end: datetime, days: float
 ) -> None:
-    """A draft model of each machine from the standard template: trained on the first 40 %
-    of the period and held out to 53 %. Every fault starts later."""
+    """A draft model of each machine from the standard template, or with every sensor where
+    its type has none: trained on the first 40 % of the period and held out to 53 %. Every
+    fault starts later. A monitored machine also gets one without its additional sensors, to
+    compare what these add."""
     start, period = end - timedelta(days=days), timedelta(days=days)
     for machine in fleet:
-        running = f"{{motor_current}} > {RUNNING_ABOVE[machine.kind]}"
-        draft = _from_standard(
-            session, machine.asset, machine.kind.value, start, period, (running,)
-        )
-        save_draft(session, actor, replace(draft, description="Simulated machine"))
+        kind = machine.kind
+        if kind in (Kind.PUMP, Kind.COMPRESSOR):
+            definition = _standard(kind.value)
+        else:
+            definition = {
+                "sensors": [{"role": x.role} for x in machine.signals],
+                "params": MACHINE_PARAMS,
+            }
+        filters = [*definition.get("mode_filters", []), RUNNING[kind]]
+        definition = {**definition, "mode_filters": filters}
+        names = {MODEL_NAME: definition}
+        if machine.monitored:
+            few = {x.role for x in SIGNALS[kind]}
+            sensors = [s for s in definition["sensors"] if s["role"] in few]
+            names[BASIC_NAME] = {**definition, "sensors": sensors}
+        for name, used in names.items():
+            draft = _on_equipment(session, used, machine.asset, name, start, period)
+            save_draft(session, actor, replace(draft, description="Simulated machine"))
 
 
 # --- valves --------------------------------------------------------------------------------
@@ -649,7 +682,9 @@ def draft_valve_models(
     standard template, and smaller ones for what less data can do."""
     start, period = end - timedelta(days=days), timedelta(days=days)
     for valve in fleet:
-        standard = _from_standard(session, valve.asset, "control_valve", start, period)
+        standard = _on_equipment(
+            session, _standard("control_valve"), valve.asset, MODEL_NAME, start, period
+        )
         save_draft(session, actor, replace(standard, description="Simulated valve"))
         for name, items in VALVE_MODELS.items():
             save_draft(

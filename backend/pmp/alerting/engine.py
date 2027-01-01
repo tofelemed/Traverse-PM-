@@ -133,7 +133,20 @@ def step(
 ) -> StepResult:
     """One evaluated cycle. `active` is the severity of the rule's alert while its
     condition is active (also while shelved), or None."""
-    level = level_of(spec, value)
+    below = value < spec.warning * (1 - spec.deadband)
+    return step_level(spec, memory, level_of(spec, value), below, ts, active)
+
+
+def step_level(
+    spec: AlertRuleSpec,
+    memory: RuleMemory,
+    level: int,
+    below: bool,
+    ts: datetime,
+    active: Severity | None,
+) -> StepResult:
+    """`step` for a cycle already judged: its level, and whether it counts for clearing. Of
+    the spec only the persistence, on-delay and clearing are used."""
     levels = (*memory.levels, level)[-spec.persistence_m :]
     since = (memory.condition_since or ts) if level > 0 else None
 
@@ -149,7 +162,6 @@ def step(
         return StepResult(RuleMemory(levels, 0, since), level, raise_to, False)
 
     escalate = Severity.ALERT if active is Severity.WARNING and persistent(2) and delay_ok else None
-    below = value < spec.warning * (1 - spec.deadband)
     clear_count = memory.clear_count + 1 if below else 0
     if clear_count >= spec.clear_cycles:
         return StepResult(RuleMemory(), level, None, True)

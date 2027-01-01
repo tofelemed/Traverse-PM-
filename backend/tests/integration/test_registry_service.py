@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from sqlalchemy import select
 
@@ -10,7 +12,9 @@ from pmp.registry import (
     AssetLevel,
     AssetSpec,
     Change,
+    Consequence,
     Criticality,
+    CriticalityBasis,
     RegistryError,
     RoleSpec,
     TagSpec,
@@ -124,6 +128,26 @@ def test_upsert_updates_instead_of_duplicating(clean_registry: Database) -> None
             is Change.UPDATED
         )
         assert get_asset(s, "UNIT-1").name == "Unit One"
+
+
+def test_the_reason_for_a_criticality_is_kept_and_audited(clean_registry: Database) -> None:
+    _plant(clean_registry)
+    with clean_registry.session() as s:
+        assert get_asset(s, "EQ-1").basis == CriticalityBasis()  # a class alone stays valid
+        pump = AssetSpec("EQ-1", "Pump 1", AssetLevel.EQUIPMENT, "UNIT-1", Criticality.B)
+        basis = CriticalityBasis(production=Consequence.HIGH, spare_installed=False)
+        with pytest.raises(RegistryError, match="give the reason"):
+            upsert_asset(s, ACTOR, replace(pump, basis=basis))
+        explained = replace(pump, basis=basis, criticality_reason="Standby unit next door")
+        assert upsert_asset(s, ACTOR, explained) is Change.UPDATED
+        assert get_asset(s, "EQ-1").criticality_reason == "Standby unit next door"
+        assert list_subtree(s, "EQ-1")[0].basis == basis
+        last = s.scalars(select(AuditLog).order_by(AuditLog.id.desc()).limit(1)).one()
+        after = last.before_after["after"]
+        assert (after["production"], after["criticality_reason"]) == (
+            "High",
+            "Standby unit next door",
+        )
 
 
 def test_tag_is_unique_on_source_and_source_name(clean_registry: Database) -> None:

@@ -15,13 +15,15 @@ signal costs only the cycles it is lost for.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from pmp.dataquality import assess_series
+from pmp.dataquality import RULE_ORDER, Rule, assess_series
 from pmp.modelling.expressions import Expression
 
 MAX_SETTLE_S = 7 * 86_400
@@ -46,6 +48,59 @@ def settling(
     return within_settling(grid, outside, settle_s)[(cycle_ns - first) // step]
 
 
+def last_outside(
+    session: Session,
+    filters: Sequence[Expression],
+    tag_ids: Mapping[str, int],
+    cycle: datetime,
+    cycle_s: int,
+    settle_s: int,
+) -> datetime | None:
+    """The last cycle outside the operating mode, if `cycle` is within the settling time
+    after it, itself included."""
+    if settle_s <= 0 or not filters:
+        return None
+    step = cycle_s * _NS
+    at = int(cycle.timestamp()) * _NS
+    grid = np.arange(at - (settle_s * _NS - 1) // step * step, at + 1, step, dtype=np.int64)
+    found = np.flatnonzero(outside_mode(session, filters, tag_ids, grid))
+    return cycle - timedelta(seconds=(at - int(grid[found[-1]])) // _NS) if len(found) else None
+
+
+@dataclass(frozen=True)
+class ModeStates:
+    """What the held values of the filters' tags say, whatever their data quality, per cycle.
+    Neither outside nor inside: a tag has no value."""
+
+    outside: npt.NDArray[np.bool_]
+    inside: npt.NDArray[np.bool_]
+    lost: npt.NDArray[np.bool_]  # the last value of a tag is too old: its signal is lost
+
+
+def mode_states(
+    session: Session,
+    filters: Sequence[Expression],
+    tag_ids: Mapping[str, int],
+    cycle_ns: npt.NDArray[np.int64],
+) -> ModeStates:
+    outside = np.zeros(len(cycle_ns), dtype=bool)
+    lost, inside = outside.copy(), outside.copy()
+    names = sorted(set().union(*(f.names for f in filters)))
+    if not set(names) <= set(tag_ids):  # a tag that is gone: no cycle is in the mode anyway
+        return ModeStates(outside, inside, lost)
+    assessed = assess_series(session, [tag_ids[n] for n in names], cycle_ns)
+    held = pd.DataFrame({n: assessed[tag_ids[n]].values for n in names})
+    inside |= True
+    for expression in filters:
+        known = held[sorted(expression.names)].notna().all(axis=1).to_numpy()
+        within = expression.evaluate_frame(held)
+        outside |= known & ~within
+        inside &= within
+    for name in names:
+        lost |= assessed[tag_ids[name]].rules == RULE_ORDER.index(Rule.STALE)
+    return ModeStates(outside, inside, lost)
+
+
 def outside_mode(
     session: Session,
     filters: Sequence[Expression],
@@ -53,16 +108,7 @@ def outside_mode(
     cycle_ns: npt.NDArray[np.int64],
 ) -> npt.NDArray[np.bool_]:
     """The cycles known to be outside the operating mode, from the held values as they are."""
-    outside = np.zeros(len(cycle_ns), dtype=bool)
-    names = sorted(set().union(*(f.names for f in filters)))
-    if not set(names) <= set(tag_ids):  # a tag that is gone: no cycle is in the mode anyway
-        return outside
-    assessed = assess_series(session, [tag_ids[n] for n in names], cycle_ns)
-    held = pd.DataFrame({n: assessed[tag_ids[n]].values for n in names})
-    for expression in filters:
-        known = held[sorted(expression.names)].notna().all(axis=1).to_numpy()
-        outside |= known & ~expression.evaluate_frame(held)
-    return outside
+    return mode_states(session, filters, tag_ids, cycle_ns).outside
 
 
 def within_settling(

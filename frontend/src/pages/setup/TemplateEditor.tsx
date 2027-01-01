@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorMessages } from "../../api/client";
-import type { AssetType } from "../../api/registry";
+import { type AssetType, isAngle } from "../../api/registry";
 import { type ModelTemplate, saveTemplate } from "../../api/templates";
 import { Dialog, Problems } from "../../components/ui";
 import {
@@ -159,65 +159,67 @@ export function TemplateEditor({
               </tr>
             </thead>
             <tbody>
-              {type.roles.map((r) => {
-                const rule = form.sensorRules[r.code]!;
-                const off = form.use[r.code] === "off";
-                const setRule = (patch: Partial<typeof rule>) =>
-                  set("sensorRules", { ...form.sensorRules, [r.code]: { ...rule, ...patch } });
-                return (
-                  <tr key={r.code}>
-                    <td>
-                      {r.name}
-                      <div className="meta mono">{r.code}</div>
-                    </td>
-                    <td>
-                      <select
-                        className="sl"
-                        aria-label={`Use of ${r.name}`}
-                        value={form.use[r.code]}
-                        onChange={(e) =>
-                          set("use", { ...form.use, [r.code]: e.target.value as Use })
-                        }
-                      >
-                        <option value="off">Not used</option>
-                        <option value="optional">Optional</option>
-                        <option value="required">Required</option>
-                      </select>
-                    </td>
-                    <td>
-                      <div className="te-rule">
-                        <label className="chk">
-                          <input
-                            type="checkbox"
-                            disabled={off}
-                            checked={rule.on && !off}
-                            onChange={(e) => setRule({ on: e.target.checked })}
-                          />
-                          <span>Alert on this sensor</span>
-                        </label>
-                        {rule.on && !off && (
-                          <>
-                            <span className="meta">warning</span>
+              {type.roles
+                .filter((r) => !isAngle(r))
+                .map((r) => {
+                  const rule = form.sensorRules[r.code]!;
+                  const off = form.use[r.code] === "off";
+                  const setRule = (patch: Partial<typeof rule>) =>
+                    set("sensorRules", { ...form.sensorRules, [r.code]: { ...rule, ...patch } });
+                  return (
+                    <tr key={r.code}>
+                      <td>
+                        {r.name}
+                        <div className="meta mono">{r.code}</div>
+                      </td>
+                      <td>
+                        <select
+                          className="sl"
+                          aria-label={`Use of ${r.name}`}
+                          value={form.use[r.code]}
+                          onChange={(e) =>
+                            set("use", { ...form.use, [r.code]: e.target.value as Use })
+                          }
+                        >
+                          <option value="off">Not used</option>
+                          <option value="optional">Optional</option>
+                          <option value="required">Required</option>
+                        </select>
+                      </td>
+                      <td>
+                        <div className="te-rule">
+                          <label className="chk">
                             <input
-                              className="in num"
-                              aria-label={`${r.name} warning limit`}
-                              value={rule.warning}
-                              onChange={(e) => setRule({ warning: e.target.value })}
+                              type="checkbox"
+                              disabled={off}
+                              checked={rule.on && !off}
+                              onChange={(e) => setRule({ on: e.target.checked })}
                             />
-                            <span className="meta">alert</span>
-                            <input
-                              className="in num"
-                              aria-label={`${r.name} alert limit`}
-                              value={rule.alert}
-                              onChange={(e) => setRule({ alert: e.target.value })}
-                            />
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                            <span>Alert on this sensor</span>
+                          </label>
+                          {rule.on && !off && (
+                            <>
+                              <span className="meta">warning</span>
+                              <input
+                                className="in num"
+                                aria-label={`${r.name} warning limit`}
+                                value={rule.warning}
+                                onChange={(e) => setRule({ warning: e.target.value })}
+                              />
+                              <span className="meta">alert</span>
+                              <input
+                                className="in num"
+                                aria-label={`${r.name} alert limit`}
+                                value={rule.alert}
+                                onChange={(e) => setRule({ alert: e.target.value })}
+                              />
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
             </tbody>
           </table>
         </div>

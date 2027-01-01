@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -16,11 +16,13 @@ from pmp.demo import (
     FLEET,
     draft_machine_models,
     load_machines,
+    monitored_fleet,
     register_machines,
     write_events,
 )
+from pmp.demo.machines import Kind, MachineFault
 from pmp.diagnostics import import_library
-from pmp.evaluation import read_events
+from pmp.evaluation import Event, read_events
 from pmp.library_backtest import backtest_library
 from pmp.modelling import (
     Candidate,
@@ -36,6 +38,30 @@ pytestmark = pytest.mark.integration
 
 END = datetime(2026, 9, 1, tzinfo=UTC)
 DAYS = 45
+
+
+def test_imbalance_is_named_with_the_vibration_bands_and_not_claimed_without(
+    clean_ingestion: Database,
+) -> None:
+    db = clean_ingestion
+    (pump,) = monitored_fleet(1, {Kind.PUMP: (MachineFault.IMBALANCE,)})
+    with db.session() as s:
+        sync_library(s)
+    with db.session() as s:
+        register_machines(s, Actor.system(), [pump])
+        import_library(s, Actor.system(), json.loads(MODES_FILE.read_text(encoding="utf-8")))
+        draft_machine_models(s, Actor.system(), [pump], END, DAYS)
+    loaded = load_machines(db, [pump], END, DAYS, seed=1)
+    events = [Event(**asdict(e)) for e in loaded.events]
+    first = {}
+    for name in ("main", "basic"):
+        tested = backtest_library(db, [(pump.asset, name)], Candidate("aakr"), events, END)
+        (result,) = tested.results
+        assert result.event.failure_mode == "rotor_imbalance"
+        assert result.cycles > 100
+        first[name] = result.first
+    assert first["main"] > 0.7
+    assert first["basic"] == 0
 
 
 def test_candidates_are_compared_and_nothing_is_stored(

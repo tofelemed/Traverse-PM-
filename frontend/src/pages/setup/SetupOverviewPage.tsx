@@ -63,8 +63,6 @@ export function SetupOverviewPage() {
   const sites = nodes.filter((n) => n.level === "site").length;
   const units = nodes.filter((n) => n.level === "unit").length;
   const allTags = tags.data ?? [];
-  const rolesTotal = rows.reduce((a, r) => a + r.rolesTotal, 0);
-  const rolesMapped = rows.reduce((a, r) => a + r.rolesMapped, 0);
   const withHistory = rows.filter((r) => r.historyDays).length;
   const longest = Math.max(0, ...rows.map((r) => r.historyDays ?? 0));
   const deployed = rows.filter((r) => r.model?.in_service).length;
@@ -96,7 +94,8 @@ export function SetupOverviewPage() {
       key: "mapping",
       to: "/setup/tags",
       title: "4. Tag mapping",
-      value: `${rolesMapped} of ${rolesTotal}`,
+      // Of the tags, as on their page: most roles of a type are for sensors few plants have.
+      value: `${allTags.filter((t) => t.role).length} of ${allTags.length} tags`,
       done: rows.every((r) => r.missingRequired.length === 0),
     },
     {

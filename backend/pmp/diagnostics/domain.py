@@ -18,6 +18,11 @@ with it reaches 100. Ranking therefore also asks what a mode leaves unexplained:
 
 and orders by score x explained. Deviations below half a warning limit are not counted.
 
+A symptom may say what its absence means (`Need`). A *key* symptom carries the mode: without
+any of them the mode is not judged, because the rest would fit other modes as well. An *extra*
+one counts only where it is measured, so a plant without that sensor is judged as if the mode
+did not name it: a 2x amplitude sharpens misalignment, and its absence does not weaken it.
+
 A mode is *supported* when at least one of its symptoms is past 3 sigma in the expected
 direction; only a supported mode is named as a likely cause (`likely_cause`). Otherwise the
 order would still name one when nothing matches. A supported mode with insufficient evidence
@@ -30,11 +35,13 @@ import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Any
 
 DEFAULT_Z_REF = 3.0
 NAMED_FROM = 3.0  # |z| in sigma from which one symptom supports naming its mode
 COUNTS_FROM = 0.5  # |z| / z_ref from which a sensor's deviation needs explaining
 MATCH_AT, MAX_TASKS, MAX_SYMPTOMS = 0.5, 20, 30
+MAX_PARTS, MAX_HOURS = 200, 1000
 _CODE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
 
 
@@ -55,11 +62,107 @@ class SymptomResult(StrEnum):
     NOT_EVALUATED = "not evaluated"  # no usable sensor for the role
 
 
+class Need(StrEnum):
+    """What it means for the mode when the symptom is not measured."""
+
+    USUAL = "usual"  # the mode is less certain
+    KEY = "key"  # without any key symptom the mode is not judged
+    EXTRA = "extra"  # nothing: it counts only where it is measured
+
+
 @dataclass(frozen=True)
 class Symptom:
     role: str
     direction: Direction
     weight: float
+    need: Need = Need.USUAL
+
+
+class Doer(StrEnum):
+    OPERATOR = "Operator"
+    MAINTENANCE = "Maintenance"
+    ENGINEERING = "Engineering"
+
+
+class MachineState(StrEnum):
+    """What the equipment must be doing while the work is done."""
+
+    RUNNING = "Running"
+    STOPPED = "Stopped"
+    EITHER = "Either"
+
+
+@dataclass(frozen=True)
+class WorkDetails:
+    """What a planner needs to place a task or an action; each part may be unknown."""
+
+    by: Doer | None = None
+    needs: MachineState | None = None
+    parts: str = ""
+    hours: float | None = None
+
+    def filled(self) -> dict[str, Any]:
+        """Only what is known, as it is kept and written to files."""
+        values = {
+            "by": self.by.value if self.by else None,
+            "needs": self.needs.value if self.needs else None,
+            "parts": self.parts or None,
+            "hours": self.hours,
+        }
+        return {k: v for k, v in values.items() if v is not None}
+
+
+NO_DETAILS = WorkDetails()
+
+
+@dataclass(frozen=True)
+class Task:
+    """A recommended task of a failure mode (FR-ADV-01)."""
+
+    description: str
+    details: WorkDetails = NO_DETAILS
+
+
+def _one_of[E: StrEnum](options: type[E], value: object, what: str) -> E | None:
+    if value is None or value == "":
+        return None
+    try:
+        return options(str(value))
+    except ValueError:
+        raise LibraryError(f"{what} is {', '.join(options)} or empty, not {value!r}") from None
+
+
+def details_from(raw: Mapping[str, Any]) -> WorkDetails:
+    """The details in a file, a request or a kept action; other keys are not looked at."""
+    parts, hours = raw.get("parts"), raw.get("hours")
+    parts = "" if parts is None else str(parts).strip()
+    if len(parts) > MAX_PARTS:
+        raise LibraryError(f"The parts have at most {MAX_PARTS} characters")
+    if hours is not None:
+        if isinstance(hours, bool) or not isinstance(hours, int | float):
+            raise LibraryError(f"The hours are a number or empty, not {hours!r}")
+        if not 0 < hours <= MAX_HOURS:
+            raise LibraryError(f"The hours are above 0 and at most {MAX_HOURS}")
+    return WorkDetails(
+        _one_of(Doer, raw.get("by"), "Who does the work"),
+        _one_of(MachineState, raw.get("needs"), "What the equipment must be"),
+        parts,
+        hours,
+    )
+
+
+def task_from(raw: object) -> Task:
+    """A task as it is kept or written in a file: an object, or the text alone, as older
+    versions of a mode and older files have it."""
+    if isinstance(raw, str):
+        return Task(raw.strip())
+    if not isinstance(raw, Mapping) or not isinstance(raw.get("description"), str):
+        raise LibraryError("A task is a text, or an object with a description")
+    return Task(raw["description"].strip(), details_from(raw))
+
+
+def task_to_dict(task: Task) -> dict[str, Any]:
+    return {"description": task.description.strip(), **task.details.filled()}
 
 
 @dataclass(frozen=True)
@@ -69,7 +172,7 @@ class ModeSpec:
     code: str
     name: str
     symptoms: tuple[Symptom, ...]
-    tasks: tuple[str, ...] = ()
+    tasks: tuple[Task, ...] = ()
     iso_code: str | None = None  # ISO 14224 failure mode, where one applies
     description: str = ""
 
@@ -86,6 +189,8 @@ def check_mode(spec: ModeSpec, roles: Sequence[str]) -> None:
         problems.append("The name is required")
     if not spec.symptoms:
         problems.append("Give at least one symptom")
+    elif all(s.need is Need.EXTRA for s in spec.symptoms):
+        problems.append("Give at least one symptom that is not extra")
     if len(spec.symptoms) > MAX_SYMPTOMS:
         problems.append(f"At most {MAX_SYMPTOMS} symptoms")
     seen: set[str] = set()
@@ -99,7 +204,7 @@ def check_mode(spec: ModeSpec, roles: Sequence[str]) -> None:
             problems.append(f"Symptom {i}: the weight must be above 0")
     if len(spec.tasks) > MAX_TASKS:
         problems.append(f"At most {MAX_TASKS} tasks")
-    if any(not t.strip() for t in spec.tasks):
+    if any(not t.description.strip() for t in spec.tasks):
         problems.append("A task cannot be empty")
     if spec.iso_code is not None and len(spec.iso_code) > 32:
         problems.append("The ISO 14224 code has at most 32 characters")
@@ -141,7 +246,7 @@ class ModeMatch:
     insufficient: bool  # less than half the total weight evaluated
     evaluated_weight: float
     total_weight: float
-    symptoms: tuple[SymptomMatch, ...]
+    symptoms: tuple[SymptomMatch, ...]  # without the extra ones that are not measured
     explained: float = 1.0  # share of the equipment's deviation the mode accounts for
 
     @property
@@ -170,13 +275,27 @@ def _explained(results: Sequence[SymptomMatch], readings: Mapping[str, Reading])
     return sum(deviating.get(role, 0.0) for role in agreeing) / sum(deviating.values())
 
 
+def _judged(spec: ModeSpec, measured: Collection[str]) -> bool:
+    """Whether a key symptom is measured, if the mode has any."""
+    keys = [s.role for s in spec.symptoms if s.need is Need.KEY]
+    return not keys or any(role in measured for role in keys)
+
+
+def _counted(spec: ModeSpec, measured: Collection[str]) -> list[Symptom]:
+    """The mode's symptoms without the extra ones that are not measured."""
+    return [s for s in spec.symptoms if s.need is not Need.EXTRA or s.role in measured]
+
+
 def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
     """Match(f) of UCS §6.7.2 over the role readings of one cycle."""
+    measured = {role for role, r in readings.items() if r.usable and r.z is not None}
+    judged = _judged(spec, measured)
+    symptoms = _counted(spec, measured)
     results = []
     weighted = evaluated = 0.0
-    for s in spec.symptoms:
+    for s in symptoms:
         reading = readings.get(s.role)
-        if reading is None or not reading.usable or reading.z is None:
+        if not judged or reading is None or not reading.usable or reading.z is None:
             results.append(SymptomMatch(s, reading, None, SymptomResult.NOT_EVALUATED))
             continue
         g = agreement(reading.z, s.direction, reading.z_ref)
@@ -190,7 +309,7 @@ def match_mode(spec: ModeSpec, readings: Mapping[str, Reading]) -> ModeMatch:
             else SymptomResult.NO_MATCH
         )
         results.append(SymptomMatch(s, reading, g, result))
-    total = sum(s.weight for s in spec.symptoms)
+    total = sum(s.weight for s in symptoms)
     score = 100.0 * weighted / evaluated if evaluated > 0 else None
     return ModeMatch(
         spec,
@@ -267,7 +386,7 @@ class Detection(StrEnum):
 
     CONFIRMED = "confirmed"  # half the symptoms' weight or more is measured
     POSSIBLE = "possible"  # less than half: named as unconfirmed at most
-    NONE = "none"  # no symptom is measured: the model cannot see this mode
+    NONE = "none"  # no symptom, or no key symptom, is measured: the model cannot see this mode
 
 
 @dataclass(frozen=True)
@@ -275,7 +394,8 @@ class ModeCoverage:
     spec: ModeSpec
     detection: Detection
     measured: float  # 0 to 1: share of the symptoms' weight with a sensor in the model
-    not_measured: tuple[str, ...]  # roles, heaviest first
+    not_measured: tuple[str, ...]  # roles: the key ones first, then the heaviest
+    extras: tuple[str, ...]  # extra symptoms without a sensor: they would sharpen the mode
     same_as: tuple[str, ...]  # names of modes with the same measured symptoms
 
 
@@ -283,26 +403,30 @@ def coverage(specs: Sequence[ModeSpec], roles: Collection[str]) -> list[ModeCove
     """Which failure modes a model with sensors in these roles can detect, by the rule that
     `match_mode` applies to every cycle; best covered first."""
     seen = {
-        s.code: frozenset((y.role, y.direction) for y in s.symptoms if y.role in roles)
+        s.code: frozenset(
+            (y.role, y.direction) for y in s.symptoms if y.role in roles and _judged(s, roles)
+        )
         for s in specs
     }
     result = []
     for spec in specs:
-        total = sum(s.weight for s in spec.symptoms)
+        total = sum(s.weight for s in _counted(spec, roles))
         measured = sum(s.weight for s in spec.symptoms if s.role in roles)
         missing = sorted(
-            (s for s in spec.symptoms if s.role not in roles), key=lambda s: (-s.weight, s.role)
+            (s for s in spec.symptoms if s.role not in roles),
+            key=lambda s: (s.need is not Need.KEY, -s.weight, s.role),
         )
         result.append(
             ModeCoverage(
                 spec,
                 Detection.NONE
-                if not measured
+                if not seen[spec.code]
                 else Detection.POSSIBLE
                 if measured < total / 2
                 else Detection.CONFIRMED,
                 measured / total,
-                tuple(s.role for s in missing),
+                tuple(s.role for s in missing if s.need is not Need.EXTRA),
+                tuple(s.role for s in missing if s.need is Need.EXTRA),
                 tuple(
                     other.name
                     for other in specs

@@ -1,7 +1,7 @@
 {
   "kind": "pmp.equipment-library",
   "format": 1,
-  "release": "2027.1-starter-3",
+  "release": "2027.1-starter-4",
   "note": "Equipment types and sensor roles PMP ships with; nobody can add to or change them in a running system (data governance G14). Starter set: the equipment types of the demonstration plant. Each type's ISO 14224 class is from the reference list; the type names are to be checked against ISO 14224:2016 Annex A before release.",
   "roles": [
     {
@@ -47,6 +47,20 @@
       "description": ""
     },
     {
+      "code": "de_axial_vibration",
+      "name": "Drive-end axial vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "de_bearing_band",
+      "name": "Drive-end bearing band",
+      "quantity": "any",
+      "unit": "g",
+      "description": "High-frequency or envelope value of a rolling bearing, from the vibration monitoring system"
+    },
+    {
       "code": "de_bearing_temp",
       "name": "Drive-end bearing temperature",
       "quantity": "temperature",
@@ -54,11 +68,39 @@
       "description": ""
     },
     {
+      "code": "de_shaft_position",
+      "name": "Drive-end shaft position",
+      "quantity": "length",
+      "unit": "µm",
+      "description": "Average radial position, from the gap voltage of the proximity probes"
+    },
+    {
       "code": "de_vibration",
       "name": "Drive-end bearing vibration",
       "quantity": "vibration_velocity",
       "unit": "mm/s",
       "description": ""
+    },
+    {
+      "code": "de_vibration_1x",
+      "name": "Drive-end vibration 1x",
+      "quantity": "any",
+      "unit": "mm/s",
+      "description": "Amplitude at running speed, from the vibration monitoring system"
+    },
+    {
+      "code": "de_vibration_2x",
+      "name": "Drive-end vibration 2x",
+      "quantity": "any",
+      "unit": "mm/s",
+      "description": "Amplitude at twice the running speed, from the vibration monitoring system"
+    },
+    {
+      "code": "de_vibration_phase",
+      "name": "Drive-end vibration phase",
+      "quantity": "angle",
+      "unit": "deg",
+      "description": "Phase of the 1x vibration. For trends only: a model and a symptom cannot read an angle"
     },
     {
       "code": "de_vibration_x",
@@ -128,6 +170,13 @@
       "name": "Fan bearing vibration",
       "quantity": "vibration_velocity",
       "unit": "mm/s",
+      "description": ""
+    },
+    {
+      "code": "feedwater_flow",
+      "name": "Feedwater flow",
+      "quantity": "mass_flow",
+      "unit": "t/h",
       "description": ""
     },
     {
@@ -201,6 +250,13 @@
       "description": ""
     },
     {
+      "code": "motor_bearing_temp",
+      "name": "Motor bearing temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": "The drive-end bearing, if both are measured"
+    },
+    {
       "code": "motor_current",
       "name": "Motor current",
       "quantity": "current",
@@ -215,6 +271,27 @@
       "description": ""
     },
     {
+      "code": "motor_vibration",
+      "name": "Motor bearing vibration",
+      "quantity": "vibration_velocity",
+      "unit": "mm/s",
+      "description": "The drive-end bearing, if both are measured"
+    },
+    {
+      "code": "motor_winding_temp",
+      "name": "Motor winding temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": "The hottest winding, if several are measured"
+    },
+    {
+      "code": "nde_bearing_band",
+      "name": "Non-drive-end bearing band",
+      "quantity": "any",
+      "unit": "g",
+      "description": "High-frequency or envelope value of a rolling bearing, from the vibration monitoring system"
+    },
+    {
       "code": "nde_bearing_temp",
       "name": "Non-drive-end bearing temperature",
       "quantity": "temperature",
@@ -222,11 +299,39 @@
       "description": ""
     },
     {
+      "code": "nde_shaft_position",
+      "name": "Non-drive-end shaft position",
+      "quantity": "length",
+      "unit": "µm",
+      "description": "Average radial position, from the gap voltage of the proximity probes"
+    },
+    {
       "code": "nde_vibration",
       "name": "Non-drive-end bearing vibration",
       "quantity": "vibration_velocity",
       "unit": "mm/s",
       "description": ""
+    },
+    {
+      "code": "nde_vibration_1x",
+      "name": "Non-drive-end vibration 1x",
+      "quantity": "any",
+      "unit": "mm/s",
+      "description": "Amplitude at running speed, from the vibration monitoring system"
+    },
+    {
+      "code": "nde_vibration_2x",
+      "name": "Non-drive-end vibration 2x",
+      "quantity": "any",
+      "unit": "mm/s",
+      "description": "Amplitude at twice the running speed, from the vibration monitoring system"
+    },
+    {
+      "code": "nde_vibration_phase",
+      "name": "Non-drive-end vibration phase",
+      "quantity": "angle",
+      "unit": "deg",
+      "description": "Phase of the 1x vibration. For trends only: a model and a symptom cannot read an angle"
     },
     {
       "code": "nde_vibration_x",
@@ -250,6 +355,27 @@
       "description": "Highest autocorrelation of the control error after its first zero crossing: 100 for a steady cycle"
     },
     {
+      "code": "packing_leak_flow",
+      "name": "Packing leak-off flow",
+      "quantity": "volume_flow",
+      "unit": "L/min",
+      "description": "Liquid that the plunger packing lets through to the drain"
+    },
+    {
+      "code": "packing_temp",
+      "name": "Packing temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": "Packing case of a compressor or stuffing box of a pump"
+    },
+    {
+      "code": "packing_vent_flow",
+      "name": "Packing vent flow",
+      "quantity": "standard_volume_flow",
+      "unit": "Nm³/h",
+      "description": "Gas that the rod packing lets through to the vent"
+    },
+    {
       "code": "polytropic_efficiency",
       "name": "Polytropic efficiency",
       "quantity": "fraction",
@@ -271,6 +397,20 @@
       "description": "Hydraulic over shaft power, calculated"
     },
     {
+      "code": "recycle_valve_outlet_temp",
+      "name": "Recycle valve outlet temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": "Pipe or gas just after the anti-surge valve"
+    },
+    {
+      "code": "recycle_valve_position",
+      "name": "Recycle valve position",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Opening of the anti-surge valve"
+    },
+    {
       "code": "rod_drop",
       "name": "Rod drop",
       "quantity": "length",
@@ -278,11 +418,32 @@
       "description": ""
     },
     {
+      "code": "seal_flush_temp",
+      "name": "Seal flush temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": "Flush or barrier fluid as it leaves the seal"
+    },
+    {
       "code": "seal_gas_dp",
       "name": "Seal gas differential pressure",
       "quantity": "pressure_difference",
       "unit": "bar",
       "description": ""
+    },
+    {
+      "code": "seal_pot_level",
+      "name": "Seal pot level",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Buffer or barrier fluid of a dual seal"
+    },
+    {
+      "code": "seal_pot_pressure",
+      "name": "Seal pot pressure",
+      "quantity": "pressure_gauge",
+      "unit": "barg",
+      "description": "Pressure of the buffer or barrier fluid, or of its gas"
     },
     {
       "code": "set_point",
@@ -341,6 +502,13 @@
       "description": ""
     },
     {
+      "code": "suction_strainer_dp",
+      "name": "Suction strainer pressure difference",
+      "quantity": "pressure_difference",
+      "unit": "bar",
+      "description": ""
+    },
+    {
       "code": "suction_temp",
       "name": "Suction temperature",
       "quantity": "temperature",
@@ -355,6 +523,13 @@
       "description": "Pressure upstream of a control valve"
     },
     {
+      "code": "surge_margin",
+      "name": "Surge margin",
+      "quantity": "fraction",
+      "unit": "%",
+      "description": "Distance of the operating point from the surge line, from the anti-surge controller"
+    },
+    {
       "code": "thrust_pad_temp",
       "name": "Thrust pad temperature",
       "quantity": "temperature",
@@ -362,11 +537,32 @@
       "description": ""
     },
     {
+      "code": "tube_metal_temp",
+      "name": "Tube metal temperature",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": ""
+    },
+    {
+      "code": "valve_cover_temp_spread",
+      "name": "Valve cover temperature spread",
+      "quantity": "temperature",
+      "unit": "°C",
+      "description": "Hottest valve cover minus the mean of the covers of the same kind"
+    },
+    {
       "code": "valve_travel",
       "name": "Valve travel",
       "quantity": "fraction",
       "unit": "%",
       "description": "The measured stem position"
+    },
+    {
+      "code": "water_steam_difference",
+      "name": "Feedwater less steam and blowdown",
+      "quantity": "mass_flow",
+      "unit": "t/h",
+      "description": "Averaged over an hour or more, because the drum level moves"
     }
   ],
   "types": [
@@ -394,7 +590,21 @@
         "lube_oil_supply_temp",
         "lube_oil_pressure",
         "seal_gas_dp",
-        "polytropic_efficiency"
+        "polytropic_efficiency",
+        "de_vibration_1x",
+        "de_vibration_2x",
+        "nde_vibration_1x",
+        "nde_vibration_2x",
+        "de_shaft_position",
+        "nde_shaft_position",
+        "recycle_valve_position",
+        "recycle_valve_outlet_temp",
+        "surge_margin",
+        "motor_winding_temp",
+        "motor_bearing_temp",
+        "motor_vibration",
+        "de_vibration_phase",
+        "nde_vibration_phase"
       ]
     },
     {
@@ -411,7 +621,10 @@
         "crosshead_vibration",
         "rod_drop",
         "main_bearing_temp",
-        "polytropic_efficiency"
+        "polytropic_efficiency",
+        "valve_cover_temp_spread",
+        "packing_vent_flow",
+        "packing_temp"
       ]
     },
     {
@@ -430,7 +643,23 @@
         "nde_vibration",
         "motor_power",
         "differential_head",
-        "pump_efficiency"
+        "pump_efficiency",
+        "de_vibration_1x",
+        "de_vibration_2x",
+        "nde_vibration_1x",
+        "nde_vibration_2x",
+        "de_axial_vibration",
+        "de_bearing_band",
+        "nde_bearing_band",
+        "seal_pot_level",
+        "seal_pot_pressure",
+        "seal_flush_temp",
+        "suction_strainer_dp",
+        "motor_winding_temp",
+        "motor_bearing_temp",
+        "motor_vibration",
+        "de_vibration_phase",
+        "nde_vibration_phase"
       ]
     },
     {
@@ -446,7 +675,9 @@
         "crankcase_temp",
         "frame_vibration",
         "motor_power",
-        "pump_efficiency"
+        "pump_efficiency",
+        "packing_leak_flow",
+        "packing_temp"
       ]
     },
     {
@@ -460,7 +691,10 @@
         "steam_pressure",
         "steam_flow",
         "drum_level",
-        "heat_transfer"
+        "heat_transfer",
+        "feedwater_flow",
+        "water_steam_difference",
+        "tube_metal_temp"
       ]
     },
     {

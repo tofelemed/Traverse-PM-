@@ -5,9 +5,7 @@ import { errorMessages } from "../../api/client";
 import { type ModelReview, fetchReviews, requestReview, resolveReview } from "../../api/models";
 import { formatDate } from "../../app/format";
 import { useAnnounce } from "../../app/liveContext";
-import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
-import { RowMenu } from "../../components/RowMenu";
 import { Dialog, Panel, Problems, RecordLink } from "../../components/ui";
 import { unread } from "../../components/unread";
 import { isModelEngineer } from "../admin/adminModel";
@@ -38,22 +36,7 @@ function useInvalidate() {
 }
 
 /** "Request review": ask the model engineers to review the limits or retrain (UC-09 3a). */
-export function RequestReviewMenu({ modelId, asset }: { modelId: number; asset: string }) {
-  const can = useCan();
-  const [open, setOpen] = useState(false);
-  if (!can("alert_actions")) return null;
-  return (
-    <>
-      <RowMenu
-        of={asset}
-        actions={[{ label: "Request a model review", onSelect: () => setOpen(true) }]}
-      />
-      {open && <RequestDialog modelId={modelId} asset={asset} onClose={() => setOpen(false)} />}
-    </>
-  );
-}
-
-function RequestDialog({
+export function RequestReviewDialog({
   modelId,
   asset,
   onClose,

@@ -42,7 +42,8 @@ from pmp.registry import (
 router = APIRouter(prefix="/api/v1", tags=["registry"])
 User = Annotated[SignedIn, Depends(signed_in)]
 KIND = "pmp.equipment-pack"
-FORMAT = 1
+FORMAT = 2  # 1: the failure modes' tasks as plain texts
+FORMATS = (1, 2)
 
 
 class Pack(BaseModel):
@@ -302,12 +303,13 @@ def _apply(session: Session, actor: Actor, pack: Pack) -> list[PackItem]:
 )
 def import_pack(request: Request, user: User, body: Pack, preview: bool = False) -> PackReport:
     authorize(user.actor, Permission.REGISTRY, None, what="equipment packs")
-    if body.kind != KIND or body.format != FORMAT:
+    if body.kind != KIND or body.format not in FORMATS:
         raise ProblemError(
             400,
             "invalid_pack",
             "Not an equipment pack",
-            f"Expected kind {KIND!r}, format {FORMAT}; got {body.kind!r}, format {body.format}.",
+            f"Expected kind {KIND!r}, format {FORMAT} or older; "
+            f"got {body.kind!r}, format {body.format}.",
         )
     if not str(body.asset_type.get("code", "")).strip() or not body.asset_type.get("name"):
         raise ProblemError(400, "invalid_pack", "The pack names no equipment type")

@@ -29,6 +29,7 @@ from pmp.diagnostics.domain import (
     ModeCoverage,
     ModeMatch,
     ModeSpec,
+    Need,
     Reading,
     Symptom,
     check_mode,
@@ -37,10 +38,13 @@ from pmp.diagnostics.domain import (
     likely_cause,
     match_mode,
     rank,
+    task_from,
+    task_to_dict,
 )
 from pmp.diagnostics.models import FailureMode, FailureModeVersion
 from pmp.modelling import ModelError, VersionStatus, get_model_by_id
 from pmp.registry import (
+    ANGLE,
     RegistryError,
     find_asset,
     get_asset_type,
@@ -72,12 +76,24 @@ def _spec(code: str, row: FailureModeVersion) -> ModeSpec:
         code=code,
         name=row.name,
         symptoms=tuple(
-            Symptom(s["role"], Direction(s["direction"]), float(s["weight"])) for s in row.symptoms
+            Symptom(
+                s["role"],
+                Direction(s["direction"]),
+                float(s["weight"]),
+                Need(s.get("need", Need.USUAL)),
+            )
+            for s in row.symptoms
         ),
-        tasks=tuple(row.tasks),
+        tasks=tuple(task_from(t) for t in row.tasks),
         iso_code=row.iso_code,
         description=row.description,
     )
+
+
+def _symptom_to_dict(s: Symptom) -> dict[str, Any]:
+    """Without the usual need: modes saved before there was a choice stay the same content."""
+    data: dict[str, Any] = {"role": s.role, "direction": s.direction.value, "weight": s.weight}
+    return data if s.need is Need.USUAL else {**data, "need": s.need.value}
 
 
 def _content(spec: ModeSpec) -> dict[str, Any]:
@@ -85,11 +101,8 @@ def _content(spec: ModeSpec) -> dict[str, Any]:
         "name": spec.name.strip(),
         "iso_code": (spec.iso_code or "").strip() or None,
         "description": spec.description.strip(),
-        "symptoms": [
-            {"role": s.role, "direction": s.direction.value, "weight": s.weight}
-            for s in spec.symptoms
-        ],
-        "tasks": [t.strip() for t in spec.tasks],
+        "symptoms": [_symptom_to_dict(s) for s in spec.symptoms],
+        "tasks": [task_to_dict(t) for t in spec.tasks],
     }
 
 
@@ -184,6 +197,12 @@ def save_mode(
         check_mode(spec, [r.code for r in type_view.roles])
     except LibraryError as error:
         problems.append(str(error))
+    angles = {r.code for r in type_view.roles if r.quantity == ANGLE}
+    problems += [
+        f"Symptom {i}: {s.role!r} is an angle, which has no up or down (359° is next to 1°)"
+        for i, s in enumerate(spec.symptoms, start=1)
+        if s.role in angles
+    ]
     if problems:
         raise LibraryError("; ".join(problems))
     content = _content(spec)
@@ -205,16 +224,9 @@ def save_mode(
                 FailureModeVersion.version == mode.current_version,
             )
         ).one()
-        before = {
-            "version": current.version,
-            "name": current.name,
-            "iso_code": current.iso_code,
-            "description": current.description,
-            "symptoms": current.symptoms,
-            "tasks": current.tasks,
-        }
-        unchanged = {k: v for k, v in before.items() if k != "version"} == content
-        if unchanged and mode.retired_at is None:
+        was = _content(_spec(mode.code, current))  # tasks kept as texts read as the new form
+        before = {"version": current.version, **was}
+        if was == content and mode.retired_at is None:
             return _views(session, [mode])[0]
         version = mode.current_version + 1
         mode.current_version = version
@@ -407,26 +419,34 @@ def mode_from_dict(raw: Any) -> tuple[str, ModeSpec]:
         raise LibraryError("A failure mode must be an object")
     try:
         symptoms = tuple(
-            Symptom(str(s["role"]), Direction(str(s.get("direction", "any"))), float(s["weight"]))
+            Symptom(
+                str(s["role"]),
+                Direction(str(s.get("direction", "any"))),
+                float(s["weight"]),
+                Need(str(s.get("need", Need.USUAL))),
+            )
             for s in raw["symptoms"]
         )
         spec = ModeSpec(
             code=str(raw["code"]),
             name=str(raw["name"]),
             symptoms=symptoms,
-            tasks=tuple(str(t) for t in raw.get("tasks", [])),
+            tasks=tuple(task_from(t) for t in raw.get("tasks", [])),
             iso_code=str(raw["iso_code"]) if raw.get("iso_code") else None,
             description=str(raw.get("description", "")),
         )
         return str(raw["asset_type"]), spec
     except KeyError as missing:
         raise LibraryError(f"A failure mode is missing {missing}") from None
+    except LibraryError:
+        raise
     except (TypeError, ValueError) as error:
         raise LibraryError(f"A failure mode is malformed: {error}") from None
 
 
 LIBRARY_KIND = "pmp.failure-mode-library"
-LIBRARY_FORMAT = 1
+LIBRARY_FORMAT = 2  # 1: tasks as plain texts
+LIBRARY_FORMATS = (1, 2)
 
 
 def mode_to_dict(view: ModeView) -> dict[str, Any]:
@@ -438,11 +458,8 @@ def mode_to_dict(view: ModeView) -> dict[str, Any]:
         "name": spec.name,
         "iso_code": spec.iso_code,
         "description": spec.description,
-        "symptoms": [
-            {"role": x.role, "direction": x.direction.value, "weight": x.weight}
-            for x in spec.symptoms
-        ],
-        "tasks": list(spec.tasks),
+        "symptoms": [_symptom_to_dict(x) for x in spec.symptoms],
+        "tasks": [task_to_dict(t) for t in spec.tasks],
     }
 
 
@@ -485,10 +502,10 @@ def import_library(
     if not isinstance(data, dict) or not isinstance(data.get("modes"), list):
         raise LibraryError('A library file holds {"modes": [...]}')
     kind, version = data.get("kind", LIBRARY_KIND), data.get("format", LIBRARY_FORMAT)
-    if kind != LIBRARY_KIND or version != LIBRARY_FORMAT:
+    if kind != LIBRARY_KIND or version not in LIBRARY_FORMATS:
         raise LibraryError(
             f"Not a failure-mode library file: expected kind {LIBRARY_KIND!r}, format "
-            f"{LIBRARY_FORMAT}; got {kind!r}, format {version!r}"
+            f"{LIBRARY_FORMAT} or older; got {kind!r}, format {version!r}"
         )
     before = {
         (m.asset_type, m.spec.code): m.version for m in list_modes(session, include_retired=True)

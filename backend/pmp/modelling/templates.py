@@ -28,6 +28,7 @@ from pmp.modelling.definitions import MIN_SENSORS, ModelError, definition_from_d
 from pmp.modelling.maintenance_periods import usable_periods
 from pmp.modelling.service import find_model, model_of_version, save_draft, start_training
 from pmp.registry import (
+    ANGLE,
     RegistryError,
     get_asset,
     get_asset_type,
@@ -234,6 +235,9 @@ def save_template(
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", model_name):
         raise ModelError("The model name has 1 to 64 letters, digits, '.', '_' or '-'")
     content = _check(definition, [r.code for r in type_view.roles])
+    angles = {r.code for r in type_view.roles if r.quantity == ANGLE}
+    if refused := [s["role"] for s in content["sensors"] if s["role"] in angles]:
+        raise ModelError(f"An angle cannot be a model input: {', '.join(refused)}")
     row = session.scalars(
         select(TemplateRow).where(
             TemplateRow.asset_type_id == type_view.id, TemplateRow.name == name

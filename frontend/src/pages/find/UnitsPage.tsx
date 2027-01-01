@@ -15,6 +15,7 @@ import {
   Panel,
   RecordLink,
 } from "../../components/ui";
+import { OutagesPanel } from "./Outages";
 import { worstFirst } from "./unitModel";
 
 /** Every unit in scope, the one that needs attention first (ISA-101 level 2). */
@@ -93,6 +94,7 @@ export function UnitsPage() {
           )}
         </Reads>
       </Panel>
+      <OutagesPanel />
     </>
   );
 }

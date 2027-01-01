@@ -30,6 +30,8 @@ import { EditTagDialog } from "./EditTagDialog";
 import { PairField } from "./PairField";
 import { pastText } from "./calculatedModel";
 import { UnitSelect } from "./UnitSelect";
+import { ZoneField } from "./ZoneField";
+import { type ZoneTexts, readZones, useTakesZones } from "./zoneModel";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
 import {
@@ -226,11 +228,14 @@ export function RegisterDialog({
   const range = rangeOf(span, problems);
   const [alarm, setAlarm] = useState<[string, string]>(["", ""]);
   const [trip, setTrip] = useState<[string, string]>(["", ""]);
+  const [zones, setZones] = useState<ZoneTexts>(["", "", ""]);
+  const takesZones = useTakesZones(roleCode || null, unit.trim());
   const limits = {
     alarm_lo: numberField(alarm[0], "alarm low", problems, true),
     alarm_hi: numberField(alarm[1], "alarm high", problems, true),
     trip_lo: numberField(trip[0], "trip low", problems, true),
     trip_hi: numberField(trip[1], "trip high", problems, true),
+    ...readZones(takesZones ? zones : ["", "", ""], problems),
   };
   const intervalS = item ? 60 : numberField(intervalText, "sample interval", problems);
   if (!item && !source) problems.push("Choose the gateway source.");
@@ -396,6 +401,7 @@ export function RegisterDialog({
           onChange={setTrip}
           placeholder="None"
         />
+        {takesZones && <ZoneField id="rg-z" unit={unit.trim()} value={zones} onChange={setZones} />}
         {!item && (
           <div className="fld">
             <label htmlFor="rg-i">Sample interval (s)</label>
@@ -415,14 +421,16 @@ export function RegisterDialog({
   );
 }
 
-/** "low 5, high 95, trip 110 °C", "high 95 °C", "—". */
+/** "low 5, high 95, trip 110 °C", "zones 2 / 4 / 7 mm/s", "—". */
 function limitsText(t: Tag): string {
   const both = t.trip_lo !== null && t.trip_hi !== null;
+  const zones = [t.zone_ab, t.zone_bc, t.zone_cd];
   const parts = [
     t.trip_lo !== null ? `trip ${both ? "low " : ""}${t.trip_lo}` : null,
     t.alarm_lo !== null ? `low ${t.alarm_lo}` : null,
     t.alarm_hi !== null ? `high ${t.alarm_hi}` : null,
     t.trip_hi !== null ? `trip ${both ? "high " : ""}${t.trip_hi}` : null,
+    zones.some((v) => v !== null) ? `zones ${zones.map((v) => v ?? "–").join(" / ")}` : null,
   ].filter(Boolean);
   return parts.length ? `${parts.join(", ")} ${t.unit}` : "—";
 }
@@ -499,6 +507,9 @@ export function TagMappingPage() {
         "Alarm high",
         "Trip low",
         "Trip high",
+        "Zone A/B",
+        "Zone B/C",
+        "Zone C/D",
         "Description",
       ],
       ...allTags.map((t) => [
@@ -513,6 +524,9 @@ export function TagMappingPage() {
         t.alarm_hi ?? "",
         t.trip_lo ?? "",
         t.trip_hi ?? "",
+        t.zone_ab ?? "",
+        t.zone_bc ?? "",
+        t.zone_cd ?? "",
         t.description,
       ]),
     ]);
@@ -682,7 +696,7 @@ export function TagMappingPage() {
                   <th>Required</th>
                   <th>Tag</th>
                   <th className="num">Latest value</th>
-                  <th>Alarm and trip limits</th>
+                  <th>Limits</th>
                   {editable && <th aria-label="Actions" />}
                 </tr>
               </thead>

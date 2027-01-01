@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
+import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, ModelSummary } from "../../api/types";
 import { ALERTS, fakeApi } from "../../test/fakeApi";
+import { NO_DETAILS } from "../../app/work";
 import { Conclusion } from "./Conclusion";
 
 const ALERT = ALERTS[0] as unknown as Alert;
@@ -30,7 +32,15 @@ function show(
       status: 200,
       body: {
         model_id: 1,
-        modes: [{ mode: { id: 4, name: "Bearing wear", tasks: ["Inspect the bearing"] } }],
+        modes: [
+          {
+            mode: {
+              id: 4,
+              name: "Bearing wear",
+              tasks: [{ ...NO_DETAILS, description: "Inspect the bearing" }],
+            },
+          },
+        ],
         ...diagnosis,
       },
     }),
@@ -126,6 +136,105 @@ describe("the likely cause (one rule for every page)", () => {
     expect(await screen.findByRole("link", { name: "Warning A-53" })).toBeVisible();
     expect(screen.getByText(/closes by itself, raised/)).toBeVisible();
     expect(screen.queryByText(/unacknowledged/)).not.toBeInTheDocument();
+  });
+});
+
+describe("limits beside the model", () => {
+  const SETTLING = {
+    id: 1,
+    in_service: { version: 1 },
+    runtime: { settling_until: "2026-07-01T14:00:00Z" },
+  } as unknown as ModelDetail;
+
+  it("says until when a started machine settles, and judges nothing before", async () => {
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      { model: SETTLING, band: "Unknown", health: null, alert: undefined },
+    );
+    expect(await screen.findByText("Settling until 01 Jul 14:00")).toBeVisible();
+    expect(screen.getAllByText("Not assessed while settling")).toHaveLength(2);
+    expect(screen.getByText("Nothing needed")).toBeVisible();
+    expect(calls()).toHaveLength(0);
+  });
+
+  it("gives the limit as the reason of an alert, without the cause of an older cycle", async () => {
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      {
+        model: SETTLING,
+        health: null,
+        alert: {
+          ...ALERT,
+          kind: "sensor",
+          tag: "K101.VI1012.PV",
+          conditions: [{ source: "zone", severity: "Alert", text: "Zone D, above 7.1 mm/s" }],
+        },
+        vibration: [
+          {
+            tag_id: 9,
+            source_name: "K101.VI1012.PV",
+            description: "",
+            unit: "mm/s",
+            actual: 8,
+            zone: "D",
+          },
+        ],
+      },
+    );
+    expect(await screen.findByText("VI-1012 zone D, above 7.1 mm/s")).toBeVisible();
+    expect(screen.getByText("Settling until 01 Jul 14:00")).toBeVisible();
+    expect(screen.queryByText(/^Vibration zone/)).not.toBeInTheDocument();
+    expect(screen.getByText("Check the readings")).toBeVisible();
+    expect(calls()).toHaveLength(0);
+  });
+
+  it("names the reading in the worst vibration zone", async () => {
+    const reading = (source_name: string, zone: string | null) => ({
+      tag_id: 1,
+      source_name,
+      description: "",
+      unit: "mm/s",
+      actual: 1,
+      zone,
+    });
+    show(
+      { cause: null, largest: null },
+      {
+        band: "Healthy",
+        health: 96,
+        alert: undefined,
+        vibration: [
+          reading("K101.VI1.PV", "A/B"),
+          reading("K101.VI2.PV", "B"),
+          reading("K101.TI3.PV", null),
+        ],
+      },
+    );
+    expect(await screen.findByText("Vibration zone B, VI-2")).toBeVisible();
+  });
+});
+
+describe("an alert held during a planned outage", () => {
+  it("is explained by its own moment, and nothing presses", async () => {
+    const forecast = {
+      valid: true,
+      at: new Date().toISOString(),
+      lower_h: 2,
+      median_h: 5,
+      upper_h: 9,
+    } as unknown as Forecast;
+    const held = { ...ALERT, held_until: "2026-10-25T06:00:00Z" };
+    const calls = show(
+      { cause: CAUSE, largest: null },
+      { band: "Not running", health: null, alert: held, forecast },
+    );
+    expect(await screen.findByText("Likely cause when raised")).toBeVisible();
+    expect(calls()[0]!.query.get("at")).toBe(ALERT.raised_at);
+    expect(screen.getByText(/held during the outage/)).toBeVisible();
+    expect(screen.getByText("Not assessed while stopped")).toBeVisible();
+    expect(screen.queryByText(/^Act /)).not.toBeInTheDocument();
+    expect(await screen.findByText("Check it during the outage")).toBeVisible();
+    expect(screen.getByText("Inspect the bearing")).toBeVisible();
   });
 });
 

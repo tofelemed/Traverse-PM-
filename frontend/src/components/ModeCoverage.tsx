@@ -26,7 +26,7 @@ export function ModeCoverage({ asset, tagIds }: { asset: string; tagIds: readonl
     placeholderData: (previous, query) => (query?.queryKey[2] === asset ? previous : undefined),
   });
   const modes = coverage.data?.modes ?? [];
-  const gaps = modes.some((m) => m.not_measured.length);
+  const gaps = modes.some((m) => m.not_measured.length || m.extras.length);
   const alike = modes.some((m) => m.same_as.length);
   if (coverage.data && !modes.length) return null;
   return (
@@ -59,7 +59,14 @@ export function ModeCoverage({ asset, tagIds }: { asset: string; tagIds: readonl
                   <td>
                     <Pill tone={DETECTION[m.detection].tone}>{DETECTION[m.detection].label}</Pill>
                   </td>
-                  {gaps && <td className="wn">{missing(m.not_measured) || "—"}</td>}
+                  {gaps && (
+                    <td className="wn">
+                      {missing(m.not_measured) || (!m.extras.length && "—")}
+                      {m.extras.length > 0 && (
+                        <div className="meta">Optional: {missing(m.extras)}</div>
+                      )}
+                    </td>
+                  )}
                   {alike && <td className="wn">{m.same_as.join(", ") || "—"}</td>}
                 </tr>
               ))}

@@ -469,6 +469,9 @@ textarea.in {
 .ichart-tip-r .k-s3 {
   border-top: 2px dashed var(--traverse-chart-series-3);
 }
+.ichart-tip-r .k-lw {
+  border-top: 2px dashed var(--traverse-status-warning-fg);
+}
 .ichart-tip-m {
   color: var(--traverse-text-secondary);
 }
@@ -569,6 +572,9 @@ textarea.in {
     transparent 15px 18px,
     var(--c) 18px
   );
+}
+.chart .dot-lw {
+  stroke: var(--traverse-status-warning-fg);
 }
 .chart .sel {
   fill: var(--traverse-action-primary);

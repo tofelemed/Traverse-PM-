@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { errorMessages } from "../../api/client";
-import { ANY_QUANTITY, CRITICALITIES, type Role, addEquipment } from "../../api/registry";
+import { ANY_QUANTITY, type Role, addEquipment } from "../../api/registry";
 import type { AssetNode } from "../../api/types";
 import { useScope } from "../../app/scope";
 import {
@@ -18,10 +18,10 @@ import {
 } from "../../components/ui";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
+import { ClassificationFields } from "./Classification";
 import { defaultRange, rangeOf, roleKind, useTypes, useUnmapped } from "./setupModel";
 import { UnitSelect } from "./UnitSelect";
-
-const CRIT_LABEL: Record<string, string> = { A: "A, critical", B: "B, important", C: "C, other" };
+import { useClassification } from "./useClassification";
 
 /** ISA-5.1 first letters of a tag name, matched against role names. */
 const MEASURED: [RegExp, RegExp][] = [
@@ -64,7 +64,6 @@ interface Form {
   code: string;
   name: string;
   type: string;
-  crit: string;
   description: string;
 }
 
@@ -79,9 +78,9 @@ export function AddEquipmentPage() {
     code: "",
     name: "",
     type: "",
-    crit: "B",
     description: "",
   });
+  const classification = useClassification(null, "B");
   const [map, setMap] = useState<Record<string, string>>({});
   const [ranges, setRanges] = useState<Record<string, [string, string]>>({});
   const [ownUnits, setOwnUnits] = useState<Record<string, string>>({});
@@ -147,7 +146,7 @@ export function AddEquipmentPage() {
           name: form.name.trim(),
           level: "equipment",
           parent: form.unit,
-          criticality: form.crit,
+          ...classification.fields,
           asset_type: form.type || null,
           description: form.description.trim(),
         },
@@ -166,7 +165,8 @@ export function AddEquipmentPage() {
 
   const valid: Record<number, boolean> = {
     1: !!form.unit,
-    2: !!form.code.trim() && !!form.name.trim() && !!form.type && !codeTaken,
+    2:
+      !!form.code.trim() && !!form.name.trim() && !!form.type && !codeTaken && classification.ready,
     3: rangeProblems.length === 0,
     4: true,
   };
@@ -296,16 +296,6 @@ export function AddEquipmentPage() {
                 {touched && !form.type && <span className="err">Choose the equipment type.</span>}
               </div>
               <div className="fld">
-                <label htmlFor="b4">Criticality</label>
-                <select id="b4" className="sl" value={form.crit} onChange={set("crit")}>
-                  {CRITICALITIES.map((c) => (
-                    <option key={c} value={c}>
-                      {CRIT_LABEL[c]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="fld span2">
                 <label htmlFor="b5">Description (optional)</label>
                 <input
                   id="b5"
@@ -315,6 +305,7 @@ export function AddEquipmentPage() {
                   placeholder="Make, model, duty"
                 />
               </div>
+              <ClassificationFields id="b" of={classification} touched={touched} />
             </div>
           </>
         )}
@@ -444,7 +435,7 @@ export function AddEquipmentPage() {
                 ["Location", unit?.path ?? form.unit],
                 ["Equipment", `${form.code} ${form.name}`],
                 ["Type", type?.name ?? "Not set"],
-                ["Criticality", CRIT_LABEL[form.crit]],
+                ["Criticality", classification.label],
                 ["Tags", `${mapped} of ${roles.length} roles mapped`],
               ]}
             />

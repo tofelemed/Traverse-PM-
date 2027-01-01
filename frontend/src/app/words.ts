@@ -1,6 +1,7 @@
 /** Plain-language labels and tones for states shown across the screens. */
-import type { Judgement } from "../api/types";
+import type { AlertCondition, Judgement } from "../api/types";
 import type { ToneName } from "../components/ui";
+import { formatDateTime, formatDay, formatTime } from "./format";
 
 export const ALERT_STATE: Record<string, { label: string; tone: ToneName }> = {
   "Active-Unacknowledged": { label: "Unacknowledged", tone: "warning" },
@@ -56,13 +57,21 @@ export const NE107_CODE: Record<string, { code: string; cls: string; tone: ToneN
   Good: { code: "", cls: "", tone: "success" },
 };
 
-/** "Deviation above alert limit" for a DI alert, "TI-1012 above warning" for a sensor. */
+/** "Zone D" within a sentence: "zone D". */
+export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** "Deviation above alert limit" for a DI alert, "TI-1012 residual above warning limit" for a
+ * sensor, "VI-1012 zone D, above 7.1 mm/s" when a limit beside the model raised it. */
 export function alertText(a: {
   kind: "di" | "sensor";
   tag: string | null;
   severity: string;
   condition_active: boolean;
+  conditions?: AlertCondition[];
 }): string {
+  const worst = a.conditions?.[0];
+  if (worst && worst.source !== "model")
+    return `${shortTag(a.tag ?? "")} ${a.condition_active ? lowerFirst(worst.text) : "returned to normal"}`;
   const limit = a.severity === "Alert" ? "alert" : "warning";
   const what = a.kind === "di" ? "Deviation" : `${shortTag(a.tag ?? "")} residual`;
   return a.condition_active
@@ -86,6 +95,12 @@ export function plainDescription(source: string, description: string | null | un
 /** "Bearing wear", or "Bearing wear or misalignment" when the readings fit both as well. */
 export function causeName(cause: { name: string; equally_likely?: string[] }): string {
   return [cause.name, ...(cause.equally_likely ?? []).map((n) => n.toLowerCase())].join(" or ");
+}
+
+/** "Settling until 14:00", with the day when that is not today. */
+export function settlingText(until: string, now = new Date()): string {
+  const at = new Date(until);
+  return `Settling until ${formatDay(at) === formatDay(now) ? formatTime(at) : formatDateTime(at)}`;
 }
 
 /** "Required sensor not usable" from "Insufficient data: Required sensor not usable: X". */

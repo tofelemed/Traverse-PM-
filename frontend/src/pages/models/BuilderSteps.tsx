@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { fetchAllAssets, fetchAssetTags } from "../../api/assets";
 import { fetchLibrary } from "../../api/diagnostics";
 import type { Maintenance } from "../../api/maintenance";
+import type { Outage } from "../../api/outages";
 import { fetchCoverage, fetchTagTrend } from "../../api/registry";
 import { ApiError } from "../../api/client";
 import {
@@ -21,6 +22,7 @@ import type { ModelDetail } from "../../api/types";
 import { chartEvents } from "../../app/chartEvents";
 import { formatDateTime, formatDay, nameBeside } from "../../app/format";
 import { normalSince, useMaintenance } from "../../app/maintenance";
+import { useOutagesOver } from "../../app/outages";
 import { useAnnounce } from "../../app/liveContext";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import { ChartGroup, EventLegend } from "../../components/ChartGroup";
@@ -42,9 +44,11 @@ import {
   clusterSummary,
   dutyMovedByFaults,
   dutySensors,
+  isAngleTag,
   fromLocalInput,
   inService,
   leftOutOf,
+  timeLeft,
   newDraft,
   share,
   stepProblems,
@@ -174,7 +178,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
     ? models.data?.find((m) => m.asset_code === draft.asset && m.name === draft.name.trim())
     : undefined;
   const chosen = new Map(draft.sensors.map((s) => [s.tag, s]));
-  const mapped = (tags.data ?? []).filter((t) => t.role !== null).length;
+  const mapped = (tags.data ?? []).filter((t) => t.role !== null && !isAngleTag(t)).length;
 
   function toggle(tag: string, on: boolean) {
     const sensors = on
@@ -272,11 +276,12 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                     const pick = chosen.get(t.source_name);
                     return (
                       <tr key={t.id}>
-                        <td>
+                        <td title={isAngleTag(t) ? "An angle cannot be a model input" : undefined}>
                           <input
                             type="checkbox"
                             aria-label={`Use ${t.source_name}`}
                             checked={!!pick}
+                            disabled={isAngleTag(t) && !pick}
                             onChange={(e) => toggle(t.source_name, e.target.checked)}
                           />
                         </td>
@@ -285,13 +290,17 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                         <td>{t.unit}</td>
                         <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
                         <td>
-                          <input
-                            type="checkbox"
-                            aria-label={`${t.source_name} required`}
-                            checked={!!pick?.required}
-                            disabled={!pick}
-                            onChange={(e) => require(t.source_name, e.target.checked)}
-                          />
+                          {isAngleTag(t) && !pick ? (
+                            <span className="meta">Trends only</span>
+                          ) : (
+                            <input
+                              type="checkbox"
+                              aria-label={`${t.source_name} required`}
+                              checked={!!pick?.required}
+                              disabled={!pick}
+                              onChange={(e) => require(t.source_name, e.target.checked)}
+                            />
+                          )}
                         </td>
                       </tr>
                     );
@@ -366,6 +375,7 @@ function PeriodFields({
 function PeriodChart({
   draft,
   work,
+  outages,
   tagId,
   name,
   unit,
@@ -374,6 +384,7 @@ function PeriodChart({
 }: {
   draft: BuilderDraft;
   work: Maintenance[];
+  outages: Outage[];
   tagId: number;
   name: string;
   unit: string;
@@ -382,7 +393,14 @@ function PeriodChart({
 }) {
   return (
     <ChartGroup from={from} to={to}>
-      <PeriodChartBody draft={draft} work={work} tagId={tagId} name={name} unit={unit} />
+      <PeriodChartBody
+        draft={draft}
+        work={work}
+        outages={outages}
+        tagId={tagId}
+        name={name}
+        unit={unit}
+      />
     </ChartGroup>
   );
 }
@@ -390,12 +408,14 @@ function PeriodChart({
 function PeriodChartBody({
   draft,
   work,
+  outages,
   tagId,
   name,
   unit,
 }: {
   draft: BuilderDraft;
   work: Maintenance[];
+  outages: Outage[];
   tagId: number;
   name: string;
   unit: string;
@@ -444,7 +464,11 @@ function PeriodChartBody({
     ),
     ...period(draft.validation, "Validation period", "hold"),
   ];
-  const removed = leftOutOf(draft, work);
+  const removed = leftOutOf(draft, work, outages);
+  const hatched = [
+    ...removed.maintenance.map((r) => ({ ...r, reason: "Left out for maintenance" })),
+    ...removed.outages.map((r) => ({ ...r, reason: `Planned outage: ${r.reason}` })),
+  ];
   const events = chartEvents({ maintenance: work, now: group.extent.to });
   return (
     <>
@@ -457,7 +481,7 @@ function PeriodChartBody({
         unit={unit}
         label="The sensor over the stored history, with the training and validation periods marked"
         periods={periods}
-        hatched={removed.map((r) => ({ ...r, reason: "Left out for maintenance" }))}
+        hatched={hatched}
         events={events}
         series={[{ points, cls: "pv1", name: "Hourly mean", unit }]}
       />
@@ -465,7 +489,9 @@ function PeriodChartBody({
         items={[
           { cls: "bx", label: "Training" },
           { cls: "hx-hold", label: "Validation" },
-          ...(removed.length ? [{ cls: "st-off", label: "Left out for maintenance" }] : []),
+          ...(hatched.length
+            ? [{ cls: "st-off", label: "Left out for maintenance or an outage" }]
+            : []),
           ...(gaps > 0 ? [{ label: "Gaps in the line: no data stored" }] : []),
         ]}
       />
@@ -500,13 +526,16 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
     ? Math.min(...spans.map((c) => Date.parse(c.first_ts)))
     : now - 180 * DAY_MS;
   const to = spans.length ? Math.max(...spans.map((c) => Date.parse(c.last_ts))) : now;
-  const removed = leftOutOf(draft, work);
+  const outages =
+    useOutagesOver(
+      coverage.data && tags.data?.[0]?.asset_id, // not before the stored history is known
+      new Date(from).toISOString(),
+    ).data ?? [];
+  const leftOut = leftOutOf(draft, work, outages);
+  const removed = [...leftOut.maintenance, ...leftOut.outages];
   const cycles = (p: DraftPeriod) => {
     const [start, end] = [fromLocalInput(p.start).getTime(), fromLocalInput(p.end).getTime()];
-    const ms = removed.reduce(
-      (left, r) => left - Math.max(0, Math.min(r.to, end) - Math.max(r.from, start)),
-      end - start,
-    );
+    const ms = timeLeft(start, end, removed);
     return ms > 0 && draft.cycleS >= 1 ? Math.floor(ms / 1000 / draft.cycleS) : 0;
   };
   const trainCycles = draft.training.reduce((a, p) => a + cycles(p), 0);
@@ -552,6 +581,7 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
           <PeriodChart
             draft={draft}
             work={work}
+            outages={outages}
             tagId={lead.tag!.id}
             name={lead.tag!.source_name}
             unit={lead.tag!.unit}
@@ -945,6 +975,16 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
                   </td>
                 </tr>
               )}
+              {data.outages?.map((o) => (
+                <tr key={`${o.start} ${o.reason}`}>
+                  <th scope="row">Planned outage</th>
+                  <td>
+                    {o.reason}, {formatDateTime(new Date(o.start))} to{" "}
+                    {formatDateTime(new Date(o.end))}
+                  </td>
+                  <td className="num">Left out</td>
+                </tr>
+              ))}
               <tr>
                 <th scope="row">Data quality and coverage</th>
                 <td>Bad, stale or flatline; under 70 % of sensors usable</td>

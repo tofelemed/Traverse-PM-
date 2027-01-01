@@ -15,6 +15,7 @@ const mode = {
     { role: "bearing_vibration", name: "Bearing vibration", source_name: "P205.VI1" },
     { role: "oil_temp", name: "Oil temperature", source_name: null },
   ],
+  extras: [],
   same_as: ["Overheating"],
 };
 
@@ -41,6 +42,19 @@ it("says what the sensors can detect, what is missing and the tag that would hel
   expect(wear).toHaveTextContent("Overheating");
   expect(screen.getByText("Surge").closest("tr")).toHaveTextContent("Not detected");
   expect(calls[0]!.query.getAll("tag_id")).toEqual(["4", "9"]);
+});
+
+it("marks the sensors that would only sharpen a mode as optional", async () => {
+  const band = { role: "bearing_band", name: "Bearing band", source_name: null };
+  const oil = { role: "oil_temp", name: "Oil temperature", source_name: null };
+  show([
+    { ...mode, detection: "confirmed", not_measured: [], extras: [band], same_as: [] },
+    { ...mode, mode_id: 2, name: "Overheating", not_measured: [oil], same_as: [] },
+  ]);
+  const row = async (name: string) => (await screen.findByText(name)).closest("tr")!;
+  const cell = async (name: string) => (await row(name)).cells[2]!.textContent;
+  expect(await cell("Bearing wear")).toBe("Optional: Bearing band");
+  expect(await cell("Overheating")).toBe("Oil temperature");
 });
 
 it("shows nothing for equipment without failure modes", async () => {
