@@ -10,8 +10,10 @@ no notification; unlike a re-score it leaves every cycle alone that has a score.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from pmp.core import enqueue
@@ -35,8 +37,18 @@ CLOCK_SLACK = timedelta(seconds=MAX_GRACE_S + 60)
 _NOT_SCORED = (RuntimeStatus.PAUSED.value, RuntimeStatus.OUT_OF_SERVICE.value)
 
 
-def clock_was_ahead(last: datetime, cycle: datetime, cycle_s: int = 0) -> bool:
+def clock_was_ahead(last: datetime, cycle: datetime, cycle_s: int) -> bool:
     return last - cycle > CLOCK_SLACK + timedelta(seconds=cycle_s)
+
+
+def forget_last_cycle(session: Session, version_ids: Iterable[int]) -> None:
+    """Let live scoring go on after a clock that was ahead: without this the cycles up to the
+    false one would count as completed."""
+    session.execute(
+        update(RuntimeStatusRow)
+        .where(RuntimeStatusRow.version_id.in_(list(version_ids)))
+        .values(last_cycle=None)
+    )
 
 
 def missed_period(
