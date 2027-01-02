@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { ALERTS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
 describe("unit page", () => {
@@ -24,6 +24,18 @@ describe("unit page", () => {
     expect(within(figures).getByText("Open alerts").parentElement).toHaveTextContent(
       "Open alerts…",
     );
+  });
+
+  it("labels the axis of the open alerts with whole alerts", async () => {
+    const routes = sessionRoutes(true);
+    const open = { ...ALERTS[0]!, severity: "Alert", raised_at: new Date(Date.now() - 1000) };
+    const items = [1, 2, 3, 4, 5].map((id) => ({ ...open, id }));
+    routes["GET /alerts"] = () => ({ status: 200, body: { items, next_cursor: null } });
+    fakeApi(routes);
+    renderApp("/units/5");
+    const chart = await screen.findByRole("img", { name: /^Open alerts at the end of each day/ });
+    const axis = [...chart.querySelectorAll("text")].slice(0, 3).map((t) => t.textContent);
+    expect(axis).toEqual(["6", "3", "0"]); // not 3 halfway to 5
   });
 
   it("reads the trends of all its equipment in one request", async () => {
