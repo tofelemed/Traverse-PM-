@@ -107,6 +107,7 @@ copies; copy them off the host as the site's policy requires.
 | ----- | ------------ |
 | Server settings | `enable_rest_service=true` (off by default). Use HTTPS (`enable_https=true`); plain HTTP needs `PMP_IOTDB_ALLOW_HTTP=true` and sends the password unencrypted |
 | Database | PMP's own (`PMP_IOTDB_DATABASE`). PMP deletes by age there, so never name a database that another application writes. |
+| Account | On a server of the plant, one of its own with `READ` and `WRITE` on that database only (`deploy/.env.example`); the server's administrator creates both. |
 | Expiry | PMP applies its retention policy itself. Leave the server's TTL for this database unset: a shorter one deletes data without PMP knowing. `$DC logs migrate` shows it after each start. |
 | Outage | Nothing is lost while a sender keeps its data: MQTT messages stay unacknowledged and REST answers 503. The worker tries the current scoring cycle again every second; cycles that end during the outage are scored afterwards (section 6). |
 | Re-score | An hour of scores is replaced at a time. If the store fails in the middle of one, that hour is incomplete until the job runs again (three attempts). |

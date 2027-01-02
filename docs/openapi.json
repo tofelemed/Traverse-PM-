@@ -2701,6 +2701,7 @@
      },
      "quality_column": {
       "default": "quality",
+      "maxLength": 200,
       "title": "Quality Column",
       "type": "string"
      },
@@ -2712,12 +2713,14 @@
      },
      "tag_column": {
       "default": "tag",
+      "maxLength": 200,
       "title": "Tag Column",
       "type": "string"
      },
      "timezone": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -2728,12 +2731,14 @@
      },
      "ts_column": {
       "default": "ts",
+      "maxLength": 200,
       "title": "Ts Column",
       "type": "string"
      },
      "ts_format": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -2744,6 +2749,7 @@
      },
      "value_column": {
       "default": "value",
+      "maxLength": 200,
       "title": "Value Column",
       "type": "string"
      }
@@ -6506,7 +6512,7 @@
    "IngestionHealthOut": {
     "properties": {
      "accepted_24h": {
-      "description": "samples time-stamped in the last 24 h",
+      "description": "samples accepted in the last 24 h",
       "title": "Accepted 24H",
       "type": "integer"
      },
@@ -7265,6 +7271,7 @@
      "quality_column": {
       "default": "quality",
       "description": "empty: no quality column, all samples are good",
+      "maxLength": 200,
       "title": "Quality Column",
       "type": "string"
      },
@@ -7276,12 +7283,14 @@
      },
      "tag_column": {
       "default": "tag",
+      "maxLength": 200,
       "title": "Tag Column",
       "type": "string"
      },
      "timezone": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -7292,12 +7301,14 @@
      },
      "ts_column": {
       "default": "ts",
+      "maxLength": 200,
       "title": "Ts Column",
       "type": "string"
      },
      "ts_format": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -7308,6 +7319,7 @@
      },
      "value_column": {
       "default": "value",
+      "maxLength": 200,
       "title": "Value Column",
       "type": "string"
      }
@@ -12339,7 +12351,7 @@
       "title": "Last Sample Ts"
      },
      "per_minute": {
-      "description": "samples stored per minute, last 5 minutes",
+      "description": "samples accepted per minute, last 5 minutes",
       "title": "Per Minute",
       "type": "number"
      },
