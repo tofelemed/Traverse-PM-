@@ -439,8 +439,11 @@ def test_an_action_says_what_its_work_takes(db: Database) -> None:
     assert after.actions[0].details == WorkDetails(Doer.MAINTENANCE, MachineState.STOPPED, "", 4.5)
     assert after.activities[-1].body == "Action planned: Replace (parts not known, hours 4.5)"
     with db.session() as s:
+        after = update_action(s, ana, case.id, replace_.id, details={"hours": 16.0}, now=NOW)
+    assert after.activities[-1].body == "Action planned: Replace (hours 16)"
+    with db.session() as s:
         (planned, _) = list_actions(s, [case.asset_id])
-        assert planned.action.details.hours == 4.5
+        assert planned.action.details.hours == 16
         assert mode_history(s, mode.id)[0].spec == mode.spec  # the library keeps its own
     with db.session() as s, pytest.raises(CaseError, match="above 0"):
         add_action(s, ana, case.id, "x", details={"hours": -1}, now=NOW)

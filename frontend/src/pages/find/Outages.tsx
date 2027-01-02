@@ -51,7 +51,7 @@ export function OutagesPanel() {
                   <th>Start</th>
                   <th>Planned end</th>
                   <th>Reason</th>
-                  <th>Planned by</th>
+                  <th className="only-wide">Planned by</th>
                   {may && <th aria-label="Actions" />}
                 </tr>
               </thead>
@@ -81,7 +81,7 @@ export function OutagesPanel() {
                       <td>{at(o.start_at)}</td>
                       <td>{at(o.end_at)}</td>
                       <td className="wn">{o.reason}</td>
-                      <td>{o.planned_by ?? "—"}</td>
+                      <td className="only-wide">{o.planned_by ?? "—"}</td>
                       {may && (
                         <td className="r">
                           {o.can_change && (
