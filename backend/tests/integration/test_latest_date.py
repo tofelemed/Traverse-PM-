@@ -25,8 +25,9 @@ from pmp.cases import (
 )
 from pmp.content import MODES_FILE
 from pmp.core import Database
-from pmp.diagnostics import import_library, list_modes, set_lead_days
+from pmp.diagnostics import ModeView, import_library, list_modes, set_lead_days
 from pmp.registry import sync_library
+from tests.integration.stored import give_type
 from tests.integration.test_alerts import _raise_one
 from tests.integration.test_cases import NOW, actor, db  # noqa: F401  (db is a fixture)
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -102,16 +103,59 @@ def test_no_date_once_the_alert_has_returned_or_the_work_is_done(
     assert _act_by(db, case.id) is None
 
 
+def _pump_modes(db: Database) -> list[ModeView]:  # noqa: F811
+    """EQ-1 becomes a pump; the failure modes of its type that have tasks."""
+    with db.session() as s:
+        sync_library(s)
+        s.execute(text("TRUNCATE failure_mode RESTART IDENTITY CASCADE"))
+        import_library(s, ACTOR, json.loads(MODES_FILE.read_text(encoding="utf-8")))
+        give_type(s, "centrifugal_pump")
+        return [m for m in list_modes(s, "centrifugal_pump") if m.spec.tasks]
+
+
+def test_a_case_takes_the_longest_days_of_its_failure_modes_unless_it_has_its_own(
+    db: Database,  # noqa: F811
+) -> None:
+    ana = actor(db, "ana")
+    short, longer, longest, *_ = [m.id for m in _pump_modes(db)]
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        for mode_id, days in ((short, 5), (longer, 12), (longest, 20)):
+            set_lead_days(s, ACTOR, mode_id, days)
+        case = create_case(s, ana, [alert_id], now=NOW)
+        for mode_id, days in ((short, 5), (longer, 12), (short, 12)):
+            assert add_mode_tasks(s, ana, case.id, mode_id, now=NOW).lead_days == days
+        update_case(s, ana, case.id, lead_days=3, now=NOW)
+        assert add_mode_tasks(s, ana, case.id, longest, now=NOW).lead_days == 3
+
+
+def test_a_failure_mode_of_another_type_of_equipment_is_refused(
+    db: Database,  # noqa: F811
+) -> None:
+    ana = actor(db, "ana")
+    mode, *_ = _pump_modes(db)
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        other = next(m for m in list_modes(s) if m.asset_type != "centrifugal_pump")
+        case = create_case(s, ana, [alert_id], now=NOW)
+        update_case(s, ana, case.id, assignee_id=ana.user_id, now=NOW)
+        with pytest.raises(CaseError, match="no failure mode of the type of EQ-1"):
+            add_mode_tasks(s, ana, case.id, other.id, now=NOW)
+        for a in add_mode_tasks(s, ana, case.id, mode.id, now=NOW).actions:
+            complete_action(s, ana, case.id, a.id, now=NOW)
+        with pytest.raises(CaseError, match="no failure mode of the type of EQ-1"):
+            close_case(s, ana, case.id, Outcome.TRUE_FINDING, other.id, now=NOW)
+        closed = close_case(s, ana, case.id, Outcome.TRUE_FINDING, mode.id, now=NOW)
+    assert closed.confirmed_mode_id == mode.id
+
+
 def test_a_case_takes_the_days_of_its_failure_mode_which_learns_the_pf_interval(
     db: Database,  # noqa: F811
 ) -> None:
     alert_id = _raise_one(db)
     ana = actor(db, "ana")
+    mode, *_ = _pump_modes(db)
     with db.session() as s:
-        sync_library(s)
-        s.execute(text("TRUNCATE failure_mode RESTART IDENTITY CASCADE"))
-        import_library(s, ACTOR, json.loads(MODES_FILE.read_text(encoding="utf-8")))
-        mode = next(m for m in list_modes(s) if m.spec.tasks)
         assert mode.lead_days is None
         assert set_lead_days(s, ACTOR, mode.id, 12).lead_days == 12
         case = create_case(s, ana, [alert_id], now=NOW)
