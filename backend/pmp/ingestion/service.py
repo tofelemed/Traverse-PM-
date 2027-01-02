@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import (
@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    SmallInteger,
     String,
     Text,
     delete,
@@ -86,6 +87,17 @@ class IngestSource(Base):
     # Set while the source sends samples of registered tags and every one is refused.
     refused_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     refused_reason: Mapped[str | None] = mapped_column(String(30))
+
+
+class IngestMinute(Base):
+    """Samples accepted in a minute. A day later the same minute takes its place."""
+
+    __tablename__ = "ingest_minute"
+
+    source: Mapped[str] = mapped_column(String(100), primary_key=True)
+    slot: Mapped[int] = mapped_column(SmallInteger, primary_key=True)  # minute of the day, UTC
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted: Mapped[int] = mapped_column(Integer)
 
 
 class RejectLogRow(Base):
@@ -415,8 +427,15 @@ def _update_source_stats(
         r.reason.value for r in result.rejected if r.reason is not RejectReason.UNREGISTERED_TAG
     )
     refused = result.accepted == 0 and bool(refusals)
+    minute = now.astimezone(UTC).replace(second=0, microsecond=0)
     session.execute(
         text(
+            "WITH counted AS (INSERT INTO ingest_minute AS m (source, slot, minute, accepted) "
+            "SELECT CAST(:source AS varchar), CAST(:slot AS smallint), "
+            "CAST(:minute AS timestamptz), CAST(:accepted AS integer) WHERE :accepted > 0 "
+            "ON CONFLICT (source, slot) DO UPDATE SET minute = EXCLUDED.minute, "
+            "accepted = EXCLUDED.accepted + CASE WHEN m.minute = EXCLUDED.minute "
+            "THEN m.accepted ELSE 0 END) "
             "INSERT INTO ingest_source "
             "(source, last_received_at, last_sample_ts, accepted_total, rejected_total, "
             "refused_since, refused_reason) "
@@ -440,6 +459,8 @@ def _update_source_stats(
             "rejected": len(result.rejected),
             "refused_since": now if refused else None,
             "reason": refusals.most_common(1)[0][0] if refused else None,
+            "minute": minute,
+            "slot": minute.hour * 60 + minute.minute,
         },
     )
 
@@ -483,9 +504,15 @@ def read_samples_many(
     return store_of(session).after(sorted(set(tag_ids)), after, until)
 
 
-def samples_since(session: Session, since: datetime) -> int:
-    """Samples whose timestamp is at or after `since` (what arrived live in that span)."""
-    return store_of(session).total_since(since)
+def accepted_between(session: Session, start: datetime, end: datetime) -> dict[str, int]:
+    """Samples accepted from each source in the minutes that begin in [start, end), at most a
+    day back. Counted as they arrive: the time-series store takes a second for thousands of tags."""
+    rows = session.execute(
+        select(IngestMinute.source, func.sum(IngestMinute.accepted))
+        .where(IngestMinute.minute >= start, IngestMinute.minute < end)
+        .group_by(IngestMinute.source)
+    )
+    return {source: int(n) for source, n in rows}
 
 
 def count_samples(session: Session, tag_ids: Iterable[int] | None = None) -> int:

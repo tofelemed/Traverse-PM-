@@ -382,13 +382,6 @@ class Samples:
             out.setdefault(tag, []).append((self.series.moment(t), float(v), Quality(q)))
         return out
 
-    def counts(self, since: datetime, until: datetime | None = None) -> dict[int, int]:
-        """Samples per tag from `since` up to and including `until`."""
-        where = f"time >= {self.series.tick_after(since)}"
-        if until is not None:
-            where += f" and time <= {self.series.tick(until)}"
-        return self._counts(f"{self.raw}.* where {where}")
-
     def total(self, tag_ids: Sequence[int] | None) -> int:
         if tag_ids is None:
             return sum(self._counts(f"{self.raw}.*").values())
@@ -400,14 +393,6 @@ class Samples:
         rows = self.series.query(f"select count(value) from {source} align by device")
         counts = rows.columns.get("count(value)", [])
         return {t: int(n) for t, n in zip(self._tags(rows), counts, strict=True) if n}
-
-    def total_since(self, since: datetime) -> int:
-        """Samples of all tags together from `since` on."""
-        rows = self.series.query(
-            f"select count(value) from {self.raw}.* where time >= {self.series.tick_after(since)} "
-            f"group by level = {self.raw.count('.')}"
-        )
-        return sum(int(n) for column in rows.columns.values() for n in column if n)
 
     def first(self, tag_ids: Sequence[int]) -> dict[int, datetime]:
         """When each tag's raw samples begin, for those that have any."""

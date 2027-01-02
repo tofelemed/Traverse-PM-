@@ -99,7 +99,7 @@ def _sources(session: Session, now: datetime) -> list[SourceHealth] | None:
     page an administrator has open."""
     try:
         series_of(session).check()
-        return source_health(session, now, rates=False)
+        return source_health(session, now)
     except TimeSeriesError as error:
         logger.warning("The time-series store cannot be read: %s", error)
         return None

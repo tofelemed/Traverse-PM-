@@ -38,6 +38,7 @@ from pmp.ingestion import (
     MQTT_TRANSPORT,
     BatchIn,
     TransportView,
+    accepted_between,
     broker_config,
     check_broker,
     count_rejections,
@@ -47,7 +48,6 @@ from pmp.ingestion import (
     kafka_config,
     list_rejections,
     log_rejection,
-    samples_since,
     server_now,
 )
 
@@ -216,7 +216,7 @@ class SourceHealthOut(BaseModel):
     last_sample_ts: datetime | None
     accepted_total: int
     rejected_total: int
-    per_minute: float = Field(description="samples stored per minute, last 5 minutes")
+    per_minute: float = Field(description="samples accepted per minute, last 5 minutes")
     interval_s: int = Field(description="the shortest scan interval of its tags")
     tags: int
     stale: bool = Field(description="nothing received for more than 2 scan intervals")
@@ -260,7 +260,7 @@ class IngestionHealthOut(BaseModel):
     broker: BrokerOut
     results: BrokerOut  # the Kafka cluster with the results of other applications
     topic_prefix: str
-    accepted_24h: int = Field(description="samples time-stamped in the last 24 h")
+    accepted_24h: int = Field(description="samples accepted in the last 24 h")
     rejected_24h: int = Field(description="refusals in the reject log in the last 24 h")
 
 
@@ -297,7 +297,7 @@ def get_ingestion_health(request: Request, user: User) -> IngestionHealthOut:
         health = ingestion_health(session, user.actor, now)
         state = get_transport(session, MQTT_TRANSPORT)
         reader = get_transport(session, KAFKA_TRANSPORT)
-        accepted = samples_since(session, now - timedelta(hours=24))
+        accepted = sum(accepted_between(session, now - timedelta(hours=24), now).values())
         rejected = count_rejections(session, now - timedelta(hours=24))
     return IngestionHealthOut(
         broker=BrokerOut(

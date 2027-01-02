@@ -140,10 +140,8 @@ def test_the_last_samples_of_silent_and_new_tags_are_read_together(
 
 
 def test_counts_and_what_has_history(store: Samples) -> None:
-    assert (store.newest(), store.total(None), store.counts(T0)) == (None, 0, {})
+    assert (store.newest(), store.total(None)) == (None, 0)
     store.write([_row(1, T0 + i * MINUTE) for i in range(4)] + [_row(2, T0)])
-    assert store.counts(T0) == {1: 4, 2: 1}
-    assert store.counts(T0 + MINUTE, T0 + 2 * MINUTE) == {1: 2}
     assert (store.total(None), store.total([1]), store.total([2, 3])) == (5, 4, 1)
     assert store.with_history([1, 2, 3]) == {1, 2}
     assert store.newest() == T0 + 3 * MINUTE

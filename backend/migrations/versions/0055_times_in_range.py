@@ -1,4 +1,4 @@
-"""Times that can be read back, and the true time of an audit entry.
+"""Times that can be read back, the true time of an audit entry, and counted samples.
 
 - PostgreSQL keeps times outside the calendar of Python, and a list with one of them cannot be
   read by anybody. The services refuse them (pmp/core/times.py); these checks are the second line,
@@ -6,6 +6,8 @@
   in the audit log: the time of a failure or an alarm becomes unknown, maintenance gets the day it
   was entered or its known end, and an outage that no day falls into is removed.
 - An audit entry has the time at which it is written, not that at which its transaction began.
+- The samples accepted from each source are counted by the minute, for a day: the page Live data
+  asked the time-series store to count those of every tag, twice, every time it was read.
 
 Revision ID: 0055
 Revises: 0054
@@ -13,6 +15,7 @@ Revises: 0054
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0055"
@@ -95,6 +98,13 @@ def upgrade() -> None:
             "times_in_range", table, " AND ".join(_usable(column) for column in columns)
         )
     op.execute("ALTER TABLE audit_log ALTER COLUMN ts SET DEFAULT clock_timestamp()")
+    op.create_table(
+        "ingest_minute",
+        sa.Column("source", sa.String(100), primary_key=True),
+        sa.Column("slot", sa.SmallInteger, primary_key=True),
+        sa.Column("minute", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("accepted", sa.Integer, nullable=False),
+    )
 
 
 def downgrade() -> None:

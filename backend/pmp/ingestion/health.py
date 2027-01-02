@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from pmp.core import Actor, Permission, authorize
 from pmp.ingestion.domain import RejectReason
-from pmp.ingestion.service import IngestSource
+from pmp.ingestion.service import IngestSource, accepted_between
 from pmp.ingestion.store import store_of
 from pmp.registry import TagView, list_tags
 
@@ -64,7 +64,7 @@ class SourceHealth:
     last_sample_ts: datetime | None
     accepted_total: int
     rejected_total: int
-    per_minute: float  # samples stored per minute over the last 5 minutes
+    per_minute: float  # samples accepted per minute over the last 5 whole minutes
     interval_s: int  # the shortest scan interval of its tags
     tags: int
     stale: bool
@@ -89,13 +89,12 @@ def _is_stale(last: datetime | None, interval_s: int, now: datetime) -> bool:
     return last is None or now - last > timedelta(seconds=STALE_INTERVALS * interval_s)
 
 
-def _per_minute(session: Session, tags: Sequence[TagView], now: datetime) -> dict[str, float]:
-    counts = store_of(session).counts(now - THROUGHPUT_WINDOW, now)
+def _per_minute(session: Session, now: datetime) -> dict[str, float]:
+    """Over the last whole minutes: the one that runs would count for less than it will be."""
+    minute = now.replace(second=0, microsecond=0)
     minutes = THROUGHPUT_WINDOW.total_seconds() / 60
-    rates: dict[str, float] = {}
-    for tag in tags:
-        rates[tag.source] = rates.get(tag.source, 0.0) + counts.get(tag.id, 0) / minutes
-    return rates
+    counts = accepted_between(session, minute - THROUGHPUT_WINDOW, minute)
+    return {source: n / minutes for source, n in counts.items()}
 
 
 def _measured(tags: Sequence[TagView]) -> list[TagView]:
@@ -104,15 +103,11 @@ def _measured(tags: Sequence[TagView]) -> list[TagView]:
 
 
 def source_health(
-    session: Session,
-    now: datetime,
-    *,
-    rates: bool = True,
-    tags: Sequence[TagView] | None = None,
+    session: Session, now: datetime, *, tags: Sequence[TagView] | None = None
 ) -> list[SourceHealth]:
     """Every source that has sent data or has registered tags, by name. No access check:
-    the notifier calls it; people go through ingestion_health. Without `rates` the
-    time-series store is not read; `tags` are the registered ones, if already at hand."""
+    the notifier calls it; people go through ingestion_health. The time-series store is not
+    read; `tags` are the registered ones, if already at hand."""
     tags = _measured(list_tags(session) if tags is None else tags)
     intervals: dict[str, int] = {}
     counts: dict[str, int] = {}
@@ -120,7 +115,7 @@ def source_health(
         intervals[tag.source] = min(intervals.get(tag.source, tag.interval_s), tag.interval_s)
         counts[tag.source] = counts.get(tag.source, 0) + 1
     rows = {r.source: r for r in session.scalars(select(IngestSource)).all()}
-    per_minute = _per_minute(session, tags, now) if rates else {}
+    per_minute = _per_minute(session, now)
     out = []
     for source in sorted({*rows, *intervals}):
         row = rows.get(source)
