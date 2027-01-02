@@ -50,6 +50,7 @@ from pmp.dataquality.exclusions import ExclusionKind
 from pmp.dataquality.exclusions import periods as exclusion_periods
 from pmp.dataquality.models import DqRule, SensorStatus
 from pmp.ingestion import (
+    CLOCK_SLACK,
     Quality,
     read_last_samples,
     read_last_samples_many,
@@ -524,6 +525,17 @@ def _store_statuses(
         if some:
             session.execute(update(SensorStatus), some)
     return events
+
+
+def forget_later_statuses(session: Session, now: datetime) -> None:
+    """Let the statuses go on after a clock that was ahead: one judged for a time to come would
+    stand until that time is reached."""
+    session.execute(
+        update(SensorStatus)
+        .where(SensorStatus.evaluated_at > now + CLOCK_SLACK)
+        .values(evaluated_at=now - timedelta(days=1), since=func.least(SensorStatus.since, now))
+        .execution_options(synchronize_session=False)
+    )
 
 
 def read_sensors_over(

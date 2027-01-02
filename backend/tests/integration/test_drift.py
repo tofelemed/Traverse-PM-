@@ -93,8 +93,10 @@ def test_a_level_that_moved_counts_without_an_alert(deployed: Database) -> None:
             )
         )
     assert check_drift(deployed, NOW) == {"checked": 1, "requested": 0, "failed": 0}
-    with deployed.session() as s:
-        s.execute(text("DELETE FROM alert"))
+    with deployed.session() as s:  # of a vibration zone: nothing that the model found
+        zone = """UPDATE alert SET trace = '{"limit": {"source": "zone"}}',
+                  conditions = '{"zone": {"severity": "Warning", "text": "Zone C"}}'"""
+        s.execute(text(zone))
     assert check_drift(deployed, NOW)["requested"] == 1
     assert "median Deviation Index was 99.0 %" in _requests(deployed)[0].reason
 

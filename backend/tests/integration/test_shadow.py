@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import text
 
 from pmp.alerting import AlertRuleSpec, RuleKind
+from pmp.alerting.models import Alert
 from pmp.core import Database, JobRegistry, Worker
 from pmp.modelling import (
     Action,
@@ -87,6 +88,22 @@ def test_shadow_scores_are_kept_apart_and_raise_nothing(waiting: tuple[Database,
         assert score_trend(s, model, LIVE, LIVE + timedelta(hours=3)).ts == []
     assert (_count(db, "alert"), _count(db, "runtime_status")) == (0, 0)
 
+    with db.session() as s:  # of the version in service, and nothing that its model found
+        s.add(
+            Alert(
+                model_id=model,
+                version_id=get_model(s, "EQ-1", "main").latest.id,
+                kind="sensor",
+                tag_id=_tag(db),
+                state="Active-Unacknowledged",
+                severity="Alert",
+                priority="P1",
+                condition_active=True,
+                raised_at=LIVE + timedelta(minutes=30),
+                trace={"limit": {"source": "zone", "text": "Zone D"}},
+                conditions={"zone": {"severity": "Alert", "text": "Zone D"}},
+            )
+        )
     report = _report(db, version, RULES)
     assert report is not None
     # The spike rule leaves out three cycles until it accepts the new level.
@@ -160,11 +177,15 @@ def test_the_scheduler_queues_a_shadow_job_once_an_hour(waiting: tuple[Database,
     assert queued(clock.now) == 1
     assert queued(clock.now + timedelta(minutes=50)) == 1
     assert queued(clock.now + timedelta(minutes=10)) == 2
+    with db.session() as s:
+        s.execute(text("TRUNCATE job"))
+    ahead = clock.now + timedelta(hours=5)
+    scheduler._shadow_queued = ahead  # the clock was wrong then, and is right again
+    assert queued(clock.now) == 1
 
     registry = JobRegistry()
     registry.register(SHADOW_JOB, make_shadow_handler(db, clock))
     worker = Worker(db, registry, name="t")
-    assert worker.run_once()
     assert worker.run_once()
     report = _report(db, version, RULES)
     assert report is not None

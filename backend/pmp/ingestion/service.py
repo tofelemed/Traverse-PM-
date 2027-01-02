@@ -595,6 +595,9 @@ def source_stats(session: Session, source: str) -> SourceStats | None:
 
 
 MAX_GRACE_S = 600
+# What a worker has stored follows the clock. A time this far after the present one was stored
+# while the clock was ahead; a longer grace of a source moves the present cycle back by less.
+CLOCK_SLACK = timedelta(seconds=MAX_GRACE_S + 60)
 
 
 class IngestError(Exception):

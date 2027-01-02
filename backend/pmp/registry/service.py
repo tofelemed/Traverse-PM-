@@ -1165,10 +1165,15 @@ class TagLimits:
     tag_id: int
     asset_id: int
     unit: str
-    span: float  # of the instrument range
+    range_lo: float  # of the instrument
+    range_hi: float
     alarm_lo: float | None
     alarm_hi: float | None
     zones: VibrationZones
+
+    @property
+    def span(self) -> float:
+        return self.range_hi - self.range_lo
 
 
 def tag_limits(session: Session, asset_ids: Collection[int]) -> list[TagLimits]:
@@ -1178,7 +1183,8 @@ def tag_limits(session: Session, asset_ids: Collection[int]) -> list[TagLimits]:
             Tag.id,
             Tag.asset_id,
             Tag.unit,
-            Tag.range_hi - Tag.range_lo,
+            Tag.range_lo,
+            Tag.range_hi,
             Tag.alarm_lo,
             Tag.alarm_hi,
             Tag.zone_ab,
@@ -1192,8 +1198,8 @@ def tag_limits(session: Session, asset_ids: Collection[int]) -> list[TagLimits]:
         .order_by(Tag.id)
     ).all()
     return [
-        TagLimits(tag_id, asset_id, unit, float(span), lo, hi, VibrationZones(ab, bc, cd))
-        for tag_id, asset_id, unit, span, lo, hi, ab, bc, cd in rows
+        TagLimits(tag_id, asset_id, unit, low, high, lo, hi, VibrationZones(ab, bc, cd))
+        for tag_id, asset_id, unit, low, high, lo, hi, ab, bc, cd in rows
     ]
 
 

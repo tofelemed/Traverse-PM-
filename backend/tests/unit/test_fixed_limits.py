@@ -9,7 +9,9 @@ from typing import Any, cast
 import pytest
 
 from pmp.alerting import Source
-from pmp.modelling import LoadedModel, Settling, StartupBand
+from pmp.dataquality import Rule, SensorReading
+from pmp.dataquality.domain import RuleParams, state_for
+from pmp.modelling import LoadedModel, RunningSignal, Settling, StartupBand
 from pmp.modelling.startup import SensorStarts
 from pmp.registry import RegistryError, TagLimits, TagSpec, VibrationZones
 from pmp.scoring.fixed_limits import (
@@ -17,8 +19,10 @@ from pmp.scoring.fixed_limits import (
     check_alarm,
     check_zone,
     limit_checks,
+    stands,
     watched,
     zone_health,
+    zone_value,
 )
 
 NOW = datetime(2026, 6, 1, 12, tzinfo=UTC)
@@ -26,8 +30,18 @@ ZONES = VibrationZones(2.0, 4.0, 7.0)
 
 
 def _tag(tag_id: int = 1, *, asset: int = 1, **fields: Any) -> TagLimits:
-    values: dict[str, Any] = {"alarm_lo": None, "alarm_hi": None, "zones": VibrationZones()}
-    return TagLimits(tag_id=tag_id, asset_id=asset, unit="mm/s", span=20.0, **{**values, **fields})
+    values: dict[str, Any] = {
+        "alarm_lo": None,
+        "alarm_hi": None,
+        "zones": VibrationZones(),
+        "range_lo": 0.0,
+        "range_hi": 20.0,
+    }
+    return TagLimits(tag_id=tag_id, asset_id=asset, unit="mm/s", **{**values, **fields})
+
+
+def _reading(value: float | None, rule: Rule = Rule.NONE) -> SensorReading:
+    return SensorReading(value, state_for(rule, RuleParams()))
 
 
 @pytest.mark.parametrize(
@@ -79,13 +93,23 @@ def test_what_earlier_starts_reach_themselves_is_no_alarm() -> None:
 
 
 def _model(version: int, sensors: dict[str, int], **fields: Any) -> LoadedModel:
-    values = {"mode_filters": (), "settle_s": 0, "startup": None, "duty": {}, **fields}
+    """`version` is also the number of the model."""
+    values = {
+        "model_id": version,
+        "asset_id": 1,
+        "cycle_s": 60,
+        "mode_filters": (),
+        "settle_s": 0,
+        "startup": None,
+        "duty": {},
+        **fields,
+    }
     return cast(LoadedModel, SimpleNamespace(version_id=version, tag_ids=sensors, **values))
 
 
 def test_a_zoned_tag_is_judged_with_one_model_of_its_equipment() -> None:
     plain, filtered = _model(1, {"A": 1}), _model(2, {"A": 1, "B": 2}, mode_filters=("M > 1",))
-    other = _model(3, {"X": 9}, settle_s=600)
+    other = _model(3, {"X": 9}, settle_s=600, asset_id=2)
     tags = [
         _tag(1, zones=ZONES),
         _tag(2, zones=ZONES),
@@ -94,10 +118,59 @@ def test_a_zoned_tag_is_judged_with_one_model_of_its_equipment() -> None:
         _tag(1, alarm_hi=9.0),
         _tag(9, asset=2, alarm_hi=9.0),
     ]
-    found = watched([plain, filtered, other], {1: 1, 2: 1, 3: 2}, tags)
+    found = watched([plain, filtered, other], tags)
     assert [[t.tag_id for t in found[v].zones] for v in (1, 2, 3)] == [[1], [2, 5], []]
     # An alarm limit matters to a model that settles; otherwise the model judges the sensor.
     assert [[t.tag_id for t in found[v].alarms] for v in (1, 2, 3)] == [[], [], [9]]
+
+
+def test_a_zoned_tag_stays_with_the_model_that_has_its_alert() -> None:
+    hourly, often, late = _model(1, {"A": 1}, cycle_s=3600), _model(2, {"A": 1}), _model(3, {})
+    tags = [_tag(1, zones=ZONES)]
+
+    def with_which(holding: dict[int, int]) -> list[int]:
+        found = watched([late, often, hourly], tags, holding)
+        return [v for v, judged in found.items() if judged.zones]
+
+    assert with_which({}) == [2]  # the one that is scored most often
+    assert with_which({1: 1}) == [1]
+    assert with_which({1: 3}) == [3]
+    assert with_which({1: 9}) == [2]  # that model is out of service
+
+
+@pytest.mark.parametrize(
+    ("current", "flow", "rests"),
+    [
+        (0.4, 900.0, True),  # what flows comes from the pump beside it
+        (60.0, 900.0, False),  # part load: outside the mode, and running
+        (12.1, 0.0, False),  # idles: a tenth of the current is more than none
+        (None, 0.0, False),  # not known: it may run
+    ],
+)
+def test_an_equipment_stands_when_its_drive_does(
+    current: float | None, flow: float, rests: bool
+) -> None:
+    signals = [RunningSignal(1, 12.0, True), RunningSignal(2, 50.0, False)]
+    frozen = _reading(current, Rule.FLATLINE)  # as the current of a stopped motor is
+    assert stands(signals, {1: frozen, 2: _reading(flow)}) is rests
+    assert stands(signals[1:], {2: _reading(flow)}) is (flow == 0)  # all there is to go by
+    assert stands([], {1: frozen}) is False
+
+
+@pytest.mark.parametrize(
+    ("value", "rule", "judged"),
+    [
+        (8.0, Rule.NONE, 8.0),
+        (8.0, Rule.FLATLINE, 8.0),  # steady, and still that high
+        (8.0, Rule.SPIKE, None),
+        (20.5, Rule.OUT_OF_RANGE, 20.0),  # at least the top of its range
+        (21.25, Rule.OUT_OF_RANGE, None),  # the failure signal, 21 mA
+        (-0.5, Rule.OUT_OF_RANGE, None),
+        (20.5, Rule.MANUAL_EXCLUSION, None),
+    ],
+)
+def test_what_the_zones_are_judged_by(value: float, rule: Rule, judged: float | None) -> None:
+    assert zone_value(_tag(zones=ZONES), _reading(value, rule)) == judged
 
 
 def test_what_is_judged_changes_with_the_settling_time() -> None:
@@ -107,7 +180,7 @@ def test_what_is_judged_changes_with_the_settling_time() -> None:
     at = NOW + timedelta(minutes=5)
 
     def judged(settling: Settling | None, value: float, first: float = 3.0) -> dict[Source, Any]:
-        checks = limit_checks(model, tags, {1: value}, at, settling, {1: first})
+        checks = limit_checks(model, tags, {1: value}, {}, at, settling, {1: first})
         return {c.source: (c.level, c.raises) for c in checks}
 
     start = Settling(NOW, NOW + timedelta(minutes=10), from_standstill=True)
@@ -127,7 +200,7 @@ def test_a_start_into_another_duty_is_not_compared() -> None:
     start = Settling(NOW, NOW + timedelta(minutes=10), from_standstill=True)
 
     def level(flow: float) -> list[tuple[int, int | None]]:
-        checks = limit_checks(model, Watched(), {1: flow, 2: 6.0}, NOW, start)
+        checks = limit_checks(model, Watched(), {1: flow, 2: 6.0}, {}, NOW, start)
         return [(c.tag_id, c.level) for c in checks]
 
     assert level(3.0) == [(2, 1)]

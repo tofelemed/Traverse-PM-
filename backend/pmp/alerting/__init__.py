@@ -50,6 +50,7 @@ from pmp.alerting.alerts import (
     shelve,
     sync_out_of_service,
     unshelve,
+    zone_alert_models,
 )
 from pmp.alerting.approval import (
     ApprovalView,
@@ -72,7 +73,7 @@ from pmp.alerting.domain import (
     RuleKind,
     Source,
 )
-from pmp.alerting.engine import AlertError, AlertState, Severity, replay
+from pmp.alerting.engine import AlertError, AlertState, PastLimits, Severity, replay
 from pmp.alerting.quality import (
     AlertSource,
     FrequentSource,
@@ -131,6 +132,7 @@ __all__ = [
     "FrequentSource",
     "Judgement",
     "LimitCheck",
+    "PastLimits",
     "RaisedAlerts",
     "ReturningSource",
     "RuleKind",
@@ -190,4 +192,5 @@ __all__ = [
     "unshelve",
     "version_approvals",
     "withdraw_request",
+    "zone_alert_models",
 ]

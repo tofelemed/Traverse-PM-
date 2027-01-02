@@ -15,6 +15,7 @@ import psycopg
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from pmp import cli
@@ -36,6 +37,7 @@ from pmp.modelling import (
     ModelDefinition,
     Period,
     SensorChoice,
+    artefacts,
     change_status,
     get_model,
     list_active_versions,
@@ -333,24 +335,36 @@ def test_score_once_and_status_commands(
     assert len(stored_scores(deployed)) == 1
 
 
+def _database_away(*_: object) -> bool:
+    raise OperationalError("SELECT 1", {}, Exception("the connection was lost"))
+
+
+def _not_reached(*_: object) -> bool:
+    raise TimeSeriesError("not reached")
+
+
+@pytest.mark.parametrize(
+    ("where", "step", "fault"),
+    [(SeriesScores, "add", _not_reached), (runtime, "_judge_alerts", _database_away)],
+)
 def test_a_cycle_that_could_not_be_stored_is_scored_on_the_next_tick(
-    deployed: Database, monkeypatch: pytest.MonkeyPatch
+    deployed: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    where: object,
+    step: str,
+    fault: Callable[..., bool],
 ) -> None:
-    """The time-series store was away: that is no fault of the model, so the cycle is not
-    kept as an Error, and it is not lost either."""
+    """A database was away: that is no fault of the model, so the cycle is not kept as an
+    Error, and it is not lost either."""
     scheduler = Scheduler(deployed, clock=Clock(LIVE + timedelta(minutes=2, seconds=30)))
     with monkeypatch.context() as away:
-        away.setattr(SeriesScores, "add", _not_reached)
-        with pytest.raises(TimeSeriesError):
+        away.setattr(where, step, fault)
+        with pytest.raises((TimeSeriesError, OperationalError)):
             scheduler.tick()
     assert _scores(deployed) == []
     (result,) = scheduler.tick()
     assert (result.status, result.written) == (RuntimeStatus.RUNNING, True)
     assert [ts for ts, _, _ in _scores(deployed)] == [LIVE + timedelta(minutes=2)]
-
-
-def _not_reached(*_: object) -> bool:
-    raise TimeSeriesError("IoTDB cannot be reached")
 
 
 def test_only_one_scheduler_leads(deployed: Database) -> None:
@@ -541,6 +555,50 @@ def test_a_model_that_fails_stops_no_other_of_its_group(
         }
 
 
+@pytest.mark.parametrize("what", ["files", "sensors"])
+def test_a_model_that_cannot_be_read_stops_no_other(
+    deployed: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, what: str
+) -> None:
+    sensors = tuple(c for c in _definition().sensors if c.tag != "EQ1.T3")
+    _deploy(deployed, tmp_path, "m2", replace(_definition("m2"), sensors=sensors))
+    with deployed.session() as s:
+        broken = get_model(s, "EQ-1", "main")
+    digest, t3 = artefacts.folder_digest, _ids(deployed)["EQ1.T3"]
+
+    def digest_or_not(folder: Path) -> str:
+        if str(folder) == broken.latest.artefact_path:
+            raise PermissionError(13, "Permission denied", str(folder))
+        return digest(folder)
+
+    def read_or_not(s: Session, cycle: datetime, tags: Set[int], **more: Any) -> Any:
+        if t3 in tags:
+            raise ValueError("no such rule")
+        return read_sensors(s, cycle, tags, **more)
+
+    if what == "files":
+        monkeypatch.setattr(artefacts, "folder_digest", digest_or_not)
+    else:
+        monkeypatch.setattr(runtime, "read_sensors", read_or_not)
+    clock = Clock(LIVE + timedelta(minutes=5, seconds=30))
+    results = {r.model_id: r.status for r in Scheduler(deployed, clock=clock).tick()}
+    assert results.pop(broken.id) is RuntimeStatus.ERROR
+    assert list(results.values()) == [RuntimeStatus.RUNNING]
+
+
+def test_statuses_go_on_after_a_clock_that_was_ahead(deployed: Database) -> None:
+    """Judged for a time without samples, all sensors were stale: not until that time comes."""
+    clock = Clock(LIVE + timedelta(hours=6))
+    Scheduler(deployed, clock=clock).tick()
+    clock.now = LIVE + timedelta(minutes=10, seconds=25)
+    with deployed.session() as s:
+        change_status(s, ACTOR, "EQ-1", "main", Action.PAUSE)  # no cycle that would tell
+    Scheduler(deployed, clock=clock).tick()
+    with deployed.session() as s:
+        rows = s.execute(text("SELECT status, since, evaluated_at FROM sensor_status")).all()
+    cycle = LIVE + timedelta(minutes=10)
+    assert {(status, since, at) for status, since, at in rows} == {("Good", cycle, cycle)}
+
+
 def test_a_model_waits_for_the_longest_grace_of_its_sources(deployed: Database) -> None:
     """Plan 6.7 and 9.2 (ARC §5.1, AC-05): 3 s by default; a late source gets its own."""
     from pmp.ingestion import set_source_grace
@@ -564,7 +622,15 @@ def test_the_leader_queues_the_daily_retention_run_as_a_job(deployed: Database) 
     """Plan 6.7 (audit, ARC §6.3): retention runs as a job, never inside a scoring tick."""
     with deployed.session() as s:
         s.execute(text("DELETE FROM job WHERE type = 'retention'"))
-        s.execute(text("UPDATE retention_policy SET last_run_at = NULL"))  # by another test
+        # The last run was when the clock of this server was ahead.
+        s.execute(
+            text(
+                "INSERT INTO retention_policy (id, raw_months, aggregate_months, periods, "
+                "last_run_at) VALUES (1, 24, 60, '{}', :t) "
+                "ON CONFLICT (id) DO UPDATE SET last_run_at = :t"
+            ),
+            {"t": LIVE + timedelta(days=3)},
+        )
     clock = Clock(LIVE + timedelta(minutes=5, seconds=25))
     scheduler = Scheduler(deployed, clock=clock, retention_months=24)
     scheduler.tick()
@@ -572,4 +638,5 @@ def test_the_leader_queues_the_daily_retention_run_as_a_job(deployed: Database) 
     scheduler.tick()  # queued once, not on every tick
     with deployed.session() as s:
         queued = s.execute(text("SELECT count(*) FROM job WHERE type = 'retention'")).scalar_one()
+        s.execute(text("DELETE FROM retention_policy"))
     assert queued == 1

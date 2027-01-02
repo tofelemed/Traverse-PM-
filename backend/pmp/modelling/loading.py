@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from pmp.core import EventBus
@@ -29,11 +30,44 @@ from pmp.modelling.scaling import ScaleError, SensorScale
 from pmp.modelling.service import _version_view
 from pmp.modelling.settling import last_outside, settling
 from pmp.modelling.startup import StartupBand, stood_still
-from pmp.registry import get_asset_by_id, list_tags
+from pmp.registry import TagView, find_unit, get_asset_by_id, list_tags
+
+# A machine that idles still draws a quarter of its current, and a turning gear makes a few
+# percent of its speed: a tenth of what a filter asks for lies between running and standing.
+STANDS_BELOW = 0.10
+# What only the drive of a machine has. A flow or a pressure can come from its neighbour.
+_DRIVE = frozenset({"current", "power", "rotational_speed", "frequency"})
 
 
 def _asset_id(session: Session, row: ModelVersion) -> int:
     return session.get_one(Model, row.model_id).asset_id
+
+
+@dataclass(frozen=True)
+class RunningSignal:
+    """A tag of an operating-mode filter that also tells whether the machine stands: outside
+    the mode it may just as well run at part load."""
+
+    tag_id: int
+    level: float  # it stands at or below this
+    drive: bool  # it measures the drive, which tells better than anything else
+
+
+def running_signals(
+    filters: Iterable[Expression], tags: Mapping[str, TagView]
+) -> tuple[RunningSignal, ...]:
+    found = []
+    for expression in filters:
+        levels = {n: level for n, level in expression.levels.items() if n in tags}
+        units = {n: find_unit(tags[n].unit) for n in levels}
+        drive = {n for n, unit in units.items() if unit is not None and unit.quantity in _DRIVE}
+        if drive and expression.has_alternatives:  # each of them counts as much as the drive
+            drive = set(levels)
+        found += [
+            RunningSignal(tags[n].id, STANDS_BELOW * level, n in drive)
+            for n, level in levels.items()
+        ]
+    return tuple(found)
 
 
 @dataclass(frozen=True)
@@ -72,6 +106,7 @@ class LoadedModel:
     duty: Mapping[str, DutyRange] = field(default_factory=dict)
     asset_id: int = 0
     startup: StartupBand | None = None  # None: too few starts, or trained before it was learnt
+    running: tuple[RunningSignal, ...] = ()  # of its filters
 
     @property
     def filters(self) -> list[Expression]:
@@ -164,8 +199,9 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         median, p90 = stats.get("estimate_median"), stats.get("estimate_p90")
         references[n] = None if median is None or p90 is None else (float(median), float(p90))
     asset = get_asset_by_id(session, _asset_id(session, row))
-    asset_tags = {t.source_name: t.id for t in list_tags(session, asset.code)}
-    filter_names = sorted(set().union(*(parse_expression(f).names for f in view.mode_filters)))
+    asset_tags = {t.source_name: t for t in list_tags(session, asset.code)}
+    filters = [parse_expression(f) for f in view.mode_filters]
+    filter_names = sorted(set().union(*(f.names for f in filters)))
     try:
         detector = get_detector(str(manifest.get("algorithm", row.algorithm))).load(algorithm_dir)
     except DetectorError as error:
@@ -184,7 +220,7 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         training_scatter=scatter,
         estimate_reference=references,
         mode_filters=view.mode_filters,
-        filter_tag_ids={n: asset_tags[n] for n in filter_names if n in asset_tags},
+        filter_tag_ids={n: asset_tags[n].id for n in filter_names if n in asset_tags},
         cycle_s=int((row.params or {}).get("cycle_s", 60)),
         sha256=row.artefact_sha256,
         settle_s=int((row.params or {}).get("settle_s", 0)),
@@ -198,6 +234,7 @@ def load_version(session: Session, version_id: int) -> LoadedModel:
         },
         asset_id=asset.id,
         startup=read_startup(Path(row.artefact_path)),
+        running=running_signals(filters, asset_tags),
     )
 
 
@@ -211,9 +248,16 @@ class ModelCache:
             bus.subscribe(ModelStatusChanged, self._on_change)
 
     def get(self, session: Session, version_id: int) -> LoadedModel:
+        """ModelError for whatever is wrong with this version, such as a file that cannot be
+        read: callers leave it out and go on with the others. A database error is none."""
         cached = self._loaded.get(version_id)
         if cached is None:
-            cached = load_version(session, version_id)
+            try:
+                cached = load_version(session, version_id)
+            except (ModelError, SQLAlchemyError):
+                raise
+            except Exception as error:
+                raise ArtefactError(f"{type(error).__name__}: {error}") from error
             self.loads += 1
             self._loaded[version_id] = cached
         return cached

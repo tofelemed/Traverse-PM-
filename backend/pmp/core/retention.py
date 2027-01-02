@@ -429,5 +429,6 @@ def apply_retention(
 
 
 def retention_due(session: Session, now: datetime) -> bool:
+    """Also when the last run lies in the future: the clock was ahead then."""
     row = session.get(RetentionPolicyRow, 1)
-    return row is None or row.last_run_at is None or now - row.last_run_at >= RUN_EVERY
+    return row is None or row.last_run_at is None or abs(now - row.last_run_at) >= RUN_EVERY
