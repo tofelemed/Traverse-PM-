@@ -11,6 +11,7 @@ import { useModels, useOpenCases, useSensorHealth } from "../../app/data";
 import { formatDateTime, nameBeside } from "../../app/format";
 import { outageLine, useOutagesOver } from "../../app/outages";
 import { find, flatten, placeText, useScope } from "../../app/scope";
+import { ScoringStale } from "../../components/ScoringStale";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
 import { trendPoints } from "../../components/chartData";
@@ -88,7 +89,7 @@ export function UnitPage() {
         return r <= t && r > t - DAY;
       }).length,
   );
-  const top = Math.max(4, ...counts);
+  const top = 2 * Math.max(2, Math.ceil(Math.max(...counts) / 2)); // its half is labelled too
 
   return (
     <>
@@ -108,6 +109,7 @@ export function UnitPage() {
           </>
         }
       />
+      <ScoringStale />
       <ReadError reads={[cases, sensors, models, trends, outages]} />
       <section className="strip" aria-label="Unit summary">
         <div>
@@ -178,7 +180,7 @@ export function UnitPage() {
                 {top}
               </text>
               <text x="34" y="94" textAnchor="end">
-                {Math.round(top / 2)}
+                {top / 2}
               </text>
               <text x="34" y="164" textAnchor="end">
                 0

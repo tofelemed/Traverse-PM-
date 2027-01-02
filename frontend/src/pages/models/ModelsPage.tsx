@@ -2,9 +2,10 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import type { ModelSummary } from "../../api/types";
-import { useModels } from "../../app/data";
+import { useModels, useStopped } from "../../app/data";
 import { formatDate, formatDi, formatIso } from "../../app/format";
 import { settlingText } from "../../app/words";
+import { ScoringStale } from "../../components/ScoringStale";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
 import { StatusChip } from "../../components/StatusChip";
 import { useRowKeys } from "../../components/tableKeys";
@@ -15,8 +16,6 @@ import { algorithmName } from "./algorithmName";
 import { known } from "../../components/readState";
 import { unread } from "../../components/unread";
 import { alertRate } from "./modelsModel";
-
-const runtimeOf = (m: ModelSummary) => m.runtime?.status ?? "Not scored yet";
 
 /**
  * SCR-10 Model management (PDS §4.8, FR-MOD-07): every model with the version in service,
@@ -29,20 +28,19 @@ export function ModelsPage() {
   const status = params.get("status") ?? "";
   const algorithm = params.get("algorithm") ?? "";
   const models = useModels();
+  const stopped = useStopped();
+  const runtimeOf = (m: ModelSummary) =>
+    stopped(m) ? "Stopped" : (m.runtime?.status ?? "Not scored yet");
   const all = useMemo(() => models.data ?? [], [models.data]);
   const versionOf = (m: ModelSummary) => m.in_service ?? m.latest;
-  const rows = useMemo(
-    () =>
-      all
-        .filter(
-          (m) =>
-            (!status || runtimeOf(m) === status) &&
-            (!algorithm || versionOf(m).algorithm === algorithm) &&
-            `${m.asset_code} / ${m.name}`.toLowerCase().includes(q.trim().toLowerCase()),
-        )
-        .sort((a, b) => a.asset_code.localeCompare(b.asset_code) || a.name.localeCompare(b.name)),
-    [all, status, algorithm, q],
-  );
+  const rows = all
+    .filter(
+      (m) =>
+        (!status || runtimeOf(m) === status) &&
+        (!algorithm || versionOf(m).algorithm === algorithm) &&
+        `${m.asset_code} / ${m.name}`.toLowerCase().includes(q.trim().toLowerCase()),
+    )
+    .sort((a, b) => a.asset_code.localeCompare(b.asset_code) || a.name.localeCompare(b.name));
   const set = (changes: Record<string, string>) =>
     setParams(
       (c) => {
@@ -59,6 +57,7 @@ export function ModelsPage() {
   return (
     <>
       {params.get("apply") === "template" && <ApplyTemplate onClose={() => set({ apply: "" })} />}
+      <ScoringStale />
       <Panel>
         <FilterBar
           end={<Count shown={known(models, rows.length)} of={all.length} what="models" />}
@@ -106,7 +105,7 @@ export function ModelsPage() {
               </thead>
               <tbody>
                 {rows.map((m) => (
-                  <Row key={m.id} m={m} />
+                  <Row key={m.id} m={m} runtime={runtimeOf(m)} />
                 ))}
               </tbody>
             </table>
@@ -117,7 +116,7 @@ export function ModelsPage() {
   );
 }
 
-function Row({ m }: { m: ModelSummary }) {
+function Row({ m, runtime }: { m: ModelSummary; runtime: string }) {
   const current = m.in_service;
   const since = current?.status_changed_at ?? current?.created_at;
   return (
@@ -144,8 +143,10 @@ function Row({ m }: { m: ModelSummary }) {
       </td>
       <td>{algorithmName((current ?? m.latest).algorithm)}</td>
       <td>
-        <Pill tone={m.runtime?.status === "Running" ? "info" : "unknown"}>
-          {m.runtime?.settling_until ? settlingText(m.runtime.settling_until) : runtimeOf(m)}
+        <Pill tone={runtime === "Running" ? "info" : "unknown"}>
+          {m.runtime?.settling_until && runtime !== "Stopped"
+            ? settlingText(m.runtime.settling_until)
+            : runtime}
         </Pill>
       </td>
       <td>{m.runtime ? <StatusChip kind="band" value={m.runtime.band} size="s" /> : "—"}</td>

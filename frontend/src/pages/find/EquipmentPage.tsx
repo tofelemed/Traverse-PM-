@@ -8,6 +8,7 @@ import { locations } from "../../app/places";
 import { useScope } from "../../app/scope";
 import { UNCLASSIFIED } from "../../app/words";
 import { settlingOf } from "../asset/assetModel";
+import { ScoringStale } from "../../components/ScoringStale";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
 import { Criticality } from "../../components/Criticality";
@@ -122,6 +123,7 @@ export function EquipmentPage() {
           </HowTo>
         }
       />
+      <ScoringStale />
       <Reads of={[scope.read]}>
         <Kpis
           label="Band totals"

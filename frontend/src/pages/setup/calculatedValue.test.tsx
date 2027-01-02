@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CalculatedSetup } from "../../api/calculated";
 import type { Tag } from "../../api/types";
@@ -151,7 +151,8 @@ describe("add a calculated value", () => {
     const value = efficiencyOf(PUMP, { models: ["P-104A / main"] });
     const { calls } = fakeApi(routes([value.tag], value));
     const user = userEvent.setup();
-    renderApp("/setup/tags/calculated?asset=7&tag=90");
+    const { client } = renderApp("/setup/tags/calculated?asset=7&tag=90");
+    const refreshed = vi.spyOn(client, "invalidateQueries");
     const constant = await screen.findByLabelText("Motor efficiency (%)");
     expect(constant).toHaveProperty("value", "94");
     expect(screen.getByLabelText("Calculate")).toHaveProperty("disabled", true);
@@ -166,6 +167,7 @@ describe("add a calculated value", () => {
         constants: { motor_efficiency: 92, running_above: 10 },
       }),
     );
+    await waitFor(() => expect(refreshed).toHaveBeenCalledWith({ queryKey: ["model-reviews"] }));
   });
 
   it("is closed to a role that cannot change tags", async () => {

@@ -60,7 +60,7 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
     mutationFn: () => changeTag(tag.id, patch),
     onSuccess: async () => {
       await Promise.all(
-        [["tags"], ["models"], ["reviews"]].map((queryKey) =>
+        [["tags"], ["models"], ["model-reviews"]].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );

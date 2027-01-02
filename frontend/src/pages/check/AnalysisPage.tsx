@@ -42,6 +42,7 @@ import { useCan } from "../../app/permissions";
 import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
+import { ScoringStale } from "../../components/ScoringStale";
 import { Criticality } from "../../components/Criticality";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
@@ -259,6 +260,7 @@ export function AnalysisPage() {
           </>
         }
       />
+      <ScoringStale />
       <ReadError reads={[outages]} />
       <ChartGroup from={from} to={now}>
         {failedReads(told).length ? (

@@ -83,7 +83,7 @@ export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
                 <tr>
                   <th scope="col">Equipment</th>
                   <th scope="col">Criticality</th>
-                  <th scope="col">Alert since</th>
+                  <th scope="col">Raised</th>
                   <th scope="col">Limit, earliest</th>
                   <th scope="col">Act by</th>
                   <th scope="col">Case</th>

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Tag } from "../../api/types";
 import { tagOf } from "../../test/answers";
@@ -50,17 +50,19 @@ function open(tag: Tag = TAG) {
     }),
   });
   let closed = false;
+  const client = new QueryClient();
+  const refreshed = vi.spyOn(client, "invalidateQueries");
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <EditTagDialog tag={tag} onClose={() => (closed = true)} />
     </QueryClientProvider>,
   );
-  return { calls, user: userEvent.setup(), closed: () => closed };
+  return { calls, refreshed, user: userEvent.setup(), closed: () => closed };
 }
 
 describe("edit a tag", () => {
   it("sets the DCS alarm and trip limits, blank meaning none", async () => {
-    const { calls, user, closed } = open();
+    const { calls, refreshed, user, closed } = open();
     await user.type(screen.getByLabelText("Alarm low"), "5");
     await user.type(screen.getByLabelText("Trip high"), "110,5");
     await user.clear(screen.getByLabelText("Alarm high"));
@@ -73,6 +75,7 @@ describe("edit a tag", () => {
       trip_hi: 110.5,
       confirm_unit_change: false,
     });
+    expect(refreshed).toHaveBeenCalledWith({ queryKey: ["model-reviews"] }); // it may ask for one
   });
 
   it("asks to confirm a unit change and sends the confirmation", async () => {

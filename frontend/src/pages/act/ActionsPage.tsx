@@ -20,7 +20,7 @@ import {
 } from "../../components/ui";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
 import { dayText, formatDay } from "../../app/format";
-import { DOERS, workText } from "../../app/work";
+import { DOERS, taskText } from "../../app/work";
 import { ActBy } from "../../components/ActBy";
 import { known } from "../../components/readState";
 import { unread } from "../../components/unread";
@@ -200,7 +200,7 @@ export function ActionsPage() {
                     </td>
                     <td className="w">
                       {a.description}{" "}
-                      <span className="meta whole">{workText({ ...a, hours: null })}</span>
+                      <span className="meta whole">{taskText({ ...a, hours: null })}</span>
                     </td>
                     <td>
                       <RecordLink to={`/assets/${a.asset_id}`}>{a.asset_code}</RecordLink>

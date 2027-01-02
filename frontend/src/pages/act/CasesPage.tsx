@@ -9,7 +9,7 @@ import {
   fetchCaseTotals,
   fetchCases,
 } from "../../api/cases";
-import { formatDateTime } from "../../app/format";
+import { dayText } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useDebounced } from "../../app/useDebounced";
@@ -237,7 +237,7 @@ export function CasesPage() {
                             : undefined
                         }
                       >
-                        {c.due ? formatDateTime(new Date(`${c.due}T12:00:00`)).slice(0, 6) : "—"}
+                        {c.due ? dayText(c.due) : "—"}
                         {c.overdue ? ", overdue" : ""}
                       </td>
                       <td>{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>

@@ -3,12 +3,12 @@ import type { Maintenance } from "../api/maintenance";
 import type { Alert, ModelDetail } from "../api/types";
 import type { ChartEvent } from "../components/chartModel";
 import { MAINTENANCE_LABEL } from "./maintenance";
-import { OUTCOME_LABEL } from "./words";
+import { OUTCOME_LABEL, shortTag } from "./words";
 
 const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
 
 function alertTitle(a: Alert): string {
-  const what = a.kind === "sensor" && a.tag ? a.tag : "Deviation Index";
+  const what = a.kind === "sensor" && a.tag ? shortTag(a.tag) : "Deviation Index";
   return `A-${a.id} ${what}`;
 }
 

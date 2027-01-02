@@ -4,6 +4,7 @@ import { useState } from "react";
 import { addExclusion } from "../../api/admin";
 import { errorMessages } from "../../api/client";
 import { formatDateTime } from "../../app/format";
+import { shortTag } from "../../app/words";
 import { Dialog, Problems } from "../../components/ui";
 
 const UNTIL = [
@@ -46,7 +47,7 @@ export function ExcludeDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={`${kind === "exclude" ? "Exclude" : "Override"} ${name}`}
+      title={`${kind === "exclude" ? "Exclude" : "Override"} ${shortTag(name)}`}
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={onClose}>

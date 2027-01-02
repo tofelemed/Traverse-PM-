@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CASE, NO_SCORES, assetPage } from "../../test/answers";
 import { ASSETS, fakeApi, sessionRoutes } from "../../test/fakeApi";
@@ -160,6 +160,26 @@ describe("one case", () => {
     expect(within(panel).getByText("Lesson 5")).toBeVisible();
   });
 
+  it("shows a case without an owner and a date in plain words", async () => {
+    const { change } = casePage();
+    change({
+      status: "Action required",
+      actions: [
+        {
+          id: 1,
+          description: "Check the seal",
+          owner_id: null,
+          owner: null,
+          due: null,
+          status: "open",
+          created_at: "2026-10-20T08:00:00Z",
+          done_at: null,
+        },
+      ],
+    });
+    expect(await screen.findByText(/No owner, no due date/)).toBeVisible();
+  });
+
   it("shows whether the work helped, and warns before closing too early", async () => {
     const done = {
       id: 1,
@@ -169,7 +189,8 @@ describe("one case", () => {
       due: null,
       created_at: "2026-10-20T08:00:00Z",
     };
-    const { change, routes, user, calls } = casePage();
+    const { change, client, routes, user, calls } = casePage();
+    const refreshed = vi.spyOn(client, "invalidateQueries");
     change({ actions: [{ ...done, status: "done", done_at: "2026-10-24T08:00:00Z" }] });
     routes["GET /cases/6/effect"] = () => ({
       status: 200,
@@ -205,6 +226,8 @@ describe("one case", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/cases/6/close")?.body).toMatchObject({ avoided: true }),
     );
+    // A finding leaves a maintenance entry, and its dates mark the trends.
+    await waitFor(() => expect(refreshed).toHaveBeenCalledWith({ queryKey: ["maintenance"] }));
   });
 
   it("closes a reported failure as a finding, with the time it was reported", async () => {

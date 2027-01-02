@@ -66,7 +66,7 @@ function JudgementSelect({
   );
 }
 
-/** What alerts that ended without a case turned out to be. */
+/** What alerts that ended without a case turned out to be; a later judgement replaces it. */
 export function JudgeDialog({
   alerts,
   onClose,
@@ -74,7 +74,8 @@ export function JudgeDialog({
   alerts: readonly Alert[];
   onClose: (done: boolean) => void;
 }) {
-  const [what, setWhat] = useState<Judgement | "">("");
+  const before = alerts.length === 1 ? alerts[0]!.judgement : null;
+  const [what, setWhat] = useState<Judgement | "">(before ?? "");
   const [comment, setComment] = useState("");
   const [tried, setTried] = useState(false);
   const refresh = useRefresh();
@@ -94,7 +95,11 @@ export function JudgeDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose(false)}
-      title={`Judge ${alerts.length} alert${alerts.length === 1 ? "" : "s"}`}
+      title={
+        before
+          ? "Change judgement"
+          : `Judge ${alerts.length} alert${alerts.length === 1 ? "" : "s"}`
+      }
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={() => onClose(false)}>
@@ -329,7 +334,7 @@ export function CaseDialog({
     queryKey: ["people", assetId],
     queryFn: ({ signal }) => fetchAssetPeople(assetId, signal),
   });
-  const [title, setTitle] = useState("");
+  const [ownTitle, setTitle] = useState<string | null>(null); // the cause names it until then
   const [priority, setPriority] = useState(prio);
   const [assignee, setAssignee] = useState<number | null>(null);
   // Until the person decides: only the tasks of a cause that its symptoms confirm.
@@ -340,14 +345,14 @@ export function CaseDialog({
   const [ownDue, setDue] = useState<string | null>(null); // follows the case until it is set
   const offered = proposedDue(alerts, priority, opened, tasks ? (repair?.lead_days ?? 0) : 0);
   const due = ownDue ?? toZoneInput(offered).slice(0, 10);
-  const shownTitle =
-    title ||
+  const title =
+    ownTitle ??
     (cause ? `${assetLabel.split(" ")[0]} ${causeName(cause).toLowerCase()} suspected` : "");
   const create = useMutation({
     mutationFn: () =>
       createCase({
         alert_ids: alerts.map((a) => a.id),
-        title: shownTitle.trim() || null,
+        title: title.trim() || null,
         priority,
         assignee_id: assignee,
         due: due || null,
@@ -385,7 +390,7 @@ export function CaseDialog({
         <input
           id="ca-t"
           className="in"
-          value={shownTitle}
+          value={title}
           placeholder={`${assetLabel}: describe the problem`}
           onChange={(e) => setTitle(e.target.value)}
         />

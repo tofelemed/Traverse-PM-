@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { nameBeside } from "../../app/format";
+import { ScoringStale } from "../../components/ScoringStale";
 import { Count, FilterBar, FilterSearch, FilterSelect } from "../../components/filters";
 import { Criticality } from "../../components/Criticality";
 import { Empty, HowTo, Kpis, PageHeader, Panel, Pill, RecordLink } from "../../components/ui";
@@ -69,6 +70,7 @@ export function EquipmentRegisterPage() {
           </>
         }
       />
+      <ScoringStale />
       <Kpis
         cols={4}
         label="Readiness"

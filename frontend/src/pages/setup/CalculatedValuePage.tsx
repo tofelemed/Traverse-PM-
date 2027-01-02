@@ -570,7 +570,7 @@ function Save({
           }),
     onSuccess: async () => {
       await Promise.all(
-        [["tags"], ["calculated-values"], ["models"], ["reviews"]].map((queryKey) =>
+        [["tags"], ["calculated-values"], ["models"], ["model-reviews"]].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );

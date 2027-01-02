@@ -613,7 +613,7 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
             {a.description}{" "}
             <span className="meta whole">
               {a.owner ?? "No owner"}
-              {a.status !== "done" && `, due ${a.due ? dayText(a.due) : "no date"}`}
+              {a.status !== "done" && (a.due ? `, due ${dayText(a.due)}` : ", no due date")}
               {taskText(a) && `. ${taskText(a)}`}
             </span>
           </span>

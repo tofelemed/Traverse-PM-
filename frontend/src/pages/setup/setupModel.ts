@@ -14,7 +14,7 @@ import { type ModelTemplate, fetchTemplates } from "../../api/templates";
 import type { AssetNode, ModelSummary, Tag } from "../../api/types";
 import { numberField } from "../../app/numbers";
 import { useCan } from "../../app/permissions";
-import { useModels } from "../../app/data";
+import { useModels, useStopped } from "../../app/data";
 import { useScope } from "../../app/scope";
 import type { ToneName } from "../../components/ui";
 
@@ -98,6 +98,7 @@ export function describe(
   tags: Tag[],
   models: ModelSummary[],
   coverage: Map<number, Coverage>,
+  stopped: (m: ModelSummary) => boolean = () => false,
 ): EquipmentSetup {
   const type = types.find((t) => t.code === node.asset_type) ?? null;
   const template = templates.find((t) => t.asset_type === node.asset_type) ?? null;
@@ -112,7 +113,8 @@ export function describe(
   if (missingRequired.length) readiness = "roles";
   else if (!model) readiness = "no-model";
   else if (model.latest.status === "Validated" && !model.in_service) readiness = "review";
-  else if (model.in_service && model.runtime?.status === "Running") readiness = "ready";
+  else if (model.in_service && model.runtime?.status === "Running" && !stopped(model))
+    readiness = "ready";
   else if (model.in_service) readiness = "cannot";
   else readiness = "review";
   const step = model?.in_service ? 5 : model ? 4 : historyDays ? 3 : mine.length ? 2 : 1;
@@ -150,6 +152,7 @@ export function useEquipmentSetup() {
   const templates = useTemplates();
   const models = useModels();
   const coverage = useCoverage();
+  const stopped = useStopped();
   const reads = [scope.read, tags, types, models];
   const loading = reads.some((r) => r.data === undefined);
   const cov = new Map((coverage.data ?? []).map((c) => [c.tag_id, c]));
@@ -163,6 +166,7 @@ export function useEquipmentSetup() {
           tags.data ?? [],
           models.data ?? [],
           cov,
+          stopped,
         ),
       );
   // Stored data is known only once the coverage has arrived: until then a screen says it is
