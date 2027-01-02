@@ -62,6 +62,7 @@ from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a
 
 pytestmark = pytest.mark.integration
 DRIFTING = ("EQ1.T1", "EQ1.T2", "EQ1.T3")
+HOUR = timedelta(hours=1)
 
 
 @pytest.fixture
@@ -516,7 +517,7 @@ def test_an_observation_is_kept_and_does_not_acknowledge(db: Database) -> None:
     alert_id = _raise_one(db)
     operator = Actor.user(Principal(42, "ola", (RoleAssignment(Role.OPERATOR),)))
     with db.session() as s:
-        (change,) = observe(s, operator, alert_id, LIVE, " Seal is dripping ")
+        (change,) = observe(s, operator, alert_id, LIVE + HOUR, " Seal is dripping ")
     assert change.previous is change.state is AlertState.ACTIVE_UNACK
     with db.session() as s:
         assert get_alert(s, alert_id).state is AlertState.ACTIVE_UNACK
@@ -536,10 +537,10 @@ def test_an_operator_acknowledges_and_shelves(db: Database) -> None:
     alert_id = _raise_one(db)
     operator = Actor.user(Principal(42, "ola", (RoleAssignment(Role.OPERATOR),)))
     with db.session() as s:
-        acknowledge(s, operator, [alert_id], LIVE)
+        acknowledge(s, operator, [alert_id], LIVE + HOUR)
         assert get_alert(s, alert_id).state is AlertState.ACTIVE_ACK
     with db.session() as s:
-        shelve(s, operator, [alert_id], LIVE, reason="Pump test", duration=timedelta(hours=2))
+        shelve(s, operator, [alert_id], LIVE + HOUR, reason="Pump test", duration=2 * HOUR)
         assert get_alert(s, alert_id).state is AlertState.SHELVED
     with db.session() as s:
         history = alert_history(s, alert_id)

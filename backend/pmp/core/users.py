@@ -646,6 +646,6 @@ def user_names(session: Session, user_ids: Iterable[int]) -> dict[int, str]:
     if not ids:
         return {}
     rows = session.execute(
-        select(AppUser.id, AppUser.display_name).where(AppUser.id.in_(ids))
+        select(AppUser.id, AppUser.username, AppUser.display_name).where(AppUser.id.in_(ids))
     ).all()
-    return {row.id: row.display_name for row in rows}
+    return {row.id: row.display_name or row.username for row in rows}
