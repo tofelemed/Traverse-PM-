@@ -336,8 +336,6 @@ def _activity(
 
 
 def _notify(session: Session, row: CaseRow) -> None:
-    alert_ids = _alert_ids(session, [row.id])[row.id]
-    alerts = get_alerts(session, alert_ids[:1]) if alert_ids else []
     notify(
         session,
         {
@@ -347,7 +345,8 @@ def _notify(session: Session, row: CaseRow) -> None:
             "status": row.status,
             "priority": row.priority,
             "assignee_id": row.assignee_id,
-            "model_id": alerts[0].model_id if alerts else None,  # the stream's scope filter
+            # who may see it: a case without an alert has no model that would say so
+            "asset_path": asset_places(session, [row.asset_id])[row.asset_id].path,
         },
     )
 

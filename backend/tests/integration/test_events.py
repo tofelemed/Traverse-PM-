@@ -19,6 +19,7 @@ import uvicorn
 from sqlalchemy import text
 
 from pmp.api import create_app, events
+from pmp.cases import report_failure
 from pmp.core import (
     Database,
     Role,
@@ -28,6 +29,7 @@ from pmp.core import (
     complete,
     create_user,
     enqueue,
+    notify,
     set_active,
 )
 from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
@@ -154,6 +156,22 @@ def test_scores_arrive_within_seconds_and_only_in_scope(
     assert event["model_id"] == 1
     time.sleep(0.5)
     assert "score.updated" not in zed.types()  # SITE-Z only: not this model
+
+
+def test_a_case_is_announced_to_those_who_may_see_its_equipment(server: dict[str, Any]) -> None:
+    """Also one that no alert raised, which has no model to go by."""
+    vera = Stream(server["base"], server["tokens"]["vera"], timeout_s=4)
+    zed = Stream(server["base"], server["tokens"]["zed"], timeout_s=4)
+    time.sleep(0.5)
+    with server["db"].session() as s:
+        case = report_failure(s, ACTOR, "EQ-1", LIVE, now=LIVE + timedelta(hours=1))
+        notify(s, {"type": "says.nothing"})
+    got = vera.wait_for("case.changed")
+    assert got is not None
+    assert got[1]["case_id"] == case.id
+    time.sleep(0.5)
+    assert zed.types() == []
+    assert "says.nothing" not in vera.types()
 
 
 def test_job_progress_is_announced(server: dict[str, Any]) -> None:
