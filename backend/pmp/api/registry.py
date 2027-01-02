@@ -25,7 +25,7 @@ from pmp.api.assets import (
     get_asset_types,
     tag_out,
 )
-from pmp.api.common import MAX_LIMIT, Page, can_see, not_found, page, visible_scopes
+from pmp.api.common import MAX_LIMIT, Page, can_see, not_found, page, utc, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, authorize
@@ -698,6 +698,7 @@ def get_tag_trend(
     end: datetime,
     points: Annotated[int, Query(ge=10, le=2000)] = 400,
 ) -> TrendOut:
+    start, end = utc(start, "start"), utc(end, "end")
     if end <= start:
         raise ProblemError(400, "invalid_period", "The period ends before it starts")
     with database_of(request).session() as session:

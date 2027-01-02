@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import datetime, timedelta
+from itertools import product
 from pathlib import Path
 from typing import Any
 from unittest.mock import ANY
@@ -43,6 +44,7 @@ def api(
         for name, role, scope in (
             ("viewer", Role.VIEWER, None),
             ("bob", Role.ANALYST, site_b.id),
+            ("root", Role.ADMINISTRATOR, None),
         ):
             create_user(
                 s,
@@ -61,7 +63,7 @@ def api(
     settings = Settings(database_url=database_url, artefact_dir=tmp_path, _env_file=None)
     with TestClient(create_app(settings=settings, database=db), base_url="https://t") as client:
         headers = {}
-        for name in ("viewer", "bob"):
+        for name in ("viewer", "bob", "root"):
             token = client.post(
                 "/api/v1/auth/token", json={"username": name, "password": PASSWORD}
             ).json()["access_token"]
@@ -381,6 +383,30 @@ def test_sensor_output_trends(api: dict[str, Any]) -> None:
     assert set(one[0]["min"]) == {"actual", "predicted", "residual", "q", "z"}
     assert len(get(api, path, **period).json()) == 4
     assert get(api, path, tags="EQ1.NOPE").status_code == 400
+
+
+def test_a_period_beyond_the_calendar_reads_what_there_is(api: dict[str, Any]) -> None:
+    """Every route that takes a time, with the times that a program sends for "always"."""
+    with api["db"].session() as s:
+        pump = s.scalar(text("SELECT id FROM asset WHERE code = 'EQ-1'"))
+        tag = s.scalar(text("SELECT id FROM tag WHERE source_name = 'EQ1.T1'"))
+    ids = {"asset_id": pump, "tag_id": tag, "model_id": 1, "version_id": 1}
+    far = ("0001-01-01T00:00:00+14:00", "1900-01-01T00:00:00Z", "9999-12-31T23:59:59-14:00")
+    asked = 0
+    for path, item in api["client"].app.openapi()["paths"].items():
+        known = {p["name"]: p["schema"] for p in item.get("get", {}).get("parameters", [])}
+        times = [n for n, schema in known.items() if "date-time" in str(schema)]
+        if not times:
+            continue
+        more = {n: ids[n] for n in ("tag_id",) if n in known and f"{{{n}}}" not in path}
+        more |= {"px": 2000} if "px" in known else {}
+        more |= {"under": "EQ-1"} if "under" in known else {}
+        for values in product((*far, "2026-10-01T00:00:00"), repeat=len(times)):
+            params = {**more, **dict(zip(times, values, strict=True))}
+            answer = get(api, path.format(**ids), "root", **params)
+            assert answer.status_code in (200, 400, 404), f"{path} {params}: {answer.text}"
+            asked += 1
+    assert asked > 100
 
 
 def test_errors_are_problem_details(api: dict[str, Any]) -> None:

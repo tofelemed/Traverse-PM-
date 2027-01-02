@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from pmp.api.common import utc
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import (
@@ -191,10 +192,7 @@ def _filters(
     entity: str | None,
     entity_id: str | None,
 ) -> AuditFilter:
-    for value in (since, until):
-        if value is not None and value.tzinfo is None:
-            raise ProblemError(400, "invalid_time", "Times need a time zone", "Use ISO 8601 UTC.")
-    return AuditFilter(since, until, user_id, entity, entity_id)
+    return AuditFilter(utc(since, "from"), utc(until, "to"), user_id, entity, entity_id)
 
 
 def _audit_out(v: AuditView) -> AuditOut:

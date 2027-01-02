@@ -15,20 +15,21 @@ from __future__ import annotations
 import base64
 import json
 from collections.abc import Callable, Sequence
-from datetime import datetime
-from typing import Any, Generic, TypeVar
+from datetime import UTC, datetime
+from typing import Any, Generic, TypeVar, overload
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from pmp.api.deps import SignedIn
 from pmp.api.problems import ProblemError
-from pmp.core import Permission
+from pmp.core import EARLIEST, Permission
 from pmp.diagnostics import WorkDetails
 from pmp.registry import AssetView, RegistryError, find_asset, get_asset_by_id
 
 ItemT = TypeVar("ItemT")
 MAX_LIMIT = 1000
+LATEST = datetime(9999, 1, 1, tzinfo=UTC)
 
 
 class Page(BaseModel, Generic[ItemT]):  # noqa: UP046  (pydantic generic model)
@@ -81,15 +82,23 @@ def _gt(a: Any, b: Any) -> bool:
     return bool(json.loads(json.dumps(a, default=str)) > b)
 
 
+@overload
+def utc(value: datetime, name: str) -> datetime: ...
+@overload
+def utc(value: datetime | None, name: str) -> datetime | None: ...
 def utc(value: datetime | None, name: str) -> datetime | None:
-    if value is not None and value.tzinfo is None:
+    """A time that is looked from or to. Nothing is stored outside the years below, so a time
+    beyond them means the beginning or the end, and no step is counted past the calendar."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
         raise ProblemError(
             400,
             "invalid_time",
             f"{name} needs a time zone",
             "Use ISO 8601, e.g. 2026-10-21T08:00Z.",
         )
-    return value
+    return min(max(value, EARLIEST), LATEST)
 
 
 def can_see(user: SignedIn, asset_path: str | None) -> bool:

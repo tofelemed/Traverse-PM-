@@ -286,6 +286,23 @@ def test_a_long_period_is_read_from_the_roll_up(
     assert first["values"][-10:] == [pytest.approx(180)] * 4 + [None] * 2 + [pytest.approx(180)] * 4
 
 
+def test_any_period_and_width_can_be_compared(
+    sisters: tuple[Database, datetime], database_url: str, tmp_path: Path
+) -> None:
+    """Also with more steps than the scores can be read in parts of."""
+    db, start = sisters
+    refresh_rollup(db, start, start + timedelta(hours=10))
+    last = datetime.max.replace(tzinfo=UTC)
+    for begin, end in (
+        (datetime(1900, 1, 1, tzinfo=UTC), start + timedelta(hours=10)),
+        (start, last),
+        (datetime.min.replace(tzinfo=UTC), last),
+    ):
+        found = _compare(db, database_url, tmp_path, begin, end, role="flow", px=2000)
+        assert len(found["ts"]) <= 2001
+        assert any(v is not None for v in found["machines"][0]["values"])
+
+
 def test_a_comparison_of_other_things_is_refused(api: Any) -> None:
     client, h, db = api
     with db.session() as s:
