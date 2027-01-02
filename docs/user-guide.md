@@ -54,6 +54,9 @@ open the new pages.
   are.
 - If your session ends while you save, enter your password in the window that opens and save
   again: what you typed is still there.
+- If someone else changed the same record while you were editing it, the page says what changed and
+  keeps your entry; save again to replace it. Leaving a form with changes asks first.
+- Numbers take a decimal point or a decimal comma.
 
 ## 3. Finding problems
 
@@ -294,12 +297,14 @@ e-mails about open alerts wait and are sent when it is back.
    every site. **Equipment library** shows them, with the **Role catalogue** on its second tab; nobody
    adds, renames or deletes them, and a new one comes with a PMP release. Its third tab,
    **Standard content**, is for model engineers: the failure modes and model templates of the
-   installed release beside your own. Take over what is new, or keep your version; an upgrade
-   changes neither by itself. A site can
+   installed release beside your own. Open a row to compare the two; what differs is marked. Take
+   over what is new, or keep your version; an upgrade changes neither by itself. A site can
    retire a type (no new equipment takes it) or a role (no new tag maps to it); what
    already uses it is kept. The roles export as CSV for preparing tag files. **Failure
    modes** exports and imports the whole library as one file; an import is checked first
-   and saved only when no mode is refused.
+   and saved only when no mode is refused. **Version history** opens the earlier versions of a
+   mode; **Restore this version** saves one again as the newest. A new mode needs a name that its
+   type does not have yet, also among the retired ones.
 3. **Tags**: the plant tags, imported or registered one at a time (**Register a tag** on
    Tags and mapping), with their DCS alarm and trip limits. A tag that measures vibration
    or shaft displacement also takes **Vibration zone limits**: enter those of your licensed copy of
@@ -321,7 +326,8 @@ e-mails about open alerts wait and are sent when it is back.
    **Possible only** when less than half the weight of its symptoms is measured, and an
    **Optional** sensor would only make it sharper. Drafts save as you go. Before training you
    confirm the equipment was healthy in the training periods:
-   anything in training is learnt as normal. Training runs in the background and the
+   anything in training is learnt as normal. When recorded maintenance leaves nothing of a period,
+   the page says after which date to choose. Training runs in the background and the
    validation report proposes limits. Every sensor gets an alert rule at |z| 3 and 5
    unless you change it; an alert is raised when 3 of the last 5 cycles are past its
    limit. **Alert limits** counts, as you set them, the false alerts each rule would raise
@@ -455,7 +461,7 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, record maintenance, plan outages, and request model reviews |
 | Manager | See everything in their part of the plant |
 | Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, record maintenance, plan outages, request model reviews, create and work on cases |
-| Maintenance planner | See everything; record maintenance; work on cases assigned to them |
+| Maintenance planner | See everything; record maintenance; plan outages; work on cases assigned to them |
 | Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
 | Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |
 
