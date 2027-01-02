@@ -57,6 +57,7 @@ describe("administration rules", () => {
         actor_type: "user",
         entity: "tag",
         entity_id: "3",
+        name: "TI1012",
         action: "update",
         before: { unit: "C", range_hi: 100 },
         after: { unit: "°C", range_hi: 100 },
@@ -102,6 +103,66 @@ describe("SCR-14 administration", () => {
         roles: [{ role: "analyst", scope_asset_id: 5 }],
       }),
     );
+  });
+
+  it("offers no one to deactivate the own account", async () => {
+    const account = (id: number, display_name: string) => ({
+      id,
+      username: display_name.toLowerCase(),
+      display_name,
+      email: null,
+      roles: [{ role: "operator", scope_asset_id: null }],
+      active: true,
+      last_login_at: null,
+      locked_until: null,
+    });
+    const routes = asUser(ADMIN);
+    const users = [account(ADMIN.id, "Ada"), account(9, "Vera")];
+    routes["GET /users"] = () => ({ status: 200, body: users });
+    fakeApi(routes);
+    const user = userEvent.setup();
+    renderApp("/admin?tab=users");
+    await user.click(await screen.findByRole("button", { name: /Vera/ }));
+    expect(await screen.findByRole("menuitem", { name: "Deactivate" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /Ada/ }));
+    expect(await screen.findByRole("menuitem", { name: "Edit" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Deactivate" })).toBeNull();
+  });
+
+  it("names the records of the audit log, and keeps its filters in the address", async () => {
+    const entry = (id: number, entity: string, entity_id: string, name: string) => ({
+      id,
+      ts: "2026-10-21T08:00:00Z",
+      user_id: 1,
+      actor_type: "user",
+      entity,
+      entity_id,
+      name,
+      action: "update",
+      before: null,
+      after: { priority: "P2" },
+      ip: null,
+    });
+    const routes = asUser(ADMIN);
+    routes["GET /audit/entities"] = () => ({ status: 200, body: ["case", "asset"] });
+    routes["GET /audit"] = () => ({
+      status: 200,
+      body: {
+        items: [entry(2, "case", "10", "C-0010"), entry(1, "asset", "28", "P-104A")],
+        next_cursor: null,
+      },
+    });
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    const { router } = renderApp("/admin?tab=audit&id=C-0010");
+    const search = await screen.findByRole("searchbox", { name: "Record ID" });
+    expect(search).toHaveValue("C-0010");
+    const asked = () => calls.filter((c: Call) => c.path === "/audit").at(-1)!.query;
+    await waitFor(() => expect(asked().get("entity_id")).toBe("10"));
+    await user.click(await screen.findByRole("button", { name: "P-104A" }));
+    await waitFor(() => expect(asked().get("entity_id")).toBe("28"));
+    expect(router.state.location.search).toBe("?tab=audit&id=28&entity=asset");
   });
 
   it("shows a new API key once, then only its prefix", async () => {

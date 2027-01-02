@@ -43,9 +43,9 @@ class Role(StrEnum):
             Role.VIEWER: "Viewer",
             Role.OPERATOR: "Operator",
             Role.MANAGER: "Manager",
-            Role.ANALYST: "Analyst",
-            Role.MAINTENANCE: "Maintenance",
-            Role.MODEL_ENGINEER: "Model Engineer",
+            Role.ANALYST: "Reliability analyst",
+            Role.MAINTENANCE: "Maintenance planner",
+            Role.MODEL_ENGINEER: "Model engineer",
             Role.ADMINISTRATOR: "Administrator",
         }[self]
 
@@ -94,7 +94,7 @@ MATRIX: Mapping[Permission, Mapping[Role, Grant]] = {
     Permission.OBSERVE: {_OP: Y, _AN: Y, _MA: A, _ME: Y, _AD: Y},
     Permission.ALERT_ACTIONS: {_OP: Y, _AN: Y, _ME: Y, _AD: Y},
     Permission.RECORD_MAINTENANCE: {_OP: Y, _AN: Y, _MA: Y, _ME: Y, _AD: Y},
-    Permission.PLAN_OUTAGE: {_OP: Y, _AN: Y, _ME: Y, _AD: Y},
+    Permission.PLAN_OUTAGE: {_OP: Y, _AN: Y, _MA: Y, _ME: Y, _AD: Y},
     Permission.RUN_FORECASTS: {_AN: Y, _ME: Y, _AD: Y},
     Permission.MANAGE_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},
     Permission.WORK_ON_CASES: {_AN: Y, _MA: A, _ME: Y, _AD: Y},

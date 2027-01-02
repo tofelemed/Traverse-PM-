@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type { Alert } from "../../api/types";
@@ -34,7 +34,7 @@ const OPEN = {
 function wrap(ui: React.ReactNode) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: ui }])} />
     </QueryClientProvider>,
   );
   return userEvent.setup();

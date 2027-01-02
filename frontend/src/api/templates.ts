@@ -46,7 +46,6 @@ export function applyTemplate(
   });
 }
 
-/** The body of PUT /model-templates: creates the type's template of this name or replaces it. */
 export interface TemplateIn {
   asset_type: string;
   name: string;
@@ -55,7 +54,13 @@ export interface TemplateIn {
   definition: Record<string, unknown>;
 }
 
-export function saveTemplate(template: TemplateIn): Promise<ModelTemplate> {
+/** A new template, refused when the type has one of that name. */
+export function createTemplate(template: TemplateIn): Promise<ModelTemplate> {
+  return api<ModelTemplate>("/model-templates", { method: "POST", body: template });
+}
+
+/** `seen`: `updated_at` of the template the change began from; refused when saved since. */
+export function saveTemplate(template: TemplateIn & { seen?: string }): Promise<ModelTemplate> {
   return api<ModelTemplate>("/model-templates", { method: "PUT", body: template });
 }
 

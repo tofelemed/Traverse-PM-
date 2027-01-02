@@ -228,9 +228,11 @@ def save_template(
     *,
     model_name: str = "main",
     description: str = "",
+    create: bool = False,
     now: datetime | None = None,
 ) -> TemplateView:
-    """Create or replace the asset type's template of this name (audited)."""
+    """Create or replace the asset type's template of this name (audited). `create`: a new
+    one only."""
     authorize(actor, Permission.MODELS, None, what="model templates")
     try:
         type_view = get_asset_type(session, asset_type)
@@ -256,14 +258,15 @@ def save_template(
     if row is None:
         row = TemplateRow(asset_type_id=type_view.id, name=name)
         session.add(row)
+    elif create:
+        raise ModelError(f"{type_view.name} already has a template named {name}")
     else:
         before = {"model_name": row.model_name, "definition": row.definition}
     row.model_name = model_name
     row.description = description.strip()
     row.definition = content
     row.updated_by = actor.user_id
-    if now is not None:
-        row.updated_at = now
+    row.updated_at = now or func.now()
     session.flush()
     session.refresh(row)
     audit_change(

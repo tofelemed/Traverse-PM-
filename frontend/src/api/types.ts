@@ -95,6 +95,12 @@ export interface VersionSummary {
 /** Where a Validated version stands with the second engineer's approval. */
 export type ApprovalState = "none" | "requested" | "approved";
 
+/** A request that waits; `own`: the signed-in user asked, so someone else approves. */
+export interface ApprovalRequest {
+  at: string;
+  own: boolean;
+}
+
 /** The request to deploy a version with these limits, and its approval. */
 export interface VersionApproval {
   rules: AlertRulesIn;
@@ -120,7 +126,9 @@ export interface ModelSummary {
   open_reviews?: number;
   /** Of the latest version; null when it is not Validated or no approval is needed here. */
   approval?: ApprovalState | null;
+  approval_request?: ApprovalRequest | null; // of the latest version, while it waits
   limits_requested?: boolean; // new limits for the version in service wait for approval
+  limits_request?: ApprovalRequest | null;
   too_few_sensors?: boolean; // in service with fewer than 3 sensors (made before the minimum)
 }
 
@@ -240,6 +248,7 @@ export interface AuditEntry {
   actor_type: string;
   entity: string;
   entity_id: string;
+  name: string; // what people call the record
   action: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;

@@ -3,8 +3,9 @@ import { useState } from "react";
 
 import { errorMessages } from "../../api/client";
 import { type AssetType, isAngle } from "../../api/registry";
-import { type ModelTemplate, saveTemplate } from "../../api/templates";
-import { Dialog, Problems } from "../../components/ui";
+import { type ModelTemplate, createTemplate, saveTemplate } from "../../api/templates";
+import { useSeen } from "../../app/seen";
+import { Dialog } from "../../components/ui";
 import {
   type Period,
   type TemplateForm,
@@ -50,15 +51,19 @@ export function TemplateEditor({
     ...formProblems(form, roles),
     ...(taken ? [`${type.name} already has a template named "${form.name.trim()}".`] : []),
   ];
+  const { seen, onError } = useSeen(template?.updated_at);
   const save = useMutation({
-    mutationFn: () =>
-      saveTemplate({
+    mutationFn: () => {
+      const body = {
         asset_type: type.code,
         name: form.name.trim(),
         model_name: form.model_name.trim(),
         description: form.description.trim(),
         definition: definitionFrom(form, roles, original),
-      }),
+      };
+      return template ? saveTemplate({ ...body, seen }) : createTemplate(body);
+    },
+    onError,
     onSuccess: async (saved) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["templates"] }),
@@ -82,6 +87,8 @@ export function TemplateEditor({
       wide
       onOpenChange={(o) => !o && onClose()}
       title={template ? `Edit template ${template.name}` : `New model template for ${type.name}`}
+      problems={[...(tried ? problems : []), ...(save.isError ? errorMessages(save.error) : [])]}
+      onEdit={save.reset}
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={onClose}>
@@ -337,9 +344,6 @@ export function TemplateEditor({
           </label>
         </div>
       </fieldset>
-
-      <Problems messages={tried ? problems : []} />
-      <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
   );
 }

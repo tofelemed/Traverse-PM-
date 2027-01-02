@@ -266,12 +266,12 @@ class TagSpec:
             raise RegistryError("Tag source (100) or source name (200) is too long")
         if not unit:
             raise RegistryError("Tag unit is required")
-        for name, value in (("range_lo", self.range_lo), ("range_hi", self.range_hi)):
+        for name, value in (("range low", self.range_lo), ("range high", self.range_hi)):
             if not math.isfinite(value):
                 raise RegistryError(f"Tag {name} must be a finite number")
         if self.range_lo >= self.range_hi:
             raise RegistryError(
-                f"Tag range_lo ({self.range_lo:g}) must be below range_hi ({self.range_hi:g})"
+                f"Tag range low ({self.range_lo:g}) must be below range high ({self.range_hi:g})"
             )
         if self.interval_s <= 0:
             raise RegistryError("Tag sampling interval must be a positive number of seconds")

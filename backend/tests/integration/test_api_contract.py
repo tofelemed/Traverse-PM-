@@ -143,6 +143,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/library/{mode_id}/versions"): V,
     ("GET", "/api/v1/library.json"): V,
     ("POST", "/api/v1/library/import"): Permission.FAILURE_MODES,
+    ("POST", "/api/v1/library"): Permission.FAILURE_MODES,
     ("PUT", "/api/v1/library"): Permission.FAILURE_MODES,
     ("PUT", "/api/v1/library/{mode_id}/lead-time"): Permission.FAILURE_MODES,
     ("POST", "/api/v1/library/{mode_id}/retire"): Permission.FAILURE_MODES,
@@ -189,6 +190,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/cases/{case_id}/close"): Permission.WORK_ON_CASES,
     ("GET", "/api/v1/model-templates"): V,
     ("GET", "/api/v1/model-templates/{template_id}"): V,
+    ("POST", "/api/v1/model-templates"): Permission.MODELS,
     ("PUT", "/api/v1/model-templates"): Permission.MODELS,
     ("POST", "/api/v1/model-templates/{template_id}/apply"): Permission.MODELS,
     ("DELETE", "/api/v1/model-templates/{template_id}"): Permission.MODELS,
@@ -674,6 +676,22 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert [s["need"] for s in mode["symptoms"]] == ["usual", "extra"]
     unheard = [{"role": "flow", "direction": "down", "weight": 1, "need": "sometimes"}]
     call("PUT", f"{v1}/library", 400, json={**mode, "symptoms": unheard})
+    # A new mode never replaces one of that name or code, and a change not one made meanwhile.
+    for taken in ({"name": " BLOCKAGE", "code": "other"}, {"name": "Other"}):
+        refused_mode = call("POST", f"{v1}/library", 409, json={**mode, **taken}).json()
+        assert refused_mode["code"] == "exists"
+        assert "Pump already has a failure mode" in refused_mode["title"]
+    other = call("POST", f"{v1}/library", 201, json={**mode, "name": "Wear", "code": "wear"}).json()
+    call("PUT", f"{v1}/library", 409, json={**other, "name": "Blockage"})
+    changed = {**other, "description": "By the first", "seen": 1}
+    assert call("PUT", f"{v1}/library", 200, json=changed).json()["version"] == 2
+    late = call("PUT", f"{v1}/library", 409, json={**changed, "description": "Late"}).json()
+    assert late["detail"] == (
+        "Wear was changed meanwhile, to: version 2. Save again to replace it."
+    )
+    call("POST", f"{v1}/library/{other['id']}/retire", 200)
+    gone = call("POST", f"{v1}/library", 409, json={**other, "code": "wear_2"}).json()
+    assert "Wear (retired)" in gone["title"]
     call("GET", f"{v1}/library", 200, params={"asset_type": "pump"})
     template = call(
         "PUT",
@@ -694,6 +712,12 @@ def test_every_operation_is_exercised_and_matches_its_schema(
         },
     ).json()
     call("PUT", f"{v1}/model-templates", 400, json={**template, "definition": {"sensors": []}})
+    call("POST", f"{v1}/model-templates", 400, json=template)  # there is one of that name
+    second = call("POST", f"{v1}/model-templates", 201, json={**template, "name": "second"}).json()
+    begun = {**second, "seen": second["updated_at"]}
+    call("PUT", f"{v1}/model-templates", 200, json=begun)
+    call("PUT", f"{v1}/model-templates", 409, json=begun)
+    call("DELETE", f"{v1}/model-templates/{second['id']}", 204)
     call("GET", f"{v1}/model-templates", 200, params={"asset_type": "pump"})
     call("GET", f"{v1}/model-templates/{template['id']}", 200)
     report = call(
@@ -710,6 +734,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/equipment-packs/nothing", 404)
 
     standard = call("GET", f"{v1}/standard-content", 200).json()["items"][0]
+    # Both versions, to lay beside each other.
+    assert {"name", "symptoms", "tasks"} <= standard["standard"].keys()
+    assert standard["plant"] is None  # this installation has other equipment
     decision = {"decision": "keep_own", "items": [standard]}
     kept = call("POST", f"{v1}/standard-content", 200, json=decision).json()["items"][0]
     assert (kept["code"], kept["state"]) == (standard["code"], "own")

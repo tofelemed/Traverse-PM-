@@ -1386,6 +1386,7 @@ button.idc {
   padding: 0 6px;
   font-size: 12px;
   font-weight: 400;
+  vertical-align: middle; /* on the base line they make the row higher than the others */
 }
 .tb .iconbtn {
   width: var(--ui-control-row);
@@ -2057,7 +2058,7 @@ button.idc {
 .tb td.num {
   text-align: right;
 }
-.iconbtn.more .ico {
+.iconbtn.dots .ico {
   stroke-width: 3;
 }
 .half > .tb {

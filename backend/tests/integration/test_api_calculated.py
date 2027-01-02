@@ -137,6 +137,9 @@ def test_a_value_is_looked_at_saved_changed_and_removed(api: Any) -> None:
     changed = client.put(f"{API}/{value['tag']['id']}", json=other, headers=h["root"]).json()
     assert changed["constants"]["motor_efficiency"] == 50
     assert changed["past"]["status"] == "queued"
+    assert (value["revision"], changed["revision"]) == (1, 2)
+    late = client.put(f"{API}/{value['tag']['id']}", json={**other, "seen": 1}, headers=h["root"])
+    assert (late.status_code, late.json()["code"]) == (409, "changed_meanwhile")
     assert client.delete(f"{API}/{value['tag']['id']}", headers=h["root"]).status_code == 204
     assert client.get(API, params=shown, headers=h["vera"]).json() == []
 

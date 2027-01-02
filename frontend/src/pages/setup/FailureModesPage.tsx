@@ -26,14 +26,15 @@ import {
   Panel,
   Problems,
 } from "../../components/ui";
-import { canEditLibrary, NEED } from "../diagnostics/diagnosticsModel";
+import { canEditLibrary } from "../diagnostics/diagnosticsModel";
+import { ModeContent } from "../library/ModeContent";
 import { ModeForm } from "../library/ModeForm";
+import { ModeVersionDialog } from "../library/ModeVersion";
 import { LibraryImportDialog } from "./LibraryImport";
 import { useTypes } from "./setupModel";
 import { formatDateTime } from "../../app/format";
 import { unread } from "../../components/unread";
 
-const DIRECTION: Record<string, string> = { up: "Rise", down: "Fall", any: "Any" };
 const stamp = (iso: string) => formatDateTime(new Date(iso));
 
 type Editing = { mode: FailureMode | null } | null;
@@ -62,6 +63,7 @@ export function FailureModesPage() {
   const [retiring, setRetiring] = useState<FailureMode | null>(null);
   const [planning, setPlanning] = useState<FailureMode | null>(null);
   const [importing, setImporting] = useState(false);
+  const [opened, setOpened] = useState<FailureMode | null>(null);
   const typeCode = params.get("type") ?? types.data?.[0]?.code ?? null;
   const modes = (all.data ?? []).filter((m) => m.asset_type === typeCode);
   const selected = modes.find((m) => String(m.id) === params.get("mode")) ?? modes[0] ?? null;
@@ -81,7 +83,6 @@ export function FailureModesPage() {
   if (waiting) return waiting;
 
   const type = (types.data ?? []).find((t) => t.code === typeCode);
-  const needs = !!selected?.symptoms.some((s) => s.need !== "usual");
   const roleName = (code: string) =>
     type?.roles.find((r) => r.code === code)?.name ?? code.replace(/_/g, " ");
   const count = (code: string) =>
@@ -154,7 +155,7 @@ export function FailureModesPage() {
                   <th>Failure mode</th>
                   <th>ISO 14224</th>
                   <th className="num">Symptoms</th>
-                  <th className="num">Checks</th>
+                  <th className="num">Tasks</th>
                   <th title="True findings from closed cases; median lead time to the DCS alarm or failure">
                     Confirmed in cases
                   </th>
@@ -184,14 +185,22 @@ export function FailureModesPage() {
                       <td>{evidenceText(m)}</td>
                       <td className="num">{m.version}</td>
                       <td className="r">
-                        {may && !m.retired_at && (
+                        {may && (
                           <RowMenu
                             of={m.name}
-                            actions={[
-                              { label: "Edit", onSelect: () => setEditing({ mode: m }) },
-                              { label: "Parts and crew", onSelect: () => setPlanning(m) },
-                              { label: "Retire", danger: true, onSelect: () => setRetiring(m) },
-                            ]}
+                            actions={
+                              m.retired_at
+                                ? [{ label: "Restore", onSelect: () => setOpened(m) }]
+                                : [
+                                    { label: "Edit", onSelect: () => setEditing({ mode: m }) },
+                                    { label: "Parts and crew", onSelect: () => setPlanning(m) },
+                                    {
+                                      label: "Retire",
+                                      danger: true,
+                                      onSelect: () => setRetiring(m),
+                                    },
+                                  ]
+                            }
                           />
                         )}
                       </td>
@@ -207,51 +216,7 @@ export function FailureModesPage() {
         <Panel title={selected.name}>
           {selected.description && <p className="s13">{selected.description}</p>}
           {(selected.lead_days != null || !!selected.pf_cases) && <Timing mode={selected} />}
-          <div className="half">
-            <table className="tb" aria-label={`Symptoms of ${selected.name}`}>
-              <thead>
-                <tr>
-                  <th>Symptom (role)</th>
-                  <th>Direction</th>
-                  <th className="num">Weight</th>
-                  {needs && <th>If not measured</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {selected.symptoms.map((s) => (
-                  <tr key={s.role}>
-                    <td className="wn">{roleName(s.role)}</td>
-                    <td>{DIRECTION[s.direction] ?? s.direction}</td>
-                    <td className="num">{s.weight}</td>
-                    {needs && <td>{NEED[s.need]}</td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <table className="tb" aria-label={`Checks for ${selected.name}`}>
-              <thead>
-                <tr>
-                  <th>Check</th>
-                  <th>By</th>
-                  <th>Needs</th>
-                  <th className="num">Hours</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selected.tasks.map((t, i) => (
-                  <tr key={i}>
-                    <td className="wn">
-                      {t.description}{" "}
-                      <span className="meta whole">{t.parts && `Parts: ${t.parts}`}</span>
-                    </td>
-                    <td>{t.by ?? "—"}</td>
-                    <td>{t.needs ?? "—"}</td>
-                    <td className="num">{t.hours ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ModeContent mode={selected} roleName={roleName} />
           <details className="s13" style={{ marginTop: 12 }}>
             <summary>Version history ({versions.data?.length ?? 0})</summary>
             <table className="tb">
@@ -266,7 +231,16 @@ export function FailureModesPage() {
               <tbody>
                 {(versions.data ?? []).map((v) => (
                   <tr key={v.version}>
-                    <td className="num">{v.version}</td>
+                    <td className="num">
+                      <button
+                        type="button"
+                        className="idc"
+                        aria-label={`Open version ${v.version}`}
+                        onClick={() => setOpened(v)}
+                      >
+                        {v.version}
+                      </button>
+                    </td>
                     <td className="wn">{v.comment || (v.version === 1 ? "Created" : "Changed")}</td>
                     <td>{v.updated_by_name ?? "System"}</td>
                     <td>{stamp(v.updated_at)}</td>
@@ -278,16 +252,16 @@ export function FailureModesPage() {
         </Panel>
       )}
       {editing && type && (
-        <Dialog
-          open
-          wide
-          onOpenChange={(o) => !o && setEditing(null)}
-          title={editing.mode ? `Edit ${editing.mode.name}` : `Add a failure mode to ${type.name}`}
-        >
-          <div className="legacy">
-            <ModeForm type={type} mode={editing.mode} onDone={() => setEditing(null)} />
-          </div>
-        </Dialog>
+        <ModeForm type={type} mode={editing.mode} onDone={() => setEditing(null)} />
+      )}
+      {opened && (
+        <ModeVersionDialog
+          version={opened}
+          current={modes.find((m) => m.id === opened.id) ?? opened}
+          may={may}
+          roleName={roleName}
+          onClose={() => setOpened(null)}
+        />
       )}
       {retiring && (
         <Dialog
@@ -348,9 +322,9 @@ function Timing({ mode }: { mode: FailureMode }) {
 
 function LeadTimeDialog({ mode, onClose }: { mode: FailureMode; onClose: () => void }) {
   const client = useQueryClient();
-  const [days, setDays] = useState(mode.lead_days ?? NaN);
+  const [days, setDays] = useState(mode.lead_days ?? null);
   const save = useMutation({
-    mutationFn: () => saveLeadTime(mode.id, Number.isFinite(days) ? days : null),
+    mutationFn: () => saveLeadTime(mode.id, days),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["library"] });
       void client.invalidateQueries({ queryKey: ["models"] }); // the diagnoses name it
@@ -370,7 +344,7 @@ function LeadTimeDialog({ mode, onClose }: { mode: FailureMode; onClose: () => v
           <button
             className="btn btn-p"
             type="button"
-            disabled={save.isPending}
+            disabled={save.isPending || Number.isNaN(days)}
             onClick={() => save.mutate()}
           >
             Save
@@ -380,7 +354,7 @@ function LeadTimeDialog({ mode, onClose }: { mode: FailureMode; onClose: () => v
     >
       <div className="fld">
         <label htmlFor="lt-d">Days to have the parts and crew ready</label>
-        <NumberInput id="lt-d" min={0} max={365} step={1} value={days} onChange={setDays} />
+        <NumberInput id="lt-d" value={days} onChange={setDays} />
         <span className="meta">Cases of this failure mode start with it</span>
       </div>
       <Problems messages={save.isError ? errorMessages(save.error) : []} />

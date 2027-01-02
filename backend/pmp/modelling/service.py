@@ -910,17 +910,19 @@ def preview_training_data(
     cycle_s = int(definition.params.get("cycle_s", DEFAULT_CYCLE_S))
     settle_s = int(definition.params.get("settle_s", 0))
     # When nothing is left, the chosen periods are shown with all of it removed.
-    periods: Sequence[Period] = definition.training_periods if left.problem else left.training
-    removed = (*definition.exclusion_periods, *(left.left_out if left.problem else ()))
+    periods: Sequence[Period] = left.training or definition.training_periods
     data, _ = _gather(session, periods, cycle_s, sensors, tag_ids, filters, settle_s)
 
     cleansing = cleanse(
         data.frame,
         data.in_mode,
         data.covered,
-        removed,
+        definition.exclusion_periods,
         seed=int(definition.params.get("seed", DEFAULT_SEED)),
     )
+    if not left.training:
+        nothing = np.zeros_like(cleansing.retained)
+        cleansing = replace(cleansing, retained=nothing, clusters=())
     blocked = left.problem
     if data.cycles == 0:
         blocked = "Training blocked: the training periods hold no scoring cycles."
@@ -1185,6 +1187,17 @@ def version_numbers(session: Session, version_ids: Iterable[int]) -> dict[int, i
         select(ModelVersion.id, ModelVersion.version).where(ModelVersion.id.in_(ids))
     ).all()
     return {row.id: row.version for row in rows}
+
+
+def version_names(session: Session, version_ids: Iterable[int]) -> dict[int, str]:
+    """What people call these versions, "K-101 / main v2", in two queries."""
+    rows = session.execute(
+        select(ModelVersion.id, ModelVersion.version, Model.name, Model.asset_id)
+        .join(Model, Model.id == ModelVersion.model_id)
+        .where(ModelVersion.id.in_(set(version_ids)))
+    ).all()
+    codes = asset_codes(session, {row.asset_id for row in rows})
+    return {row.id: f"{codes[row.asset_id]} / {row.name} v{row.version}" for row in rows}
 
 
 def model_of_version(session: Session, version_id: int) -> ModelView:

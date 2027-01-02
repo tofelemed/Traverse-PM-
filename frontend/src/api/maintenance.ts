@@ -25,7 +25,11 @@ export function fetchMaintenance(assetId: number, signal?: AbortSignal) {
 }
 
 /** `id`: the entry to correct; null records a new one. */
-export function saveMaintenance(assetId: number, id: number | null, body: MaintenanceIn) {
+export function saveMaintenance(
+  assetId: number,
+  id: number | null,
+  body: MaintenanceIn & { seen?: MaintenanceIn },
+) {
   return id === null
     ? api<Maintenance>(`/assets/${assetId}/maintenance`, { method: "POST", body })
     : api<Maintenance>(`/maintenance/${id}`, { method: "PUT", body });

@@ -166,14 +166,18 @@ function Row({ m }: { m: ModelSummary }) {
 /** What the model waits for: one item, the most pressing. */
 function ToDo({ m }: { m: ModelSummary }) {
   if (m.limits_requested && m.in_service)
-    return <Link to={`/models/${m.id}/versions/${m.in_service.version}`}>Approve new limits</Link>;
+    return (
+      <Link to={`/models/${m.id}/versions/${m.in_service.version}`}>
+        {m.limits_request?.own ? "New limits requested" : "Approve new limits"}
+      </Link>
+    );
   if (m.latest.id !== m.in_service?.id) {
     const { version, status } = m.latest;
     return (
       <Link to={`/models/${m.id}/versions/${version}`}>
-        {m.approval === "requested"
+        {m.approval === "requested" && !m.approval_request?.own
           ? `Approve v${version}`
-          : `v${version}, ${status.toLowerCase()}`}
+          : `v${version}, ${m.approval_request ? "approval requested" : status.toLowerCase()}`}
       </Link>
     );
   }

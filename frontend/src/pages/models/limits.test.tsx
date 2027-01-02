@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ModelDetail, ModelSummary, VersionApproval, VersionDetail } from "../../api/types";
 import { NO_SCORES, alertRule, summaryOf } from "../../test/answers";
-import { fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { changedLimits } from "./modelsModel";
 import { waiting } from "./queueModel";
@@ -225,5 +225,26 @@ describe("limits of a model in service", () => {
       ["limits", 1],
       ["none", 2],
     ]);
+  });
+
+  it("says since when a request waits, and asks no one to approve an own one", async () => {
+    const at = "2026-10-20T03:29:00Z";
+    const asked = (id: number, own: boolean) => ({
+      ...MODELS[0]!,
+      id,
+      asset_code: `K-10${id}`,
+      limits_requested: true,
+      limits_request: { at, own },
+    });
+    const routes = sessionRoutes(true);
+    routes["GET /models"] = () => ({ status: 200, body: [asked(1, false), asked(2, true)] });
+    fakeApi(routes);
+    renderApp("/reviews?tab=queue");
+    const theirs = (await screen.findByRole("link", { name: /K-101/ })).closest("tr")!;
+    const own = screen.getByRole("link", { name: /K-102/ }).closest("tr")!;
+    expect(theirs).toHaveTextContent("Approve new limits");
+    expect(own).toHaveTextContent("New limits requested");
+    expect(own).not.toHaveTextContent("Approve");
+    expect(theirs).toHaveTextContent("20 Oct"); // not the day of the deployment, 2 Oct
   });
 });

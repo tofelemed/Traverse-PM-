@@ -25,7 +25,16 @@ from pmp.api.assets import (
     get_asset_types,
     tag_out,
 )
-from pmp.api.common import MAX_LIMIT, Page, can_see, not_found, page, utc, visible_scopes
+from pmp.api.common import (
+    MAX_LIMIT,
+    Page,
+    can_see,
+    not_found,
+    page,
+    refuse_changed_since,
+    utc,
+    visible_scopes,
+)
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, authorize
@@ -279,12 +288,10 @@ def post_tag(request: Request, user: User, body: TagIn) -> TagOut:
         raise _refused(error) from None
 
 
-class TagPatch(BaseModel):
-    asset: str | None = None
+class TagValues(BaseModel):
     unit: str | None = None
     range_lo: float | None = None
     range_hi: float | None = None
-    interval_s: int | None = Field(default=None, gt=0)
     description: str | None = None
     alarm_lo: float | None = Field(default=None, description="null clears it")
     alarm_hi: float | None = Field(default=None, description="null clears it")
@@ -293,7 +300,31 @@ class TagPatch(BaseModel):
     zone_ab: float | None = Field(default=None, description="null clears it")
     zone_bc: float | None = Field(default=None, description="null clears it")
     zone_cd: float | None = Field(default=None, description="null clears it")
+
+
+TAG_FIELDS = {
+    "unit": "Unit",
+    "range_lo": "Range low",
+    "range_hi": "Range high",
+    "description": "Description",
+    "alarm_lo": "Alarm low",
+    "alarm_hi": "Alarm high",
+    "trip_lo": "Trip low",
+    "trip_hi": "Trip high",
+    "zone_ab": "Zone limit A/B",
+    "zone_bc": "Zone limit B/C",
+    "zone_cd": "Zone limit C/D",
+}
+
+
+class TagPatch(TagValues):
+    asset: str | None = None
+    interval_s: int | None = Field(default=None, gt=0)
     role: str | None = None
+    seen: TagValues | None = Field(
+        default=None,
+        description="refuse the change (409) if someone else has changed one of these since",
+    )
     confirm_unit_change: bool = Field(
         default=False,
         description="needed to change the unit of a tag that models in service use; they "
@@ -309,8 +340,15 @@ def patch_tag(request: Request, user: User, tag_id: int, body: TagPatch) -> TagO
             if not found:
                 raise not_found("Tag")
             t = found[0]
-            if not can_see(user, get_asset_by_id(session, t.asset_id).path):
+            path = get_asset_by_id(session, t.asset_id).path
+            if not can_see(user, path):
                 raise not_found("Tag")
+            authorize(user.actor, Permission.REGISTRY, path, what=f"tags of {t.asset_code}")
+            now = {
+                f: getattr(t.zones, f[-2:]) if f.startswith("zone") else getattr(t, f)
+                for f in TAG_FIELDS
+            }
+            refuse_changed_since(session, body.seen, now, TAG_FIELDS)
             spec = TagSpec(
                 t.source,
                 t.source_name,

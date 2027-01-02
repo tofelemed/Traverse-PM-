@@ -39,7 +39,7 @@ from pmp.alerting import (
 from pmp.api.common import asset_for, can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
-from pmp.core import Permission, audit_change, user_names
+from pmp.core import Permission, audit_change, person_names
 from pmp.dataquality import Rule, read_sensors
 from pmp.modelling import (
     MAX_FALSE_PER_WEEK,
@@ -126,6 +126,13 @@ class Approval(StrEnum):
     APPROVED = "approved"
 
 
+class ApprovalRequestOut(BaseModel):
+    """A request that waits for the approval of a second engineer."""
+
+    at: datetime
+    own: bool = Field(description="the signed-in user asked for it, so someone else approves")
+
+
 class ModelOut(BaseModel):
     id: int
     asset_code: str
@@ -143,8 +150,14 @@ class ModelOut(BaseModel):
         description="the latest version's approval; null when it is not Validated or this "
         "installation deploys without approval",
     )
+    approval_request: ApprovalRequestOut | None = Field(
+        default=None, description="of the latest version, while it waits"
+    )
     limits_requested: bool = Field(
         default=False, description="new alert limits for the version in service wait for approval"
+    )
+    limits_request: ApprovalRequestOut | None = Field(
+        default=None, description="of these limits, while they wait"
     )
     too_few_sensors: bool = Field(
         default=False,
@@ -275,11 +288,22 @@ def _model_out(
     alerts: int = 0,
     reviews: int = 0,
     approvals: dict[int, ApprovalView] | None = None,  # None: this installation needs none
+    reader: int | None = None,
 ) -> ModelOut:
     current = m.in_service
     limits = (approvals or {}).get(current.id) if current else None
+    asked = (approvals or {}).get(m.latest.id) if m.latest.status.value == "Validated" else None
+
+    def waits(request: ApprovalView | None) -> ApprovalRequestOut | None:
+        if request is None or request.approved:
+            return None
+        own = reader is not None and request.requested_by == reader
+        return ApprovalRequestOut(at=request.requested_at, own=own)
+
     return ModelOut(
         approval=None if approvals is None else _approval_state(m, approvals),
+        approval_request=waits(asked),
+        limits_request=waits(limits),
         limits_requested=limits is not None and not limits.approved,
         alerts_30d=alerts,
         open_reviews=reviews,
@@ -406,7 +430,14 @@ def get_models(
             else None
         )
     return [
-        _model_out(m, runtimes.get(m.id), rates.get(m.id, 0), reviews.get(m.id, 0), approvals)
+        _model_out(
+            m,
+            runtimes.get(m.id),
+            rates.get(m.id, 0),
+            reviews.get(m.id, 0),
+            approvals,
+            user.actor.user_id,
+        )
         for m in models
         if can_see(user, paths[m.asset_code])
     ]
@@ -496,7 +527,7 @@ def get_model(request: Request, user: User, model_id: int) -> ModelDetailOut:
         required = settings_of(request).model_approval
         approvals = version_approvals(session, [v.id for v in model.versions])
         people = {u for a in approvals.values() for u in (a.requested_by, a.approved_by)}
-        names = user_names(session, {u for u in people if u is not None})
+        names = person_names(session, people)
         path = asset_path(session, model.asset_code)
         reviews = open_review_counts(session).get(model_id, 0)
     may_approve = user.session.principal.grant(Permission.MODELS, path)

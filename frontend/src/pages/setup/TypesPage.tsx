@@ -156,7 +156,7 @@ export function TypesPage() {
                     New template
                   </button>
                 )}
-                {typeTemplates.length > 0 && (
+                {engineer && typeTemplates.length > 0 && (
                   <Link className="btn btn-s" to="/models?apply=template">
                     Apply a template
                   </Link>

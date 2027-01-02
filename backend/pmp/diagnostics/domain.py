@@ -52,6 +52,10 @@ class LibraryError(ValueError):
     """A failure mode cannot be saved or used; the message is shown to the engineer."""
 
 
+class ModeExistsError(LibraryError):
+    """The equipment type has another failure mode of that name or code."""
+
+
 class Direction(StrEnum):
     UP = "up"
     DOWN = "down"

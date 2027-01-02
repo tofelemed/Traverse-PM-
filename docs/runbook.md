@@ -67,7 +67,7 @@ Logs are JSON, one line per event, with the request ID, user and model.
 | Who changed what | Administration → Audit log (filter, export CSV), or `pmp audit --from -7d`. Sign-ins of known users (and failed or refused ones) and refused deployments are there too; attempts with an unknown user name are only in the security log. |
 
 Roles (ARC §9.2): Viewer and Manager read; Operator reads, acknowledges and shelves alerts, and adds observations; Reliability Analyst handles alerts, forecasts and cases;
-Maintenance works on cases assigned to them; Model Engineer builds models and data-quality
+Maintenance works on cases assigned to them and plans outages, as do all the others but Viewer and Manager; Model Engineer builds models and data-quality
 rules; Administrator does all of these and also manages users, keys, retention and
 settings. A refusal says why: the role does not include the action, it covers another part
 of the plant, or (Maintenance) the case is not assigned to them; an action's owner may mark
@@ -90,7 +90,7 @@ refused because of the key's sources (`api_key_source_refused`; the gateway gets
 | Import history | Plant data → Historical data → Upload history (preview first; see the ICD) |
 | Re-score a period (after a fix to data or limits) | Model version page → Re-score…, or `pmp score rescore <asset> <model> --days 30`. Replaces scores only: no alerts, no e-mails. |
 | Scores after an outage | Nothing to do. When scoring runs again after five minutes or more without it, one job per model adds the missed cycles, ten minutes later so that gateways can first send what they kept. It raises no alerts and sends no e-mails for that time. A model of 50 sensors takes about 15 s per missed day. At most the last 7 days are added; for a longer outage, or data that arrived after the job, re-score the period. |
-| Change retention | Administration → Retention (default 24 months raw, 60 months hourly). The samples that models in service were trained and validated on stay beyond that, until the version is replaced or retired; the run's summary counts them. |
+| Change retention | Administration → Retention (default 24 months raw, 60 months hourly). A shorter period asks first and then deletes for good. The samples that models in service were trained and validated on stay beyond that, until the version is replaced or retired; the run's summary counts them. |
 | Pause a model during an outage of its equipment | Model management → Pause (open alerts go out of service; resume afterwards) |
 | Exclude a faulty sensor | Asset analysis → sensor table → Exclude… (with a reason and an end) |
 

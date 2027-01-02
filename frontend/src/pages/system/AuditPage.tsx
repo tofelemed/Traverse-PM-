@@ -1,6 +1,7 @@
 import { sentence } from "../../app/sentence";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Fragment, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import {
   type AuditQuery,
@@ -12,14 +13,16 @@ import {
 import { PageHeader, Panel, ICONS, Empty, Icon } from "../../components/ui";
 import { changedFields } from "../admin/adminModel";
 import { useDebounced } from "../../app/useDebounced";
-import { formatDateTime } from "../../app/format";
+import { formatDateTime, fromZoneInput } from "../../app/format";
 import { FilterSelect, FilterBar, FilterDate, FilterSearch } from "../../components/filters";
 import { ShowMore } from "../../components/ShowMore";
 import { unread } from "../../components/unread";
 
 const stamp = (iso: string) => formatDateTime(new Date(iso));
 const words = (s: string) => s.replace(/[._]/g, " ");
-const NONE = { from: "", to: "", user: "", entity: "", entityId: "" };
+const FILTERS = ["from", "to", "user", "entity", "id"] as const;
+type Filters = Record<(typeof FILTERS)[number], string>;
+const NONE: Filters = { from: "", to: "", user: "", entity: "", id: "" };
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
 export function AuditPage() {
@@ -32,12 +35,25 @@ export function AuditPage() {
     queryFn: ({ signal }) => fetchUsers(signal),
     retry: false,
   });
-  const [filter, setFilter] = useState(NONE);
-  const id = useDebounced(filter.entityId.trim());
+  const [params, setParams] = useSearchParams();
+  const filter = Object.fromEntries(FILTERS.map((f) => [f, params.get(f) ?? ""])) as Filters;
+  const setFilter = (change: Partial<Filters>) =>
+    setParams(
+      (now) => {
+        for (const [key, value] of Object.entries(change)) {
+          if (value) now.set(key, value);
+          else now.delete(key);
+        }
+        return now;
+      },
+      { replace: true },
+    );
+  // Cases and alerts are known by a number, C-0010 or A-43.
+  const id = useDebounced(filter.id.trim().replace(/^[AC]-0*(?=\d)/i, ""));
   const query = useMemo<AuditQuery>(
     () => ({
-      from: filter.from ? new Date(filter.from).toISOString() : undefined,
-      to: filter.to ? new Date(`${filter.to}T23:59:59`).toISOString() : undefined,
+      from: filter.from ? fromZoneInput(`${filter.from}T00:00`).toISOString() : undefined,
+      to: filter.to ? fromZoneInput(`${filter.to}T23:59:59`).toISOString() : undefined,
       user_id: filter.user ? Number(filter.user) : undefined,
       entity: filter.entity || undefined,
       entity_id: id || undefined,
@@ -70,16 +86,8 @@ export function AuditPage() {
           }
           onClear={Object.values(filter).some(Boolean) && (() => setFilter(NONE))}
         >
-          <FilterDate
-            label="From"
-            value={filter.from}
-            onChange={(from) => setFilter({ ...filter, from })}
-          />
-          <FilterDate
-            label="To"
-            value={filter.to}
-            onChange={(to) => setFilter({ ...filter, to })}
-          />
+          <FilterDate label="From" value={filter.from} onChange={(from) => setFilter({ from })} />
+          <FilterDate label="To" value={filter.to} onChange={(to) => setFilter({ to })} />
           <FilterSelect
             label="User"
             value={filter.user}
@@ -87,19 +95,19 @@ export function AuditPage() {
               value: String(u.id),
               label: u.display_name,
             }))}
-            onChange={(user) => setFilter({ ...filter, user })}
+            onChange={(user) => setFilter({ user })}
           />
           <FilterSelect
             label="Record"
             value={filter.entity}
             options={(entities.data ?? []).map((e) => ({ value: e, label: sentence(e) }))}
-            onChange={(entity) => setFilter({ ...filter, entity })}
+            onChange={(entity) => setFilter({ entity })}
           />
           <FilterSearch
             label="Record ID"
             placeholder="Record ID"
-            value={filter.entityId}
-            onChange={(entityId) => setFilter({ ...filter, entityId })}
+            value={filter.id}
+            onChange={(id) => setFilter({ id })}
           />
         </FilterBar>
         {!pages.data ? (
@@ -138,7 +146,15 @@ export function AuditPage() {
                         <td>{stamp(e.ts)}</td>
                         <td>{who(e.user_id, e.actor_type)}</td>
                         <td>
-                          {sentence(e.entity)} {e.entity_id}
+                          {sentence(e.entity)}{" "}
+                          <button
+                            className="idc"
+                            type="button"
+                            title="Show only the changes of this record"
+                            onClick={() => setFilter({ entity: e.entity, id: e.entity_id })}
+                          >
+                            {e.name}
+                          </button>
                         </td>
                         <td>{sentence(e.action)}</td>
                         <td className="sec wn">{fields.map(words).join(", ")}</td>

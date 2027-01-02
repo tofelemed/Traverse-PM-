@@ -38,6 +38,19 @@ describe("api client", () => {
     expect((error as ApiError).unauthenticated).toBe(false);
   });
 
+  it("says which field of a request is wrong in words, not as the checker reports it", () => {
+    const errors = [
+      { location: "body.display_name", message: "String should have at least 1 character" },
+      { location: "body.roles.0.role", message: "Field required" },
+      { location: "query.limit", message: "Input should be less than or equal to 1000" },
+    ];
+    const refused = new ApiError(400, { title: "Invalid", code: "invalid_request", errors });
+    expect(refused.message).toBe(
+      "Display name must have at least 1 character. Role is missing. " +
+        "Limit must be less than or equal to 1000.",
+    );
+  });
+
   it("explains a network failure in plain terms", async () => {
     vi.stubGlobal(
       "fetch",

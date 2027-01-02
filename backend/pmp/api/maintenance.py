@@ -15,11 +15,11 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy.orm import Session
 
-from pmp.api.common import can_see, not_found
+from pmp.api.common import can_see, not_found, refuse_changed_since
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import case_number
-from pmp.core import Permission, authorize, user_names
+from pmp.core import Permission, authorize, person_names
 from pmp.modelling import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -51,6 +51,24 @@ class MaintenanceIn(BaseModel):
     description: str = Field(default="", max_length=500)
 
 
+class MaintenanceChange(MaintenanceIn):
+    seen: MaintenanceIn | None = Field(
+        default=None,
+        description="what was recorded when the correction began: refuse it (409) if someone "
+        "else has changed that since",
+    )
+
+
+FIELDS = {
+    "kind": "Work",
+    "start_at": "Start",
+    "end_at": "End",
+    "fault_from": "Fault since",
+    "new_baseline": "Changed what is normal",
+    "description": "Description",
+}
+
+
 class MaintenanceOut(MaintenanceIn):
     id: int
     case_id: int | None = Field(description="the case whose closing recorded it")
@@ -74,7 +92,7 @@ def _out(view: MaintenanceView, names: dict[int, str]) -> MaintenanceOut:
 
 
 def _outs(session: Session, views: list[MaintenanceView]) -> list[MaintenanceOut]:
-    names = user_names(session, {v.created_by for v in views if v.created_by is not None})
+    names = person_names(session, (v.created_by for v in views))
     return [_out(v, names) for v in views]
 
 
@@ -146,10 +164,16 @@ def post_event(request: Request, user: User, asset_id: int, body: MaintenanceIn)
 
 
 @router.put("/maintenance/{event_id}", response_model=MaintenanceOut, summary="Correct maintenance")
-def put_event(request: Request, user: User, event_id: int, body: MaintenanceIn) -> MaintenanceOut:
+def put_event(
+    request: Request, user: User, event_id: int, body: MaintenanceChange
+) -> MaintenanceOut:
     try:
         with database_of(request).session() as session:
             _visible_event(session, user, event_id)
+            now = get_maintenance(session, event_id)
+            path = get_asset_by_id(session, now.asset_id).path
+            authorize(user.actor, Permission.RECORD_MAINTENANCE, path, what="maintenance")
+            refuse_changed_since(session, body.seen, {f: getattr(now, f) for f in FIELDS}, FIELDS)
             view = change_maintenance(
                 session, user.actor, event_id, _spec(body), now=datetime.now(UTC)
             )

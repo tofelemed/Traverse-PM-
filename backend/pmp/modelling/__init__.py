@@ -117,6 +117,7 @@ from pmp.modelling.service import (
     save_draft,
     start_training,
     version_cycles,
+    version_names,
     version_numbers,
 )
 from pmp.modelling.startup import MIN_STARTS, StartupBand, find_starts, read_start, start_value
@@ -264,6 +265,7 @@ __all__ = [
     "training_data_in_service",
     "up_to_three_figures",
     "version_cycles",
+    "version_names",
     "version_numbers",
 ]
 

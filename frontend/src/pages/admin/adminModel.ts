@@ -18,8 +18,14 @@ export function roleLabel(role: string): string {
   return ROLES.find((r) => r.value === role)?.label ?? role;
 }
 
+export const MIN_USERNAME = 3;
 export const MIN_PASSWORD = 12;
 export const MAX_PASSWORD = 128;
+
+/** A blank address is allowed: no e-mail is then sent. */
+export function emailProblems(email: string): string[] {
+  return /^$|^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) ? [] : ["Enter a valid e-mail address"];
+}
 
 /** The server's password rules (decision 5.1), checked before sending. */
 export function passwordProblems(username: string, password: string): string[] {

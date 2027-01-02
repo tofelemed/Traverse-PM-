@@ -198,8 +198,7 @@ function RuleEditor({ rules, editable }: { rules: RuleSet; editable: boolean }) 
                     <span className="fld fld-inline">
                       <input
                         className="in builder-number"
-                        type="number"
-                        step="any"
+                        inputMode="decimal"
                         aria-label={p.label}
                         placeholder="Inherit"
                         disabled={!editable}

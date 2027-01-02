@@ -302,14 +302,18 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     unit, pump, site = (_id(plant, c) for c in ("UNIT-1", "EQ-1", "SITE-A"))
     with plant.session() as s:
         upsert_asset(s, ACTOR, AssetSpec("UNIT-2", "Unit 2", AssetLevel.UNIT, "SITE-A"))
-    for name, code in (("olga", "EQ-1"), ("omar", "UNIT-2")):
+    for name, code, held in (
+        ("olga", "EQ-1", Role.OPERATOR),
+        ("omar", "UNIT-2", Role.OPERATOR),
+        ("paula", "UNIT-2", Role.MAINTENANCE),
+    ):
         with plant.session() as s:
-            role = RoleAssignment(Role.OPERATOR, _id(plant, code))
+            role = RoleAssignment(held, _id(plant, code))
             create_user(
                 s,
                 ACTOR,
                 username=name,
-                display_name=name,
+                display_name=name.title(),
                 password="correct horse battery",
                 assignments=[role],
             )
@@ -341,10 +345,10 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     assert post(pump, body(2, 3), "vera").status_code == 403  # a viewer
     assert post(pump, body(2, 3), "omar").status_code == 404  # another unit
     assert post(unit, body(2, 3), "olga").status_code == 404  # one machine of it
-    assert post(pump, body(2, 3), "olga").status_code == 201
+    assert post(pump, body(2, 3), "olga").json()["planned_by"] == "Olga"
     for asset_id, sent, why in (
         (site, body(1, 2), "area, a unit or an equipment"),
-        (unit, body(2, 3), "already has a planned outage"),
+        (unit, body(2, 3), "Unit 1 already has a planned outage"),
         (pump, body(5, 5 + 24 * 91), "at most 90 days"),
         (pump, body(5, 6, " "), "Give the reason"),
         (pump, {**body(5, 6), "end_at": "2026-06-01T00:00:00"}, ""),  # no time zone
@@ -391,6 +395,20 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
         ).all()
     assert list(actions) == ["create", "create", "update", "delete"]
     assert listed("eng") == [("EQ-1", True)]
+
+    # A maintenance planner does all of it in the own part of the plant.
+    assert post(pump, body(2, 3), "paula").status_code == 404
+    other = _id(plant, "UNIT-2")
+    for start, until, last in ((-1, 9, "end"), (20, 30, "cancel")):
+        planned = post(other, body(start, until), "paula")
+        assert planned.status_code == 201, planned.text
+        its = f"/api/v1/outages/{planned.json()['id']}"
+        longer = {"end_at": body(0, until + 3)["end_at"]}
+        assert client.patch(its, json=longer, headers=h["paula"]).status_code == 200
+        if last == "end":
+            assert client.post(f"{its}/end", headers=h["paula"]).status_code == 200
+        else:
+            assert client.delete(its, headers=h["paula"]).status_code == 204
 
 
 def test_an_outage_is_extended_until_ninety_days_and_not_into_the_next(plant: Database) -> None:

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 
 import {
   type CalculatedChoices,
@@ -20,8 +20,10 @@ import type { AssetNode } from "../../api/types";
 import { nameBeside } from "../../app/format";
 import { numberField } from "../../app/numbers";
 import { find, nodesOfLevel, useScope } from "../../app/scope";
+import { useSeen } from "../../app/seen";
 import { Chart } from "../../components/Chart";
 import { Empty, HowTo, KeyValues, PageHeader, Panel, Problems } from "../../components/ui";
+import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { unread } from "../../components/unread";
 import { PairField } from "./PairField";
 import {
@@ -129,6 +131,11 @@ function Form({
   );
   const [names, setNames] = useState<Names>({ name: "", description: "" });
   const [tried, setTried] = useState(false);
+  const [done, setDone] = useState(false);
+  const entered = JSON.stringify([code, typed, names]);
+  const [untouched] = useState(entered);
+  // The values may be read again while this form is open: it changes the one it began with.
+  const begun = useSeen(value?.revision);
   const own = formulas.filter((f) => f.types.includes(asset.asset_type ?? ""));
   const others = formulas.filter((f) => !own.includes(f));
   const choose = (next: string) => {
@@ -158,8 +165,10 @@ function Form({
   });
   // What was looked at is of no use once an input or a constant has changed.
   const seen = look.data?.key === key ? look.data.data : null;
+  if (done) return <Navigate to={`/setup/tags?asset=${asset.id}`} />;
   return (
     <>
+      <UnsavedChanges dirty={entered !== untouched} />
       <Panel>
         <div className="fg">
           <div className="fld">
@@ -252,12 +261,13 @@ function Form({
             {seen && setup && (
               <Save
                 formula={formula}
-                asset={asset}
                 setup={setup}
                 seen={seen}
                 value={value}
+                begun={begun}
                 names={names}
                 onNames={setNames}
+                onSaved={() => setDone(true)}
               />
             )}
           </Panel>
@@ -531,23 +541,25 @@ function share(n: number, of: number): string {
 /** What was calculated of the last seven days, and the name and range it is saved with. */
 function Save({
   formula,
-  asset,
   setup,
   seen,
   value,
+  begun,
   names: { name, description },
   onNames,
+  onSaved,
 }: {
   formula: Formula;
-  asset: AssetNode;
   setup: CalculatedSetup;
   seen: CalculatedPreview;
   value?: CalculatedValue;
+  /** The revision the change began from. */
+  begun: ReturnType<typeof useSeen<number | undefined>>;
   names: Names;
   onNames: (names: Names) => void;
+  onSaved: () => void;
 }) {
   const client = useQueryClient();
-  const navigate = useNavigate();
   const [range, setRange] = useState<[string, string]>([
     String(seen.range_lo),
     String(seen.range_hi),
@@ -560,7 +572,11 @@ function Save({
   const save = useMutation({
     mutationFn: () =>
       value
-        ? changeCalculated(value.tag.id, { inputs: setup.inputs, constants: setup.constants })
+        ? changeCalculated(value.tag.id, {
+            inputs: setup.inputs,
+            constants: setup.constants,
+            seen: begun.seen,
+          })
         : addCalculated({
             ...setup,
             name: name.trim(),
@@ -574,8 +590,9 @@ function Save({
           client.invalidateQueries({ queryKey }),
         ),
       );
-      void navigate(`/setup/tags?asset=${asset.id}`);
+      onSaved();
     },
+    onError: begun.onError,
   });
   const times = seen.values + seen.stopped + seen.without_input + seen.impossible;
   return (

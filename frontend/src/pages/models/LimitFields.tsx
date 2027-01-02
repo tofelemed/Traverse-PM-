@@ -5,20 +5,17 @@ function NumberCell({
   label,
   value,
   onChange,
-  step = 0.5,
 }: {
   label: string;
   value: number;
   onChange: (value: number) => void;
-  step?: number;
 }) {
   return (
     <NumberInput
       className="in builder-number"
       aria-label={label}
-      step={step}
       value={value}
-      onChange={onChange}
+      onChange={(v) => onChange(v ?? NaN)}
     />
   );
 }
@@ -66,7 +63,6 @@ export function LimitFields({
           <span aria-hidden="true">Cycles over limit</span>
           <NumberCell
             label="Persistence n"
-            step={1}
             value={di.n}
             onChange={(n) => setDraft({ ...draft, di: { ...di, n } })}
           />
@@ -75,7 +71,6 @@ export function LimitFields({
           <span aria-hidden="true">Of the last</span>
           <NumberCell
             label="Persistence m"
-            step={1}
             value={di.m}
             onChange={(m) => setDraft({ ...draft, di: { ...di, m } })}
           />

@@ -94,6 +94,7 @@ class CalculatedView:
     computed_until: datetime
     past: JobStatusView | None  # the job that calculates it, while it is not finished
     models: tuple[str, ...] = ()  # models in service that were asked to retrain
+    revision: int = 1  # counts the changes of inputs and constants
 
 
 @dataclass(frozen=True)
@@ -279,6 +280,7 @@ def _view(session: Session, tag_id: int, models: Sequence[str] = ()) -> Calculat
         row.computed_until,
         job if waiting is not None else None,
         tuple(models),
+        stored.revision,
     )
 
 

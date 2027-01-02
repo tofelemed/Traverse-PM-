@@ -14,7 +14,7 @@ export interface Call {
 }
 
 /** What the server does: an answer, no answer yet, or a connection that fails. */
-type Handler = (
+export type Handler = (
   call: Call,
 ) => { status: number; body?: unknown; wrongOnPurpose?: boolean } | "waiting" | "cut";
 
@@ -54,6 +54,7 @@ const PERMISSIONS: Record<string, User["permissions"]> = {
     ...VIEW,
     observe: "assigned",
     record_maintenance: "yes",
+    plan_outage: "yes",
     manage_cases: "assigned",
     work_on_cases: "assigned",
   },
@@ -505,6 +506,7 @@ export const QUIET: Record<string, Handler> = {
     },
   }),
   "GET /users": nothing,
+  "GET /roles": nothing,
   "GET /audit": noItems,
   "GET /library/coverage": () => ({ status: 200, body: { asset_type: null, modes: [] } }),
   ...Object.fromEntries(ASSETS.map((a) => [`GET /assets/${a.id}/maintenance`, nothing])),

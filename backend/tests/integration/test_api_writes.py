@@ -129,6 +129,53 @@ def test_administrators_manage_users_over_the_api(api: Any) -> None:
     assert (weak.status_code, weak.json()["code"]) == (400, "user_refused")
 
 
+def test_what_someone_else_changed_since_is_not_replaced_without_notice(api: Any) -> None:
+    client, h = api
+
+    def change(method: str, url: str, body: dict[str, Any]) -> tuple[int, str]:
+        answer = client.request(method, f"/api/v1{url}", json=body, headers=h["root"])
+        return answer.status_code, answer.json().get("detail", "")
+
+    tags = client.get("/api/v1/tags", params={"asset": "EQ-1"}, headers=h["root"]).json()["items"]
+    tag = f"/tags/{tags[0]['id']}"
+    seen = {"alarm_hi": tags[0]["alarm_hi"], "description": tags[0]["description"]}
+    assert change("PATCH", tag, {"alarm_hi": 99, "seen": seen})[0] == 200
+    late = {"alarm_hi": 98, "seen": seen}
+    assert change("PATCH", tag, late) == (
+        409,
+        "Alarm high was changed meanwhile, to: 99. Save again to replace it.",
+    )
+    assert change("PATCH", tag, {"alarm_hi": 98})[0] == 200  # a client that sends none
+
+    work = {
+        "kind": "repair",
+        "start_at": T0.isoformat(),
+        "end_at": (T0 + timedelta(hours=2)).isoformat(),
+        "description": "As it was",
+    }
+    url = f"/api/v1/assets/{tags[0]['asset_id']}/maintenance"
+    event = client.post(url, json=work, headers=h["root"]).json()
+    entry = f"/maintenance/{event['id']}"
+    first = {**work, "description": "By the first", "seen": work}
+    assert change("PUT", entry, first)[0] == 200
+    status, why = change("PUT", entry, {**work, "kind": "overhaul", "seen": work})
+    assert (status, "Description was changed meanwhile, to: By the first" in why) == (409, True)
+
+    # The audit log names the records as people know them.
+    for entity, name in (("tag", tags[0]["source_name"]), ("maintenance", "EQ-1")):
+        found = client.get("/api/v1/audit", params={"entity": entity}, headers=h["root"]).json()
+        assert found["items"][0]["name"] == name
+
+    users = {u["username"]: u for u in client.get("/api/v1/users", headers=h["root"]).json()}
+    vera = f"/users/{users['vera']['id']}"
+    roles = {"roles": [{"role": "manager"}], "seen": {"roles": users["vera"]["roles"]}}
+    assert change("PATCH", vera, roles)[0] == 200
+    assert change("PATCH", vera, roles) == (
+        409,
+        "Role was changed meanwhile. Save again to replace it.",
+    )
+
+
 def _eq1(**changes: Any) -> dict[str, Any]:
     definition: dict[str, Any] = {
         "asset": "EQ-1",
