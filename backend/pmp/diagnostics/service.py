@@ -27,6 +27,7 @@ from pmp.diagnostics.domain import (
     LibraryError,
     LikelyCause,
     ModeCoverage,
+    ModeExistsError,
     ModeMatch,
     ModeSpec,
     Need,
@@ -45,6 +46,7 @@ from pmp.diagnostics.models import FailureMode, FailureModeVersion
 from pmp.modelling import ModelError, VersionStatus, get_model_by_id
 from pmp.registry import (
     ANGLE,
+    AssetTypeView,
     RegistryError,
     find_asset,
     get_asset_type,
@@ -179,10 +181,34 @@ def mode_history(session: Session, mode_id: int) -> list[ModeView]:
     ]
 
 
+def _refuse_taken(
+    session: Session, asset_type: AssetTypeView, spec: ModeSpec, own: FailureMode | None
+) -> None:
+    """A second mode of one name could not be told from the first in a diagnosis, and one of
+    the same code would replace it. Retired ones count: they can come back."""
+    for other in list_modes(session, asset_type.code, include_retired=True):
+        named = other.spec.name.casefold() == spec.name.strip().casefold()
+        if (own is not None and other.id == own.id) or not (named or other.spec.code == spec.code):
+            continue
+        what = f"a failure mode named {other.spec.name}"
+        if not named:
+            what = f"a failure mode of the code {spec.code}, {other.spec.name}"
+        retired = " (retired)" if other.retired_at is not None else ""
+        raise ModeExistsError(f"{asset_type.name} already has {what}{retired}")
+
+
 def save_mode(
-    session: Session, actor: Actor, asset_type: str, spec: ModeSpec, comment: str = ""
+    session: Session,
+    actor: Actor,
+    asset_type: str,
+    spec: ModeSpec,
+    comment: str = "",
+    *,
+    create: bool = False,
 ) -> ModeView:
-    """Create a failure mode, or save a new version of it when its content changed."""
+    """Create a failure mode, or save a new version of it when its content changed.
+
+    `create`: a new one only, refused when the type has one of that name or code."""
     authorize(actor, Permission.FAILURE_MODES, None, what="the failure-mode library")
     try:
         type_view = get_asset_type(session, asset_type)
@@ -211,6 +237,8 @@ def save_mode(
             FailureMode.asset_type_id == type_view.id, FailureMode.code == spec.code
         )
     ).one_or_none()
+    if create:
+        _refuse_taken(session, type_view, spec, None)
     before: dict[str, Any] | None = None
     if mode is None:
         mode = FailureMode(asset_type_id=type_view.id, code=spec.code, current_version=1)
@@ -226,6 +254,8 @@ def save_mode(
         ).one()
         was = _content(_spec(mode.code, current))  # tasks kept as texts read as the new form
         before = {"version": current.version, **was}
+        if content["name"] != was["name"]:
+            _refuse_taken(session, type_view, spec, mode)
         if was == content and mode.retired_at is None:
             return _views(session, [mode])[0]
         version = mode.current_version + 1

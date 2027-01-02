@@ -10,15 +10,24 @@ from fastapi import APIRouter, Body, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from pmp.api.common import WorkDetailsBody, asset_for, can_see, details_body, not_found, utc
+from pmp.api.common import (
+    WorkDetailsBody,
+    asset_for,
+    can_see,
+    changed_meanwhile,
+    details_body,
+    not_found,
+    utc,
+)
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import ModeEvidence, mode_evidence
-from pmp.core import user_names
+from pmp.core import Permission, authorize, person_names
 from pmp.diagnostics import (
     MAX_LEAD_DAYS,
     Direction,
     LibraryError,
+    ModeExistsError,
     ModeSpec,
     ModeView,
     Need,
@@ -71,6 +80,13 @@ class ModeIn(BaseModel):
         default_factory=list, description="recommended tasks (FR-ADV-01), with or without details"
     )
     comment: str = Field(default="", description="kept with the version")
+
+
+class ModeChange(ModeIn):
+    seen: int | None = Field(
+        default=None,
+        description="the version the change began from: refuse it (409) if there is a later one",
+    )
 
 
 class ModeOut(BaseModel):
@@ -143,6 +159,8 @@ def _problem(error: LibraryError) -> ProblemError:
     message = str(error)
     if "does not exist" in message:
         return not_found("Failure mode, asset type or model")
+    if isinstance(error, ModeExistsError):
+        return ProblemError(409, "exists", message)
     return ProblemError(400, "library_refused", message)
 
 
@@ -224,8 +242,7 @@ def get_mode_versions(request: Request, user: User, mode_id: int) -> list[ModeOu
     try:
         with database_of(request).session() as session:
             versions = mode_history(session, mode_id)
-            people = {v.updated_by for v in versions if v.updated_by is not None}
-            names = user_names(session, people)
+            names = person_names(session, (v.updated_by for v in versions))
     except LibraryError as error:
         raise _problem(error) from None
     return [
@@ -234,26 +251,51 @@ def get_mode_versions(request: Request, user: User, mode_id: int) -> list[ModeOu
     ]
 
 
+def _spec(body: ModeIn) -> ModeSpec:
+    return ModeSpec(
+        code=body.code,
+        name=body.name,
+        symptoms=tuple(
+            Symptom(s.role, Direction(s.direction), s.weight, Need(s.need)) for s in body.symptoms
+        ),
+        tasks=tuple(task_from(t if isinstance(t, str) else t.model_dump()) for t in body.tasks),
+        iso_code=body.iso_code,
+        description=body.description,
+    )
+
+
+@router.post(
+    "/library",
+    status_code=201,
+    response_model=ModeOut,
+    summary="Create a failure mode; refused if the type has one of that name or code (UC-16)",
+)
+def post_mode(request: Request, user: User, body: ModeIn) -> ModeOut:
+    try:
+        with database_of(request).session() as session:
+            saved = save_mode(
+                session, user.actor, body.asset_type, _spec(body), body.comment, create=True
+            )
+    except LibraryError as error:
+        raise _problem(error) from None
+    return _out(saved)
+
+
 @router.put(
     "/library",
     response_model=ModeOut,
     summary="Create a failure mode or save a new version of it (UC-16; unchanged: no version)",
 )
-def put_mode(request: Request, user: User, body: ModeIn) -> ModeOut:
+def put_mode(request: Request, user: User, body: ModeChange) -> ModeOut:
     try:
-        spec = ModeSpec(
-            code=body.code,
-            name=body.name,
-            symptoms=tuple(
-                Symptom(s.role, Direction(s.direction), s.weight, Need(s.need))
-                for s in body.symptoms
-            ),
-            tasks=tuple(task_from(t if isinstance(t, str) else t.model_dump()) for t in body.tasks),
-            iso_code=body.iso_code,
-            description=body.description,
-        )
         with database_of(request).session() as session:
-            saved = save_mode(session, user.actor, body.asset_type, spec, body.comment)
+            authorize(user.actor, Permission.FAILURE_MODES, None, what="the failure-mode library")
+            if body.seen is not None:
+                modes = list_modes(session, body.asset_type, include_retired=True)
+                now = next((m for m in modes if m.spec.code == body.code), None)
+                if now is not None and now.version != body.seen:
+                    raise changed_meanwhile({now.spec.name: f"version {now.version}"})
+            saved = save_mode(session, user.actor, body.asset_type, _spec(body), body.comment)
     except LibraryError as error:
         raise _problem(error) from None
     return _out(saved)

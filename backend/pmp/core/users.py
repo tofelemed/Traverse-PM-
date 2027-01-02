@@ -639,6 +639,17 @@ def active_people(session: Session, user_ids: Iterable[int] | None = None) -> li
     ]
 
 
+def person_names(session: Session, user_ids: Iterable[int | None]) -> dict[int, str]:
+    """Display names by ID, as every list shows people; those who left as well."""
+    ids = sorted({i for i in user_ids if i is not None})
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(AppUser.id, AppUser.username, AppUser.display_name).where(AppUser.id.in_(ids))
+    ).all()
+    return {row.id: row.display_name or row.username for row in rows}
+
+
 def user_names(session: Session, user_ids: Iterable[int]) -> dict[int, str]:
     """Usernames by ID, to say who did what in a history (no permission needed: a name
     is shown wherever the action it took is)."""

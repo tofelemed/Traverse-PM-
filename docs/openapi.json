@@ -2890,6 +2890,18 @@
       },
       "title": "Inputs",
       "type": "object"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the revision the change began from: refuse it (409) if there is a later one",
+      "title": "Seen"
      }
     },
     "required": [
@@ -3055,12 +3067,18 @@
       ],
       "description": "null: all of the past is calculated"
      },
+     "revision": {
+      "description": "counts the changes of inputs and constants",
+      "title": "Revision",
+      "type": "integer"
+     },
      "tag": {
       "$ref": "#/components/schemas/TagOut"
      }
     },
     "required": [
      "tag",
+     "revision",
      "formula",
      "formula_name",
      "inputs",
@@ -7625,6 +7643,73 @@
     "title": "MachineOut",
     "type": "object"
    },
+   "MaintenanceChange": {
+    "properties": {
+     "description": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Description",
+      "type": "string"
+     },
+     "end_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null: still under way",
+      "title": "End At"
+     },
+     "fault_from": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "since when the equipment was not normal, if before the work",
+      "title": "Fault From"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/MaintenanceKind"
+     },
+     "new_baseline": {
+      "default": false,
+      "description": "the work changed what is normal: models learn only from operation after it",
+      "title": "New Baseline",
+      "type": "boolean"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MaintenanceIn"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "what was recorded when the correction began: refuse it (409) if someone else has changed that since"
+     },
+     "start_at": {
+      "format": "date-time",
+      "title": "Start At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "start_at"
+    ],
+    "title": "MaintenanceChange",
+    "type": "object"
+   },
    "MaintenanceIn": {
     "properties": {
      "description": {
@@ -7812,6 +7897,88 @@
      "unit"
     ],
     "title": "MeasurementOut",
+    "type": "object"
+   },
+   "ModeChange": {
+    "properties": {
+     "asset_type": {
+      "title": "Asset Type",
+      "type": "string"
+     },
+     "code": {
+      "description": "lower-case letters, digits and underscores",
+      "title": "Code",
+      "type": "string"
+     },
+     "comment": {
+      "default": "",
+      "description": "kept with the version",
+      "title": "Comment",
+      "type": "string"
+     },
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "iso_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "ISO 14224 failure mode code",
+      "title": "Iso Code"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the version the change began from: refuse it (409) if there is a later one",
+      "title": "Seen"
+     },
+     "symptoms": {
+      "items": {
+       "$ref": "#/components/schemas/SymptomBody"
+      },
+      "title": "Symptoms",
+      "type": "array"
+     },
+     "tasks": {
+      "description": "recommended tasks (FR-ADV-01), with or without details",
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "$ref": "#/components/schemas/TaskBody"
+        }
+       ]
+      },
+      "title": "Tasks",
+      "type": "array"
+     }
+    },
+    "required": [
+     "asset_type",
+     "code",
+     "name",
+     "symptoms"
+    ],
+    "title": "ModeChange",
     "type": "object"
    },
    "ModeCoverageOut": {
@@ -13653,6 +13820,17 @@
       ],
       "title": "Role"
      },
+     "seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TagValues"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "refuse the change (409) if someone else has changed one of these since"
+     },
      "trip_hi": {
       "anyOf": [
        {
@@ -13774,6 +13952,140 @@
     "title": "TagPreviewOut",
     "type": "object"
    },
+   "TagValues": {
+    "properties": {
+     "alarm_hi": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Alarm Hi"
+     },
+     "alarm_lo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Alarm Lo"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "range_hi": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Range Hi"
+     },
+     "range_lo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Range Lo"
+     },
+     "trip_hi": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Trip Hi"
+     },
+     "trip_lo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Trip Lo"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     },
+     "zone_ab": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Zone Ab"
+     },
+     "zone_bc": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Zone Bc"
+     },
+     "zone_cd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Zone Cd"
+     }
+    },
+    "title": "TagValues",
+    "type": "object"
+   },
    "TaskBody": {
     "properties": {
      "by": {
@@ -13846,6 +14158,56 @@
      "mode_id"
     ],
     "title": "TasksIn",
+    "type": "object"
+   },
+   "TemplateChange": {
+    "properties": {
+     "asset_type": {
+      "title": "Asset Type",
+      "type": "string"
+     },
+     "definition": {
+      "additionalProperties": true,
+      "description": "a model definition with roles: sensors [{role, required}], algorithm, params, training_periods, validation_period, mode_filters ('{role} > 90'), alert_rules {di, sensors [{role, warning, alert}]}",
+      "title": "Definition",
+      "type": "object"
+     },
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "model_name": {
+      "default": "main",
+      "description": "the name of each model it creates",
+      "title": "Model Name",
+      "type": "string"
+     },
+     "name": {
+      "description": "unique within the asset type",
+      "title": "Name",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "`updated_at` of the template the change began from: refuse it (409) if it was saved again since",
+      "title": "Seen"
+     }
+    },
+    "required": [
+     "asset_type",
+     "name",
+     "definition"
+    ],
+    "title": "TemplateChange",
     "type": "object"
    },
    "TemplateDraftOut": {
@@ -14560,9 +14922,63 @@
        }
       ],
       "title": "Roles"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/UserSeen"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "refuse the change (409) if someone else has changed one of these since"
      }
     },
     "title": "UserPatch",
+    "type": "object"
+   },
+   "UserSeen": {
+    "description": "The values on the screen when the administrator began to change them.",
+    "properties": {
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
+     "roles": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/RoleIn"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Roles"
+     }
+    },
+    "title": "UserSeen",
     "type": "object"
    },
    "VersionOut": {
@@ -22430,13 +22846,67 @@
      "diagnostics"
     ]
    },
+   "post": {
+    "operationId": "post_mode_api_v1_library_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ModeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModeOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Invalid request"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Error (problem details)"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create a failure mode; refused if the type has one of that name or code (UC-16)",
+    "tags": [
+     "diagnostics"
+    ]
+   },
    "put": {
     "operationId": "put_mode_api_v1_library_put",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ModeIn"
+        "$ref": "#/components/schemas/ModeChange"
        }
       }
      },
@@ -22946,7 +23416,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/MaintenanceIn"
+        "$ref": "#/components/schemas/MaintenanceChange"
        }
       }
      },
@@ -23241,13 +23711,67 @@
      "models"
     ]
    },
+   "post": {
+    "operationId": "post_template_api_v1_model_templates_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Invalid request"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Error (problem details)"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create a template; refused if the asset type has one of that name (model engineers)",
+    "tags": [
+     "models"
+    ]
+   },
    "put": {
     "operationId": "put_template_api_v1_model_templates_put",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/TemplateIn"
+        "$ref": "#/components/schemas/TemplateChange"
        }
       }
      },

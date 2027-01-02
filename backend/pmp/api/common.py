@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Generic, TypeVar
 
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from pmp.api.deps import SignedIn
 from pmp.api.problems import ProblemError
-from pmp.core import Permission
+from pmp.core import Permission, plant_zone
 from pmp.diagnostics import WorkDetails
 from pmp.registry import AssetView, RegistryError, find_asset, get_asset_by_id
 
@@ -129,6 +129,52 @@ def asset_for(session: Session, user: SignedIn | None, code: str) -> AssetView:
 
 def not_found(what: str) -> ProblemError:
     return ProblemError(404, "not_found", f"{what} not found")
+
+
+def changed_meanwhile(changes: Mapping[str, str | None]) -> ProblemError:
+    """The refusal (409) of a change that began from values someone else has changed since:
+    what was changed, and to what (None: not said)."""
+    said = [
+        f"{what} was changed meanwhile{'' if now is None else f', to: {now}'}."
+        for what, now in changes.items()
+    ]
+    return ProblemError(
+        409,
+        "changed_meanwhile",
+        "Changed meanwhile",
+        f"{' '.join(said)} Save again to replace {'it' if len(said) == 1 else 'them'}.",
+    )
+
+
+def refuse_changed_since(
+    session: Session,
+    seen: BaseModel | None,
+    current: Mapping[str, object],
+    names: Mapping[str, str],
+) -> None:
+    """`seen` has the values the person saw when they began; one that someone else has changed
+    since is not replaced without notice. A client that sends none is not checked."""
+    begun = seen.model_dump(exclude_unset=True) if seen else {}
+    changes = {
+        names[field]: _shown(session, current[field])
+        for field, value in begun.items()
+        if current[field] != value
+    }
+    if changes:
+        raise changed_meanwhile(changes)
+
+
+def _shown(session: Session, value: object) -> str | None:
+    if value is None or value == "":
+        return "removed"
+    if isinstance(value, list):
+        return None  # too long for a sentence
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, datetime):
+        local = value.astimezone(plant_zone(session))
+        return f"{local.day} {local:%b %Y %H:%M}"
+    return f"{value:g}" if isinstance(value, float) else str(getattr(value, "label", value))
 
 
 MAX_CHANGES = 12
