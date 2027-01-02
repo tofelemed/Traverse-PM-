@@ -153,6 +153,11 @@ def test_what_someone_else_changed_since_is_not_replaced_without_notice(api: Any
     status, why = change("PUT", entry, {**work, "kind": "overhaul", "seen": work})
     assert (status, "Description was changed meanwhile, to: By the first" in why) == (409, True)
 
+    # The audit log names the records as people know them.
+    for entity, name in (("tag", tags[0]["source_name"]), ("maintenance", "EQ-1")):
+        found = client.get("/api/v1/audit", params={"entity": entity}, headers=h["root"]).json()
+        assert found["items"][0]["name"] == name
+
     users = {u["username"]: u for u in client.get("/api/v1/users", headers=h["root"]).json()}
     vera = f"/users/{users['vera']['id']}"
     roles = {"roles": [{"role": "manager"}], "seen": {"roles": users["vera"]["roles"]}}

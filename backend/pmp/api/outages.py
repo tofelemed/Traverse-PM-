@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from pmp.api.common import can_see, not_found, utc, visible_asset, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
-from pmp.core import Permission, authorize, user_names
+from pmp.core import Permission, authorize, person_names
 from pmp.registry import (
     OutageSpec,
     OutageView,
@@ -52,12 +52,12 @@ class OutageOut(OutageIn):
     asset_id: int
     asset_code: str
     asset_name: str
-    planned_by: str | None = Field(description="username; null: the system")
+    planned_by: str | None = Field(description="null: the system")
     can_change: bool = Field(description="the signed-in user may extend, end or cancel it")
 
 
 def _outs(session: Session, user: SignedIn, views: list[OutageView]) -> list[OutageOut]:
-    names = user_names(session, {v.created_by for v in views if v.created_by is not None})
+    names = person_names(session, (v.created_by for v in views))
     may = user.session.principal.grant
     return [
         OutageOut(

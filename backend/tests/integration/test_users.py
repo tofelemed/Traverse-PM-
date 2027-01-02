@@ -398,8 +398,8 @@ def test_user_commands(
     assert run("list") == 0
     out, err = capsys.readouterr()
     assert "Created grace: Administrator" in out
-    assert "Created heidi: Analyst @ SITE-A, Viewer" in out
-    assert "heidi: Model Engineer @ SITE-B" in out
+    assert "Created heidi: Reliability analyst @ SITE-A, Viewer" in out
+    assert "heidi: Model engineer @ SITE-B" in out
     assert "deactivated" in out
     assert "Unknown role 'wizard'" in err
     assert PASSWORD not in out + err
@@ -445,7 +445,7 @@ def test_administrators_search_and_export_the_audit_trail(db: Database, client: 
     page = client.get("/api/v1/audit", params={"entity": "user", "limit": 1}, headers=admin)
     assert page.status_code == 200
     first = page.json()
-    assert [i["action"] for i in first["items"]] == ["sign_in"]  # frank's, the latest
+    assert [(i["action"], i["name"]) for i in first["items"]] == [("sign_in", "Frank")]
     assert first["next_cursor"] is not None
     older = client.get(
         "/api/v1/audit",

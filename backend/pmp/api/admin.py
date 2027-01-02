@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
+from pmp.api.record_names import record_names
 from pmp.core import (
     PERIODS,
     RUN_EVERY,
@@ -173,6 +174,7 @@ class AuditOut(BaseModel):
     actor_type: str
     entity: str
     entity_id: str
+    name: str = Field(description="what people call the record; its ID if it has no name")
     action: str
     before: dict[str, object] | None
     after: dict[str, object] | None
@@ -197,7 +199,7 @@ def _filters(
     return AuditFilter(since, until, user_id, entity, entity_id)
 
 
-def _audit_out(v: AuditView) -> AuditOut:
+def _audit_out(v: AuditView, name: str) -> AuditOut:
     return AuditOut(
         id=v.id,
         ts=v.ts,
@@ -205,6 +207,7 @@ def _audit_out(v: AuditView) -> AuditOut:
         actor_type=v.actor_type,
         entity=v.entity,
         entity_id=v.entity_id,
+        name=name,
         action=v.action,
         before=dict(v.before) if v.before is not None else None,
         after=dict(v.after) if v.after is not None else None,
@@ -237,8 +240,9 @@ def get_audit(
     filters = _filters(since, until, user_id, entity, entity_id)
     with database_of(request).session() as session:
         rows = query_audit(session, user.actor, filters, before_id=cursor, limit=limit)
+        names = record_names(session, rows)
     return AuditPage(
-        items=[_audit_out(r) for r in rows],
+        items=[_audit_out(r, names[r.id]) for r in rows],
         next_cursor=rows[-1].id if len(rows) == limit else None,
     )
 

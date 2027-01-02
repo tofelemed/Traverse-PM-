@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from pmp.api.common import can_see, not_found
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
-from pmp.core import user_names
+from pmp.core import person_names
 from pmp.modelling import (
     ModelError,
     ReviewAction,
@@ -88,8 +88,8 @@ def _out(view: ReviewView, names: dict[int, str]) -> ReviewOut:
     )
 
 
-def _people(views: list[ReviewView]) -> set[int]:
-    return {u for v in views for u in (v.requested_by, v.resolved_by) if u is not None}
+def _people(views: list[ReviewView]) -> set[int | None]:
+    return {u for v in views for u in (v.requested_by, v.resolved_by)}
 
 
 def _refused(error: ModelError) -> ProblemError:
@@ -111,7 +111,7 @@ def get_reviews(
         )
         paths = {a.code: a.path for a in list_subtree(session)}
         views = [v for v in found if can_see(user, paths.get(v.asset_code))]
-        names = user_names(session, _people(views))
+        names = person_names(session, _people(views))
     return [_out(v, names) for v in views]
 
 
@@ -140,7 +140,7 @@ def post_review(request: Request, user: User, model_id: int, body: ReviewIn) -> 
             )
         except ModelError as error:
             raise _refused(error) from None
-        names = user_names(session, _people([view]))
+        names = person_names(session, _people([view]))
     return _out(view, names)
 
 
@@ -159,5 +159,5 @@ def post_resolve(request: Request, user: User, review_id: int, body: ResolveIn) 
             if "does not exist" in str(error):
                 raise not_found("Review request") from None
             raise _refused(error) from None
-        names = user_names(session, _people([view]))
+        names = person_names(session, _people([view]))
     return _out(view, names)

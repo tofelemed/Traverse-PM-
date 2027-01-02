@@ -207,8 +207,9 @@ def _no_other(session: Session, asset: Asset, spec: OutageSpec, own: int | None 
     )
     if other is not None:
         zone = plant_zone(session)
+        place = asset.code if asset.level >= AssetLevel.EQUIPMENT else asset.name
         raise RegistryError(
-            f"{asset.code} already has a planned outage from "
+            f"{place} already has a planned outage from "
             f"{other.start_at.astimezone(zone):%d %b %H:%M} to "
             f"{other.end_at.astimezone(zone):%d %b %H:%M}"
         )

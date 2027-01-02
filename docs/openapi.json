@@ -1608,6 +1608,27 @@
     "title": "ApprovalRequestIn",
     "type": "object"
    },
+   "ApprovalRequestOut": {
+    "description": "A request that waits for the approval of a second engineer.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "own": {
+      "description": "the signed-in user asked for it, so someone else approves",
+      "title": "Own",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "at",
+     "own"
+    ],
+    "title": "ApprovalRequestOut",
+    "type": "object"
+   },
    "ApproveIn": {
     "properties": {
      "note": {
@@ -2397,6 +2418,11 @@
       ],
       "title": "Ip"
      },
+     "name": {
+      "description": "what people call the record; its ID if it has no name",
+      "title": "Name",
+      "type": "string"
+     },
      "ts": {
       "format": "date-time",
       "title": "Ts",
@@ -2421,6 +2447,7 @@
      "actor_type",
      "entity",
      "entity_id",
+     "name",
      "action",
      "before",
      "after",
@@ -8397,6 +8424,17 @@
       ],
       "description": "the latest version's approval; null when it is not Validated or this installation deploys without approval"
      },
+     "approval_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of the latest version, while it waits"
+     },
      "approval_required": {
       "description": "a second engineer approves a version before it is deployed",
       "title": "Approval Required",
@@ -8426,6 +8464,17 @@
      },
      "latest": {
       "$ref": "#/components/schemas/VersionSummary"
+     },
+     "limits_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of these limits, while they wait"
      },
      "limits_requested": {
       "default": false,
@@ -8670,6 +8719,17 @@
       ],
       "description": "the latest version's approval; null when it is not Validated or this installation deploys without approval"
      },
+     "approval_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of the latest version, while it waits"
+     },
      "asset_code": {
       "title": "Asset Code",
       "type": "string"
@@ -8694,6 +8754,17 @@
      },
      "latest": {
       "$ref": "#/components/schemas/VersionSummary"
+     },
+     "limits_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of these limits, while they wait"
      },
      "limits_requested": {
       "default": false,
@@ -9505,7 +9576,7 @@
         "type": "null"
        }
       ],
-      "description": "username; null: the system",
+      "description": "null: the system",
       "title": "Planned By"
      },
      "reason": {
