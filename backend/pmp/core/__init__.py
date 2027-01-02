@@ -126,6 +126,7 @@ from pmp.core.retention import (
     set_retention,
     set_retention_days,
 )
+from pmp.core.times import EARLIEST, in_range, time_problem
 from pmp.core.timeseries import (
     SeriesRows,
     TimeSeriesError,
@@ -161,6 +162,7 @@ from pmp.core.users import (
 )
 
 __all__ = [
+    "EARLIEST",
     "EVENT_CHANNEL",
     "MATRIX",
     "PERIODS",
@@ -251,6 +253,7 @@ __all__ = [
     "grants_of",
     "heartbeat",
     "holds_advisory_lock",
+    "in_range",
     "issue_api_key",
     "last_backup",
     "list_api_keys",
@@ -296,6 +299,7 @@ __all__ = [
     "set_roles",
     "sign_in",
     "sign_out",
+    "time_problem",
     "time_series_store",
     "to_keep",
     "try_advisory_lock",

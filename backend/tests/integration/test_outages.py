@@ -397,6 +397,7 @@ def test_an_outage_is_extended_until_ninety_days_and_not_into_the_next(plant: Da
         (_at(210), 30, "already has a planned outage"),
         (LIVE + timedelta(days=91), 30, "at most 90 days"),
         (_at(250), 201, "has ended"),
+        (datetime.fromisoformat("9999-12-31T23:00-10:00"), 30, "outside the calendar"),
     ):
         with plant.session() as s, pytest.raises(RegistryError, match=why):
             extend_outage(s, ACTOR, first, end, now=_at(now))

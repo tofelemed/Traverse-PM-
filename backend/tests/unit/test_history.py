@@ -362,3 +362,5 @@ def test_a_request_is_checked_and_survives_the_queue() -> None:
         HistoryRequest("a", T0, T0)
     with pytest.raises(HistoryError):
         HistoryRequest("a", T0.replace(tzinfo=None), T0)
+    with pytest.raises(HistoryError, match="before 1970"):
+        HistoryRequest("a", datetime(1899, 12, 31, tzinfo=UTC), T0)

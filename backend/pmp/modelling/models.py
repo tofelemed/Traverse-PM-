@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from pmp.core import Base
+from pmp.core import Base, in_range
 
 
 class Model(Base):
@@ -69,6 +69,7 @@ class ModelSensor(Base):
 
 class TrainingPeriod(Base):
     __tablename__ = "training_period"
+    __table_args__ = (CheckConstraint(in_range("starts_at", "ends_at"), name="times_in_range"),)
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     version_id: Mapped[int] = mapped_column(ForeignKey("model_version.id", ondelete="CASCADE"))
@@ -101,6 +102,7 @@ class MaintenanceEvent(Base):
             " AND (end_at IS NULL OR start_at <= end_at)",
             name="maintenance_event_order",
         ),
+        CheckConstraint(in_range("fault_from", "start_at", "end_at"), name="times_in_range"),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)

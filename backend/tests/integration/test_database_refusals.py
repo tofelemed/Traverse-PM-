@@ -27,6 +27,11 @@ def client(database: Database, database_url: str, tmp_path: Path) -> Iterator[Te
         with database_of(request).session() as s:
             s.execute(text("SELECT 1 / 0"))
 
+    @app.get("/test/far-time")
+    def far_time(request: Request) -> None:
+        with database_of(request).session() as s:
+            s.execute(text("SELECT timestamptz '9999-12-31 23:00-14:00'")).all()
+
     @app.get("/test/duplicate")
     def duplicate(request: Request) -> None:
         with database_of(request).session() as s:
@@ -41,6 +46,12 @@ def test_a_bad_value_is_a_400(client: TestClient) -> None:
     response = client.get("/test/divide")
     assert (response.status_code, response.json()["code"]) == (400, "invalid_value")
     assert response.json()["detail"] == "division by zero"
+
+
+def test_a_stored_value_that_cannot_be_read_is_not_the_requests_fault(client: TestClient) -> None:
+    response = client.get("/test/far-time")
+    assert (response.status_code, response.json()["code"]) == (500, "unreadable_value")
+    assert "stored value" in response.json()["title"]
 
 
 def test_a_duplicate_is_a_409(client: TestClient) -> None:

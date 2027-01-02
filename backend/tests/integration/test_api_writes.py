@@ -206,6 +206,51 @@ def test_a_new_draft_without_alert_rules_keeps_the_models_rules(api: Any) -> Non
     assert [r["id"] for r in body["alert_rules"]] == [r["id"] for r in before]
 
 
+@pytest.mark.parametrize("empty", ["0001-01-01T00:00:00+14:00", "1899-12-30T00:00:00Z"])
+def test_a_time_that_could_not_be_read_back_is_refused(
+    api: Any,
+    deployed: Database,  # noqa: F811
+    empty: str,
+) -> None:
+    """Programs send such times for an empty date. One that is stored would fail every list it
+    is in, for the whole plant."""
+    client, h = api
+    with deployed.session() as s:
+        pump = s.scalar(text("SELECT id FROM asset WHERE code = 'EQ-1'"))
+        version = s.scalar(text("SELECT max(id) FROM model_version"))
+    case = client.post(
+        "/api/v1/cases/failures",
+        json={"asset": "EQ-1", "failed_at": LIVE.isoformat()},
+        headers=h["eng"],
+    ).json()["id"]
+    with deployed.session() as s:
+        s.execute(text(f"UPDATE \"case\" SET status = 'Monitoring' WHERE id = {case}"))
+    works = f"/api/v1/assets/{pump}/maintenance"
+    work = {"kind": "repair", "start_at": LIVE.isoformat()}
+    close = {"outcome": "true_finding", "mode_other": "Seal"}
+    end_of_calendar = {
+        "start_at": "9999-12-31T10:00:00-14:00",
+        "end_at": "9999-12-31T11:00:00-14:00",
+        "reason": "x",
+    }
+    for url, body in (
+        ("/api/v1/cases/failures", {"asset": "EQ-1", "failed_at": empty}),
+        (f"/api/v1/cases/{case}/close", {**close, "dcs_alarm_at": empty}),
+        (f"/api/v1/cases/{case}/close", {**close, "functional_failure_at": empty}),
+        (works, {**work, "start_at": empty}),
+        (works, {**work, "start_at": empty, "end_at": empty}),
+        (works, {**work, "fault_from": empty}),
+        (f"/api/v1/assets/{pump}/outages", end_of_calendar),
+        (f"/api/v1/versions/{version}/rescore", {"start": empty, "end": "1899-12-31T00:00:00Z"}),
+        ("/api/v1/models", _eq1(training_periods=[{"start": empty, "end": T0.isoformat()}])),
+    ):
+        answer = client.post(url, json=body, headers=h["eng"])
+        assert answer.status_code == 400, f"{url} {body}: {answer.text}"
+        assert "before 1970" in answer.text or "outside the calendar" in answer.text
+    for url in ("/api/v1/cases", "/api/v1/outages", works, "/api/v1/reports/open-risk"):
+        assert client.get(url, headers=h["vera"]).status_code == 200, url
+
+
 def test_every_response_carries_the_security_headers(api: Any) -> None:
     """Plan 6.7 (audit, ARC §9.3): ASVS L1 headers, HSTS behind HTTPS cookies."""
     client, h = api

@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pmp.core import Actor, Permission, audit_change, authorize
+from pmp.core import Actor, Permission, audit_change, authorize, time_problem
 from pmp.modelling.definitions import ModelError
 from pmp.modelling.models import MaintenanceEvent
 from pmp.modelling.reviews import (
@@ -111,9 +111,10 @@ def _row(session: Session, event_id: int) -> MaintenanceEvent:
 
 
 def _problems(spec: MaintenanceSpec, now: datetime) -> Iterable[str]:
-    times = {"start": spec.start_at, "end": spec.end_at, "fault": spec.fault_from}
-    if any(t is not None and t.tzinfo is None for t in times.values()):
-        yield "Give the times with their time zone"
+    times = {"the start": spec.start_at, "the end": spec.end_at, "the fault": spec.fault_from}
+    unusable = [time_problem(t, what) for what, t in times.items() if t is not None]
+    if any(unusable):
+        yield from (problem for problem in unusable if problem)
         return
     if spec.start_at > now:
         yield "The work starts in the future; record it once it has begun"

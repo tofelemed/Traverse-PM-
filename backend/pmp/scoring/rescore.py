@@ -34,6 +34,7 @@ from pmp.core import (
     enqueue,
     lock_for_transaction,
     report_progress,
+    time_problem,
 )
 from pmp.dataquality import SensorReading, read_sensors_over
 from pmp.modelling import LoadedModel, ModelCache, ModelError, asset_path, model_of_version
@@ -84,8 +85,9 @@ class RescoreRequest:
         )
 
     def check(self, now: datetime) -> None:
-        if self.start.tzinfo is None or self.end.tzinfo is None:
-            raise RescoreError("Start and end need a time zone")
+        problem = time_problem(self.start, "the start") or time_problem(self.end, "the end")
+        if problem is not None:
+            raise RescoreError(problem)
         if self.start >= self.end:
             raise RescoreError("The period must end after it starts")
         if self.end > now:

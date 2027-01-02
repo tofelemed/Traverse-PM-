@@ -64,6 +64,7 @@ def test_a_good_definition_passes() -> None:
             {"validation_period": Period(datetime(2026, 5, 1), datetime(2026, 6, 1))},
             "time zone",
         ),
+        ({"training_periods": (days(-30000, 50),)}, "Training period 1: The start is before 1970"),
         ({"mode_filters": ("MOTOR >",)}, "Operating-mode filter 1: Expression ends early"),
         ({"mode_filters": ("P9 > 1",)}, "names tags not on EQ-1: P9"),
         ({"exclusion_periods": (days(61, 65),)}, "Excluded period 1 is outside every training"),
@@ -135,6 +136,16 @@ def test_definition_files_accept_relative_and_absolute_times() -> None:
                 "validation_period": {"start": "-1d", "end": "-0d"},
             },
             "needs a time zone",
+        ),
+        (
+            {
+                "asset": "A",
+                "name": "m",
+                "sensors": [],
+                "training_periods": [{"start": "-9999999d", "end": "-1d"}],
+                "validation_period": {"start": "-1d", "end": "-0d"},
+            },
+            "outside the calendar",
         ),
         (
             {

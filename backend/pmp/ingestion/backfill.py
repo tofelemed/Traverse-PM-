@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 
-from pmp.core import Database, report_progress
+from pmp.core import EARLIEST, Database, report_progress
 from pmp.ingestion.domain import FUTURE_TOLERANCE, map_quality
 from pmp.ingestion.rollup import refresh_rollup
 from pmp.ingestion.service import (
@@ -403,6 +403,11 @@ def _parse_quality(series: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
     return category, code, invalid
 
 
+def _flag_times(reasons: pd.Series, ts: pd.Series, future_limit: pd.Timestamp) -> None:
+    _flag(reasons, ts.notna() & (ts < EARLIEST), Reason.INVALID_TIMESTAMP)
+    _flag(reasons, ts.notna() & (ts > future_limit), Reason.IN_FUTURE)
+
+
 def _flag(reasons: pd.Series, mask: pd.Series, reason: Reason) -> None:
     """Set a reason where none is set yet (the first failing check wins)."""
     reasons[mask & reasons.isna()] = reason.value
@@ -595,7 +600,7 @@ def _long_chunk(
     else:
         category = pd.Series(0, index=frame.index)
         code = pd.Series(pd.NA, index=frame.index, dtype="Int64")
-    _flag(reasons, ts.notna() & (ts > future_limit), Reason.IN_FUTURE)
+    _flag_times(reasons, ts, future_limit)
 
     detail = text[ts_col] + " | " + text[tag_col] + " | " + text[value_col]
     _record_rejections(report, reasons, rows, detail)
@@ -647,7 +652,7 @@ def _wide_chunk(
         values = values * scale + shift
         _flag(reasons, values.isna(), Reason.INVALID_VALUE)
         cell_ts = ts[present]
-        _flag(reasons, cell_ts.notna() & (cell_ts > future_limit), Reason.IN_FUTURE)
+        _flag_times(reasons, cell_ts, future_limit)
         _record_rejections(
             report, reasons, rows[present], cells[present].astype(str).radd(f"{column} = ")
         )

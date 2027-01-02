@@ -75,6 +75,7 @@ from pmp.core import (
     authorize,
     notify,
     plant_day,
+    time_problem,
     user_names,
 )
 from pmp.diagnostics import (
@@ -1404,8 +1405,9 @@ def _sensor_ids(session: Session, row: CaseRow, given: Iterable[int]) -> tuple[i
 
 
 def _check_time(when: datetime, what: str, now: datetime) -> None:
-    if when.tzinfo is None:
-        raise CaseError(f"Give the {what} time with its time zone")
+    problem = time_problem(when, f"the {what} time")
+    if problem is not None:
+        raise CaseError(problem)
     if when > now:
         raise CaseError(f"The {what} time is in the future")
 

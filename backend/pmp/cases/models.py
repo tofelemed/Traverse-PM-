@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from pmp.core import Base
+from pmp.core import Base, in_range
 
 
 class CaseRow(Base):
@@ -56,6 +56,7 @@ class CaseRow(Base):
             name="avoided_had_no_failure",
         ),
         CheckConstraint("lead_days BETWEEN 0 AND 365", name="lead_days_valid"),
+        CheckConstraint(in_range("dcs_alarm_at", "functional_failure_at"), name="times_in_range"),
     )
 
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)

@@ -21,7 +21,7 @@ from typing import Any
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, aliased
 
-from pmp.core import Actor, Permission, audit_change, authorize, plant_zone
+from pmp.core import Actor, Permission, audit_change, authorize, plant_zone, time_problem
 from pmp.registry.domain import AssetLevel, RegistryError
 from pmp.registry.models import Asset, PlannedOutage, Tag
 
@@ -157,8 +157,9 @@ def sources_in_outage(session: Session, at: datetime) -> set[str]:
 
 
 def _problems(spec: OutageSpec, now: datetime) -> Iterable[str]:
-    if spec.start_at.tzinfo is None or spec.end_at.tzinfo is None:
-        yield "Give the times with their time zone"
+    unusable = [time_problem(spec.start_at, "the start"), time_problem(spec.end_at, "the end")]
+    if any(unusable):
+        yield from (problem for problem in unusable if problem)
         return
     if spec.end_at <= spec.start_at:
         yield "The outage must end after it starts"
@@ -281,8 +282,9 @@ def extend_outage(
     row, asset = _own(session, actor, outage_id)
     if row.end_at <= now:
         raise RegistryError("The outage has ended: plan a new one")
-    if end_at.tzinfo is None:
-        raise RegistryError("Give the time with its time zone")
+    problem = time_problem(end_at, "the end")
+    if problem is not None:
+        raise RegistryError(problem)
     if end_at <= row.end_at:
         raise RegistryError("The new end must be later than the planned end")
     if end_at - row.start_at > MAX_OUTAGE:
