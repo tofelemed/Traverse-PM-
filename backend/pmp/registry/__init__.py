@@ -116,7 +116,9 @@ from pmp.registry.service import (
 )
 from pmp.registry.units import (
     ANGLE,
+    NORMAL_MOLAR_VOLUME,
     QUANTITIES,
+    STANDARD_MOLAR_VOLUME,
     UNITS,
     Quantity,
     Unit,
@@ -133,7 +135,9 @@ __all__ = [
     "LIBRARY_FILE",
     "MAX_IMPORT_BYTES",
     "MAX_OUTAGE",
+    "NORMAL_MOLAR_VOLUME",
     "QUANTITIES",
+    "STANDARD_MOLAR_VOLUME",
     "UNITS",
     "AssetLevel",
     "AssetPlace",
