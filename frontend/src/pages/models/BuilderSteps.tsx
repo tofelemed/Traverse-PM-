@@ -6,7 +6,7 @@ import { fetchAllAssets, fetchAssetTags } from "../../api/assets";
 import { fetchLibrary } from "../../api/diagnostics";
 import type { Maintenance } from "../../api/maintenance";
 import type { Outage } from "../../api/outages";
-import { fetchCoverage, fetchTagTrend } from "../../api/registry";
+import { fetchCoverage, fetchRoles, fetchTagTrend } from "../../api/registry";
 import { ApiError } from "../../api/client";
 import {
   changeVersion,
@@ -46,6 +46,7 @@ import {
   fromLocalInput,
   inService,
   leftOutOf,
+  nothingLeft,
   timeLeft,
   newDraft,
   share,
@@ -91,9 +92,11 @@ function StepFooter({
   nextLabel = "Next",
   busy = false,
   error,
+  blocked = null,
 }: {
   step: number;
   problems: string[];
+  blocked?: string | null; // said at once, not only after Next
   go: (step: number) => void;
   next?: () => void;
   nextLabel?: string;
@@ -101,7 +104,7 @@ function StepFooter({
   error?: unknown;
 }) {
   const [tried, setTried] = useState(false);
-  const shown = [...(tried ? problems : []), ...problemsOf(error)];
+  const shown = [...(blocked ? [blocked] : []), ...(tried ? problems : []), ...problemsOf(error)];
   return (
     <div className="builder-foot">
       {shown.length > 0 && (
@@ -121,7 +124,7 @@ function StepFooter({
           <button
             type="button"
             className="btn btn-p"
-            disabled={busy}
+            disabled={busy || !!blocked}
             onClick={() => {
               setTried(true);
               if (!problems.length) next();
@@ -172,6 +175,9 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
     queryFn: ({ signal }) => fetchModels(signal),
     enabled: !model,
   });
+  const roles = useQuery({ queryKey: ["roles"], queryFn: ({ signal }) => fetchRoles(signal) });
+  const roleName = (code: string) =>
+    roles.data?.find((r) => r.code === code)?.name ?? code.replace(/_/g, " ");
   const taken = !model
     ? models.data?.find((m) => m.asset_code === draft.asset && m.name === draft.name.trim())
     : undefined;
@@ -286,7 +292,7 @@ export function StepAsset({ draft, setDraft, model, go }: StepProps) {
                         <td>{t.source_name}</td>
                         <td>{t.description}</td>
                         <td>{t.unit}</td>
-                        <td>{t.role?.replace(/_/g, " ") ?? "—"}</td>
+                        <td>{t.role ? roleName(t.role) : "—"}</td>
                         <td>
                           {isAngleTag(t) && !pick ? (
                             <span className="meta">Trends only</span>
@@ -734,7 +740,13 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
           </table>
         </div>
       </section>
-      <StepFooter step={2} problems={stepProblems(2, draft)} go={go} next={() => go(3)} />
+      <StepFooter
+        step={2}
+        problems={stepProblems(2, draft)}
+        blocked={nothingLeft(draft, work, outages)}
+        go={go}
+        next={() => go(3)}
+      />
     </>
   );
 }

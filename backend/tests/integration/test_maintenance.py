@@ -97,11 +97,15 @@ def test_work_that_changed_what_is_normal_asks_for_a_retrain(
     assert client.put(one, json=done, headers=h["eng"]).status_code == 200
     client.put(one, json={**done, "description": "New impeller and seal"}, headers=h["eng"])
     assert len(asked()) == 1  # once for the work, however often it is corrected
-    assert asked()[0].startswith("Overhaul (New impeller) changed what is normal. Retrain on")
+    day = f"{T0 + timedelta(days=3.6):%d %b %Y}"
+    assert asked() == [
+        f"Overhaul (New impeller) changed what is normal. Retrain on operation after {day}."
+    ]
 
     blocked = client.post("/api/v1/models/training-data", json=_eq1(), headers=h["eng"]).json()
-    assert "nothing of the training period" in blocked["blocked"]
-    assert (blocked["retained"], blocked["excluded_removed"] > 0) == (0, True)
+    assert "nothing of the training period. Choose periods after " + day in blocked["blocked"]
+    assert blocked["retained"] == 0
+    assert blocked["excluded_removed"] == 0  # nothing was excluded on the trend
     with deployed.session() as s:
         assert get_model(s, "EQ-1", "main").in_service is not None
     client.post("/api/v1/models", json=_eq1(), headers=h["eng"])

@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pmp.core import Actor, Permission, audit_change, authorize
+from pmp.core import Actor, Permission, audit_change, authorize, plant_zone
 from pmp.modelling.definitions import ModelError
 from pmp.modelling.models import MaintenanceEvent
 from pmp.modelling.reviews import (
@@ -265,6 +265,7 @@ def _ask_for_baseline(
     before the work, once the work is done."""
     if not row.new_baseline or row.end_at is None:
         return
+    ended = row.end_at.astimezone(plant_zone(session))
     what = MaintenanceKind(row.kind).label
     if row.description:
         what += f" ({row.description})"
@@ -276,7 +277,7 @@ def _ask_for_baseline(
             session,
             actor,
             model.id,
-            f"{what} changed what is normal. Retrain on operation after {row.end_at:%Y-%m-%d}.",
+            f"{what} changed what is normal. Retrain on operation after {ended:%d %b %Y}.",
             now=now,
             action=ReviewAction.RETRAIN,
             source=ReviewSource.MAINTENANCE,

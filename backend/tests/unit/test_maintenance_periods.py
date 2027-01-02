@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from pmp.modelling.definitions import Period
-from pmp.modelling.maintenance_periods import Usable, left_out, without
+from pmp.modelling.maintenance_periods import left_out, usable, without
 from pmp.modelling.models import MaintenanceEvent
+from pmp.registry import OutageView
 
 DAY0 = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -31,6 +33,10 @@ def work(
         fault_from=None if fault is None else at(fault),
         new_baseline=baseline,
     )
+
+
+def outage(start: float, end: float) -> OutageView:
+    return OutageView(start_at=at(start), end_at=at(end), reason="Overhaul")
 
 
 @pytest.mark.parametrize(
@@ -62,12 +68,56 @@ def test_periods_are_cut_around_it() -> None:
     assert without(chosen, []) == chosen
 
 
-def test_it_says_when_nothing_is_left() -> None:
-    assert Usable([span(0, 1)], [span(1, 2)], []).problem is None
-    blocked = Usable([], [span(5, 9)], [span(0, 5)]).problem
-    assert blocked is not None
-    assert "nothing of the training period" in blocked
-    assert "after 2026-01-06 00:00 UTC" in blocked
-    hold_out = Usable([span(0, 1)], [], [span(1, 5)]).problem
-    assert hold_out is not None
-    assert "nothing of the validation period" in hold_out
+PLANT = ZoneInfo("Asia/Tehran")  # 3 h 30 min before UTC
+
+
+@pytest.mark.parametrize(
+    ("events", "outages", "said"),
+    [
+        ([], [], None),
+        ([work(5, 6)], [], None),
+        (
+            [work(-1, 11)],
+            [],
+            "maintenance leaves nothing of the training period. Choose periods "
+            "after 12 Jan 2026 03:30.",
+        ),
+        # The work ends after the chosen periods: they are of no use for the date.
+        (
+            [work(9, 15)],
+            [],
+            "maintenance leaves nothing of the validation period. Choose periods "
+            "after 16 Jan 2026 03:30.",
+        ),
+        (
+            [work(9, None)],
+            [],
+            "maintenance leaves nothing of the validation period. The work of "
+            "10 Jan 2026 is still under way.",
+        ),
+        # Another work, under way since, has nothing to do with the training period.
+        (
+            [work(-1, 10), work(11, None)],
+            [],
+            "maintenance leaves nothing of the training period. "
+            "Choose periods after 11 Jan 2026 03:30.",
+        ),
+        (
+            [],
+            [outage(9, 14)],
+            "a planned outage leaves nothing of the validation period. Choose "
+            "periods after 15 Jan 2026 03:30.",
+        ),
+        (
+            [work(9, 11)],
+            [outage(11, 14)],
+            "maintenance and planned outages leave nothing of the "
+            "validation period. Choose periods after 15 Jan 2026 03:30.",
+        ),
+    ],
+)
+def test_it_says_when_nothing_is_left(
+    events: list[MaintenanceEvent], outages: list[OutageView], said: str | None
+) -> None:
+    problem = usable([span(0, 10)], span(10, 12), events, outages, PLANT).problem
+    assert problem == (said and f"Training blocked: {said}")

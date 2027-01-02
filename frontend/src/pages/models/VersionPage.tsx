@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { fetchAudit, fetchModel, fetchScores, fetchStatusPeriods } from "../../api/models";
 import type { AuditEntry, ModelDetail, VersionDetail } from "../../api/types";
-import { formatDateTime, formatDuration, formatIso, formatLimit } from "../../app/format";
+import { formatDateTime, formatIso } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { RANGE_PARAMS, useTimeRange } from "../../app/timeRange";
@@ -32,6 +32,7 @@ import { ValidationReportTable } from "./ValidationReport";
 import { ModeCoverage } from "../../components/ModeCoverage";
 import { unread } from "../../components/unread";
 import { algorithmName } from "./algorithmName";
+import { parameters } from "./parameters";
 
 /**
  * SCR-11 Model version detail (PDS §4.8, FR-MOD-06, FR-AUD-01): configuration, training
@@ -229,7 +230,12 @@ export function VersionPage() {
                     ]
                   : []),
                 ["Operating mode", (version.mode_filters ?? []).join(" and ") || "Always"],
-                ["Parameters", parametersText(version.params) || "—"],
+                [
+                  "Parameters",
+                  parameters(version.params)
+                    .map((p) => p.join(" "))
+                    .join("; ") || "—",
+                ],
                 ...cyclesKept(version),
               ]}
             />
@@ -278,27 +284,6 @@ function period(p: { start: string; end: string }): string {
 }
 
 /** The other versions of the model; nothing while there is only one. */
-const PARAMETERS: Record<string, string> = {
-  cycle_s: "Scoring cycle",
-  settle_s: "Settling time",
-  duty_sensors: "Duty sensors",
-};
-
-/** The training parameters in words. The random seed is in the audit record only. */
-function parametersText(params: VersionDetail["params"]): string {
-  return Object.entries(params)
-    .filter(([k, v]) => k !== "seed" && v !== 0 && !(Array.isArray(v) && !v.length))
-    .map(([k, v]) => {
-      const shown = Array.isArray(v)
-        ? v.join(", ")
-        : k.endsWith("_s") && typeof v === "number"
-          ? formatDuration(v * 1000)
-          : String(v);
-      return `${PARAMETERS[k] ?? k} ${shown}`;
-    })
-    .join("; ");
-}
-
 function VersionPicker({ model, current }: { model: ModelDetail; current: number }) {
   const navigate = useNavigate();
   if (model.versions.length < 2) return null;
@@ -360,8 +345,8 @@ function SensorsAndLimits({
   const cells = (r: ModelDetail["alert_rules"][number] | undefined) =>
     r ? (
       <>
-        <td className="num">{formatLimit(r.warning)}</td>
-        <td className="num">{formatLimit(r.alert)}</td>
+        <td className="num">{r.warning.toFixed(2)}</td>
+        <td className="num">{r.alert.toFixed(2)}</td>
         <td className="num">
           {r.persistence_n !== undefined ? `${r.persistence_n} of ${r.persistence_m}` : "—"}
         </td>
