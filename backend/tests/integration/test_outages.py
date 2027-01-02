@@ -365,7 +365,11 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     assert hidden.status_code == 404
 
     later = {"end_at": (now + timedelta(hours=72)).isoformat()}
-    assert client.patch(one, json=later, headers=h["omar"]).status_code == 404
+    # The same answer whether the number belongs to another unit or to nothing.
+    for path in (one, "/api/v1/outages/999999"):
+        assert client.patch(path, json=later, headers=h["omar"]).status_code == 404
+        assert client.post(f"{path}/end", headers=h["omar"]).status_code == 404
+        assert client.delete(path, headers=h["omar"]).status_code == 404
     assert client.patch(one, json=later, headers=h["olga"]).status_code == 403
     assert (
         client.patch(one, json=later, headers=h["eng"]).json()["end_at"][:16]

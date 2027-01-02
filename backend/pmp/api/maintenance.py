@@ -19,7 +19,7 @@ from pmp.api.common import can_see, not_found
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import case_number
-from pmp.core import Permission, authorize, user_names
+from pmp.core import user_names
 from pmp.modelling import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -91,7 +91,6 @@ def _visible_event(session: Session, user: SignedIn, event_id: int) -> None:
     try:
         event = get_maintenance(session, event_id)
     except ModelError:
-        authorize(user.actor, Permission.RECORD_MAINTENANCE, None, what="maintenance")
         raise not_found("Maintenance") from None
     try:
         _visible(session, user, event.asset_id)

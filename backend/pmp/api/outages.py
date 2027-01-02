@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from pmp.api.common import can_see, not_found, utc, visible_asset, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
-from pmp.core import Permission, authorize, user_names
+from pmp.core import Permission, user_names
 from pmp.registry import (
     OutageSpec,
     OutageView,
@@ -89,7 +89,6 @@ def _visible_outage(session: Session, user: SignedIn, outage_id: int) -> None:
     try:
         view = get_outage(session, outage_id)
     except RegistryError:
-        authorize(user.actor, Permission.PLAN_OUTAGE, None, what="planned outages")
         raise not_found("Planned outage") from None
     if not _seen(session, user, [view]):
         raise not_found("Planned outage")
