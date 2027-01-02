@@ -25,7 +25,13 @@ from pmp.core import (
     issue_api_key,
     set_key_sources,
 )
-from pmp.ingestion import BACKFILL_JOB, count_samples, make_backfill_handler, server_now
+from pmp.ingestion import (
+    BACKFILL_JOB,
+    count_samples,
+    make_backfill_handler,
+    save_profile,
+    server_now,
+)
 from pmp.registry import AssetLevel, AssetSpec, Criticality, TagSpec, upsert_asset, upsert_tag
 
 pytestmark = pytest.mark.integration
@@ -64,13 +70,18 @@ def env(clean_ingestion: Database, database_url: str, tmp_path: Path) -> Iterato
 
 
 def _upload(
-    env: dict[str, Any], *, preview: bool, name: str = "h.csv", data: bytes | None = None
+    env: dict[str, Any],
+    *,
+    preview: bool,
+    name: str = "h.csv",
+    data: bytes | None = None,
+    **fields: Any,
 ) -> Any:
     return env["client"].post(
         "/api/v1/ingest/backfill",
         headers=env["headers"],
         files={"file": (name, data if data is not None else env["csv"], "text/csv")},
-        data={"source": SOURCE, "preview": str(preview).lower()},
+        data={"source": SOURCE, "preview": str(preview).lower(), **fields},
     )
 
 
@@ -259,3 +270,22 @@ def test_a_key_imports_history_only_for_its_sources(env: dict[str, Any]) -> None
         assert (response.status_code, response.json()["code"]) == (403, "source_not_allowed")
     assert sorted(p.name for p in env["uploads"].iterdir()) == stored
     assert _imports_audited(env) == audited
+
+
+def test_a_key_does_not_learn_of_the_profiles_of_other_sources(env: dict[str, Any]) -> None:
+    with env["db"].session() as s:
+        s.execute(text("TRUNCATE import_profile"))
+        key_id = s.execute(text("SELECT max(id) FROM api_key")).scalar_one()
+        made: dict[str, Any] = {
+            "settings": {},
+            "aliases": {},
+            "units": {},
+            "now": datetime.now(UTC),
+        }
+        own = save_profile(s, ACTOR, name="Own", source=SOURCE, **made)
+        other = save_profile(s, ACTOR, name="Other", source="gw-site-b", **made)
+        set_key_sources(s, ACTOR, key_id, [SOURCE])
+    assert _upload(env, preview=True, profile_id=own.id).status_code == 202
+    answers = [_upload(env, preview=True, profile_id=n) for n in (other.id, 999_999)]
+    assert [a.status_code for a in answers] == [404, 404]
+    assert answers[0].json()["title"] == answers[1].json()["title"]

@@ -105,6 +105,8 @@ def _parse(body: bytes) -> BatchIn:
         payload = json.loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise ProblemError(400, "invalid_payload", "Body is not valid JSON", str(error)) from None
+    except RecursionError:
+        raise ProblemError(400, "invalid_payload", "Body is nested too deeply") from None
     samples = payload.get("samples") if isinstance(payload, dict) else None
     if isinstance(samples, list) and len(samples) > MAX_SAMPLES:
         raise _too_large(f"The batch has more than {MAX_SAMPLES} samples.")

@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from pmp.api.deps import (
@@ -75,21 +75,26 @@ class QueuedJob(BaseModel):
     preview: bool
 
 
+# Column names and the like, which the audit log keeps with each import.
+_ShortText = Annotated[str, StringConstraints(max_length=200)]
+_Source = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class LoadRequest(BaseModel):
-    source: Annotated[str, Field(min_length=1, max_length=100)]
+    source: _Source
     layout: Layout | None = None
     mode: OverlapMode = OverlapMode.SKIP
     naive_as_utc: bool = False
-    ts_column: str = "ts"
-    tag_column: str = "tag"
-    value_column: str = "value"
-    quality_column: str = Field(
+    ts_column: _ShortText = "ts"
+    tag_column: _ShortText = "tag"
+    value_column: _ShortText = "value"
+    quality_column: _ShortText = Field(
         default="quality", description="empty: no quality column, all samples are good"
     )
     delimiter: Annotated[str, Field(pattern=r"^(,|;|\t|\|)$")] = ","
     decimal: Annotated[str, Field(pattern=r"^[.,]$")] = "."
-    ts_format: str | None = None
-    timezone: str | None = None
+    ts_format: _ShortText | None = None
+    timezone: _ShortText | None = None
     profile_id: int | None = Field(
         default=None, description="an import profile: its tag aliases and unit conversions apply"
     )
@@ -128,17 +133,20 @@ def _find_upload(request: Request, upload_id: str) -> Path:
 
 
 def _with_profile(
-    request: Request, options: BackfillOptions, profile_id: int | None
+    request: Request, who: _Uploader, options: BackfillOptions, profile_id: int | None
 ) -> BackfillOptions:
     """The options with the profile's aliases and conversions, checked against the source's
-    tags now (a tag may have been removed since the profile was saved)."""
+    tags now (a tag may have been removed since the profile was saved). For a key, a profile
+    of another source than its own does not exist."""
     if profile_id is None:
         return options
     with database_of(request).session() as session:
         try:
             profile = get_profile(session, profile_id)
         except ProfileError:
-            raise ProblemError(404, "not_found", "Import profile not found") from None
+            profile = None
+        if profile is None or (who.key is not None and not who.key.may_send_for(profile.source)):
+            raise ProblemError(404, "not_found", "Import profile not found")
         resolved = resolve_profile(session, options.source, profile)
     if resolved.problems:
         raise ProblemError(
@@ -227,22 +235,22 @@ def _queue(
 def upload_history(
     request: Request,
     file: Annotated[UploadFile, File(description="CSV or Parquet, long or wide format")],
-    source: Annotated[str, Form(min_length=1, max_length=100)],
+    source: Annotated[_Source, Form()],
     preview: Annotated[bool, Form()] = False,
     layout: Annotated[Layout | None, Form()] = None,
     mode: Annotated[OverlapMode, Form()] = OverlapMode.SKIP,
     naive_as_utc: Annotated[bool, Form()] = False,
-    ts_column: Annotated[str, Form()] = "ts",
-    tag_column: Annotated[str, Form()] = "tag",
-    value_column: Annotated[str, Form()] = "value",
-    quality_column: Annotated[str, Form()] = "quality",
+    ts_column: Annotated[_ShortText, Form()] = "ts",
+    tag_column: Annotated[_ShortText, Form()] = "tag",
+    value_column: Annotated[_ShortText, Form()] = "value",
+    quality_column: Annotated[_ShortText, Form()] = "quality",
     has_quality: Annotated[
         bool, Form(description="false: the file has no quality column, all samples are good")
     ] = True,
     delimiter: Annotated[str, Form(pattern=r"^(,|;|\t|\|)$")] = ",",
     decimal: Annotated[str, Form(pattern=r"^[.,]$")] = ".",
-    ts_format: Annotated[str | None, Form()] = None,
-    timezone: Annotated[str | None, Form()] = None,
+    ts_format: Annotated[_ShortText | None, Form()] = None,
+    timezone: Annotated[_ShortText | None, Form()] = None,
     profile_id: Annotated[int | None, Form()] = None,
 ) -> QueuedJob:
     who = _uploader(request)
@@ -270,7 +278,7 @@ def upload_history(
                 )
             target.write(chunk)
     options = BackfillOptions(
-        source.strip(),
+        source,
         layout,
         mode,
         naive_as_utc,
@@ -284,7 +292,7 @@ def upload_history(
         timezone or None,
     )
     try:
-        options = _with_profile(request, options, profile_id)
+        options = _with_profile(request, who, options, profile_id)
         _check_columns(path, options)
     except ProblemError:
         path.unlink(missing_ok=True)
@@ -304,7 +312,7 @@ def load_history(request: Request, upload_id: str, body: LoadRequest) -> QueuedJ
     _check_rights(request, who, body.source, body.mode)
     path = _find_upload(request, upload_id)
     fields = body.model_dump(exclude={"profile_id"})
-    options = _with_profile(request, BackfillOptions(**fields), body.profile_id)
+    options = _with_profile(request, who, BackfillOptions(**fields), body.profile_id)
     _check_columns(path, options)
     return _queue(request, who, upload_id, options, preview=False)
 
