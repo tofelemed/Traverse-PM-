@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
 
 from pmp.alerting import AlertRuleSpec, RuleKind, set_alert_rules
 from pmp.calculated import (
@@ -24,8 +25,9 @@ from pmp.calculated import (
     preview,
     remove_calculated,
 )
-from pmp.calculated.models import CalculatedTodo
-from pmp.calculated.worker import calculate_past
+from pmp.calculated.models import CalculatedInput, CalculatedTodo, CalculatedValue
+from pmp.calculated.series import Calculation, Outcome, Times, over
+from pmp.calculated.worker import calculate_past, queue_past
 from pmp.core import (
     AccessDeniedError,
     Actor,
@@ -194,7 +196,7 @@ def _stored(
     db: Database, tag_id: int, start: datetime = T0 - timedelta(days=40)
 ) -> dict[datetime, tuple[float, Quality]]:
     with db.session() as s:
-        rows = read_samples(s, tag_id, start, NOW + timedelta(days=40))
+        rows = read_samples(s, tag_id, start, NOW + timedelta(days=4000))
     return {ts: (value, quality) for ts, value, quality in rows}
 
 
@@ -431,6 +433,124 @@ def test_an_imported_past_of_an_input_is_calculated(pump: Database) -> None:
     calculate_due(pump, NOW + MINUTE, 3)
     _work(pump)
     assert len(_stored(pump, tag)) >= 180
+
+
+def test_a_source_that_is_always_late_costs_one_short_period_for_each_value(
+    pump: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every sample comes a minute after its value was calculated. What comes after that is left
+    to the live calculation, or each minute would write all the periods again."""
+    now = datetime.now(UTC).replace(second=10, microsecond=0)
+    tag = _add(pump, now - 9 * MINUTE)
+    calculate_due(pump, now, 3)
+    due = now.replace(second=0)
+    for late in (3, 2, 1):
+        _write(pump, due - late * MINUTE, 1)
+    with pump.session() as s:
+        periods = s.execute(select(CalculatedTodo.from_ts, CalculatedTodo.until_ts)).all()
+    assert len(periods) == 3
+    assert max(until for _, until in periods) <= datetime.now(UTC)
+    with pump.session() as s:
+        queue_past(s, now)
+        waits = s.execute(text("SELECT extract(epoch FROM run_after - now()) FROM job")).scalars()
+        assert max(waits) > 240  # not a job every minute
+    calculated: list[int] = []
+
+    def count(session: Session, c: Calculation, times: Times) -> Outcome:
+        calculated.append(len(times))
+        return over(session, c, times)
+
+    monkeypatch.setattr("pmp.calculated.worker.over", count)
+    _work(pump)
+    assert len(calculated) == 1  # the three in one round
+    assert len(_stored(pump, tag, due - 9 * MINUTE)) >= 3
+
+
+def test_a_value_that_fails_holds_up_no_other(
+    pump: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(pump, T0 - timedelta(hours=1), 61)
+    broken = _add(pump)
+    other = _add(pump, name="P1.EFF2", constants={**CONSTANTS, "motor_efficiency": 90.0})
+
+    def not_all(session: Session, c: Calculation, times: Times) -> Outcome:
+        if c.constants["motor_efficiency"] == 100.0:
+            raise ValueError("this one cannot be calculated")
+        return over(session, c, times)
+
+    monkeypatch.setattr("pmp.calculated.worker.over", not_all)
+    with pytest.raises(CalculationError, match=f"1 of 2 values .* tag {broken}: this one"):
+        make_past_handler(pump)({"tag_ids": [broken, other]})
+    assert (len(_stored(pump, broken)), len(_stored(pump, other))) == (0, 61)
+
+
+# ---------------------------------------------------------------- what is normal
+
+
+def _live(db: Database, start: datetime, end: datetime) -> None:
+    """The live calculation, which makes up ten minutes at once."""
+    while (start := start + timedelta(minutes=10)) <= end:
+        calculate_due(db, start + timedelta(seconds=10), 3)
+
+
+def _learnt(db: Database, tag_id: int) -> tuple[bool, datetime | None]:
+    with db.session() as s:
+        row = s.get_one(CalculatedValue, tag_id)
+        ranges = select(CalculatedInput.normal_range).where(CalculatedInput.tag_id == tag_id)
+        return all(r is not None for r in s.scalars(ranges)), row.learn_at
+
+
+def test_a_healthy_machine_has_good_values_from_the_first_minute(pump: Database) -> None:
+    """Added before there is any sample: steady at first, with one sample that comes late, and
+    then the pump follows its demand. Neither is a fault of a sensor."""
+    begin = T0 - timedelta(hours=4)
+    tag = _add(pump, begin)
+    _write(pump, begin, 61)
+    _live(pump, begin, begin + timedelta(hours=1))
+    _write(pump, begin + 40 * MINUTE, 1, {POWER: 50.1})
+    calculate_due(pump, begin + 61 * MINUTE, 3)
+    _work(pump)
+    for hour in (1, 2, 3):
+        for part in range(60):
+            demand = 1 + 0.25 * np.sin((60 * hour + part) / 9)
+            values = {**STEADY, FLOW: 180.0 * demand, POWER: 50.0 * demand}
+            _write(pump, begin + timedelta(hours=hour, minutes=part), 1, values, noise=0.001)
+    _live(pump, begin + timedelta(hours=1), T0)
+    found = [quality for _, quality in _stored(pump, tag).values()]
+    assert len(found) >= 235
+    assert set(found) == {Quality.GOOD}
+    learnt, again = _learnt(pump, tag)
+    assert not learnt
+    assert again is not None
+    assert abs(again - begin - timedelta(days=7)) < timedelta(hours=1)  # a week of running
+
+
+def test_after_a_week_of_running_all_is_judged_by_what_is_normal(pump: Database) -> None:
+    """Six days of history, in which the flow was frozen for three hours; that the sensor does
+    not usually stand still like that, the days show together."""
+    begin = T0 - timedelta(days=6)
+    _write(pump, begin, 6 * 1440 + 1)
+    frozen = T0 - timedelta(days=3)
+    _write(pump, frozen, 180, {FLOW: 180.0}, noise=0)
+    tag = _add(pump)
+    _work(pump)
+    assert {q for _, q in _stored(pump, tag).values()} == {Quality.GOOD}
+    learnt, again = _learnt(pump, tag)
+    assert not learnt
+    assert again is not None
+    assert timedelta(days=1) <= again - T0 < timedelta(days=1, hours=1)
+
+    later = T0 + timedelta(days=1, hours=1)
+    _write(pump, T0 + MINUTE, 25 * 60)
+    _live(pump, T0, T0 + timedelta(hours=1))  # then the worker is away for a day
+    calculate_due(pump, later + timedelta(seconds=10), 3)
+    _work(pump)
+    assert _learnt(pump, tag) == (True, None)
+    found = _stored(pump, tag)
+    assert len(found) == 7 * 1440 + 61
+    bad = [ts for ts, (_, quality) in found.items() if quality is Quality.BAD]
+    assert len(bad) > 120
+    assert all(frozen <= ts <= frozen + timedelta(hours=3, minutes=5) for ts in bad)
 
 
 # ---------------------------------------------------------------- nothing from outside

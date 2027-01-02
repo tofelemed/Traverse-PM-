@@ -13,18 +13,25 @@ so an interrupted job goes on with what is left.
 
 Late samples. Ingestion tells of every write. What falls behind the time already calculated
 is put on the list, in the transaction that stored the samples.
+
+What is normal for the inputs is learnt from a week of running (LEARN_FROM). Until the machine
+has run that long, they are judged by their instrument range alone. Then all there is goes on
+the list, to be judged as what comes after it.
 """
 
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.orm import Session
 
+from pmp.calculated.domain import CalculationError
 from pmp.calculated.models import CalculatedInput, CalculatedTodo, CalculatedValue
 from pmp.calculated.series import (
     Outcome,
@@ -35,8 +42,15 @@ from pmp.calculated.series import (
     moment,
     over,
 )
-from pmp.calculated.service import CALCULATE_JOB, Stored, last_due, load
-from pmp.core import Database, JobStatus, enqueue, get_job, report_progress
+from pmp.calculated.service import CALCULATE_JOB, Stored, history_begin, last_due, load
+from pmp.core import (
+    Database,
+    JobStatus,
+    TimeSeriesError,
+    enqueue,
+    get_job,
+    report_progress,
+)
 from pmp.dataquality import read_sensors_over
 from pmp.ingestion import (
     replace_samples,
@@ -50,8 +64,15 @@ logger = logging.getLogger(__name__)
 
 CATCH_UP = timedelta(minutes=10)  # missed live values made up at once; a longer gap is a job
 PART = timedelta(days=7)  # of the past, calculated and stored at a time
+NEAR = timedelta(hours=1)
 BASIS = timedelta(days=30)  # from which the normal range and spread of the inputs are taken
-GATHER = timedelta(minutes=1)  # late samples come in groups: wait for the rest of them
+# Of running in it, before they are taken: seven days and nights, a weekend among them. A day at
+# constant load makes the next change of load a spike.
+LEARN_FROM = timedelta(days=7)
+LEARN_EVERY = timedelta(days=1)  # at most, where the machine runs little
+# Late samples come in groups, and a slow source sends nothing else: wait for the rest of them.
+# Shorter than the wait before scoring makes up the same outage (pmp.scoring.recovery).
+GATHER = timedelta(minutes=5)
 RETRY = timedelta(minutes=10)  # after a job that failed for good
 # How long a sample can matter after its time: to the value held and to the rules that look
 # at the samples before (a spike, a flat line).
@@ -144,7 +165,9 @@ def _calculate(
     moments = sorted({int(t) for own in times.values() for t in own})
     outcomes: dict[int, Outcome] = {}
     with database.session() as session:
-        references = {t: r for v in group for t, r in v.calculation.references.items()}
+        # Of two values with the same input, the one that has learnt what is normal for it.
+        by_learnt = sorted(group, key=lambda v: v.learn_at is None, reverse=True)
+        references = {t: r for v in by_learnt for t, r in v.calculation.references.items()}
         tag_ids = {t for v in group for t in v.calculation.tag_ids}
         readings = [
             reading
@@ -198,14 +221,15 @@ def _store(
             for sample in outcomes[row.tag_id].rows(row.tag_id)
         ]
         write_samples(session, rows, announce=False)
-        listed = _rows(session, [i for row in current for i in todo.get(row.tag_id, [])])
+        listed: dict[int, list[CalculatedTodo]] = defaultdict(list)
+        for period in _rows(session, [i for row in current for i in todo.get(row.tag_id, [])]):
+            listed[period.tag_id].append(period)
         reached: dict[tuple[datetime, int], list[int]] = {}
         for row in current:
             start, end = starts[row.tag_id], ends[row.tag_id]
             _add_todo(session, row.tag_id, row.computed_until + _INSTANT, start + _INSTANT)
             if start < end:
-                own = [r for r in listed if r.tag_id == row.tag_id]
-                _take_off(session, own, start + _INSTANT, end + _INSTANT)
+                _take_off(session, listed[row.tag_id], start + _INSTANT, end + _INSTANT)
             reached.setdefault((end, graces[row.tag_id]), []).append(row.tag_id)
         for (end, grace), tag_ids in reached.items():  # nearly always one statement for all
             session.execute(
@@ -262,22 +286,26 @@ def _take_off(
 
 
 def queue_past(session: Session, now: datetime) -> int | None:
-    """A job for the periods nobody works on yet. Returns its id."""
+    """A job for the periods nobody works on yet, and for what is to be learnt. Returns its id."""
     pending = session.scalars(
         select(CalculatedValue)
         .where(
-            select(CalculatedTodo.id)
-            .where(
-                CalculatedTodo.tag_id == CalculatedValue.tag_id,
-                CalculatedTodo.from_ts <= CalculatedValue.computed_until,
+            or_(
+                CalculatedValue.learn_at <= CalculatedValue.computed_until,
+                select(CalculatedTodo.id)
+                .where(
+                    CalculatedTodo.tag_id == CalculatedValue.tag_id,
+                    CalculatedTodo.from_ts <= CalculatedValue.computed_until,
+                )
+                .exists(),
             )
-            .exists()
         )
         .order_by(CalculatedValue.tag_id)
     ).all()
+    jobs = {i: get_job(session, i) for i in {r.job_id for r in pending} if i is not None}
     free = []
     for row in pending:
-        job = get_job(session, row.job_id) if row.job_id is not None else None
+        job = jobs.get(row.job_id) if row.job_id is not None else None
         if job is not None and job.status in _ACTIVE:
             continue
         failed = job is not None and job.status is JobStatus.FAILED
@@ -297,7 +325,7 @@ def queue_past(session: Session, now: datetime) -> int | None:
 
 def note_written(session: Session, spans: Mapping[int, tuple[datetime, datetime]]) -> None:
     """List the periods for which calculated values are out of date, now that samples of
-    their inputs were written from one time to another."""
+    their inputs were written from one time to another: one for each value."""
     used = session.execute(
         select(
             CalculatedInput.tag_id,
@@ -312,16 +340,18 @@ def note_written(session: Session, spans: Mapping[int, tuple[datetime, datetime]
     if not used:
         return
     now = datetime.now(UTC) + CLOCKS
-    late = [
-        (tag_id, input_id)
-        for tag_id, input_id, until, interval, grace in used
-        # Being calculated at this moment, perhaps without these samples, counts as done.
-        if spans[input_id][0] <= max(until, last_due(now, interval, grace))
-    ]
-    holds = {t.id: _hold(t.interval_s) for t in get_tags(session, {i for _, i in late})}
-    for tag_id, input_id in late:
+    holds = {t.id: _hold(t.interval_s) for t in get_tags(session, {u.input_tag_id for u in used})}
+    periods: dict[int, tuple[datetime, datetime]] = {}
+    for tag_id, input_id, until, interval, grace in used:
         low, high = spans[input_id]
-        _add_todo(session, tag_id, low, high + holds[input_id])
+        # Being calculated at this moment, perhaps without these samples, counts as done. What
+        # comes after it finds them there.
+        done = max(until, last_due(now, interval, grace)) + _INSTANT
+        if low < done:
+            start, end = periods.get(tag_id, (low, low))
+            periods[tag_id] = min(start, low), max(end, min(high + holds[input_id], done))
+    for tag_id, (start, end) in periods.items():
+        _add_todo(session, tag_id, start, end)
 
 
 def _hold(interval_s: int) -> timedelta:
@@ -340,22 +370,27 @@ def calculate_past(
 ) -> tuple[int, list[int]]:
     """Work off the periods listed for one value, the newest first. Returns how many samples
     were stored and the values that are made from it, whose periods are listed now."""
-    written, total, learnt = 0, timedelta(), False
+    written, total, tried = 0, timedelta(), False
     made: set[int] = set()
     while True:
         with database.session() as session:
             stored = load(session, [tag_id]).get(tag_id)
             listed = _listed(session, stored)
-            if stored is None or not listed:
-                return written, sorted(made)
-            left = _length(listed)
-            total = max(total, left)
-            progress(100 * (1 - left / total))
-            end = max(until for _, _, until in listed)
-            if not learnt and len(stored.calculation.references) < len(stored.calculation.tag_ids):
-                stored, learnt = _learn(session, stored, end), True
-            c = stored.calculation
-            start = max(min(since for _, since, until in listed if until == end), _part_start(end))
+        if stored is None:
+            return written, sorted(made)
+        left = _length(listed)
+        if not tried and _may_learn(stored, left):
+            tried = True
+            _learn(database, stored, max((u for _, _, u in listed), default=stored.computed_until))
+            continue
+        if not listed:
+            return written, sorted(made)
+        total = max(total, left)
+        progress(100 * (1 - left / total))
+        start, end = _newest(listed)
+        start = max(start, _part_start(end))
+        c = stored.calculation
+        with database.session() as session:
             outcome = over(session, c, grid(start, end, c.interval_s))
         with database.session() as session:
             row = session.scalars(
@@ -399,21 +434,54 @@ def _length(listed: Sequence[tuple[int, datetime, datetime]]) -> timedelta:
     return length
 
 
-def _learn(session: Session, stored: Stored, end: datetime) -> Stored:
-    """Keep the normal range and spread of the inputs, for this and for live calculation."""
-    found = learn_references(session, stored.calculation, end - BASIS, end)
-    rows = session.scalars(
-        select(CalculatedInput).where(CalculatedInput.tag_id == stored.tag_id)
-    ).all()
-    for row in rows:
-        reference = found.get(row.input_tag_id)
-        if reference is not None:
-            row.normal_range = reference.range
-            row.normal_std = reference.std
-            row.normal_scatter = reference.scatter
-    session.flush()
-    session.expire_all()
-    return load(session, [stored.tag_id])[stored.tag_id]
+def _newest(listed: Sequence[tuple[int, datetime, datetime]]) -> tuple[datetime, datetime]:
+    """The last of the periods, with those less than NEAR before it: an hour more in one round
+    costs less than another round."""
+    by_end = sorted(((since, until) for _, since, until in listed), key=lambda p: p[1])
+    start, end = by_end.pop()
+    for since, until in reversed(by_end):
+        if start - until > NEAR:
+            break
+        start = min(start, since)
+    return start, end
+
+
+def _may_learn(stored: Stored, left: timedelta) -> bool:
+    """When it is time to, and when there is history that was not there before."""
+    return stored.learn_at is not None and (
+        stored.learn_at <= stored.computed_until or left >= LEARN_EVERY
+    )
+
+
+def _learn(database: Database, stored: Stored, end: datetime) -> None:
+    """Keep the normal range and spread of the inputs, once the machine has run long enough to
+    show them, and list all there is, so that it is judged by them."""
+    c = stored.calculation
+    with database.session() as session:
+        learnt = learn_references(session, c, end - BASIS, end, least=LEARN_FROM)
+        begin = history_begin(session, c, stored.computed_until)
+    with database.session() as session:
+        row = session.scalars(
+            select(CalculatedValue)
+            .where(CalculatedValue.tag_id == stored.tag_id)
+            .with_for_update(key_share=True)
+        ).one_or_none()
+        if row is None or row.revision != stored.revision:
+            return
+        if learnt.running < LEARN_FROM or not set(c.tag_ids) <= learnt.references.keys():
+            row.learn_at = row.computed_until + max(LEARN_EVERY, LEARN_FROM - learnt.running)
+            return
+        for own in session.scalars(
+            select(CalculatedInput).where(CalculatedInput.tag_id == stored.tag_id)
+        ):
+            reference = learnt.references[own.input_tag_id]
+            own.normal_range = reference.range
+            own.normal_std = reference.std
+            own.normal_scatter = reference.scatter
+        row.learn_at = None
+        row.revision += 1  # what is calculated at this moment was judged without it
+        if begin is not None:
+            _add_todo(session, stored.tag_id, begin, row.computed_until + _INSTANT)
 
 
 def _list_made_from(
@@ -435,16 +503,29 @@ def make_past_handler(
     def handle(payload: Mapping[str, Any]) -> Mapping[str, Any]:
         waiting = [int(t) for t in payload["tag_ids"]]
         done = written = 0
+        failed: dict[int, Exception] = {}
         while waiting:
             tag_id = waiting.pop(0)
 
             def progress(percent: float, before: int = done, of: int = len(waiting) + 1) -> None:
                 report_progress((100 * before + percent) / (before + of))
 
-            count, made = calculate_past(database, tag_id, progress)
+            try:
+                count, made = calculate_past(database, tag_id, progress)
+            except (TimeSeriesError, OperationalError, InterfaceError):
+                raise  # no value is at fault, and the next would fail as well
+            except Exception as error:  # one value must not hold up the others
+                logger.exception("The past of calculated value %s failed", tag_id)
+                failed[tag_id] = error
+                count, made = 0, []
             waiting = [t for t in waiting if t not in made] + made
             written += count
             done += 1
+        if failed:
+            first, why = next(iter(failed.items()))
+            raise CalculationError(
+                f"{len(failed)} of {done} values could not be calculated; tag {first}: {why}"
+            ) from why
         return {"samples": written}
 
     return handle

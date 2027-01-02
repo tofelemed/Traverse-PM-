@@ -368,7 +368,9 @@ forecasts then use it as any other tag.
   back; the list of tags shows the progress. New values follow at most once a minute.
 - There is no value while the machine does not run, while an input is missing or no longer comes,
   or where the formula has no meaning (a pressure ratio close to 1). The quality is that of the
-  worst input. Samples that arrive late are taken in within a few minutes.
+  worst input. Samples that arrive late are taken in within about ten minutes.
+- What is normal for the inputs is learnt once the machine has run for a week within 30 days; what was
+  calculated before is then calculated again. Until then a steady input is not taken for a frozen one.
 - **⋯**, **Change the calculation** calculates all of it again and asks the models in service that
   use it to retrain. **Remove** deletes it, as long as no model and no other calculated value uses
   it.
