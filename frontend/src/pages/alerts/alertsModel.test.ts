@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Forecast } from "../../api/forecasts";
 import type { Alert } from "../../api/types";
 import { deadlineOf } from "../../app/actBy";
-import { alertText } from "../../app/words";
+import { alertText, plainReason } from "../../app/words";
 import { ALERTS } from "../../test/fakeApi";
 import {
   applicable,
@@ -101,7 +101,7 @@ describe("rows and actions", () => {
 
   it("names the model, version and rule", () => {
     expect(modelText(alert({ kind: "sensor", tag: "P104A.TI1044.PV", version: 3 }))).toBe(
-      "K-101 TI1044, model v3",
+      "K-101 TI-1044, model v3",
     );
     expect(modelText(alert({ kind: "di", version: 1 }))).toBe("K-101 DI, model v1");
   });
@@ -184,14 +184,25 @@ describe("an alert that a fixed limit raised", () => {
   });
 
   it("names the limit instead of the model", () => {
-    expect(ruleText(zone)).toBe("VI1012, zone D");
+    expect(ruleText(zone)).toBe("VI-1012, zone D");
     expect(alertText(zone)).toBe("VI-1012 zone D, above 7.1 mm/s");
     expect(alertText({ ...zone, condition_active: false })).toBe("VI-1012 returned to normal");
   });
 
   it("keeps the words of the model's own alert when that is the worst", () => {
     const model = { ...zone, conditions: [...zone.conditions!].reverse() };
-    expect(ruleText(model)).toBe("VI1012, model v3");
+    expect(ruleText(model)).toBe("VI-1012, model v3");
     expect(alertText(model)).toMatch(/^VI-1012 residual above/);
+  });
+});
+
+describe("why there is no state", () => {
+  it("is said without the figures of the check", () => {
+    expect(plainReason("Insufficient data: Coverage 0% (needs 70%)")).toBe(
+      "Too few usable sensors",
+    );
+    expect(plainReason("Insufficient data: Required sensor not usable: TI-1012")).toBe(
+      "Required sensor not usable",
+    );
   });
 });

@@ -49,7 +49,7 @@ def api(
                 s,
                 ACTOR,
                 username=name,
-                display_name=name,
+                display_name=name.capitalize(),
                 password=PASSWORD,
                 assignments=[RoleAssignment(role, scope)],
             )
@@ -142,7 +142,7 @@ def test_acting_on_alerts_follows_the_matrix(api: dict[str, Any]) -> None:
     (review,) = call(api, "GET", "/api/v1/model-reviews", "vera").json()
     assert (review["source"], review["alert_id"]) == ("alert", alert_id)
     assert review["reason"].endswith("training did not cover: turndown")
-    assert review["requested_by"] == "ann"
+    assert review["requested_by"] == "Ann"
     models = {m["id"]: m for m in call(api, "GET", "/api/v1/models", "vera").json()}
     assert models[review["model_id"]]["open_reviews"] == 1
     back = call(api, "POST", f"/api/v1/alerts/{alert_id}/unshelve", "ann")
@@ -151,7 +151,7 @@ def test_acting_on_alerts_follows_the_matrix(api: dict[str, Any]) -> None:
     history = call(api, "GET", f"/api/v1/alerts/{alert_id}", "vera").json()["history"]
     assert [(h["action"], h["user"]) for h in history[:2]] == [
         ("raise", None),
-        ("acknowledge", "ann"),
+        ("acknowledge", "Ann"),
     ]
     assert history[1]["comment"] == "on it"
 
@@ -477,6 +477,19 @@ def test_an_alert_that_ended_without_a_case_waits_to_be_judged(api: dict[str, An
     assert waiting() == []
     history = call(api, "GET", f"/api/v1/alerts/{alert_id}", "ann").json()["history"]
     assert history[-1]["comment"] == "False alert. Gauge was being cleaned"
+    # A later judgement replaces it, as long as no case judges the alert.
+    again = {**said, "judgement": "real"}
+    (changed,) = call(api, "POST", "/api/v1/alerts/judge", "ann", json=again).json()
+    assert changed["judgement"] == "real"
+    one = f"/api/v1/alerts/{alert_id}"
+    assert call(api, "GET", one, "ann").json()["judging_case"] is None
+    change("closed_at = NULL")
+    case = call(api, "POST", "/api/v1/cases", "ann", json={"alert_ids": [alert_id]}).json()
+    assert call(api, "GET", one, "ann").json()["judging_case"] == case["number"]
+    refused = call(api, "POST", "/api/v1/alerts/judge", "ann", json=said)
+    assert refused.json()["detail"] == (
+        f"The outcome of {case['number']} judges alert A-{alert_id}"
+    )
 
 
 def test_acknowledging_an_alert_that_has_ended_can_judge_it(api: dict[str, Any]) -> None:

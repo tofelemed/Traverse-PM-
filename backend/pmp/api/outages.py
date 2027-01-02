@@ -52,7 +52,7 @@ class OutageOut(OutageIn):
     asset_id: int
     asset_code: str
     asset_name: str
-    planned_by: str | None = Field(description="null: the system")
+    planned_by: str | None = Field(description="name of the person; null: the system")
     can_change: bool = Field(description="the signed-in user may extend, end or cancel it")
 
 

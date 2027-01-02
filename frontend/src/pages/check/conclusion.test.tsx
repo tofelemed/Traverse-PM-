@@ -32,6 +32,20 @@ function show(
       status: 200,
       body: { user: { ...ADMIN, permissions }, csrf_token: "c" },
     }),
+    "GET /roles": () => ({
+      status: 200,
+      body: [
+        {
+          code: "de_vibration",
+          name: "Drive-end vibration",
+          quantity: "vibration velocity",
+          unit: "mm/s",
+          description: "",
+          retired: false,
+          types: [],
+        },
+      ],
+    }),
     "GET /models/1/diagnostics": () => ({
       status: 200,
       body: {
@@ -136,7 +150,9 @@ describe("the likely cause (one rule for every page)", () => {
     });
     expect(await screen.findByText("Possibly bearing wear")).toBeVisible();
     expect(
-      screen.getByText("Not confirmed: de vibration, axial displacement not measured"),
+      await screen.findByText(
+        "Not confirmed: Drive-end vibration, axial displacement not measured",
+      ),
     ).toBeVisible();
     expect(screen.getByText("Does not explain the largest deviation, TI-1016")).toBeVisible();
   });

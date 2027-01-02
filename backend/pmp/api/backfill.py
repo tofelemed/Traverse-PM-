@@ -47,7 +47,7 @@ from pmp.core import (
     enqueue,
     get_job,
     list_jobs,
-    user_names,
+    person_names,
 )
 from pmp.ingestion import (
     BACKFILL_JOB,
@@ -355,7 +355,7 @@ def list_imports(request: Request) -> list[ImportOut]:
         found = list_jobs(session, BACKFILL_JOB, 100) + list_jobs(session, HISTORY_JOB, 100)
         jobs = [j for j in found if not j.payload.get("preview")]
         jobs.sort(key=lambda j: j.created_at, reverse=True)
-        names = user_names(session, {u for j in jobs if (u := j.payload.get("user")) is not None})
+        names = person_names(session, {u for j in jobs if (u := j.payload.get("user")) is not None})
     return [
         ImportOut(
             job_id=j.id,

@@ -62,6 +62,7 @@ from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a
 
 pytestmark = pytest.mark.integration
 DRIFTING = ("EQ1.T1", "EQ1.T2", "EQ1.T3")
+HOUR = timedelta(hours=1)
 
 
 @pytest.fixture
@@ -516,7 +517,7 @@ def test_an_observation_is_kept_and_does_not_acknowledge(db: Database) -> None:
     alert_id = _raise_one(db)
     operator = Actor.user(Principal(42, "ola", (RoleAssignment(Role.OPERATOR),)))
     with db.session() as s:
-        (change,) = observe(s, operator, alert_id, LIVE, " Seal is dripping ")
+        (change,) = observe(s, operator, alert_id, LIVE + HOUR, " Seal is dripping ")
     assert change.previous is change.state is AlertState.ACTIVE_UNACK
     with db.session() as s:
         assert get_alert(s, alert_id).state is AlertState.ACTIVE_UNACK
@@ -536,14 +537,31 @@ def test_an_operator_acknowledges_and_shelves(db: Database) -> None:
     alert_id = _raise_one(db)
     operator = Actor.user(Principal(42, "ola", (RoleAssignment(Role.OPERATOR),)))
     with db.session() as s:
-        acknowledge(s, operator, [alert_id], LIVE)
+        acknowledge(s, operator, [alert_id], LIVE + HOUR)
         assert get_alert(s, alert_id).state is AlertState.ACTIVE_ACK
     with db.session() as s:
-        shelve(s, operator, [alert_id], LIVE, reason="Pump test", duration=timedelta(hours=2))
+        shelve(s, operator, [alert_id], LIVE + HOUR, reason="Pump test", duration=2 * HOUR)
         assert get_alert(s, alert_id).state is AlertState.SHELVED
     with db.session() as s:
         history = alert_history(s, alert_id)
     assert {h.user_id for h in history[-2:]} == {42}
+
+
+def test_a_history_is_in_order_of_time_when_a_worker_catches_up(db: Database) -> None:
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        acknowledge(s, ACTOR, [alert_id], LIVE + timedelta(hours=3))
+        s.execute(  # a cycle of before that, scored after it
+            text(
+                "INSERT INTO alert_event (alert_id, ts, action, from_state, to_state, severity, "
+                "priority) SELECT alert_id, :at, 'escalate', from_state, to_state, severity, "
+                "priority FROM alert_event WHERE alert_id = :id AND action = 'raise'"
+            ),
+            {"id": alert_id, "at": LIVE + timedelta(hours=1)},
+        )
+    with db.session() as s:
+        actions = [e.action for e in alert_history(s, alert_id)]
+    assert actions == ["raise", "escalate", "acknowledge"]
 
 
 @pytest.mark.parametrize("change", ["remove", "switch off"])

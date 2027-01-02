@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Tag } from "../../api/types";
 import { tagOf } from "../../test/answers";
@@ -59,17 +59,19 @@ function open(tag: Tag = TAG, answer: Handler = saved) {
     }),
   });
   let closed = false;
+  const client = new QueryClient();
+  const refreshed = vi.spyOn(client, "invalidateQueries");
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <EditTagDialog tag={tag} onClose={() => (closed = true)} />
     </QueryClientProvider>,
   );
-  return { calls, user: userEvent.setup(), closed: () => closed };
+  return { calls, refreshed, user: userEvent.setup(), closed: () => closed };
 }
 
 describe("edit a tag", () => {
   it("sets the DCS alarm and trip limits, blank meaning none", async () => {
-    const { calls, user, closed } = open();
+    const { calls, refreshed, user, closed } = open();
     await user.type(screen.getByLabelText("Alarm low"), "5");
     await user.type(screen.getByLabelText("Trip high"), "110,5");
     await user.clear(screen.getByLabelText("Alarm high"));
@@ -83,6 +85,7 @@ describe("edit a tag", () => {
       confirm_unit_change: false,
       seen: { alarm_lo: null, alarm_hi: 95, trip_hi: null },
     });
+    expect(refreshed).toHaveBeenCalledWith({ queryKey: ["model-reviews"] }); // it may ask for one
   });
 
   it("says once that someone else changed the same limit, then replaces it", async () => {

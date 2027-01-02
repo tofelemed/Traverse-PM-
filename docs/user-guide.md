@@ -39,7 +39,8 @@ open the new pages.
 
 - The menu and the buttons show what your role allows (section 9). A page outside your role
   says so and names who can open it.
-- On a tablet held upright the menu opens from the button at the top left.
+- On a tablet held upright the menu opens from the button at the top left, and a table leaves out
+  the columns that the page of the row shows too.
 - **Plant scope** (top bar) limits every screen to one site, area or unit.
 - **Search** (top bar) finds equipment by code or name, tags, cases by number (C-0006) or title and
   alerts by number (A-49).
@@ -52,6 +53,8 @@ open the new pages.
 - A figure shown as "—" could not be read; it does not mean zero. **Try again** reads it once more.
   When the connection to the server is lost, the page keeps its figures and says from when they
   are.
+- **Scoring has stopped** at the top of a page means that no new score has come for 10 minutes: the
+  states below are those of the time it names. Models then reads **Stopped** instead of Running.
 - If your session ends while you save, enter your password in the window that opens and save
   again: what you typed is still there.
 - If someone else changed the same record while you were editing it, the page says what changed and
@@ -107,8 +110,8 @@ open the new pages.
 - The **Deviation Index** and **Health** charts share one cursor and one zoom. Hover (or
   focus a chart and use the arrow keys) to read every value at a moment; drag across a
   chart, or use **+** and **−**, to zoom; the strip below shows where the zoom sits in the
-  whole window. Markers above the plot show alerts, cases and model changes; **What
-  happened in this period** lists them in words. Every chart has **View data**.
+  whole window. Markers above the plot show alerts, cases and model changes; **Events in this
+  period** lists them in words. Every chart has **View data**.
 - Shading on the charts:
   - **Grey bands**: periods that were not scored normally (stopped, paused, out of
     service) or where the machine ran outside the operating states seen in training.
@@ -200,16 +203,17 @@ sensor puts it in Function check, out of every model, until the end you set.
   comes back when the time ends. If the alert is an operating condition the model was not
   trained on, tick the box to ask the model engineers to retrain.
 - The alerts of one equipment are grouped under the most urgent one. Selecting a closed group
-  selects all of them; each action applies to the selected alerts that take it.
-- Filter by priority, state, severity, equipment, forecast urgency or whether it has a
-  case; save filters you use often.
+  selects all of them; each action applies to the selected alerts that take it. A filter takes back
+  the selection of what it hides.
+- Filter by priority, state, rule, forecast urgency or whether it has a case. **View** sets the
+  order and saves filters you use often.
 - An alert returns to normal by itself when the condition clears; an unacknowledged one
   stays in the list until it is acknowledged, also when it comes back at warning level.
 - **To judge** lists the alerts that ended without a case. Select those with the same cause and say
   what it was: a real problem, a false alert, a sensor issue, a known condition, or a stop, start
   or maintenance. The false-alert rate counts only alerts that someone judged. The outcome of a
   case judges its alerts, and when you acknowledge an alert that has already ended you can judge
-  it at once.
+  it at once. **Change judgement** in the details of the alert corrects it, unless a case gave it.
 
 ## 6. Cases: from alert to recorded outcome
 
@@ -253,7 +257,7 @@ sensor puts it in Function check, out of every model, until the end you set.
 Maintenance users see and work on the cases assigned to them.
 
 **Action plan** lists the open actions of all cases, the most pressing first: by due date or, if
-earlier, by the day to **Act by**. It shows the equipment and the owner of each. The figures at the top show those overdue,
+earlier, by the day to **Act by**. It shows the equipment, the owner and the parts of each. The figures at the top show those overdue,
 due in 7 days, without a date and without an owner; choose one to see only those. An action
 without a date of its own takes the date of its case. **Needs** lists only the work that needs the
 equipment running, or stopped, for example to prepare a stop; **By** lists the work of operators,

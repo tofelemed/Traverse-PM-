@@ -79,7 +79,7 @@ from pmp.cases import (
     open_case_of,
     open_cases_for_alerts,
 )
-from pmp.core import ApiKeyScope, user_names
+from pmp.core import ApiKeyScope, person_names
 from pmp.dataquality import count_sensor_statuses
 from pmp.modelling import (
     ReviewAction,
@@ -210,13 +210,17 @@ class HistoryOut(BaseModel):
     severity: str
     priority: str
     user_id: int | None
-    user: str | None = Field(default=None, description="username; null for the system")
+    user: str | None = Field(default=None, description="name of the person; null for the system")
     comment: str | None
 
 
 class AlertDetailOut(AlertOut):
     trace: dict[str, Any] = Field(description="What the alert was based on (NFR-ACC-01)")
     history: list[HistoryOut]
+    judging_case: str | None = Field(
+        default=None,
+        description="number of the case whose outcome judges the alert; null: a person does",
+    )
 
 
 def _forecasts(
@@ -454,7 +458,7 @@ def get_one_alert(request: Request, user: User, alert_id: int) -> AlertDetailOut
             session, [view], visible_models(session, user), bands_of(settings_of(request))
         )
         events = alert_history(session, alert_id)
-        names = user_names(session, {e.user_id for e in events if e.user_id is not None})
+        names = person_names(session, {e.user_id for e in events if e.user_id is not None})
         history = [
             HistoryOut(
                 ts=e.ts,
@@ -469,7 +473,13 @@ def get_one_alert(request: Request, user: User, alert_id: int) -> AlertDetailOut
             )
             for e in events
         ]
-    return AlertDetailOut(**base.model_dump(), trace=dict(view.trace), history=history)
+        case_id = cases_judging(session, [alert_id]).get(alert_id)
+    return AlertDetailOut(
+        **base.model_dump(),
+        trace=dict(view.trace),
+        history=history,
+        judging_case=case_number(case_id) if case_id is not None else None,
+    )
 
 
 class AckIn(BaseModel):
@@ -565,7 +575,7 @@ def post_judge(request: Request, user: User, body: JudgeIn) -> list[AlertOut]:
     def act(session: Session, now: datetime) -> list[AlertChanged]:
         if cases := cases_judging(session, body.ids):
             alert_id, case_id = min(cases.items())
-            raise AlertError(f"The outcome of {case_number(case_id)} judges alert {alert_id}")
+            raise AlertError(f"The outcome of {case_number(case_id)} judges alert A-{alert_id}")
         return judge(session, user.actor, body.ids, now, body.judgement, body.comment)
 
     return _act(request, user, body.ids, act)

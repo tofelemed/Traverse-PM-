@@ -34,7 +34,7 @@ import type {
 import { chartEvents } from "../../app/chartEvents";
 import { useMaintenance } from "../../app/maintenance";
 import { taskText } from "../../app/work";
-import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
+import { caseIsOpen, useCasesOf, useRoleName, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatEntered } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { outageLine, useOutagesOver } from "../../app/outages";
@@ -42,6 +42,7 @@ import { useCan } from "../../app/permissions";
 import { find, nodesAbove, placeText, useScope } from "../../app/scope";
 import { PRESET_LABELS, useTimeRange } from "../../app/timeRange";
 import { NE107_CODE, plainDescription, shortTag } from "../../app/words";
+import { ScoringStale } from "../../components/ScoringStale";
 import { Criticality } from "../../components/Criticality";
 import { Chart, Legend, type Pt } from "../../components/Chart";
 import {
@@ -269,6 +270,7 @@ export function AnalysisPage() {
           </>
         }
       />
+      <ScoringStale />
       <ReadError reads={[outages]} />
       <ChartGroup from={from} to={now}>
         {failedReads(told).length ? (
@@ -837,7 +839,7 @@ function TrendsTab({
   );
 }
 
-function DiagnosisTab({
+export function DiagnosisTab({
   model,
   sensors,
   alert,
@@ -860,10 +862,9 @@ function DiagnosisTab({
   const [done, setDone] = useState<Set<string>>(new Set());
   const modes = diag.data?.modes ?? [];
   const cur = modes[pick];
-  const label = (role: string, source: string | null) => {
-    const s = sensors.find((x) => x.source_name === source);
-    return s?.description || role.replace(/_/g, " ");
-  };
+  const roleName = useRoleName(!!cur);
+  const label = (role: string, source: string | null) =>
+    sensors.find((x) => x.source_name === source)?.description || roleName(role);
   return (
     <div className="two">
       <Panel
@@ -1460,7 +1461,7 @@ function SensorsTab({
           <thead>
             <tr>
               <th>Sensor</th>
-              <th>Kind</th>
+              <th className="only-wide">Kind</th>
               <th>Unit</th>
               <th className="r">Actual</th>
               {showZone && <th>Zone</th>}
@@ -1477,11 +1478,11 @@ function SensorsTab({
               const exclusion = h?.exclusion;
               return (
                 <tr key={s.tag_id}>
-                  <td>
+                  <td className="nm">
                     <b>{shortTag(s.source_name)}</b>{" "}
                     {plainDescription(s.source_name, s.description)}
                   </td>
-                  <td>
+                  <td className="only-wide">
                     <Badge>{required.has(s.tag_id) ? "Required" : "Monitored"}</Badge>
                   </td>
                   <td className="sec">{s.unit}</td>
@@ -1495,7 +1496,7 @@ function SensorsTab({
                   <td className="r num">
                     {s.z === null ? "n/a" : `${s.z > 0 ? "+" : "−"}${Math.abs(s.z).toFixed(1)}`}
                   </td>
-                  <td>
+                  <td className="nm">
                     <span className="ne">
                       {ne?.code && <span className={`diag ${ne.cls}`}>{ne.code}</span>}
                       {s.dq_status}
@@ -1531,10 +1532,10 @@ function SensorsTab({
             })}
             {zoned.map((s) => (
               <tr key={s.tag_id}>
-                <td>
+                <td className="nm">
                   <b>{shortTag(s.source_name)}</b> {plainDescription(s.source_name, s.description)}
                 </td>
-                <td>
+                <td className="only-wide">
                   <Badge>Not in the model</Badge>
                 </td>
                 <td className="sec">{s.unit}</td>

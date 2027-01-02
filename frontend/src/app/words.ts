@@ -108,6 +108,7 @@ export function settlingText(until: string, now = new Date()): string {
 export function plainReason(reason: string | null | undefined): string {
   if (!reason) return "Data check needed";
   const text = reason.replace(/^(Insufficient data|Not in operating mode):\s*/i, "");
+  if (text.startsWith("Coverage")) return "Too few usable sensors";
   return text.split(":")[0] ?? text;
 }
 

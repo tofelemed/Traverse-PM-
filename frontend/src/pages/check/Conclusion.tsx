@@ -7,6 +7,7 @@ import { fetchDiagnosis } from "../../api/diagnostics";
 import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, ModelSummary, ZonedTag } from "../../api/types";
 import { type Deadline, deadlineOf } from "../../app/actBy";
+import { useRoleName } from "../../app/data";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import {
@@ -138,6 +139,7 @@ export function Conclusion({
   const stale = at && found?.at && Date.parse(at) - Date.parse(found.at) > SAME_EVENT_MS;
   const seen = diagnosed && !stale ? found : undefined;
   const cause = seen?.cause;
+  const roleName = useRoleName(!!cause && !cause.confirmed);
   const largest = seen?.largest;
   const repair = seen?.modes.find((m) => m.mode.id === cause?.mode_id)?.mode;
   const tasks = repair?.tasks ?? [];
@@ -243,8 +245,7 @@ export function Conclusion({
         >
           {!waiting && cause && !cause.confirmed && (
             <p className="s13">
-              Not confirmed: {cause.not_measured.slice(0, 2).join(", ").replace(/_/g, " ")} not
-              measured
+              Not confirmed: {cause.not_measured.slice(0, 2).map(roleName).join(", ")} not measured
             </p>
           )}
           {!waiting && largest?.source_name && (!cause || !cause.explains_largest) && (

@@ -202,6 +202,8 @@ export interface AlertEvent {
 export interface AlertDetail extends Alert {
   trace: Record<string, unknown>;
   history: AlertEvent[];
+  /** The case whose outcome judges the alert; null: a person does. */
+  judging_case?: string | null;
 }
 
 export interface PriorityCell {

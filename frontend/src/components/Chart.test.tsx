@@ -38,6 +38,38 @@ function Grouped() {
   );
 }
 
+/** The labels of the value axis for a line through these values, from the bottom. */
+function axisOf(...values: number[]): string[] {
+  const { container, unmount } = render(
+    <MemoryRouter>
+      <Chart
+        from={from}
+        to={to}
+        label="Pressure"
+        series={[{ points: values.map((v, i) => [from + i * H, v]), cls: "pv" }]}
+      />
+    </MemoryRouter>,
+  );
+  const labels = [...container.querySelectorAll(".tick")].map((t) => t.textContent ?? "");
+  unmount();
+  return labels;
+}
+
+describe("the value axis", () => {
+  it("has the decimals that the distance of its labels needs", () => {
+    expect(axisOf(11.1, 12.4)).toEqual(["11.0", "11.5", "12.0", "12.5"]);
+    expect(axisOf(0.16, 0.24)).toEqual(["0.16", "0.18", "0.20", "0.22", "0.24"]);
+    expect(axisOf(0, 980)).toEqual(["0", "250", "500", "750", "1000"]);
+    expect(axisOf(-0.9, 0.9)).toEqual(["-1.0", "-0.5", "0.0", "0.5", "1.0"]);
+  });
+
+  it("puts a value that stands still in the middle, each label another number", () => {
+    const labels = axisOf(11.5, 11.5);
+    expect(new Set(labels).size).toBe(5);
+    expect(labels[2]).toBe("11.500");
+  });
+});
+
 describe("interactive chart", () => {
   it("is read from the keyboard: the cursor's values, zones and events", async () => {
     render(

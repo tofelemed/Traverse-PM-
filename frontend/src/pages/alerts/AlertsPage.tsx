@@ -18,11 +18,12 @@ import {
 } from "../../api/alerts";
 import { errorMessages } from "../../api/client";
 import type { Alert, AlertDetail } from "../../api/types";
-import { formatDateTime, formatDuration } from "../../app/format";
+import { formatDateTime, formatRecorded, formatDuration } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
 import { JUDGEMENT_LABEL, alertState, shortTag } from "../../app/words";
+import { ScoringStale } from "../../components/ScoringStale";
 import { Reads } from "../../components/Reads";
 import { ShowMore } from "../../components/ShowMore";
 import { valueText } from "../../components/chartModel";
@@ -72,6 +73,10 @@ const STATE_OPTIONS = [
   { value: "Shelved", label: "Shelved" },
   { value: "Out of service", label: "Out of service" },
 ];
+
+const NO_FILTER = { states: [], priorities: [], urgencies: [], kind: null, hasCase: null };
+
+const ONLY_ACTIVE = "Only an active alert can be shelved";
 
 type Quick = "all" | "unack" | "p1" | "shelved" | "case";
 
@@ -123,7 +128,12 @@ export function AlertsPage() {
   const grouped = params.get("group") !== "off";
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [dialog, setDialog] = useState<"ack" | "shelve" | "case" | null>(null);
+  // The alerts a dialog is about: of the selection, or the one whose details are open, which
+  // need not be in the list.
+  const [dialog, setDialog] = useState<{
+    what: "ack" | "shelve" | "case";
+    alerts: readonly Alert[];
+  } | null>(null);
   const [toJudge, setToJudge] = useState<Alert | null>(null);
 
   const list = useQuery({
@@ -174,7 +184,7 @@ export function AlertsPage() {
   const groups = groupByEquipment(quickRows);
 
   const selectable = may("alert_actions") || may("manage_cases");
-  const chosen = inScope.filter((a) => selected.has(a.id));
+  const chosen = quickRows.filter((a) => selected.has(a.id)); // never one that is not in sight
   const can = applicable(chosen);
   const caseFor = chosen.filter((a) => !a.case_id);
   const oneAsset = chosen.length > 0 && chosen.every((a) => a.asset_id === chosen[0]!.asset_id);
@@ -194,6 +204,10 @@ export function AlertsPage() {
     else params.set(key, value);
     setParams(params, { replace: true });
   }
+  function closeDialog(done: boolean) {
+    setDialog(null);
+    if (done) setSelected(new Set());
+  }
   function toggle(alerts: readonly Alert[]) {
     const next = new Set(selected);
     const all = alerts.every((a) => next.has(a.id));
@@ -201,6 +215,12 @@ export function AlertsPage() {
     setSelected(next);
   }
 
+  const filtered =
+    filter.states.length > 0 ||
+    filter.priorities.length > 0 ||
+    filter.urgencies.length > 0 ||
+    filter.kind !== null ||
+    filter.hasCase !== null;
   const chip = (
     key: Quick,
     label: string,
@@ -210,8 +230,15 @@ export function AlertsPage() {
     label,
     value: known(all, n),
     tone,
-    pressed: quick === key,
-    onClick: () => setParam("q", quick === key || key === "all" ? null : key),
+    pressed: quick === key && (key !== "all" || !(filtered || filter.closed)),
+    onClick: () => {
+      setSelected(new Set());
+      if (key !== "all") return setParam("q", quick === key ? null : key);
+      const url = writeFilter(params, { ...filter, ...NO_FILTER, closed: false });
+      url.delete("q");
+      url.delete("tab");
+      setParams(url, { replace: true });
+    },
   });
 
   const row = (a: Alert, child: boolean, rest: readonly Alert[] = []) => {
@@ -256,7 +283,7 @@ export function AlertsPage() {
         <td>
           <Badge>{a.priority ?? "—"}</Badge>
         </td>
-        <td>
+        <td className="nm">
           <Pill tone={st.tone}>{stateText(a)}</Pill>
           {a.held_until && (
             <>
@@ -268,7 +295,7 @@ export function AlertsPage() {
         <td>
           <RecordLink to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</RecordLink>
         </td>
-        <td>
+        <td className="nm">
           {ruleText(a)}
           {rest.length > 0 && !isOpen && <span className="meta"> +{rest.length}</span>}
           {a.kind === "sensor" && chattering(a, inScope) && (
@@ -278,10 +305,10 @@ export function AlertsPage() {
             </>
           )}
         </td>
-        <td className="r num">{a.di === null ? "—" : a.di.toFixed(1)}</td>
+        <td className="r num only-wide">{a.di === null ? "—" : a.di.toFixed(1)}</td>
         <td className="r num">{age(a.raised_at)}</td>
         <td title={urgencyCell(a)}>{urgencyCell(a).split(",")[0]}</td>
-        <td>
+        <td className="only-wide">
           {a.case_id ? <RecordLink to={`/cases/${a.case_id}`}>{a.case_number}</RecordLink> : null}
         </td>
         <td className="r">
@@ -311,6 +338,7 @@ export function AlertsPage() {
           </HowTo>
         }
       />
+      <ScoringStale />
       <Tabs
         label="Alert lists"
         value={judging ? "judge" : watch ? "watch" : "alerts"}
@@ -357,7 +385,7 @@ export function AlertsPage() {
                     className="btn btn-s"
                     type="button"
                     disabled={!can.ack.length}
-                    onClick={() => setDialog("ack")}
+                    onClick={() => setDialog({ what: "ack", alerts: can.ack })}
                   >
                     Acknowledge
                   </button>
@@ -368,7 +396,8 @@ export function AlertsPage() {
                       className="btn btn-s"
                       type="button"
                       disabled={!can.shelve.length}
-                      onClick={() => setDialog("shelve")}
+                      title={can.shelve.length ? undefined : ONLY_ACTIVE}
+                      onClick={() => setDialog({ what: "shelve", alerts: can.shelve })}
                     >
                       Shelve
                     </button>
@@ -392,7 +421,7 @@ export function AlertsPage() {
                         ? "A case covers alerts of one equipment"
                         : undefined
                     }
-                    onClick={() => setDialog("case")}
+                    onClick={() => setDialog({ what: "case", alerts: caseFor })}
                   >
                     Create case
                   </button>
@@ -403,21 +432,7 @@ export function AlertsPage() {
               </div>
             ) : (
               <FilterBar
-                onClear={
-                  (filter.states.length > 0 ||
-                    filter.priorities.length > 0 ||
-                    filter.urgencies.length > 0 ||
-                    filter.kind ||
-                    filter.hasCase) &&
-                  (() =>
-                    setFilter({
-                      states: [],
-                      priorities: [],
-                      urgencies: [],
-                      kind: null,
-                      hasCase: null,
-                    }))
-                }
+                onClear={filtered && (() => setFilter(NO_FILTER))}
                 end={
                   <>
                     <Count
@@ -427,6 +442,7 @@ export function AlertsPage() {
                     <ViewMenu
                       filter={filter}
                       grouped={grouped}
+                      onSort={(v) => setFilter({ sort: v })}
                       onClosed={(v) => setFilter({ closed: v })}
                       onGrouped={(v) => setParam("group", v ? null : "off")}
                       onOpen={(query) => setParams(new URLSearchParams(query), { replace: true })}
@@ -436,7 +452,7 @@ export function AlertsPage() {
               >
                 <FilterSelect
                   label="State"
-                  all="All open"
+                  all="Open"
                   value={filter.states[0] ?? ""}
                   options={STATE_OPTIONS}
                   onChange={(v) => setFilter({ states: v ? [v] : [] })}
@@ -471,14 +487,6 @@ export function AlertsPage() {
                   ]}
                   onChange={(v) => setFilter({ hasCase: (v || null) as ListFilter["hasCase"] })}
                 />
-                <FilterSelect
-                  label="Sort"
-                  wide="mid"
-                  all={null}
-                  value={filter.sort}
-                  options={SORTS.map(([value, label]) => ({ value, label }))}
-                  onChange={(v) => setFilter({ sort: v as ListFilter["sort"] })}
-                />
               </FilterBar>
             )}
             <Reads of={wantsClosed(filter) ? [list, past, scope.read] : [list, scope.read]}>
@@ -496,10 +504,10 @@ export function AlertsPage() {
                       <th>State</th>
                       <th>Equipment</th>
                       <th>Rule</th>
-                      <th className="r">DI&nbsp;%</th>
+                      <th className="r only-wide">DI&nbsp;%</th>
                       <th className="r">Age</th>
                       <th>Urgency</th>
-                      <th>Case</th>
+                      <th className="only-wide">Case</th>
                       <th>
                         <span className="sr">Details</span>
                       </th>
@@ -534,50 +542,22 @@ export function AlertsPage() {
           <AlertInspector
             id={detailId}
             onClose={() => setParam("alert", null)}
-            onAck={(a) => {
-              setSelected(new Set([a.id]));
-              setDialog("ack");
-            }}
-            onShelve={(a) => {
-              setSelected(new Set([a.id]));
-              setDialog("shelve");
-            }}
-            onCase={(a) => {
-              setSelected(new Set([a.id]));
-              setDialog("case");
-            }}
+            onAck={(a) => setDialog({ what: "ack", alerts: [a] })}
+            onShelve={(a) => setDialog({ what: "shelve", alerts: [a] })}
+            onCase={(a) => setDialog({ what: "case", alerts: [a] })}
             onJudge={setToJudge}
           />
         )}
       </div>
       {toJudge && <JudgeDialog alerts={[toJudge]} onClose={() => setToJudge(null)} />}
-      {dialog === "ack" && (
-        <AckDialog
-          alerts={can.ack}
-          onClose={(done) => {
-            setDialog(null);
-            if (done) setSelected(new Set());
-          }}
-        />
-      )}
-      {dialog === "shelve" && (
-        <ShelveDialog
-          alerts={can.shelve}
-          onClose={(done) => {
-            setDialog(null);
-            if (done) setSelected(new Set());
-          }}
-        />
-      )}
-      {dialog === "case" && caseFor[0] && (
+      {dialog?.what === "ack" && <AckDialog alerts={dialog.alerts} onClose={closeDialog} />}
+      {dialog?.what === "shelve" && <ShelveDialog alerts={dialog.alerts} onClose={closeDialog} />}
+      {dialog?.what === "case" && dialog.alerts[0] && (
         <CaseDialog
-          alerts={caseFor}
-          assetId={caseFor[0].asset_id}
-          assetLabel={caseFor[0].asset_code}
-          onClose={(done) => {
-            setDialog(null);
-            if (done) setSelected(new Set());
-          }}
+          alerts={dialog.alerts}
+          assetId={dialog.alerts[0].asset_id}
+          assetLabel={dialog.alerts[0].asset_code}
+          onClose={closeDialog}
         />
       )}
     </>
@@ -588,12 +568,14 @@ export function AlertsPage() {
 function ViewMenu({
   filter,
   grouped,
+  onSort,
   onClosed,
   onGrouped,
   onOpen,
 }: {
   filter: ListFilter;
   grouped: boolean;
+  onSort: (value: ListFilter["sort"]) => void;
   onClosed: (value: boolean) => void;
   onGrouped: (value: boolean) => void;
   onOpen: (query: string) => void;
@@ -609,6 +591,14 @@ function ViewMenu({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="tt" aria-label="View" align="end" sideOffset={4}>
+          <FilterSelect
+            label="Sort"
+            wide="mid"
+            all={null}
+            value={filter.sort}
+            options={SORTS.map(([value, label]) => ({ value, label }))}
+            onChange={(v) => onSort(v as ListFilter["sort"])}
+          />
           <FilterCheck label="Group by equipment" checked={grouped} onChange={onGrouped} />
           <FilterCheck label="Include closed" checked={filter.closed} onChange={onClosed} />
           {saved.length > 0 && <b>Saved filters</b>}
@@ -790,7 +780,7 @@ export function AlertInspector({
               {a.priority ?? "—"}, {a.severity}
             </dd>
             <dt>Raised</dt>
-            <dd>{formatDateTime(new Date(a.raised_at))}</dd>
+            <dd>{formatRecorded(new Date(a.raised_at))}</dd>
             {a.judgement && (
               <>
                 <dt>Judged</dt>
@@ -811,9 +801,13 @@ export function AlertInspector({
             )}
           </dl>
           <div className="acts" style={{ margin: "12px 0" }}>
-            {may("alert_actions") && a.closed_at && a.severity === "Alert" && !a.judgement && (
-              <button className="btn btn-p btn-sm" type="button" onClick={() => onJudge(a)}>
-                Judge
+            {may("alert_actions") && a.closed_at && a.severity === "Alert" && !a.judging_case && (
+              <button
+                className={`btn ${a.judgement ? "btn-s" : "btn-p"} btn-sm`}
+                type="button"
+                onClick={() => onJudge(a)}
+              >
+                {a.judgement ? "Change judgement" : "Judge"}
               </button>
             )}
             {may("alert_actions") && !a.closed_at && (
@@ -830,6 +824,7 @@ export function AlertInspector({
                   className="btn btn-s btn-sm"
                   type="button"
                   disabled={!can?.shelve.length}
+                  title={can?.shelve.length ? undefined : ONLY_ACTIVE}
                   onClick={() => onShelve(a)}
                 >
                   Shelve
@@ -855,7 +850,7 @@ export function AlertInspector({
               ? shortTag(a.tag ?? "")
               : trace.rule?.kind === "di"
                 ? "Deviation Index"
-                : `|z| of ${a.tag ?? "the sensor"}`}{" "}
+                : `|z| of ${a.tag ? shortTag(a.tag) : "the sensor"}`}{" "}
             {typeof trace.value !== "number"
               ? "—"
               : trace.limit
@@ -882,7 +877,7 @@ export function AlertInspector({
             <div style={{ margin: "4px 0 8px" }}>
               {ins.map(([tag, v]) => (
                 <div key={tag} className="li" style={{ minHeight: 32, padding: "2px 0" }}>
-                  <span className="mono grow">{tag}</span>
+                  <span className="mono grow">{shortTag(tag)}</span>
                   <span className="num s13">{v.value ?? "—"}</span>
                   <span className="meta" style={{ width: 90, textAlign: "right" }}>
                     {v.usable === false ? `not used${v.dq ? `, ${v.dq}` : ""}` : (v.dq ?? "")}

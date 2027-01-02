@@ -160,6 +160,7 @@ describe("reports (PHI-001 §13.2)", () => {
     const user = userEvent.setup();
     renderApp("/performance");
     const list = await screen.findByRole("table", { name: "Equipment at risk" });
+    expect(within(list).getByRole("columnheader", { name: "Raised" })).toBeVisible();
     expect(within(list).getByRole("row", { name: /P-1/ })).toHaveTextContent("NowC-0009");
     expect(within(list).getByRole("row", { name: /P-2/ })).toHaveTextContent(
       "Not within 30 days—No caseC-0009 is for another alert",

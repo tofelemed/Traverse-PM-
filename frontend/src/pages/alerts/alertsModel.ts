@@ -3,7 +3,7 @@
 import type { AlertFilter } from "../../api/alerts";
 import type { Alert } from "../../api/types";
 import { latestStart } from "../../app/actBy";
-import { lowerFirst } from "../../app/words";
+import { lowerFirst, shortTag } from "../../app/words";
 
 export const STATES = [
   ["Active-Unacknowledged", "Active · unack"],
@@ -181,20 +181,17 @@ export function persistenceText(alert: Alert): string {
 
 const LIMIT_RULE = { alarm: "alarm limit", startup: "start-up range" } as const;
 
-/** The rule, and the version of the model when that raised it: "TI1012, model v3",
- * "VI1012, zone D". For a list that names the equipment beside it. */
+/** The rule, and the version of the model when that raised it: "TI-1012, model v3",
+ * "VI-1012, zone D". For a list that names the equipment beside it. */
 export function ruleText(alert: Alert): string {
   const worst = alert.conditions?.[0];
-  const rule =
-    alert.kind === "di"
-      ? "DI"
-      : (alert.tag ?? "sensor").replace(/^[^.]+\./, "").replace(/\.PV$/, "");
+  const rule = alert.kind === "di" ? "DI" : shortTag(alert.tag ?? "sensor");
   if (worst && worst.source !== "model")
     return `${rule}, ${worst.source === "zone" ? lowerFirst(worst.text.split(",")[0]!) : LIMIT_RULE[worst.source]}`;
   return alert.version ? `${rule}, model v${alert.version}` : rule;
 }
 
-/** "K-101 v3 · DI", "P-104A v1 · TI1044". */
+/** "K-101 v3 · DI", "P-104A v1 · TI-1044". */
 export function modelText(alert: Alert): string {
   return `${alert.asset_code}${alert.version ? " " : " · "}${ruleText(alert)}`;
 }

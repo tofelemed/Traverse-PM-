@@ -102,7 +102,8 @@ export interface ChartProps {
   children?: ReactNode;
 }
 
-const L = 48;
+const L_MIN = 48;
+const LABEL_CHAR = 6.5; // width of a digit on the axis
 const R0 = 14;
 const R_ZONES = 56;
 const B = 28;
@@ -122,9 +123,16 @@ function niceStep(raw: number): number {
   return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
 }
 
-function tickLabel(v: number): string {
-  if (Math.abs(v) >= 10) return v.toFixed(0);
-  return Number(v.toFixed(1)).toString();
+/** The values of the axis and their labels, with the decimals that their distance needs. */
+function axisTicks(lo: number, hi: number, step: number): { value: number; label: string }[] {
+  let decimals = 0;
+  while (decimals < 9 && Math.abs(step - Number(step.toFixed(decimals))) > step / 1000)
+    decimals += 1;
+  return Array.from({ length: Math.floor((hi - lo) / step + 0.001) + 1 }, (_, i) => {
+    const value = lo + i * step;
+    const label = value.toFixed(decimals);
+    return { value, label: Number(label) === 0 ? label.replace("-", "") : label };
+  });
 }
 
 /** Points inside the window, plus one on each side so lines run to the edges. */
@@ -194,10 +202,6 @@ export function Chart(props: ChartProps) {
   const [table, setTable] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
 
-  const span = Math.max(1, win.to - win.from);
-  const x = (t: number) => L + ((t - win.from) / span) * (W - L - R);
-  const tAt = (px: number) => win.from + ((px - L) / (W - L - R)) * span;
-
   // The value axis fits what is in the window, so zooming in shows the detail.
   const inWindow = props.series.map((s) => visible(s.points, win));
   const values: number[] = [];
@@ -209,10 +213,19 @@ export function Chart(props: ChartProps) {
   const dataHi = values.length ? Math.max(...values) : 1;
   const rawLo = props.yMin ?? dataLo;
   const rawHi = props.yMax ?? dataHi;
-  const step = niceStep(Math.max(rawHi - rawLo, 1e-9) / 4);
-  const lo = props.yMin ?? Math.floor(rawLo / step) * step;
+  // A value that stands still gets an axis around it, no finer than a thousandth of it.
+  const step = niceStep(Math.max(rawHi - rawLo, Math.abs(rawHi) / 1000, 1e-9) / 4);
+  let lo = props.yMin ?? Math.floor(rawLo / step) * step;
   let hi = props.yMax ?? Math.ceil(rawHi / step) * step;
-  if (hi <= lo) hi = lo + step * 4;
+  if (hi <= lo) {
+    if (props.yMin === undefined) lo -= step * 2;
+    hi = lo + step * 4;
+  }
+  const ticks = axisTicks(lo, hi, step);
+  const L = Math.max(L_MIN, 12 + LABEL_CHAR * Math.max(...ticks.map((t) => t.label.length)));
+  const span = Math.max(1, win.to - win.from);
+  const x = (t: number) => L + ((t - win.from) / span) * (W - L - R);
+  const tAt = (px: number) => win.from + ((px - L) / (W - L - R)) * span;
   const y = (v: number) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const yClamp = (v: number) => Math.max(T, Math.min(H - B, y(v)));
 
@@ -245,8 +258,6 @@ export function Chart(props: ChartProps) {
     const bottom = [...inside].reverse().map(([t, l]) => `${x(t).toFixed(1)},${y(l).toFixed(1)}`);
     return `M${top.join("L")}L${bottom.join("L")}Z`;
   };
-  const ticks: number[] = [];
-  for (let v = lo; v <= hi + step / 1000; v += step) ticks.push(v);
   const xTicks = (props.elapsed ? elapsedTicks : timeTicks)(win, W > 1000 ? 8 : W > 500 ? 6 : 4);
   const momentText = (t: number) => (props.elapsed ? elapsedText(t) : formatDateTime(new Date(t)));
   const unitOf = (s: Series) => s.unit ?? props.unit;
@@ -282,7 +293,7 @@ export function Chart(props: ChartProps) {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [W, R, group, extent]);
+  }, [W, L, R, group, extent]);
 
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     const px = toPx(e.clientX);
@@ -531,11 +542,11 @@ export function Chart(props: ChartProps) {
               </g>
             );
           })}
-          {ticks.map((v, i) => (
+          {ticks.map(({ value: v, label }, i) => (
             <g key={i}>
               <line className={i === 0 ? "ax" : "g"} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-              <text x={L - 6} y={y(v) + 4} textAnchor="end">
-                {tickLabel(v)}
+              <text className="tick" x={L - 6} y={y(v) + 4} textAnchor="end">
+                {label}
               </text>
             </g>
           ))}

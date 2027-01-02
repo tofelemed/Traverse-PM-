@@ -8,6 +8,7 @@ import { locations } from "../../app/places";
 import { useScope } from "../../app/scope";
 import { UNCLASSIFIED } from "../../app/words";
 import { settlingOf } from "../asset/assetModel";
+import { ScoringStale } from "../../components/ScoringStale";
 import { ReadError, Reads } from "../../components/Reads";
 import { known } from "../../components/readState";
 import { Criticality } from "../../components/Criticality";
@@ -122,6 +123,7 @@ export function EquipmentPage() {
           </HowTo>
         }
       />
+      <ScoringStale />
       <Reads of={[scope.read]}>
         <Kpis
           label="Band totals"
@@ -209,8 +211,8 @@ export function EquipmentPage() {
               <thead>
                 <tr>
                   <th>Equipment</th>
-                  <th>Location</th>
-                  <th>Type</th>
+                  <th className="only-wide">Location</th>
+                  <th className="only-wide">Type</th>
                   <th>Criticality</th>
                   <th>Band</th>
                   <th>Health</th>
@@ -224,12 +226,12 @@ export function EquipmentPage() {
                   const m = model(n.code);
                   return (
                     <tr key={n.id}>
-                      <td>
+                      <td className="nm">
                         <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
                         <span className="sec">{nameBeside(n.code, n.name)}</span>
                       </td>
-                      <td className="sec wn">{where.get(n.id)}</td>
-                      <td className="wn">{n.asset_type_name ?? n.asset_type ?? "—"}</td>
+                      <td className="sec wn only-wide">{where.get(n.id)}</td>
+                      <td className="wn only-wide">{n.asset_type_name ?? n.asset_type ?? "—"}</td>
                       <td>
                         <Criticality of={n} />
                       </td>

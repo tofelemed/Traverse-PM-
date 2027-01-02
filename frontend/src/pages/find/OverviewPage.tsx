@@ -200,7 +200,7 @@ export function OverviewPage() {
                       <td>
                         <BandPill band={n.band} settlingUntil={settlingOf(n)} />
                       </td>
-                      <td>
+                      <td className="nm">
                         <RecordLink to={`/assets/${n.id}`}>{n.code}</RecordLink>{" "}
                         <span className="sec s13">{nameBeside(n.code, n.name)}</span>
                       </td>
@@ -256,7 +256,7 @@ export function OverviewPage() {
                       <td>
                         <Badge>{e.priority ?? "—"}</Badge>
                       </td>
-                      <td>
+                      <td className="nm">
                         <Pill tone={st.tone}>{st.label}</Pill>
                       </td>
                     </tr>

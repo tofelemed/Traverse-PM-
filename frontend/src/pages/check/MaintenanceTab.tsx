@@ -10,7 +10,7 @@ import {
   saveMaintenance,
 } from "../../api/maintenance";
 import { useAnnounce } from "../../app/liveContext";
-import { formatDateTime, fromZoneInput, toZoneInput } from "../../app/format";
+import { formatRecorded, fromZoneInput, toZoneInput } from "../../app/format";
 import {
   CHANGES_NORMAL,
   MAINTENANCE_LABEL,
@@ -33,7 +33,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
   const [removing, setRemoving] = useState<Maintenance | null>(null);
   const refresh = useRefresh(assetId);
   if (!work.data) return unread([work]);
-  const at = (iso: string) => formatDateTime(new Date(iso));
+  const at = (iso: string) => formatRecorded(new Date(iso));
   return (
     <Panel
       title="Maintenance"
@@ -71,7 +71,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
             <tbody>
               {work.data.map((w) => (
                 <tr key={w.id}>
-                  <td>
+                  <td className="w">
                     {MAINTENANCE_LABEL[w.kind]}
                     {w.description && <span className="sec">, {w.description}</span>}
                   </td>
@@ -115,7 +115,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setRemoving(null)}
-          title={`Remove this ${MAINTENANCE_LABEL[removing.kind].toLowerCase()}?`}
+          title={`Remove the maintenance record of ${at(removing.start_at)}?`}
           consequence="Models can then learn from the time it covers."
           confirmLabel="Remove"
           danger

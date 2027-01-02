@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchCoverage, type Coverage } from "../api/diagnostics";
+import { shortTag } from "../app/words";
 import { HowTo, Panel, Pill } from "./ui";
 import { unread } from "./unread";
 
@@ -13,7 +14,7 @@ const DETECTION = {
 /** The sensor that would help: one already on the equipment is named with its tag. */
 function missing(rows: Coverage["modes"][number]["not_measured"]): string {
   return rows
-    .map((r) => (r.source_name ? `${r.name} (${r.source_name} not used)` : r.name))
+    .map((r) => (r.source_name ? `${r.name} (${shortTag(r.source_name)} not used)` : r.name))
     .join(", ");
 }
 

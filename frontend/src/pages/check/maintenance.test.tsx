@@ -37,11 +37,15 @@ const OVERHAUL: Maintenance = {
 const day = (text: string) => Date.parse(`${text}T08:00:00Z`);
 
 function renderTab(work: Maintenance[], user = ADMIN) {
+  let listed = work;
   const { calls } = fakeApi({
-    "GET /assets/6/maintenance": () => ({ status: 200, body: work }),
+    "GET /assets/6/maintenance": () => ({ status: 200, body: listed }),
     "POST /assets/6/maintenance": () => ({ status: 201, body: REPAIR }),
     "PUT /maintenance/1": () => ({ status: 200, body: REPAIR }),
-    "DELETE /maintenance/1": () => ({ status: 204 }),
+    "DELETE /maintenance/1": () => {
+      listed = listed.filter((w) => w.id !== 1);
+      return { status: 204 };
+    },
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(ME_KEY, user);
@@ -129,8 +133,34 @@ describe("maintenance tab", () => {
     expect(await screen.findByRole("link", { name: "C-0004" })).toHaveAttribute("href", "/cases/4");
     await user.click(screen.getByRole("button", { name: /Repair of/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      "Remove the maintenance record of 10 Sep 2026 08:00?",
+    );
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/maintenance/1")).toBe(true);
+    // The button that had the focus went with the row.
+    await screen.findByText("No maintenance recorded.");
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Maintenance" })).toContainElement(
+        document.activeElement as HTMLElement,
+      ),
+    );
+  });
+
+  it("gives the focus back to the row when it stays", async () => {
+    const { user } = renderTab([REPAIR]);
+    const menu = await screen.findByRole("button", { name: /Repair of/ });
+    await user.click(menu);
+    await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(menu).toHaveFocus());
+  });
+
+  it("dates a record of years ago with its year", async () => {
+    renderTab([{ ...REPAIR, start_at: "1999-01-05T08:00:00Z", fault_from: null }]);
+    expect(await screen.findByRole("row", { name: /Repair/ })).toHaveTextContent(
+      "5 Jan 1999 08:00",
+    );
   });
 
   it("changes an entry from what was shown, so that a later change is not replaced", async () => {
