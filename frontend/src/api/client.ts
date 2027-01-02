@@ -5,6 +5,8 @@
  * Errors arrive as RFC 9457 problem details and are thrown as ApiError.
  */
 
+import { sentence } from "../app/sentence";
+
 export const API_BASE = "/api/v1";
 
 let csrfToken: string | null = null;
@@ -23,12 +25,37 @@ export interface Problem {
   [key: string]: unknown;
 }
 
+/** What the server's check of a request says about a field, as a person reads it. */
+const SCHEMA_WORDS: readonly [RegExp, string][] = [
+  [/^Field required$/, "is missing"],
+  [/^String should match pattern.*/, "is not valid"],
+  [/^String should have (.*)$/, "must have $1"],
+  [/^.* should (be|have) (.*)$/, "must $1 $2"],
+  [/^Value error, (.*)$/, "is not valid: $1"],
+];
+
+/** "Display name must have at least 1 character", for each field the server could not read. */
+function schemaProblems(problem: Problem): string | null {
+  if (problem.code !== "invalid_request" || !Array.isArray(problem.errors)) return null;
+  const errors = problem.errors as { location: string; message: string }[];
+  const said = errors.map(({ location, message }) => {
+    const field = location.split(".").filter((p) => !/^(body|query|path|\d+)$/.test(p));
+    const words = SCHEMA_WORDS.find(([pattern]) => pattern.test(message));
+    return `${sentence(field.at(-1) ?? "request")} ${
+      words ? message.replace(words[0], words[1]) : `is not valid: ${message}`
+    }.`;
+  });
+  return said.length ? [...new Set(said)].join(" ") : null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly problem: Problem;
 
   constructor(status: number, problem: Problem) {
-    super(problem.detail ?? problem.title ?? `Request failed (${status})`);
+    super(
+      schemaProblems(problem) ?? problem.detail ?? problem.title ?? `Request failed (${status})`,
+    );
     this.name = "ApiError";
     this.status = status;
     this.problem = problem;

@@ -21,7 +21,7 @@ export function RowMenu({
   if (!shown.length) return null;
   return (
     <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger className="iconbtn more" aria-label={`Actions for ${of}`}>
+      <DropdownMenu.Trigger className="iconbtn dots" aria-label={`Actions for ${of}`}>
         <Icon d={ICONS.more} size={16} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

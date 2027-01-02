@@ -4,11 +4,14 @@ import { useState } from "react";
 import { type Retention, type RetentionItem, fetchRetention, saveRetention } from "../../api/admin";
 import { errorMessages } from "../../api/client";
 import { HowTo, PageHeader, Panel, Problems } from "../../components/ui";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { unread } from "../../components/unread";
 import { readNumber } from "../../app/numbers";
-import { formatDateTime } from "../../app/format";
+import { formatDate, formatDateTime } from "../../app/format";
 
 const YEAR = 365;
+const DAY_MS = 86_400_000;
 const stamp = (iso: string | null) => (iso ? formatDateTime(new Date(iso)) : "Not yet");
 
 function size(bytes: number | null): string {
@@ -23,6 +26,7 @@ function shown(item: RetentionItem, days: number): string {
 }
 
 function toDays(item: RetentionItem, value: string): number {
+  if (value === shown(item, item.days)) return item.days; // 1000 days are shown as 2.7 years
   const n = readNumber(value) ?? NaN;
   return item.unit === "years" ? Math.round(n * YEAR) : Math.round(n);
 }
@@ -54,8 +58,30 @@ function Form({ r }: { r: Retention }) {
     mutationFn: () => saveRetention(days),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["retention"] }),
   });
+  const shorter = r.items.filter((i) => days[i.kind]! < i.days);
+  const [asking, setAsking] = useState(false);
+  const [now] = useState(() => Date.now());
+  const oldest = (i: RetentionItem) => formatDate(new Date(now - days[i.kind]! * DAY_MS));
   return (
     <>
+      <UnsavedChanges dirty={changed} />
+      {asking && (
+        <ConfirmDialog
+          open
+          onOpenChange={setAsking}
+          title="Delete what is older?"
+          consequence={shorter.map((i) => (
+            <div key={i.kind}>
+              {i.label} before {oldest(i)} will be deleted.
+            </div>
+          ))}
+          confirmLabel="Save and delete"
+          danger
+          onConfirm={async () => {
+            await save.mutateAsync();
+          }}
+        />
+      )}
       <PageHeader
         title="Retention"
         actions={
@@ -68,7 +94,7 @@ function Form({ r }: { r: Retention }) {
               className="btn btn-p"
               type="button"
               disabled={!changed || problems.length > 0 || save.isPending}
-              onClick={() => save.mutate()}
+              onClick={() => (shorter.length ? setAsking(true) : save.mutate())}
             >
               Save
             </button>

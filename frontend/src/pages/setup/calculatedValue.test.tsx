@@ -164,8 +164,22 @@ describe("add a calculated value", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({
         constants: { motor_efficiency: 92, running_above: 10 },
+        seen: 1, // the revision the change began from
       }),
     );
+  });
+
+  it("asks before what was typed is left", async () => {
+    const value = efficiencyOf(PUMP);
+    fakeApi(routes([value.tag], value));
+    const user = userEvent.setup();
+    const { router } = renderApp("/setup/tags/calculated?asset=7&tag=90");
+    await user.type(await screen.findByLabelText("Motor efficiency (%)"), ".5");
+    void router.navigate("/setup/tags");
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    expect(router.state.location.pathname).toBe("/setup/tags/calculated");
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/tags"));
   });
 
   it("is closed to a role that cannot change tags", async () => {

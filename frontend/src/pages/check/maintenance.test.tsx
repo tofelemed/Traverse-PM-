@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type { Maintenance } from "../../api/maintenance";
@@ -40,15 +40,15 @@ function renderTab(work: Maintenance[], user = ADMIN) {
   const { calls } = fakeApi({
     "GET /assets/6/maintenance": () => ({ status: 200, body: work }),
     "POST /assets/6/maintenance": () => ({ status: 201, body: REPAIR }),
+    "PUT /maintenance/1": () => ({ status: 200, body: REPAIR }),
     "DELETE /maintenance/1": () => ({ status: 204 }),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(ME_KEY, user);
+  const tab = <MaintenanceTab assetId={6} code="K-101" />;
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <MaintenanceTab assetId={6} code="K-101" />
-      </MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: tab }])} />
     </QueryClientProvider>,
   );
   return { calls, user: userEvent.setup() };
@@ -131,6 +131,20 @@ describe("maintenance tab", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/maintenance/1")).toBe(true);
+  });
+
+  it("changes an entry from what was shown, so that a later change is not replaced", async () => {
+    const { calls, user } = renderTab([REPAIR]);
+    await user.click(await screen.findByRole("button", { name: /Repair of/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText(/^Description/), ", new seal");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const { kind, start_at, end_at, fault_from, description, new_baseline } = REPAIR;
+    const sent = calls.find((c) => c.method === "PUT")!.body as Record<string, unknown>;
+    expect(sent.description).toBe(`${description}, new seal`);
+    expect(sent.seen).toEqual({ kind, start_at, end_at, fault_from, description, new_baseline });
   });
 
   it("only shows the work to who may not record it", async () => {

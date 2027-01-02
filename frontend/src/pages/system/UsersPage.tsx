@@ -8,6 +8,7 @@ import {
   type KeyScope,
   ROLES,
   type RoleGrant,
+  type UserFields,
   changeUser,
   createUser,
   fetchApiKeys,
@@ -22,11 +23,15 @@ import { Dialog, HowTo, PageHeader, Panel, Pill, Problems } from "../../componen
 import {
   type KeySources,
   MIN_PASSWORD,
+  MIN_USERNAME,
+  emailProblems,
   passwordProblems,
   roleLabel,
   sourcesText,
 } from "../admin/adminModel";
 import { formatDateTime } from "../../app/format";
+import { changesTo, heldIn, useSeen } from "../../app/seen";
+import { useMe } from "../../app/session";
 import { unread } from "../../components/unread";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
@@ -40,7 +45,10 @@ const ROLE_RIGHTS: [string, string][] = [
   ["Operator", "Acknowledges and shelves alerts, adds observations, requests model reviews"],
   ["Manager", "Read only, starts on Performance"],
   ["Reliability analyst", "As operator, plus cases, forecasts and sensor exclusions"],
-  ["Maintenance", "Works on the cases assigned to them"],
+  [
+    "Maintenance planner",
+    "Works on the cases assigned to them, records maintenance, plans outages",
+  ],
   ["Model engineer", "As analyst, plus plant data, data-quality rules, models and failure modes"],
   ["Administrator", "Everything, including users, API keys, retention and the audit log"],
 ];
@@ -92,8 +100,11 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState("");
   const [tried, setTried] = useState(false);
   const problems = [
-    ...(username.trim() ? [] : ["Enter a user name"]),
     ...(name.trim() ? [] : ["Enter the person's name"]),
+    ...(username.trim().length >= MIN_USERNAME
+      ? []
+      : [`Enter a user name of at least ${MIN_USERNAME} characters`]),
+    ...emailProblems(email),
     ...passwordProblems(username, password),
   ];
   const save = useMutation({
@@ -115,6 +126,7 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
       open
       onOpenChange={(o) => !o && onClose()}
       title="Add user"
+      onEdit={save.reset}
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={onClose}>
@@ -199,16 +211,24 @@ function EditUserDialog({ user, onClose }: { user: AdminUser; onClose: () => voi
   const [email, setEmail] = useState(user.email ?? "");
   const [role, setRole] = useState(user.roles[0]?.role ?? "viewer");
   const [scope, setScope] = useState<number | null>(user.roles[0]?.scope_asset_id ?? null);
+  const [tried, setTried] = useState(false);
+  const problems = emailProblems(email);
+  const { seen, onError } = useSeen<UserFields>(user);
+  // A user may hold more roles than this form shows: they are sent only when changed here.
+  const sameRole = role === user.roles[0]?.role && scope === user.roles[0].scope_asset_id;
+  const changes = changesTo<UserFields>(user, {
+    display_name: name.trim(),
+    email: email.trim() || null,
+    roles: sameRole ? user.roles : [{ role, scope_asset_id: scope }],
+  });
   const save = useMutation({
     mutationFn: () =>
       changeUser(user.id, {
-        display_name: name.trim(),
-        email: email.trim(),
-        // Only when changed: a user may hold more roles than this form shows.
-        ...(role !== user.roles[0]?.role || scope !== user.roles[0].scope_asset_id
-          ? { roles: [{ role, scope_asset_id: scope }] }
-          : {}),
+        ...changes,
+        ...("email" in changes ? { email: email.trim() } : {}), // blank: no address
+        seen: heldIn(seen, changes),
       }),
+    onError,
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["users"] });
       onClose();
@@ -219,6 +239,7 @@ function EditUserDialog({ user, onClose }: { user: AdminUser; onClose: () => voi
       open
       onOpenChange={(o) => !o && onClose()}
       title={`Edit ${user.display_name}`}
+      onEdit={save.reset}
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={onClose}>
@@ -228,7 +249,10 @@ function EditUserDialog({ user, onClose }: { user: AdminUser; onClose: () => voi
             className="btn btn-p"
             type="button"
             disabled={save.isPending || !name.trim()}
-            onClick={() => save.mutate()}
+            onClick={() => {
+              setTried(true);
+              if (!problems.length) save.mutate();
+            }}
           >
             Save
           </button>
@@ -265,6 +289,7 @@ function EditUserDialog({ user, onClose }: { user: AdminUser; onClose: () => voi
           <ScopeSelect id="ur-s" value={scope} onChange={setScope} />
         </div>
       </div>
+      <Problems messages={tried ? problems : []} />
       <Problems messages={save.isError ? errorMessages(save.error) : []} />
     </Dialog>
   );
@@ -410,8 +435,8 @@ function IssueKeyDialog({ onClose }: { onClose: () => void }) {
             value={scope}
             onChange={(e) => setScope(e.target.value as KeyScope)}
           >
-            <option value="ingest">Ingest: send samples and history (gateways)</option>
-            <option value="results-read">Results read: health results for plant systems</option>
+            <option value="ingest">Send data: samples and history (gateways)</option>
+            <option value="results-read">Read results: health results for plant systems</option>
           </select>
         </div>
         {scope === "ingest" && <SourcesField value={sources} onChange={setSources} />}
@@ -570,6 +595,7 @@ export function UsersPage({ tab }: { tab: Tab }) {
     mutationFn: (u: AdminUser) => changeUser(u.id, { active: !u.active }),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["users"] }),
   });
+  const me = useMe();
   const names = new Map((assets.data ?? []).map((a) => [a.id, a.name]));
   const [now] = useState(() => Date.now());
   return (
@@ -641,7 +667,7 @@ export function UsersPage({ tab }: { tab: Tab }) {
                             actions={[
                               { label: "Edit", onSelect: () => setEditing(u) },
                               { label: "Reset password", onSelect: () => setPasswordOf(u) },
-                              {
+                              u.id !== me.data?.id && {
                                 label: u.active ? "Deactivate" : "Activate",
                                 danger: u.active,
                                 onSelect: () => (u.active ? setLeaving(u) : toggle.mutate(u)),

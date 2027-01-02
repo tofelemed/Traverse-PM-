@@ -401,12 +401,9 @@ function Fields({
           <label htmlFor="cs-l">Days for parts and crew</label>
           <NumberInput
             id="cs-l"
-            min={0}
-            max={365}
-            step={1}
-            value={shown.lead_days ?? NaN}
+            value={shown.lead_days ?? null}
             disabled={!editable}
-            onChange={(v) => onChange({ lead_days: Number.isFinite(v) ? v : null })}
+            onChange={(lead_days) => onChange({ lead_days })}
           />
         </div>
         <span className="grow" />
@@ -420,7 +417,12 @@ function Fields({
           </span>
         )}
         {editable && (
-          <button className="btn btn-s" type="button" disabled={!onSave} onClick={onSave}>
+          <button
+            className="btn btn-s"
+            type="button"
+            disabled={!onSave || Number.isNaN(shown.lead_days)}
+            onClick={onSave}
+          >
             Save
           </button>
         )}

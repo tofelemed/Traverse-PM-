@@ -4,6 +4,7 @@ import { useState } from "react";
 import { errorMessages } from "../../api/client";
 import {
   type Maintenance,
+  type MaintenanceIn,
   type MaintenanceKind,
   removeMaintenance,
   saveMaintenance,
@@ -17,6 +18,7 @@ import {
   useMaintenance,
 } from "../../app/maintenance";
 import { useCan } from "../../app/permissions";
+import { useSeen } from "../../app/seen";
 import { timeZoneLabel } from "../../app/timeRange";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
@@ -141,6 +143,14 @@ function useRefresh(assetId: number) {
 
 const toInput = (iso: string | null | undefined) => (iso ? toZoneInput(new Date(iso)) : "");
 const toIso = (text: string) => (text ? fromZoneInput(text).toISOString() : null);
+const recorded = (w: Maintenance): MaintenanceIn => ({
+  kind: w.kind,
+  start_at: w.start_at,
+  end_at: w.end_at,
+  fault_from: w.fault_from,
+  new_baseline: w.new_baseline,
+  description: w.description,
+});
 
 function MaintenanceDialog({
   assetId,
@@ -161,6 +171,7 @@ function MaintenanceDialog({
   // Follows the kind of work until it is set by hand.
   const [changed, setChanged] = useState<boolean | null>(entry?.new_baseline ?? null);
   const [tried, setTried] = useState(false);
+  const { seen, onError } = useSeen(entry ? recorded(entry) : undefined);
   const refresh = useRefresh(assetId);
   const body = {
     kind,
@@ -173,7 +184,8 @@ function MaintenanceDialog({
   const problems = tried ? maintenanceProblems(body) : {};
   const save = useMutation({
     mutationFn: (start_at: string) =>
-      saveMaintenance(assetId, entry?.id ?? null, { ...body, start_at }),
+      saveMaintenance(assetId, entry?.id ?? null, { ...body, start_at, seen }),
+    onError,
     onSuccess: async () => {
       await refresh("Maintenance recorded");
       onClose();

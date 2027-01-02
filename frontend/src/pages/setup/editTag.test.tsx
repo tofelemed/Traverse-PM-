@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Tag } from "../../api/types";
 import { tagOf } from "../../test/answers";
-import { fakeApi, unitRoutes } from "../../test/fakeApi";
+import { type Call, type Handler, fakeApi, unitRoutes } from "../../test/fakeApi";
 import { EditTagDialog } from "./EditTagDialog";
 
 const TAG: Tag = {
@@ -30,9 +30,18 @@ const TAG: Tag = {
   role: "de_bearing_temp",
 };
 
-function open(tag: Tag = TAG) {
+const saved = (c: Call) => {
+  const changes = {
+    ...(c.body as Partial<Tag> & { seen?: object; confirm_unit_change?: boolean }),
+  };
+  delete changes.seen;
+  delete changes.confirm_unit_change;
+  return { status: 200, body: tagOf(7, { ...TAG, ...changes }) };
+};
+
+function open(tag: Tag = TAG, answer: Handler = saved) {
   const { calls } = fakeApi({
-    "PATCH /tags/7": (c) => ({ status: 200, body: tagOf(7, { ...TAG, ...(c.body as object) }) }),
+    "PATCH /tags/7": answer,
     ...unitRoutes,
     "GET /roles": () => ({
       status: 200,
@@ -66,13 +75,36 @@ describe("edit a tag", () => {
     await user.clear(screen.getByLabelText("Alarm high"));
     await user.click(screen.getByRole("button", { name: "Save tag" }));
     await waitFor(() => expect(closed()).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
+    // Only what was changed, with what it was before.
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({
       alarm_lo: 5,
       alarm_hi: null,
-      trip_lo: null,
       trip_hi: 110.5,
       confirm_unit_change: false,
+      seen: { alarm_lo: null, alarm_hi: 95, trip_hi: null },
     });
+  });
+
+  it("says once that someone else changed the same limit, then replaces it", async () => {
+    const changed = "Alarm high was changed meanwhile, to: 90. Save again to replace it.";
+    const { calls, user, closed } = open(TAG, (c) =>
+      (c.body as { seen?: object }).seen
+        ? {
+            status: 409,
+            body: { code: "changed_meanwhile", title: "Changed", status: 409, detail: changed },
+          }
+        : saved(c),
+    );
+    await user.clear(screen.getByLabelText("Alarm high"));
+    await user.type(screen.getByLabelText("Alarm high"), "98");
+    await user.click(screen.getByRole("button", { name: "Save tag" }));
+    expect(await screen.findByText(changed)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save tag" }));
+    await waitFor(() => expect(closed()).toBe(true));
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+      { alarm_hi: 98, confirm_unit_change: false, seen: { alarm_hi: 95 } },
+      { alarm_hi: 98, confirm_unit_change: false },
+    ]);
   });
 
   it("asks to confirm a unit change and sends the confirmation", async () => {
@@ -114,7 +146,6 @@ describe("edit a tag", () => {
     await user.click(screen.getByRole("button", { name: "Save tag" }));
     await waitFor(() => expect(closed()).toBe(true));
     expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
-      zone_ab: null,
       zone_bc: 4.5,
       zone_cd: 7.1,
     });

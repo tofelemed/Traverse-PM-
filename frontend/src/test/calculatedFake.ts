@@ -207,6 +207,7 @@ export function efficiencyOf(
   });
   const [f, suction, discharge, power] = pumpTags(asset.code);
   return {
+    revision: 1,
     tag: {
       id: 90,
       asset_id: asset.id,

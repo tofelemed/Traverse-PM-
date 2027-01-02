@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
-import { useBlocker } from "react-router-dom";
+import { useRef } from "react";
 
+import { leaves, useLeaveGuard } from "../app/useLeaveGuard";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 /**
@@ -8,21 +8,12 @@ import { ConfirmDialog } from "./ConfirmDialog";
  * (another screen or tab) and for closing or reloading the browser tab.
  */
 export function UnsavedChanges({ dirty }: { dirty: boolean }) {
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      dirty &&
-      (currentLocation.pathname !== nextLocation.pathname ||
-        currentLocation.search !== nextLocation.search),
-  );
+  return dirty ? <Guard /> : null;
+}
+
+function Guard() {
+  const blocker = useLeaveGuard(leaves);
   const leaving = useRef(false);
-
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
-
   return (
     <ConfirmDialog
       open={blocker.state === "blocked"}

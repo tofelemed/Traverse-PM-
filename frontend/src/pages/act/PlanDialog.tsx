@@ -84,7 +84,7 @@ export function PlanDialog({
           <button
             className="btn btn-p"
             type="button"
-            disabled={save.isPending}
+            disabled={save.isPending || Number.isNaN(work.hours)}
             onClick={() => save.mutate()}
           >
             Save
@@ -131,10 +131,8 @@ export function PlanDialog({
           <label htmlFor="pl-h">Hours</label>
           <NumberInput
             id="pl-h"
-            min={0}
-            step={0.5}
-            value={work.hours ?? NaN}
-            onChange={(v) => setWork({ ...work, hours: Number.isFinite(v) ? v : null })}
+            value={work.hours}
+            onChange={(hours) => setWork({ ...work, hours })}
           />
         </div>
         <div className="fld">

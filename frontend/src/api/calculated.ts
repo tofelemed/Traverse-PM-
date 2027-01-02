@@ -84,6 +84,8 @@ export interface CalculatedNew extends CalculatedSetup {
 
 export interface CalculatedValue {
   tag: Tag;
+  /** Counts the changes of inputs and constants. */
+  revision: number;
   formula: string;
   formula_name: string;
   /** All null: a tag on equipment the user may not see. */
@@ -136,7 +138,7 @@ export function addCalculated(value: CalculatedNew): Promise<CalculatedValue> {
 
 export function changeCalculated(
   tagId: number,
-  change: Pick<CalculatedSetup, "inputs" | "constants">,
+  change: Pick<CalculatedSetup, "inputs" | "constants"> & { seen?: number },
 ): Promise<CalculatedValue> {
   return api<CalculatedValue>(`/calculated-values/${tagId}`, { method: "PUT", body: change });
 }

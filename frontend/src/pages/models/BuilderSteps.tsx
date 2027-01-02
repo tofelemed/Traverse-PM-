@@ -37,8 +37,6 @@ import { unread } from "../../components/unread";
 import {
   type BuilderDraft,
   type DraftPeriod,
-  MAX_SETTLE_MIN,
-  MIN_CYCLE_S,
   alertRules,
   applyTemplate,
   clusterSummary,
@@ -655,10 +653,8 @@ export function StepPeriods({ draft, setDraft, go }: StepProps) {
                   <label htmlFor="tp-c">Scoring cycle (s)</label>
                   <NumberInput
                     id="tp-c"
-                    min={MIN_CYCLE_S}
-                    step={1}
                     value={draft.cycleS}
-                    onChange={(cycleS) => setDraft({ ...draft, cycleS })}
+                    onChange={(cycleS) => setDraft({ ...draft, cycleS: cycleS ?? NaN })}
                   />
                 </div>
               </>
@@ -881,10 +877,8 @@ export function StepCleanse({ draft, setDraft, model, go, saved }: StepProps) {
             <span>Settling time after a start (min)</span>
             <NumberInput
               id="settle-min"
-              min={0}
-              max={MAX_SETTLE_MIN}
               value={draft.settleMin ?? 0}
-              onChange={(settleMin) => setDraft({ ...draft, settleMin })}
+              onChange={(settleMin) => setDraft({ ...draft, settleMin: settleMin ?? NaN })}
             />
           </label>
         </div>

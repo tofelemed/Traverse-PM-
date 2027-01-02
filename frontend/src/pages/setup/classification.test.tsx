@@ -61,13 +61,10 @@ describe("the criticality of equipment", () => {
   it("keeps a class without a reason as it is", async () => {
     const { calls, user } = open();
     await screen.findByLabelText("Production");
+    await user.type(screen.getByLabelText("Name"), " 2");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")!.body).toMatchObject({
-      criticality: "C",
-      criticality_basis: null,
-      criticality_reason: null,
-    });
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ name: `${PUMP.name} 2` });
   });
 });
 

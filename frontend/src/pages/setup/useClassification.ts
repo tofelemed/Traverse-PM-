@@ -22,21 +22,25 @@ const UNANSWERED: ConsequenceAnswers = {
  * The criticality of a form that adds or changes equipment. The class follows from the
  * consequences as they are answered; whoever decides on another one gives the reason.
  */
-export function useClassification(
-  start: { criticality: string | null; criticality_basis?: CriticalityBasis | null } | null,
-  unanswered = "",
-) {
+interface Classified {
+  criticality: string | null;
+  criticality_basis?: CriticalityBasis | null;
+}
+
+const answersOf = (stored: CriticalityBasis | null | undefined): ConsequenceAnswers => ({
+  ...UNANSWERED,
+  ...(stored && {
+    safety: stored.safety,
+    environment: stored.environment,
+    production: stored.production,
+    repair_cost: stored.repair_cost,
+    spare_installed: stored.spare_installed,
+  }),
+});
+
+export function useClassification(start: Classified | null, unanswered = "") {
   const stored = start?.criticality_basis;
-  const [answers, setAnswers] = useState<ConsequenceAnswers>(() => ({
-    ...UNANSWERED,
-    ...(stored && {
-      safety: stored.safety,
-      environment: stored.environment,
-      production: stored.production,
-      repair_cost: stored.repair_cost,
-      spare_installed: stored.spare_installed,
-    }),
-  }));
+  const [answers, setAnswers] = useState(() => answersOf(stored));
   const [chosen, setChosen] = useState(start?.criticality ?? unanswered);
   const [own, setOwn] = useState(!!stored?.proposed && stored.proposed !== start?.criticality);
   const [reason, setReason] = useState(stored?.reason ?? "");
@@ -51,7 +55,13 @@ export function useClassification(
   const proposed = answered ? (proposal.data?.criticality ?? null) : null;
   const criticality = own || !proposed ? chosen : proposed;
   const differs = !!proposed && !!criticality && criticality !== proposed;
+  const ownReason = differs ? reason.trim() : null;
   return {
+    /** Whether saving it changes what the equipment has. */
+    differsFrom: (asset: Classified) =>
+      (criticality || null) !== asset.criticality ||
+      ownReason !== (asset.criticality_basis?.reason ?? null) ||
+      JSON.stringify(answers) !== JSON.stringify(answersOf(asset.criticality_basis)),
     answers,
     setAnswers,
     criticality,
@@ -69,7 +79,7 @@ export function useClassification(
     fields: {
       criticality: criticality || null,
       criticality_basis: answered || answers.spare_installed !== null ? answers : null,
-      criticality_reason: differs ? reason.trim() : null,
+      criticality_reason: ownReason,
     },
     label: CLASS_LABEL[criticality] ?? "Not set",
   };

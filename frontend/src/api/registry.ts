@@ -86,6 +86,8 @@ export type TagPatch = Partial<Omit<TagIn, "source" | "source_name">> & {
   /** Needed to change the unit of a tag that models in service use; they are then asked
    * to retrain. */
   confirm_unit_change?: boolean;
+  /** What the changed fields held before: refused when someone else has changed one since. */
+  seen?: TagPatch;
 };
 
 export function createTag(tag: TagIn): Promise<Tag> {

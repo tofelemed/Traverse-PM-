@@ -363,7 +363,8 @@ textarea.in {
 .dlgb .fg {
   gap: 8px 12px;
 }
-.dlgf {
+.dlgf,
+.dlgp {
   padding: 0 16px 16px;
 }
 
@@ -1179,6 +1180,10 @@ a.kpi .kv {
 }
 .fline .fld {
   width: 176px;
+}
+/* A date and time on a 12-hour clock: "12/06/2026, 10:00 PM" and its button. */
+.fline .fld:has(> input[type="datetime-local"]) {
+  width: 212px;
 }
 .modelpick {
   width: auto;

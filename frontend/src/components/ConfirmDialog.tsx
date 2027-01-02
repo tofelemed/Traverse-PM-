@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 
+import { openedFrom, returnFocus } from "../app/returnFocus";
 import { ICONS } from "./icons";
 import { Icon } from "./ui";
 
@@ -38,6 +39,7 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
+  const opener = useRef<HTMLElement | null>(null);
   const hasReason = reasonLabel !== undefined;
   const needsReason = hasReason && !reasonOptional;
   const ready = !needsReason || reason.trim().length > 0;
@@ -74,6 +76,11 @@ export function ConfirmDialog({
           <Dialog.Content
             className="dlg"
             style={{ fontFamily: "var(--app-font)", fontSize: 14, lineHeight: 1.5 }}
+            onOpenAutoFocus={() => (opener.current = openedFrom(document.activeElement))}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              returnFocus(opener.current);
+            }}
           >
             <div className="dlgh">
               <Dialog.Title asChild>

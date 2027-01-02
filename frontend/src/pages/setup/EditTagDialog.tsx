@@ -2,9 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { errorMessages } from "../../api/client";
-import { type TagPatch, changeTag, fetchRoles } from "../../api/registry";
+import { changeTag, fetchRoles } from "../../api/registry";
 import type { Tag } from "../../api/types";
 import { numberField } from "../../app/numbers";
+import { changesTo, heldIn, useSeen } from "../../app/seen";
 import { Dialog, Problems } from "../../components/ui";
 import { PairField } from "./PairField";
 import { UnitSelect } from "./UnitSelect";
@@ -20,7 +21,9 @@ const pair = (lo: number | null, hi: number | null): [string, string] => [text(l
  * asked to retrain, and limits not given anew are cleared. Once history is stored the
  * unit is fixed: a signal in another unit is a new tag.
  */
-export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void }) {
+export function EditTagDialog({ tag: shown, onClose }: { tag: Tag; onClose: () => void }) {
+  const [tag] = useState(shown); // as it was when the change began, whatever is read meanwhile
+  const { seen, onError } = useSeen<Partial<Tag>>(tag);
   const [unit, setUnit] = useState(tag.unit);
   const roles = useQuery({ queryKey: ["roles"], queryFn: ({ signal }) => fetchRoles(signal) });
   // A tag with a role uses a unit of the role's quantity; one without may use any.
@@ -43,7 +46,8 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
   const problems: string[] = [];
   const unitChanges = unit.trim() !== tag.unit;
   if (!unit.trim()) problems.push("Give the unit.");
-  const patch: TagPatch = {
+  // Only what was changed is sent, so that what someone else saved meanwhile stays.
+  const changes = changesTo<Partial<Tag>>(tag, {
     unit: unit.trim(),
     range_lo: numberField(range[0], "range low", problems) ?? undefined,
     range_hi: numberField(range[1], "range high", problems) ?? undefined,
@@ -53,11 +57,16 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
     trip_hi: numberField(trip[1], "trip high", problems, true),
     ...readZones(takesZones ? zones : ["", "", ""], problems),
     description: description.trim(),
-    confirm_unit_change: unitChanges && confirm,
-  };
+  });
 
   const save = useMutation({
-    mutationFn: () => changeTag(tag.id, patch),
+    mutationFn: () =>
+      changeTag(tag.id, {
+        ...changes,
+        confirm_unit_change: unitChanges && confirm,
+        seen: heldIn(seen, changes),
+      }),
+    onError,
     onSuccess: async () => {
       await Promise.all(
         [["tags"], ["models"], ["reviews"]].map((queryKey) =>
@@ -73,6 +82,7 @@ export function EditTagDialog({ tag, onClose }: { tag: Tag; onClose: () => void 
       open
       onOpenChange={(o) => !o && onClose()}
       title={`Edit tag ${tag.source_name}`}
+      onEdit={save.reset}
       footer={
         <>
           <button className="btn btn-s" type="button" onClick={onClose}>

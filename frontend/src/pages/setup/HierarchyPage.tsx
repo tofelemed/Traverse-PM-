@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { nameBeside } from "../../app/format";
 import { type Asset, fetchAllAssets } from "../../api/assets";
 import { errorMessages } from "../../api/client";
+import { changesTo } from "../../app/seen";
 import { type Level, changeAsset, createAsset } from "../../api/registry";
 import { useMe } from "../../app/session";
 import { Criticality } from "../../components/Criticality";
@@ -155,14 +156,17 @@ function NodeEditor({
   const classification = useClassification(node);
   const [moving, setMoving] = useState(false);
   const equipment = node.level === "equipment";
+  const entry = { name: name.trim(), parent: parent || null, asset_type: type || null };
+  const [saved, setSaved] = useState({ entry, asset: node });
   const save = useMutation({
+    // Only what was changed is sent, so that what someone else saved meanwhile stays.
     mutationFn: () =>
       changeAsset(node.id, {
-        name: name.trim(),
-        parent: parent || null,
-        ...(equipment ? { asset_type: type || null, ...classification.fields } : {}),
+        ...changesTo(saved.entry, entry),
+        ...(equipment && classification.differsFrom(saved.asset) ? classification.fields : {}),
       }),
-    onSuccess: () => {
+    onSuccess: (asset) => {
+      setSaved({ entry, asset });
       void client.invalidateQueries({ queryKey: ["assets"] });
       setMoving(false);
     },

@@ -55,7 +55,11 @@ export function FalseAlertPanel({
   onApply: (rules: AlertRulesIn) => void;
 }) {
   const settled = useSettled(rules);
+  const complete = [rules.di, ...rules.sensors].every(
+    (r) => Number.isFinite(r.warning) && Number.isFinite(r.alert),
+  );
   const estimate = useQuery({
+    enabled: complete,
     queryKey: ["false-alerts", versionId, JSON.stringify(settled)],
     queryFn: ({ signal }) => estimateFalseAlerts(versionId, settled, signal),
     placeholderData: (previous) => previous,
@@ -77,14 +81,16 @@ export function FalseAlertPanel({
         </HowTo>
       }
     >
-      {estimate.isPending ? (
+      {!complete ? (
+        <p className="sec s13">Counted once every limit is given.</p>
+      ) : estimate.isPending ? (
         <p className="sec s13">Counting…</p>
       ) : estimate.isError ? (
         <Problems messages={errorMessages(estimate.error)} />
       ) : current ? (
         <Estimate estimate={current} />
       ) : null}
-      {current && !current.accepted && current.per_rule && !suggested && (
+      {complete && current && !current.accepted && current.per_rule && !suggested && (
         <button
           className="btn btn-p"
           type="button"

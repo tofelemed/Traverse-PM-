@@ -68,7 +68,7 @@ const SUGGESTED: SuggestedLimits = {
   met: true,
 };
 
-function open() {
+function open(rules = RULES) {
   const applied: AlertRulesIn[] = [];
   const { calls } = fakeApi({
     "POST /versions/42/false-alerts": () => ({ status: 200, body: BEFORE }),
@@ -76,7 +76,7 @@ function open() {
   });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <FalseAlertPanel versionId={42} rules={RULES} onApply={(r) => applied.push(r)} />
+      <FalseAlertPanel versionId={42} rules={rules} onApply={(r) => applied.push(r)} />
     </QueryClientProvider>,
   );
   return { calls, applied, user: userEvent.setup() };
@@ -94,6 +94,12 @@ describe("false alerts on the hold-out", () => {
       "Deviation Index8.9 %1.64",
     ]);
     expect(calls.find((c) => c.method === "POST")!.body).toEqual(RULES);
+  });
+
+  it("does not ask the server while a limit is empty", async () => {
+    const { calls } = open({ ...RULES, di: { ...RULES.di, warning: NaN } });
+    expect(await screen.findByText("Counted once every limit is given.")).toBeVisible();
+    expect(calls).toEqual([]);
   });
 
   it("suggests raising only the noisy rule, and applies it when asked", async () => {
