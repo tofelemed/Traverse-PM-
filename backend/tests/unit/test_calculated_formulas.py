@@ -287,6 +287,32 @@ def test_gas_valve_as_in_fisher() -> None:
     assert _result("valve_gas", day, **constants) == pytest.approx(0.865 * 980, rel=0.01)
 
 
+def test_the_same_gas_in_normal_and_standard_units_gives_the_same_result() -> None:
+    """A kmol an hour of air, as each unit gives it and with the density there."""
+    flows = {
+        "Nm³/h": (22.414, 1.292),
+        "Sm³/h": (23.645, 1.225),
+        "MMSCFD": (23.645 / 1177.17, 1.225),
+    }
+    temperatures = {"inlet_temp": (200.0, "°C"), "outlet_temp": (100.0, "°C")}
+    duty = 28.96 / 3600 * 100  # kW: kg/h, K and 1 kJ/(kg·K)
+    for unit, (flow, density) in flows.items():
+        inputs = {"flow": (flow, unit), **temperatures}
+        found = _result("heat_duty", inputs, density=density, heat_capacity=1.0)
+        assert found == pytest.approx(duty, rel=1e-3)
+    valve = {
+        "inlet_pressure": (12.0, "bara"), "outlet_pressure": (8.0, "bara"),
+        "inlet_temp": (30.0, "°C"),
+    }  # fmt: skip
+    air = {
+        "molar_mass": 28.96, "heat_capacity_ratio": 1.4, "compressibility": 1.0,
+        "critical_ratio": 0.7,
+    }  # fmt: skip
+    mass = _result("valve_gas", {**valve, "flow": (28.96, "kg/h")}, **air)
+    for unit, (flow, _) in flows.items():
+        assert _result("valve_gas", {**valve, "flow": (flow, unit)}, **air) == pytest.approx(mass)
+
+
 def test_steam_valve_as_in_fisher() -> None:
     """Steam problem 2: 125 000 lb/h at 514.7 psia and 1.0434 lb/ft³, x 0.49, expansion
     factor 0.73; 176 with fittings of Fp 0.95. The density gives Z."""

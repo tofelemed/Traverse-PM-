@@ -112,6 +112,11 @@ export function formatLimit(value: number | null | undefined): string {
     : rounded.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 }
 
+/** A limit as it was entered: 11250 is "11,250", not "11,300". */
+export function formatEntered(value: number): string {
+  return value.toLocaleString("en-GB", { maximumFractionDigits: 10 });
+}
+
 /** "3 h 20 min", "45 min", "2 d 4 h": what is left of a shelf, for example. */
 export function formatDuration(ms: number): string {
   const minutes = Math.max(0, Math.round(ms / 60_000));

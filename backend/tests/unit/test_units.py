@@ -58,6 +58,12 @@ def test_units_of_one_quantity_convert() -> None:
     assert (scale, offset) == pytest.approx((5 / 9, -160 / 9))
 
 
+def test_a_standard_cubic_metre_of_gas_is_less_gas_than_a_normal_one() -> None:
+    normal, standard, mmscfd = (require_unit(x) for x in ("Nm³/h", "Sm³/h", "MMSCFD"))
+    assert convert(1.0, standard, normal) == pytest.approx(273.15 / 288.15, rel=1e-3)
+    assert convert(1.0, mmscfd, standard) == pytest.approx(1177.17)
+
+
 def test_different_quantities_do_not_convert() -> None:
     barg, bara = require_unit("barg"), require_unit("bara")
     with pytest.raises(RegistryError):

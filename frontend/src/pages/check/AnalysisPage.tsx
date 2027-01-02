@@ -35,7 +35,7 @@ import { chartEvents } from "../../app/chartEvents";
 import { useMaintenance } from "../../app/maintenance";
 import { taskText } from "../../app/work";
 import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
-import { formatDateTime, formatLimit } from "../../app/format";
+import { formatDateTime, formatEntered } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { outageLine, useOutagesOver } from "../../app/outages";
 import { useCan } from "../../app/permissions";
@@ -78,10 +78,10 @@ import { AckDialog, CaseDialog } from "../alerts/AlertDialogs";
 import { byUrgency, needsAck } from "../alerts/alertsModel";
 import {
   WINDOW_CHOICES,
+  crossingText,
   defaultTarget,
   forecastAlertId,
   forecastChart,
-  intervalText,
   limitName,
   methodText,
   openingForecast,
@@ -165,6 +165,19 @@ export function AnalysisPage() {
     queryFn: ({ signal }) => fetchForecasts(modelId!, 20, signal),
     enabled: !!modelId,
   });
+  // What is wrong now comes before what is over but not acknowledged: the button counts those.
+  const ofModel = open
+    .filter((x) => x.model_id === modelId)
+    .sort((x, y) => Number(y.condition_active) - Number(x.condition_active) || byUrgency(x, y));
+  const shownAlert = ofModel.find((x) => x.id === askedAlert?.id) ?? ofModel[0];
+  const listed = statedForecast(forecasts.data ?? [], shownAlert);
+  // Trials, run again each cycle while somebody looks at them, can push it out of the list.
+  const further = useQuery({
+    queryKey: ["forecasts", "one", shownAlert?.forecast_id],
+    queryFn: ({ signal }) => fetchForecast(shownAlert!.forecast_id!, signal),
+    enabled: !!shownAlert?.forecast_id && forecasts.isSuccess && !listed,
+  });
+  const forecast = listed ?? (shownAlert?.forecast_id ? further.data : undefined);
   const loops = useAssetLoops(id, from);
   const maintenance = useMaintenance(id);
   const outages = useOutagesOver(id);
@@ -174,24 +187,21 @@ export function AnalysisPage() {
   const level = find(tree, id)?.level;
   if (level && level !== "equipment") return <Navigate to={`/units/${id}`} replace />;
   if (!a) return unread([asset]);
-  const told = [alerts, cases, forecasts]; // what the conclusion is drawn from
+  const told = [alerts, cases, forecasts, further]; // what the conclusion is drawn from
 
   const m = model.data;
   const outage = outageLine(outages.data ?? []);
   const loadingModel = !!modelId && model.isPending;
   const unack = open.filter(needsAck);
-  // What is wrong now comes before what is over but not acknowledged: the button counts those.
-  const ofModel = open
-    .filter((x) => x.model_id === modelId)
-    .sort((x, y) => Number(y.condition_active) - Number(x.condition_active) || byUrgency(x, y));
-  const shownAlert = ofModel.find((x) => x.id === askedAlert?.id) ?? ofModel[0];
-  const forecast = statedForecast(forecasts.data ?? [], shownAlert);
   // a link may name an alert that has closed since
   const closedAlert =
     alerts.isSuccess && !askedAlert
       ? history.data?.find((x) => x.id === Number(params.get("alert")) && x.closed_at)
       : undefined;
-  const openCase = (cases.data ?? []).find(caseIsOpen);
+  // An alert that is in no case is not in hand because another alert is.
+  const openCases = (cases.data ?? []).filter(caseIsOpen);
+  const openCase = shownAlert ? openCases.find((c) => c.id === shownAlert.case_id) : openCases[0];
+  const otherCase = openCase ? undefined : openCases[0];
   const sensors = latest.data?.sensors ?? [];
   const health = chosen ? chosen.health : a.health.health;
   const band = chosen ? chosen.band : a.health.band;
@@ -277,6 +287,7 @@ export function AnalysisPage() {
             // still running when it was last scored: the outage has only just begun
             stoppedAt={m?.runtime?.status === "Running" ? null : m?.runtime?.since}
             openCase={openCase}
+            otherCase={otherCase}
             forecast={forecast}
             forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
             vibration={[...sensors, ...(latest.data?.zoned ?? [])]}
@@ -403,7 +414,7 @@ export function AnalysisPage() {
             model={m}
             sensors={sensors}
             alert={shownAlert}
-            last={openingForecast(forecasts.data ?? [], shownAlert)}
+            last={forecast ?? openingForecast(forecasts.data ?? [], shownAlert)}
             stored={forecasts.data}
           />
         ) : tab === "startup" ? (
@@ -1103,7 +1114,8 @@ export function ForecastTab({
     queryKey: ["forecasts", "one", openId],
     queryFn: ({ signal }) => fetchForecast(openId!, signal),
     enabled: openId !== undefined,
-    staleTime: Infinity, // a stored forecast never changes
+    staleTime: 300_000,
+    refetchInterval: 300_000, // its urgency and its words count from now
   });
   const settings = (): ForecastIn => ({
     model_id: model.id,
@@ -1152,6 +1164,7 @@ export function ForecastTab({
   const tagName = (id: number | null) =>
     shortTag(sensors.find((s) => s.tag_id === id)?.source_name ?? "Sensor value");
   const chart = f ? forecastChart(f) : null;
+  const unit = sensors.find((s) => s.tag_id === f?.tag_id)?.unit;
   const toPts = (pts: [number, number | null][] | undefined): Pt[] => pts ?? [];
   return (
     <Panel
@@ -1249,7 +1262,7 @@ export function ForecastTab({
                 >
                   {offered.map((k) => (
                     <option key={k} value={k}>
-                      {PLANT_LIMIT[k]} {plant[k]}
+                      {PLANT_LIMIT[k]} {formatEntered(plant[k]!)}
                       {sensor?.unit ? ` ${sensor.unit}` : ""}
                     </option>
                   ))}
@@ -1321,46 +1334,45 @@ export function ForecastTab({
       ) : (
         <>
           <h3 className="pt">
-            {f.target === "di" ? "Deviation Index" : tagName(f.tag_id)} to{" "}
-            {limitName(f, sensors.find((s) => s.tag_id === f.tag_id)?.unit)}
+            {f.target === "di" ? "Deviation Index" : tagName(f.tag_id)} to {limitName(f, unit)}
           </h3>
-          <Chart
-            from={chart.from}
-            to={chart.to}
-            height={260}
-            label="Forecast"
-            yTitle={
-              f.target === "di"
-                ? "Deviation Index, %"
-                : f.target === "corrected"
-                  ? `${tagName(f.tag_id)} at reference load`
-                  : tagName(f.tag_id)
-            }
-            toolbar
-            unit={f.target === "di" ? "%" : undefined}
-            now={Date.parse(f.at)}
-            series={[
-              { points: toPts(chart.data.actual), cls: "pv1", name: "Measured" },
-              { points: toPts(chart.data.predicted), cls: "est", name: "Projected" },
-            ]}
-            cone={chart.data.band}
-            limits={[{ value: f.threshold, cls: "thr", label: "Threshold" }]}
-            events={
-              f.valid && f.median_h !== null
-                ? [
-                    {
-                      t: Date.parse(f.at) + f.median_h * 3_600_000,
-                      kind: "forecast",
-                      title: `Likely to reach the threshold (${formatLimit(f.threshold)})`,
-                      detail:
-                        f.lower_h !== null
-                          ? `between ${intervalText(f.lower_h, f.upper_h)} from the forecast`
-                          : undefined,
-                    },
-                  ]
-                : undefined
-            }
-          />
+          {/* It looks ahead of the page's period, which ends now. */}
+          <ChartGroup from={chart.from} to={chart.to}>
+            <Chart
+              from={chart.from}
+              to={chart.to}
+              height={260}
+              label="Forecast"
+              yTitle={
+                f.target === "di"
+                  ? "Deviation Index, %"
+                  : f.target === "corrected"
+                    ? `${tagName(f.tag_id)} at reference load`
+                    : tagName(f.tag_id)
+              }
+              toolbar
+              unit={f.target === "di" ? "%" : undefined}
+              now={Date.parse(f.at)}
+              series={[
+                { points: toPts(chart.data.actual), cls: "pv1", name: "Measured" },
+                { points: toPts(chart.data.predicted), cls: "est", name: "Projected" },
+              ]}
+              cone={chart.data.band}
+              limits={[{ value: f.threshold, cls: "thr", label: "Threshold" }]}
+              events={
+                f.valid && f.median_h !== null
+                  ? [
+                      {
+                        t: Date.parse(f.at) + f.median_h * 3_600_000,
+                        kind: "forecast",
+                        title: `Likely to reach ${limitName(f, unit)}`,
+                        detail: crossingText(f),
+                      },
+                    ]
+                  : undefined
+              }
+            />
+          </ChartGroup>
           <Legend
             items={[
               {
@@ -1389,10 +1401,7 @@ export function ForecastTab({
             <p className="meta">
               Reference load: {REFERENCE_TEXT[f.reference_basis]},{" "}
               {Number(f.reference_value.toPrecision(5))}
-              {sensors.find((s) => s.tag_id === f.tag_id)?.unit
-                ? ` ${sensors.find((s) => s.tag_id === f.tag_id)!.unit}`
-                : ""}
-              .
+              {unit ? ` ${unit}` : ""}.
             </p>
           )}
         </>

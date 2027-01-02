@@ -535,6 +535,31 @@
       "description": "the model's latest DI",
       "title": "Di"
      },
+     "forecast_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest data of it",
+      "title": "Forecast At"
+     },
+     "forecast_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest forecast stored with the alert (FR-PRG-02); null while the equipment does not run",
+      "title": "Forecast Id"
+     },
      "forecast_lower_h": {
       "anyOf": [
        {
@@ -544,7 +569,7 @@
         "type": "null"
        }
       ],
-      "description": "its 80 % interval",
+      "description": "its 80 % interval, in hours from now; below 0: that time has gone by. All are 0 when the limit was passed already",
       "title": "Forecast Lower H"
      },
      "forecast_median_h": {
@@ -578,7 +603,7 @@
         "type": "null"
        }
       ],
-      "description": "the newest forecast stored with the alert (FR-PRG-02)",
+      "description": "its urgency as of now",
       "title": "Forecast Urgency"
      },
      "health": {
@@ -632,6 +657,19 @@
       "description": "di or sensor",
       "title": "Kind",
       "type": "string"
+     },
+     "limit_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the earliest the limit may be reached; null: not within 30 days, or no forecast",
+      "title": "Limit At"
      },
      "model": {
       "title": "Model",
@@ -879,6 +917,31 @@
       "description": "the model's latest DI",
       "title": "Di"
      },
+     "forecast_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest data of it",
+      "title": "Forecast At"
+     },
+     "forecast_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest forecast stored with the alert (FR-PRG-02); null while the equipment does not run",
+      "title": "Forecast Id"
+     },
      "forecast_lower_h": {
       "anyOf": [
        {
@@ -888,7 +951,7 @@
         "type": "null"
        }
       ],
-      "description": "its 80 % interval",
+      "description": "its 80 % interval, in hours from now; below 0: that time has gone by. All are 0 when the limit was passed already",
       "title": "Forecast Lower H"
      },
      "forecast_median_h": {
@@ -922,7 +985,7 @@
         "type": "null"
        }
       ],
-      "description": "the newest forecast stored with the alert (FR-PRG-02)",
+      "description": "its urgency as of now",
       "title": "Forecast Urgency"
      },
      "health": {
@@ -969,6 +1032,19 @@
       "description": "di or sensor",
       "title": "Kind",
       "type": "string"
+     },
+     "limit_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the earliest the limit may be reached; null: not within 30 days, or no forecast",
+      "title": "Limit At"
      },
      "model": {
       "title": "Model",
@@ -5313,7 +5389,7 @@
         "type": "null"
        }
       ],
-      "description": "store with this alert of the same model, setting its urgency: the alert's own forecast (default: the newest alert on the target, if any). A trip limit is stored without one while the alarm limit is still ahead",
+      "description": "store with this alert of the same model, setting its urgency: the alert's own forecast (default: the newest alert on the target, if any). A trip limit is stored without one while the alarm limit is still ahead, a custom value always",
       "title": "Alert Id"
      },
      "direction": {
@@ -5385,12 +5461,12 @@
         "type": "null"
        }
       ],
-      "description": "custom: in the target's units",
+      "description": "custom: in the target's units, within the range of the tag",
       "title": "Threshold"
      },
      "threshold_kind": {
       "default": "alert",
-      "description": "the model's DI warning or alert limit, the tag's alarm limit, the limit of its vibration zone D or its trip limit (sensor value or load-corrected value) or a custom value",
+      "description": "the model's DI warning or alert limit, the tag's alarm limit, the limit of its vibration zone D or its trip limit (sensor value or load-corrected value) or a custom value, which is a trial",
       "enum": [
        "warning",
        "alert",
@@ -5572,6 +5648,7 @@
       "type": "array"
      },
      "summary": {
+      "description": "in words, the hours counted from now",
       "title": "Summary",
       "type": "string"
      },
@@ -5622,7 +5699,7 @@
       "title": "Upper H"
      },
      "urgency": {
-      "description": "Immediate, High, Medium, Low or None",
+      "description": "as of now: Immediate, High, Medium, Low or None",
       "title": "Urgency",
       "type": "string"
      },
@@ -5744,6 +5821,7 @@
       "title": "Upperhours"
      },
      "urgency": {
+      "description": "as of `ts`",
       "title": "Urgency",
       "type": "string"
      },
@@ -9048,7 +9126,7 @@
         "type": "null"
        }
       ],
-      "description": "the latest day to start the work of its case",
+      "description": "the latest day to start the work",
       "title": "Act By"
      },
      "alert_id": {
@@ -9077,6 +9155,7 @@
         "type": "null"
        }
       ],
+      "description": "the open case the alert is in",
       "title": "Case Id"
      },
      "case_number": {
@@ -9106,6 +9185,19 @@
       ],
       "title": "Criticality"
      },
+     "forecast_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest data of its forecast; null: no forecast, or none with a trend towards a limit",
+      "title": "Forecast At"
+     },
      "held_until": {
       "anyOf": [
        {
@@ -9128,7 +9220,7 @@
         "type": "null"
        }
       ],
-      "description": "the case's days for parts and crew",
+      "description": "days for parts and crew: of the case, or without one of the likely cause",
       "title": "Lead Days"
      },
      "limit_at": {
@@ -9143,6 +9235,29 @@
       ],
       "description": "the earliest the limit may be reached",
       "title": "Limit At"
+     },
+     "other_case_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "without one: another open case of the equipment, which is not for this alert",
+      "title": "Other Case Id"
+     },
+     "other_case_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Other Case Number"
      },
      "priority": {
       "anyOf": [
@@ -9169,7 +9284,7 @@
         "type": "null"
        }
       ],
-      "description": "Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days; null: no limit within 30 days, or no forecast",
+      "description": "Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days from now; null: no limit within 30 days, or no forecast",
       "title": "Urgency"
      }
     },
@@ -9181,10 +9296,13 @@
      "alert_id",
      "priority",
      "raised_at",
+     "forecast_at",
      "urgency",
      "limit_at",
      "case_id",
      "case_number",
+     "other_case_id",
+     "other_case_number",
      "lead_days",
      "act_by",
      "held_until"
@@ -9952,7 +10070,7 @@
         "type": "null"
        }
       ],
-      "description": "the hours count from here",
+      "description": "the newest data of that forecast",
       "title": "Forecast At"
      },
      "forecast_lower_h": {
@@ -9964,7 +10082,7 @@
         "type": "null"
        }
       ],
-      "description": "its 80 % interval, in hours",
+      "description": "its 80 % interval, in hours from now; below 0: that time has gone by",
       "title": "Forecast Lower H"
      },
      "forecast_upper_h": {
@@ -26597,7 +26715,7 @@
       "description": "Error (problem details)"
      }
     },
-    "summary": "The latest time to limit of each model of an asset (results-read API key)",
+    "summary": "The latest time to limit of each running model of an asset (results-read API key)",
     "tags": [
      "results"
     ]

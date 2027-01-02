@@ -1543,14 +1543,6 @@ def get_alert(session: Session, alert_id: int) -> AlertView:
     return _view(_load(session, [alert_id], lock=False)[0])
 
 
-def held_by_outage(session: Session, now: datetime) -> ColumnElement[bool]:
-    """`held_alerts` for a query over alerts."""
-    plan = outage_plan(session, now)
-    assets = model_assets(session) if plan.by_asset else {}
-    held = [m for m, (asset_id, _) in assets.items() if plan.until(asset_id, now) is not None]
-    return and_(Alert.condition_active, Alert.model_id == func.any(held))
-
-
 def held_alerts(
     session: Session, alerts: Iterable[AlertView], now: datetime
 ) -> dict[int, datetime]:

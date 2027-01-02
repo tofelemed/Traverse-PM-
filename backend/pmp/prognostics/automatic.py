@@ -13,8 +13,9 @@ Once the value is past the alarm limit, the limit ahead is the trip limit, if th
 
 The target is chosen afresh at every repeat, so an alert that grew from a warning moves on
 from the DI limit it passed to the plant's own alarm. An alert without such a limit gets no
-forecast. An engineer can still run one against a limit of their own; the repeats then keep
-those settings. During a planned outage of the equipment nothing is forecast.
+forecast. An engineer can choose another sensor, window or plant limit; the repeats then keep
+those settings. One against a limit of their own is a trial and is not repeated. While the
+equipment does not run or is in a planned outage nothing is forecast.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Iterable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -39,21 +40,22 @@ from pmp.core import Actor, Database
 from pmp.prognostics.domain import ForecastError, UrgencyBands
 from pmp.prognostics.service import (
     PLANT_LIMITS,
+    REPEAT_EVERY,
     ForecastRequest,
     ForecastView,
     Reference,
     ReferenceBasis,
     Target,
-    ThresholdKind,
     latest_for_alerts,
     plant_limits,
+    resting_models,
     run_forecast,
+    stored_for_alerts,
 )
 from pmp.registry import get_tags
 
 logger = logging.getLogger(__name__)
 
-REPEAT_EVERY = timedelta(hours=6)
 LOOK_EVERY_S = 60.0
 
 
@@ -107,13 +109,11 @@ def request_for(session: Session, alert: AlertView) -> ForecastRequest | None:
 
 def repeat_of(last: ForecastView) -> ForecastRequest:
     """A person's forecast on newer data, so that an engineer's choice of target stays."""
-    custom = last.threshold_kind is ThresholdKind.CUSTOM
     return ForecastRequest(
         last.model_id,
         last.target,
         tag_id=last.tag_id,
         threshold_kind=last.threshold_kind,
-        threshold=last.threshold if custom else None,
         direction=None if last.target is Target.DI else last.direction,
         window_days=last.window_days,
         alert_id=last.alert_id,
@@ -142,12 +142,14 @@ def forecast_alerts(
             and (a.id not in tried or now - tried[a.id] >= REPEAT_EVERY)
         ]
         held = held_alerts(session, alerts, now)
-        alerts = [a for a in alerts if a.id not in held]
-        latest = latest_for_alerts(session, [a.id for a in alerts])
+        resting = resting_models(session)
+        alerts = [a for a in alerts if a.id not in held and a.model_id not in resting]
+        stored = stored_for_alerts(session, [a.id for a in alerts])
+        counting = latest_for_alerts(session, stored)
     out: dict[int, bool] = {}
     for alert in alerts:
-        last = latest.get(alert.id)
-        if last is not None and now - last.created_at < REPEAT_EVERY:
+        last = stored.get(alert.id)
+        if last is not None and alert.id in counting and now - last.created_at < REPEAT_EVERY:
             continue
         out[alert.id] = False
         try:

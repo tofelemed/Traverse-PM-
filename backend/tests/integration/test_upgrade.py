@@ -257,10 +257,13 @@ def test_the_migrations_that_change_rows_change_the_right_ones(old_url: str) -> 
         f"{case} 'First', 'Closed', 'false_alert', NULL, '2026-05-02T00:00Z')",
         f"{case} 'Repaired', 'Closed', 'true_finding', 1, '2026-05-09T00:00Z')",
         f"{case} 'Still open', 'Open', NULL, NULL, NULL)",
+        f"{case} 'Failed later', 'Closed', 'true_finding', 1, '2026-05-09T00:00Z')",
+        "UPDATE \"case\" SET functional_failure_at = '2026-05-07T00:00Z' WHERE id = 4",
         "INSERT INTO case_alert (case_id, alert_id, open) VALUES"
         " (1, 1, false), (2, 1, false), (1, 2, false), (3, 3, true)",
-        "INSERT INTO case_activity (case_id, ts, type, data) VALUES (2, now(), 'action',"
-        """ '{"status": "done", "done_at": "2026-05-06T00:00:00+00:00"}')""",
+        "INSERT INTO case_activity (case_id, ts, type, data) SELECT i, now(), 'action',"
+        """ '{"status": "done", "done_at": "2026-05-06T00:00:00+00:00"}'"""
+        " FROM unnest(ARRAY[2, 4]) i",
     )
     _to(old_url, "0046")
     assert _all(old_url, "SELECT judgement FROM alert ORDER BY id") == [
@@ -271,8 +274,15 @@ def test_the_migrations_that_change_rows_change_the_right_ones(old_url: str) -> 
     _to(old_url, "0048")
     moment = "to_char({} AT TIME ZONE 'UTC', 'DD')"
     times = ", ".join(moment.format(c) for c in ("fault_from", "start_at", "end_at"))
-    assert _all(old_url, f"SELECT case_id, kind, {times} FROM maintenance_event") == [
-        (2, "repair", "01", "06", "06")
+    work = f"SELECT case_id, kind, {times} FROM maintenance_event ORDER BY case_id"
+    assert _all(old_url, work)[0] == (2, "repair", "01", "06", "06")
+
+    # 0057: work done before the failure did not repair it.
+    assert _all(old_url, work)[1] == (4, "repair", "06", "06", "06")
+    _to(old_url, "0057")
+    assert _all(old_url, work) == [
+        (2, "repair", "01", "06", "06"),
+        (4, "repair", "06", "07", "09"),
     ]
 
     # 0055: times outside the calendar, which nobody could read a list with, are corrected.

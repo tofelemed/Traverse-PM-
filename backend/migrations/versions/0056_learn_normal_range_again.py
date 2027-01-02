@@ -5,7 +5,7 @@ until it rests on a week of running. Of the values there are it is not known wha
 so each learns it once more.
 
 Revision ID: 0056
-Revises: 0054
+Revises: 0055
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0056"
-down_revision = "0055"
+down_revision: str | None = "0055"
 branch_labels: str | None = None
 depends_on: str | None = None
 

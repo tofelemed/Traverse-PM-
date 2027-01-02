@@ -59,6 +59,7 @@ export const NE107_CODE: Record<string, { code: string; cls: string; tone: ToneN
 
 /** "Zone D" within a sentence: "zone D". */
 export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+export const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "Deviation above alert limit" for a DI alert, "TI-1012 residual above warning limit" for a
  * sensor, "VI-1012 zone D, above 7.1 mm/s" when a limit beside the model raised it. */

@@ -20,10 +20,12 @@ from pmp.registry import (
     TagSpec,
     assets_within,
     find_asset,
+    get_asset,
     sync_library,
     upsert_asset,
     upsert_tag,
 )
+from tests.integration.stored import give_type
 from tests.integration.test_alerts import DRIFTING, _rules, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     LIVE,
@@ -134,22 +136,31 @@ def test_one_query_for_all_the_rows(db: Database) -> None:
     assert queries() == one
 
 
-def test_equipment_shows_them_while_an_alert_names_the_cause(
-    deployed: Database,  # noqa: F811
-) -> None:
-    with deployed.session() as s:
+def worn_pump(db: Database) -> ModeView:
+    """EQ-1 becomes a pump whose readings name "wear" once `alert_on_wear` is called."""
+    with db.session() as s:
         sync_library(s)
         s.execute(text('TRUNCATE "case", failure_mode RESTART IDENTITY CASCADE'))
-        eq1 = find_asset(s, "EQ-1")
-        assert eq1 is not None
-        spec = AssetSpec(
-            "EQ-1", "Pump", AssetLevel.EQUIPMENT, "SITE-A", eq1.criticality, asset_type_code=PUMP
-        )
-        upsert_asset(s, ACTOR, spec)
+        give_type(s, PUMP)
         s.execute(text("UPDATE tag SET unit = '°C' WHERE source_name = 'EQ1.T1'"))
         tag = TagSpec("gw-1", "EQ1.T1", "EQ-1", "°C", 0.0, 400.0, 60)
         upsert_tag(s, ACTOR, tag, role_code="de_bearing_temp")
-    wear = _mode(deployed, "wear").id
+    return _mode(db, "wear")
+
+
+def alert_on_wear(db: Database) -> None:
+    _rules(db, AlertRuleSpec(RuleKind.DI, 50, 80))
+    drift = {name: (lambda i: 100.0 + 3.0 * (i + 1)) for name in DRIFTING}
+    _write(db, LIVE + timedelta(minutes=60), 20, **drift)
+    assert _run(_scheduler(db, minutes=55), 25)
+
+
+def test_equipment_shows_them_while_an_alert_names_the_cause(
+    deployed: Database,  # noqa: F811
+) -> None:
+    wear = worn_pump(deployed).id
+    with deployed.session() as s:
+        eq1 = get_asset(s, "EQ-1")
     past = _case(deployed, eq1.id, wear, 1)
 
     def found() -> list[int]:
@@ -159,10 +170,7 @@ def test_equipment_shows_them_while_an_alert_names_the_cause(
             return [c.id for c in similar_to_equipment(s, asset, assets_within(None), 50)]
 
     assert found() == []  # no alert
-    _rules(deployed, AlertRuleSpec(RuleKind.DI, 50, 80))
-    drift = {name: (lambda i: 100.0 + 3.0 * (i + 1)) for name in DRIFTING}
-    _write(deployed, LIVE + timedelta(minutes=60), 20, **drift)
-    assert _run(_scheduler(deployed, minutes=55), 25)
+    alert_on_wear(deployed)
     assert found() == [past]
     with deployed.session() as s:
         s.execute(text("UPDATE alert SET condition_active = false"))

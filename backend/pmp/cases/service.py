@@ -93,6 +93,7 @@ from pmp.diagnostics import (
     MAX_LEAD_DAYS,
     NO_DETAILS,
     LibraryError,
+    ModeView,
     WorkDetails,
     details_from,
     diagnose,
@@ -113,7 +114,14 @@ from pmp.modelling import (
     request_review,
     request_sensor_review,
 )
-from pmp.prognostics import ForecastView, latest_for_alerts, list_forecasts
+from pmp.prognostics import (
+    ForecastView,
+    TimeLeft,
+    UrgencyBands,
+    latest_for_alerts,
+    latest_for_models,
+    time_left,
+)
 from pmp.registry import (
     AssetView,
     asset_places,
@@ -208,6 +216,7 @@ class Deadline:
     """When the work of a case must start, to be done before a limit is reached."""
 
     forecast: ForecastView  # the soonest limit ahead of the case's alerts
+    left: TimeLeft  # until then, as of now
     limit_at: datetime  # the earliest end of its range
     act_by: date  # that, less the days for parts and crew
 
@@ -479,6 +488,7 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
     once and never changed, so later data cannot alter it."""
     tags = {t.id: t for t in get_tags(session, {a.tag_id for a in alerts if a.tag_id})}
     forecasts = latest_for_alerts(session, [a.id for a in alerts])
+    others = latest_for_models(session, {a.model_id for a in alerts})
     models: list[dict[str, Any]] = []
     for model_id in dict.fromkeys(a.model_id for a in alerts):
         try:
@@ -558,16 +568,14 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
             ]
         model_alerts = [a.id for a in alerts if a.model_id == model_id]
         forecast = next((forecasts[i] for i in model_alerts if i in forecasts), None)
-        if forecast is None:
-            newest = list_forecasts(session, model_id=model_id, limit=1)
-            forecast = newest[0] if newest else None
+        forecast = forecast or others.get(model_id)
         entry["forecast"] = (
             {
                 "id": forecast.id,
                 "target": forecast.target.value,
                 "tag": forecast.source_name,
                 "threshold": forecast.threshold,
-                "urgency": forecast.urgency,
+                "urgency": time_left(forecast, now).urgency.value,
                 "median_h": forecast.median_h,
                 "lower_h": forecast.lower_h,
                 "upper_h": forecast.upper_h,
@@ -998,7 +1006,8 @@ def add_mode_tasks(
 ) -> CaseDetail:
     """FR-ADV-01, UC-09 step 6 (plan 9.4): copy a failure mode's recommended tasks into
     the case as actions with their details, leaving out any the case already has. The days
-    its repair takes to prepare become the case's, unless it has its own."""
+    its repair takes to prepare become the case's, the longest of several modes, unless
+    somebody gave the case its own."""
     row = _load(session, case_id, actor, Permission.WORK_ON_CASES)  # authorise first
     _require_open(row)
     try:
@@ -1007,8 +1016,12 @@ def add_mode_tasks(
         raise CaseError(f"Failure mode {mode_id} does not exist") from None
     if not versions:
         raise CaseError(f"Failure mode {mode_id} does not exist")
-    if row.lead_days is None:
-        row.lead_days = versions[0].lead_days
+    _check_mode_type(session, row, versions[0])
+    days = versions[0].lead_days
+    if days is not None and (
+        row.lead_days is None or (days > row.lead_days and not _own_lead_days(session, row))
+    ):
+        row.lead_days = days
     have = {a.description for a in get_case(session, case_id).actions}
     detail = get_case(session, case_id)
     for task in versions[0].spec.tasks:
@@ -1018,6 +1031,20 @@ def add_mode_tasks(
             )
             have.add(task.description)
     return detail
+
+
+def _own_lead_days(session: Session, row: CaseRow) -> bool:
+    """Whether somebody set the days of the case, and not a failure mode."""
+    return any(
+        a.type == ActivityType.UPDATE.value and "lead_days" in a.data.get("after", {})
+        for a in _activity_rows(session, row.id)
+    )
+
+
+def _check_mode_type(session: Session, row: CaseRow, mode: ModeView) -> None:
+    asset = get_asset_by_id(session, row.asset_id)
+    if asset.asset_type_code and mode.asset_type != asset.asset_type_code:
+        raise CaseError(f"{mode.spec.name} is no failure mode of the type of {asset.code}")
 
 
 def _own_action(
@@ -1345,13 +1372,19 @@ def _finding_lessons(session: Session, row: CaseRow) -> list[tuple[ReviewAction,
 def _record_work(session: Session, actor: Actor, row: CaseRow, now: datetime) -> None:
     """The fault and its repair as maintenance of the equipment, so that no model learns
     the time of the fault as normal. The fault began with the first alert or the failure;
-    the work ended with the last action done, or with the case."""
-    done = [a.done_at for a in _actions(_activity_rows(session, row.id)) if a.done_at]
+    the work ended with the last action done, or with the case. What was done before the
+    equipment failed did not repair it."""
+    failed = row.functional_failure_at
+    done = [
+        a.done_at
+        for a in _actions(_activity_rows(session, row.id))
+        if a.done_at and (failed is None or a.done_at >= failed)
+    ]
     raised = [
         a.raised_at for a in get_alerts(session, _alert_ids(session, [row.id]).get(row.id, ()))
     ]
     ended = max(done, default=now)
-    started = min(row.functional_failure_at or min(done, default=ended), ended)
+    started = failed or min(done, default=ended)
     record_case_work(
         session,
         actor,
@@ -1475,9 +1508,10 @@ def close_case(
         raise CaseError("Record the outcome to close the case")
     if confirmed_mode_id is not None:
         try:
-            mode_history(session, confirmed_mode_id)
+            (mode, *_) = mode_history(session, confirmed_mode_id)
         except LibraryError:
             raise CaseError(f"Failure mode {confirmed_mode_id} does not exist") from None
+        _check_mode_type(session, row, mode)
     if value_estimate is not None and not 0 <= value_estimate < math.inf:
         raise CaseError("The value estimate is a number, 0 or more")
     if not alert_ids:  # the failure the case reports
@@ -1793,28 +1827,38 @@ def _summaries(session: Session, rows: list[CaseRow]) -> list[CaseSummary]:
 BEFORE_THE_WORK = (CaseStatus.OPEN, CaseStatus.INVESTIGATING, CaseStatus.ACTION_REQUIRED)
 
 
+def latest_start(session: Session, limit_at: datetime, lead_days: int | None) -> date:
+    """The day the work must start to be done before the limit. In days of the calendar: the day
+    the clocks change has 23 or 25 hours."""
+    return plant_day(session, limit_at) - timedelta(days=lead_days or 0)
+
+
 def deadlines(
-    session: Session, cases: Iterable[CaseSummary], now: datetime | None = None
+    session: Session,
+    cases: Iterable[CaseSummary],
+    now: datetime | None = None,
+    bands: UrgencyBands | None = None,
 ) -> dict[int, Deadline]:
     """By case, for those whose work is not done: only alerts still active have a limit ahead,
     and only a limit within the forecast horizon gives a date. An equipment in a planned
     outage is not running towards a limit."""
+    now = now or datetime.now(UTC)
     waiting = [c for c in cases if c.status in BEFORE_THE_WORK]
     ids = {i for c in waiting for i in c.alert_ids}
     active = [a for a in get_alerts(session, sorted(ids)) if a.condition_active]
-    held = held_alerts(session, active, now or datetime.now(UTC))
+    held = held_alerts(session, active, now)
     forecasts = latest_for_alerts(session, [a.id for a in active if a.id not in held])
     out = {}
     for case in waiting:
         ahead = [
-            (f.limit_at, f)
-            for f in (forecasts.get(i) for i in case.alert_ids)
-            if f is not None and f.limit_at is not None
+            (left.limit_at, left, f)
+            for f in (forecasts[i] for i in case.alert_ids if i in forecasts)
+            if (left := time_left(f, now, bands)).limit_at is not None
         ]
         if ahead:
-            limit_at, soonest = min(ahead, key=lambda found: found[0])
-            start = limit_at - timedelta(days=case.lead_days or 0)
-            out[case.id] = Deadline(soonest, limit_at, plant_day(session, start))
+            limit_at, left, soonest = min(ahead, key=lambda found: found[0])
+            start = latest_start(session, limit_at, case.lead_days)
+            out[case.id] = Deadline(soonest, left, limit_at, start)
     return out
 
 

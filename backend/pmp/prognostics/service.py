@@ -1,11 +1,15 @@
 """Running, storing and reading forecasts (UC-11, FR-PRG-01, -02).
 
 A forecast is fitted to 15-minute means of a model's valid values over the fit window that
-ends at the model's newest scored cycle: its DI, or a sensor's actual or residual. The
-threshold is the model's DI warning or alert limit, the tag's alarm or trip limit, or a custom
-value in the target's units. The result is stored with the alert it
-was run for, or else with the model's open alert on the same target, so the alert list can
-show its urgency.
+ends at the newest cycle the model was scored in: its DI, or a sensor's actual or residual. The
+threshold is the model's DI warning or alert limit, the tag's alarm, zone or trip limit, or a
+custom value in the target's units. The result is stored with the alert it was run for, or else
+with the model's open alert on the same target, so the alert list can show its urgency. One
+against a custom value is a trial: it is stored without an alert and answers for no machine.
+
+The hours of a forecast count from its own time. `time_left` says what they come to now; every
+page, report and interface takes them from there. While the machine does not run, its forecast
+rests (`resting_models`).
 """
 
 from __future__ import annotations
@@ -17,9 +21,8 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 import numpy as np
-from sqlalchemy import SQLColumnExpression, and_, func, select
+from sqlalchemy import Select, and_, func, select
 from sqlalchemy.orm import Session, defer
-from sqlalchemy.sql.elements import ColumnElement
 
 from pmp.alerting import (
     AlertError,
@@ -40,15 +43,29 @@ from pmp.modelling import (
     get_model_by_id,
     load_version,
 )
-from pmp.prognostics.domain import Forecast, ForecastError, UrgencyBands, forecast, level_now
+from pmp.prognostics.domain import (
+    Forecast,
+    ForecastError,
+    Urgency,
+    UrgencyBands,
+    forecast,
+    level_now,
+)
 from pmp.prognostics.models import ForecastRow
 from pmp.registry import TagView, get_tags
-from pmp.scoring import latest_cycle, quarter_hour_means
+from pmp.scoring import (
+    Band,
+    RuntimeStatusView,
+    get_runtime_statuses,
+    latest_cycle,
+    quarter_hour_means,
+)
 
 DEFAULT_WINDOW_DAYS = 7.0
 WINDOW_DAYS = (1.0, 3.0, 7.0)  # PHI-001 §12.2: 7 days by default, or 24 h and 3 days
 BIN = timedelta(minutes=15)
 HORIZON_H = UrgencyBands().medium_h  # PHI-001 §12.2: 30 days
+REPEAT_EVERY = timedelta(hours=6)  # an open alert is forecast again (automatic.py)
 
 
 class Target(StrEnum):
@@ -88,6 +105,8 @@ class ThresholdKind(StrEnum):
 
 # The limits of a tag an alert is forecast against, the first it has first.
 PLANT_LIMITS = (ThresholdKind.ALARM, ThresholdKind.ZONE, ThresholdKind.TRIP)
+# Trials of an earlier release were stored with the alert.
+_NO_TRIAL = ForecastRow.threshold_kind != ThresholdKind.CUSTOM.value
 
 
 @dataclass(frozen=True)
@@ -147,11 +166,35 @@ class ForecastView:
         return None if self.median_h is None else self.at + timedelta(hours=self.median_h)
 
     @property
-    def limit_at(self) -> datetime | None:
-        """The earliest the limit may be reached; None: not within the horizon, or no trend."""
-        if not self.valid or self.lower_h is None or self.lower_h > HORIZON_H:
-            return None
-        return self.at + timedelta(hours=self.lower_h)
+    def passed(self) -> bool:
+        """The value was at or beyond the limit already."""
+        return self.valid and self.method is None
+
+
+@dataclass(frozen=True)
+class TimeLeft:
+    """What a forecast comes to at a later moment. Hours below zero have gone by: the limit was
+    expected then. They are all 0 when the value was past the limit at the forecast already."""
+
+    urgency: Urgency
+    median_h: float | None = None
+    lower_h: float | None = None
+    upper_h: float | None = None
+    limit_at: datetime | None = None  # the earliest; None: not within the horizon, or no trend
+
+
+def time_left(view: ForecastView, now: datetime, bands: UrgencyBands | None = None) -> TimeLeft:
+    """The hours and the urgency counted from `now`, not from the time of the forecast."""
+    if not view.valid:
+        return TimeLeft(Urgency.NONE)
+    gone = 0.0 if view.passed else (now - view.at).total_seconds() / 3600
+    median, lower, upper = (
+        None if h is None else h - gone for h in (view.median_h, view.lower_h, view.upper_h)
+    )
+    if lower is None:
+        return TimeLeft(Urgency.LOW, median, lower, upper)
+    ahead = None if lower > HORIZON_H else view.at + timedelta(hours=view.lower_h or 0.0)
+    return TimeLeft((bands or UrgencyBands()).classify(lower), median, lower, upper, ahead)
 
 
 def _view(row: ForecastRow, *, light: bool = False, source_name: str | None = None) -> ForecastView:
@@ -204,13 +247,14 @@ def plant_limits(tag: TagView, kind: ThresholdKind) -> dict[int, float | None]:
 
 
 def _scored_version(session: Session, model: ModelView) -> tuple[int, datetime]:
-    """The version that scored the model's newest cycle, preferring the one in service."""
+    """The version that scored the model's newest cycle, preferring the one in service, and that
+    cycle. Cycles without a score do not count: nothing was measured of a machine that stands."""
     in_service = [
         v for v in model.versions if v.status in (VersionStatus.DEPLOYED, VersionStatus.PAUSED)
     ]
     best: tuple[int, datetime] | None = None
     for v in in_service or list(reversed(model.versions)):
-        found = latest_cycle(session, v.id)
+        found = latest_cycle(session, v.id, with_evidence=True)
         if found is not None and (best is None or found > best[1]):
             best = (v.id, found)
     if best is None:
@@ -255,11 +299,27 @@ def _plant_limit(
     return float(limit), direction
 
 
+def _own_limit(session: Session, request: ForecastRequest, limit: float) -> float:
+    """A custom value: for a sensor, one that its instrument can show."""
+    tag = next(iter(get_tags(session, [request.tag_id or 0])), None)
+    if request.target is Target.DI or tag is None:
+        return limit
+    low, high = tag.range_lo, tag.range_hi
+    if request.target is Target.RESIDUAL:  # a difference of two values
+        low, high = tag.range_lo - tag.range_hi, tag.range_hi - tag.range_lo
+    if not low <= limit <= high:
+        raise ForecastError(
+            f"The limit must be within {low:g} to {high:g} {tag.unit}, the range of "
+            f"{tag.source_name}"
+        )
+    return limit
+
+
 def _threshold(session: Session, request: ForecastRequest) -> tuple[float, int | None]:
     if request.threshold_kind is ThresholdKind.CUSTOM:
         if request.threshold is None or not np.isfinite(request.threshold):
             raise ForecastError("Give the custom threshold")
-        return float(request.threshold), request.direction
+        return _own_limit(session, request, float(request.threshold)), request.direction
     if request.threshold_kind in PLANT_LIMITS:
         return _plant_limit(session, request, request.threshold_kind)
     if request.target is not Target.DI:
@@ -330,6 +390,8 @@ def run_forecast(
         source_name = sensor.source_name
     threshold, direction = _threshold(session, request)
     alert_id = _alert_for(session, request)
+    if request.threshold_kind is ThresholdKind.CUSTOM:
+        alert_id = None  # a trial
 
     start = at - timedelta(days=request.window_days)
     basis: ReferenceBasis | None = None
@@ -474,60 +536,84 @@ def list_forecasts(
     return [_view(r, light=light, source_name=n) for r, n in session.execute(query).all()]
 
 
-_OF_A_DI_LIMIT = and_(
-    ForecastRow.target == Target.DI.value,
-    ForecastRow.threshold_kind != ThresholdKind.CUSTOM.value,
-)
+def resting_models(session: Session) -> frozenset[int]:
+    """The models whose machine does not run or settles after a start. Nothing it did before
+    goes on meanwhile, so its forecast rests, as in a planned outage (`held_alerts`)."""
+    return frozenset(s.model_id for s in get_runtime_statuses(session) if _rests(s))
 
 
-def newest_urgency(
-    alert_id: SQLColumnExpression[int], severity: SQLColumnExpression[str]
-) -> ColumnElement[str]:
-    """The urgency of `latest_for_alerts` for a query over alerts, given their columns."""
-    return (
-        select(ForecastRow.urgency)
-        .where(
-            ForecastRow.alert_id == alert_id,
-            ~and_(severity == Severity.ALERT.value, _OF_A_DI_LIMIT),
-        )
-        .order_by(ForecastRow.id.desc())
-        .limit(1)
-        .correlate_except(ForecastRow)
-        .scalar_subquery()
-    )
+def _rests(status: RuntimeStatusView) -> bool:
+    return status.band is Band.NOT_RUNNING or status.settling_until is not None
 
 
-def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, ForecastView]:
-    """The newest forecast stored with each alert (the alert list's urgency, FR-PRG-02). Once
-    an alert is past the model's own DI limit, a forecast against that limit is over: it would
-    read "limit passed" where the plant's alarm is what counts. The views are without `series`."""
+def stored_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, ForecastView]:
+    """The newest forecast stored with each alert, without `series`. Once an alert is past the
+    model's own DI limit, a forecast against that limit is over: it would read "limit passed"
+    where the plant's alarm is what counts."""
     severities = alert_severities(session, alert_ids)
     if not severities:
         return {}
     past = [i for i, severity in severities.items() if severity is Severity.ALERT]
-    over = and_(ForecastRow.alert_id.in_(past), _OF_A_DI_LIMIT)
+    over = and_(ForecastRow.alert_id.in_(past), ForecastRow.target == Target.DI.value)
     newest = (
         select(func.max(ForecastRow.id))
-        .where(ForecastRow.alert_id.in_(severities), ~over)
+        .where(ForecastRow.alert_id.in_(severities), ~over, _NO_TRIAL)
         .group_by(ForecastRow.alert_id)
     )
+    return {f.alert_id: f for f in _light_views(session, newest).values() if f.alert_id is not None}
+
+
+def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, ForecastView]:
+    """What counts now of `stored_for_alerts` (the alert list's urgency, FR-PRG-02)."""
+    return _still_counting(session, stored_for_alerts(session, alert_ids))
+
+
+def latest_for_models(session: Session, model_ids: Iterable[int]) -> dict[int, ForecastView]:
+    """The newest forecast of each model that counts now, whether or not it has an alert."""
+    newest = (
+        select(func.max(ForecastRow.id))
+        .where(ForecastRow.model_id.in_(list(model_ids)), _NO_TRIAL)
+        .group_by(ForecastRow.model_id)
+    )
+    found = {f.model_id: f for f in _light_views(session, newest).values()}
+    return _still_counting(session, found)
+
+
+def _light_views(session: Session, ids: Select[int]) -> dict[int, ForecastView]:
     rows = session.execute(
         select(ForecastRow, ForecastRow.series["source_name"].astext)
         .options(defer(ForecastRow.series))
-        .where(ForecastRow.id.in_(newest))
+        .where(ForecastRow.id.in_(ids))
     ).all()
-    return {
-        r.alert_id: _view(r, light=True, source_name=name)
-        for r, name in rows
-        if r.alert_id is not None
-    }
+    return {row.id: _view(row, light=True, source_name=name) for row, name in rows}
 
 
-def describe(view: ForecastView, unit: str = "", horizon_h: float = HORIZON_H) -> str:
+def _still_counting(session: Session, found: dict[int, ForecastView]) -> dict[int, ForecastView]:
+    """Without the forecasts that rest, and those from before a stand: a machine that runs again
+    was not on its way to the limit in between."""
+    statuses = {s.model_id: s for s in get_runtime_statuses(session)} if found else {}
+
+    def counts(f: ForecastView) -> bool:
+        status = statuses.get(f.model_id)
+        if status is None:
+            return True
+        same = status.version_id == f.version_id
+        return not _rests(status) and not (same and status.since - f.at > REPEAT_EVERY)
+
+    return {key: f for key, f in found.items() if counts(f)}
+
+
+def describe(
+    view: ForecastView,
+    unit: str = "",
+    horizon_h: float = HORIZON_H,
+    now: datetime | None = None,
+) -> str:
     """PHI-001 §12.3 wording: "Reaches 90 °C in 52-53 h (median 52.5 h) at reference
-    operating conditions"."""
+    operating conditions". Counted from `now`, or else from the time of the forecast."""
     if not view.valid:
         return view.reason or "No trend to threshold"
+    left = time_left(view, now or view.at)
     level = f"{view.threshold:g}{(' ' + unit) if unit else ''}"
     # PHI-001 §12.3: a load-corrected forecast is at reference operating conditions.
     basis = (
@@ -535,16 +621,20 @@ def describe(view: ForecastView, unit: str = "", horizon_h: float = HORIZON_H) -
         if view.target is Target.CORRECTED
         else "at the current trend"
     )
-    if view.lower_h is None or view.lower_h > horizon_h:
+    if view.passed:
+        return f"Past {level} already"
+    if left.lower_h is None or left.lower_h > horizon_h:
         return f"Not reached within {median_text(horizon_h)} {basis}"
-    if view.median_h is None or view.median_h > horizon_h:
+    if left.median_h is None or left.median_h > horizon_h:
         return (
-            f"May reach {level} from {median_text(view.lower_h)} on, but more likely not "
+            f"May reach {level} from {median_text(left.lower_h)} on, but more likely not "
             f"within {median_text(horizon_h)}, {basis}"
         )
+    if left.upper_h is not None and left.upper_h < 0:
+        return f"Was to reach {level} by now {basis}"
     return (
-        f"Reaches {level} in {interval_text(view.lower_h, view.upper_h, horizon_h)} "
-        f"(median {median_text(view.median_h)}) {basis}"
+        f"Reaches {level} in {interval_text(max(left.lower_h, 0), left.upper_h, horizon_h)} "
+        f"(median {median_text(left.median_h)}) {basis}"
     )
 
 
@@ -564,5 +654,5 @@ def interval_text(lower: float, upper: float | None, horizon_h: float = HORIZON_
     if upper is None or upper > horizon_h:
         return f"{median_text(lower)} to beyond {median_text(horizon_h)}"
     if upper < 48:
-        return f"{round(lower)}{dash}{round(upper)} h"
+        return f"{round(lower)}{dash}{max(round(upper), 1)} h"
     return f"{math.floor(lower / 24)}{dash}{math.ceil(upper / 24)} days"

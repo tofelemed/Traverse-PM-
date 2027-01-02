@@ -1,5 +1,6 @@
 import { type Page, fetchAllPages } from "./assets";
 import type { WorkDetails } from "./diagnostics";
+import type { Urgency } from "./forecasts";
 import { api } from "./client";
 
 export type CaseStatus =
@@ -123,7 +124,7 @@ export interface CaseSnapshot {
       target: string;
       tag: string | null;
       threshold: number;
-      urgency: string;
+      urgency: Urgency;
       median_h: number | null;
       lower_h: number | null;
       upper_h: number | null;
@@ -339,9 +340,9 @@ export interface PlannedAction extends CaseAction {
   unit_id: number | null;
   unit: string | null;
   forecast_urgency: string | null;
-  forecast_lower_h: number | null;
+  forecast_lower_h: number | null; // from now
   forecast_upper_h: number | null;
-  forecast_at: string | null;
+  forecast_at: string | null; // its own time
   lead_days?: number | null;
   act_by?: string | null; // the latest day to start, of its case
   limit_at?: string | null;

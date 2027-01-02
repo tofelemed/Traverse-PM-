@@ -63,7 +63,7 @@ from pmp.diagnostics import (
 )
 from pmp.registry import sync_library
 from pmp.scoring.store import ScoreRecord
-from tests.integration.stored import change_scores, store_scores, stored_scores
+from tests.integration.stored import change_scores, give_type, store_scores, stored_scores
 from tests.integration.test_alerts import _raise_one, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
@@ -413,6 +413,7 @@ def test_an_action_says_what_its_work_takes(db: Database) -> None:
     ana = actor(db, "ana")
     with db.session() as s:
         sync_library(s)
+        give_type(s, "centrifugal_pump")
         mode = save_mode(
             s, ACTOR, "centrifugal_pump",
             ModeSpec(

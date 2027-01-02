@@ -157,11 +157,16 @@ export interface Alert {
   health: number | null;
   persistence_n: number | null; // of the rule's last m cycles, how many met the severity
   persistence_m: number | null;
-  /** The newest forecast stored with the alert (FR-PRG-02). */
+  /** The newest forecast stored with the alert (FR-PRG-02), and its time. */
+  forecast_id?: number | null;
+  forecast_at?: string | null;
+  /** As of now, as are the hours: below 0 they have gone by. */
   forecast_urgency?: "Immediate" | "High" | "Medium" | "Low" | "None" | null;
   forecast_lower_h?: number | null;
   forecast_upper_h?: number | null;
   forecast_median_h?: number | null;
+  /** The earliest the limit may be reached; null: not within 30 days, or no forecast. */
+  limit_at?: string | null;
   /** The open case the alert is in (8.4). */
   case_id?: number | null;
   case_number?: string | null;

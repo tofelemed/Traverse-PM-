@@ -28,14 +28,17 @@ from pmp.prognostics.service import (
     ReferenceBasis,
     Target,
     ThresholdKind,
+    TimeLeft,
     describe,
     get_forecast,
     interval_text,
     latest_for_alerts,
+    latest_for_models,
     list_forecasts,
     median_text,
-    newest_urgency,
+    resting_models,
     run_forecast,
+    time_left,
 )
 
 # Stored forecasts past their period.
@@ -57,6 +60,7 @@ __all__ = [
     "ReferenceBasis",
     "Target",
     "ThresholdKind",
+    "TimeLeft",
     "Urgency",
     "UrgencyBands",
     "describe",
@@ -66,8 +70,10 @@ __all__ = [
     "interval_text",
     "keep_alert_forecasts",
     "latest_for_alerts",
+    "latest_for_models",
     "list_forecasts",
     "median_text",
-    "newest_urgency",
+    "resting_models",
     "run_forecast",
+    "time_left",
 ]

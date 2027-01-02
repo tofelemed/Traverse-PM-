@@ -1,5 +1,6 @@
 import type { PlannedAction } from "../../api/cases";
-import { HORIZON_H, intervalText } from "../diagnostics/forecastModel";
+import { HORIZON_H } from "../../app/actBy";
+import { intervalText, oldForecast } from "../diagnostics/forecastModel";
 
 export type Planning = "all" | "overdue" | "week" | "undated" | "unowned";
 
@@ -30,9 +31,10 @@ export function hoursOf(actions: readonly PlannedAction[]): { sum: number; open:
   return { sum: known.reduce((a, b) => a + b, 0), open: actions.length - known.length };
 }
 
-/** The soonest limit of the case's alerts, as the forecast gave it. */
+/** The soonest limit of the case's alerts, from now. */
 export function limitText(a: PlannedAction): string {
   if (a.forecast_urgency === null || a.forecast_lower_h === null) return "No limit forecast";
   if (a.forecast_lower_h > HORIZON_H) return "Not within 30 days";
-  return `${a.forecast_urgency}, ${intervalText(a.forecast_lower_h, a.forecast_upper_h)}`;
+  const left = `${a.forecast_urgency}, ${intervalText(a.forecast_lower_h, a.forecast_upper_h)}`;
+  return [left, oldForecast(a.forecast_at)].filter(Boolean).join(", ");
 }

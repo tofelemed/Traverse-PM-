@@ -8,6 +8,7 @@ import {
   forecastAlertId,
   forecastLine,
   intervalText,
+  oldForecast,
   openingForecast,
   statedForecast,
   urgencyText,
@@ -52,6 +53,8 @@ describe("which alert a forecast sets the urgency of (PHI-001 §12)", () => {
     expect(intervalText(0, 0)).toBe("limit passed"); // the value is beyond it now
     expect(intervalText(5.2, 5.4)).toBe("about 5 h");
     expect(intervalText(6, 30)).toBe("6–30 h");
+    expect(intervalText(-3, 9)).toBe("0–9 h"); // the early end has gone by
+    expect(intervalText(-9, -3)).toBe("expected by now");
   });
 });
 
@@ -65,7 +68,7 @@ describe("the forecast a page states", () => {
       tag_id: null,
       threshold_kind: "alert",
       threshold: 30,
-      created_at: "2027-01-01T11:00:00Z",
+      at: "2027-01-01T12:00:00Z",
       valid: true,
       urgency: "High",
       lower_h: 96,
@@ -75,31 +78,44 @@ describe("the forecast a page states", () => {
     }) as Forecast;
   const alert = { ...DI_ALERT, severity: "Alert" } as Alert;
 
-  it("is the alert's own, and never the model's limit once it is passed", () => {
-    const trial = f({ id: 3, target: "corrected", tag_id: 12, threshold_kind: "custom" });
-    const own = f({ id: 1, alert_id: 1 });
+  it("is the one the server gives with the alert, never a newer trial", () => {
+    const trial = f({ id: 3, alert_id: 1, target: "corrected", threshold_kind: "custom" });
     const alarm = f({ id: 2, alert_id: 1, target: "corrected", threshold_kind: "alarm" });
-    expect(statedForecast([trial, own], { ...alert, severity: "Warning" }, now)).toBe(own);
-    expect(statedForecast([trial, own], alert, now)).toBeUndefined();
-    expect(statedForecast([trial, own, alarm], alert, now)).toBe(alarm);
+    expect(statedForecast([trial, alarm], { ...alert, forecast_id: 2 }, now)).toBe(alarm);
+    expect(statedForecast([trial], { ...alert, forecast_id: null }, now)).toBeUndefined();
   });
 
   it("without an alert is a recent one of the DI against its alert limit", () => {
     expect(
       statedForecast([f({ threshold_kind: "custom" }), f({ id: 2 })], undefined, now)?.id,
     ).toBe(2);
-    expect(
-      statedForecast([f({ created_at: "2026-12-25T00:00:00Z" })], undefined, now),
-    ).toBeUndefined();
+    expect(statedForecast([f({ at: "2026-12-25T00:00:00Z" })], undefined, now)).toBeUndefined();
   });
 
   it("names the limit it is about", () => {
     const alarm = f({ target: "corrected", threshold_kind: "alarm", threshold: 95 });
-    expect(forecastLine(alarm, "°C")).toBe("High, 4–9 d to alarm 95.0 °C");
+    expect(forecastLine(alarm, "°C", now)).toBe("High, 4–9 d to alarm 95 °C");
+    const speed = { ...alarm, threshold: 11250 };
+    expect(forecastLine(speed, "rpm", now)).toBe("High, 4–9 d to alarm 11,250 rpm"); // as entered
     expect(forecastLine(f({ valid: false }))).toBe("No trend towards alert limit 30.0 %");
     expect(forecastLine(f({ lower_h: 0, median_h: 0, upper_h: 0 }))).toBe(
       "Alert limit 30.0 % already passed",
     );
+  });
+
+  it("counts from now, and says when it is old", () => {
+    const at = "2026-12-31T23:45:00Z";
+    const alarm = f({ target: "corrected", threshold_kind: "alarm", threshold: 450, at });
+    const line = (now: string, hours: Partial<Forecast>) =>
+      forecastLine({ ...alarm, ...hours }, "µm", Date.parse(now));
+    const soon = { lower_h: 28.65, median_h: 33, upper_h: 38, urgency: "Immediate" } as const;
+    expect(line("2027-01-01T23:20:00Z", soon)).toBe("Immediate, 5–14 h to alarm 450 µm");
+    expect(line("2027-01-03T00:00:00Z", soon)).toBe("Immediate, alarm 450 µm expected by now");
+    expect(line("2027-01-03T00:00:00Z", { ...soon, median_h: null, upper_h: null })).toBe(
+      "Immediate, alarm 450 µm possible from now on",
+    );
+    expect(oldForecast(at, Date.parse("2027-01-01T11:00:00Z"))).toBeNull();
+    expect(oldForecast(at, Date.parse("2027-01-01T12:00:00Z"))).toBe("forecast of 31 Dec 23:45");
   });
 });
 

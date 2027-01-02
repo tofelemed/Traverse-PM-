@@ -582,12 +582,13 @@
       "code": "cavitation",
       "name": "Cavitation",
       "iso_code": "VIB",
-      "description": "Low suction pressure lets vapour bubbles form and collapse.",
+      "description": "Low suction pressure lets vapour bubbles form and collapse. Judged only with the suction pressure, discharge pressure or flow, because other faults shake the pump too.",
       "symptoms": [
         {
           "role": "suction_pressure",
           "direction": "down",
-          "weight": 3
+          "weight": 3,
+          "need": "key"
         },
         {
           "role": "de_vibration",
@@ -602,12 +603,14 @@
         {
           "role": "discharge_pressure",
           "direction": "down",
-          "weight": 1
+          "weight": 1,
+          "need": "key"
         },
         {
           "role": "flow",
           "direction": "down",
-          "weight": 1
+          "weight": 1,
+          "need": "key"
         },
         {
           "role": "de_bearing_band",
@@ -957,6 +960,12 @@
           "direction": "down",
           "weight": 2,
           "need": "extra"
+        },
+        {
+          "role": "heat_transfer",
+          "direction": "down",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [
@@ -986,6 +995,12 @@
           "role": "steam_flow",
           "direction": "down",
           "weight": 1
+        },
+        {
+          "role": "heat_transfer",
+          "direction": "down",
+          "weight": 3,
+          "need": "extra"
         }
       ],
       "tasks": [

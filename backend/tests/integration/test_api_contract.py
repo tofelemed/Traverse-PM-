@@ -1027,8 +1027,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
             "alert_id": alert_id,
         },
     ).json()
-    assert forecast["urgency"] == "High"
-    assert forecast["alert_id"] == alert_id
+    assert forecast["alert_id"] is None  # a limit of one's own is a trial
+    assert forecast["urgency"] == "Immediate"  # as of now: its data is of long ago
     call("POST", f"{v1}/forecasts", 400, json={"model_id": model_id, "target": "actual"})
     call("GET", f"{v1}/forecasts", 200, params={"model_id": model_id})
     light = call("GET", f"{v1}/forecasts", 200, params={"model_id": model_id, "series": "false"})
@@ -1072,12 +1072,26 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert compared["faults"] == ["bearing"]
     assert compared["candidates"][0]["with_sensor_rules"]["lead_h"] == [30.0]
     assert compared["candidates"][0]["di_only"]["lead_h"] == [None]
-    listed = call("GET", f"{v1}/alerts", 200).json()["items"]
-    assert {a["id"]: a["forecast_urgency"] for a in listed}[alert_id] == "High"
-    # filters and sorts by urgency, linked case and persistence (FR-ALM-03, plan 9.4)
-    high = call("GET", f"{v1}/alerts", 200, params={"urgency": "High", "sort": "urgency"})
-    assert [a["id"] for a in high.json()["items"]] == [alert_id]
-    assert call("GET", f"{v1}/alerts", 200, params={"urgency": "Low"}).json()["items"] == []
+    # filters and sorts by urgency, linked case and persistence (FR-ALM-03, plan 9.4); what was
+    # forecast High is Immediate four days later
+    for days, urgency in ((0, "High"), (4, "Immediate")):
+        with db.session() as s:
+            s.execute(
+                text(
+                    "UPDATE forecast SET alert_id = :a, target = 'corrected',"
+                    " threshold_kind = 'alarm', at = now() - :d * interval '1 day'"
+                ),
+                {"a": alert_id, "d": days},
+            )
+        listed = call("GET", f"{v1}/alerts", 200).json()["items"]
+        shown = {a["id"]: a for a in listed}[alert_id]
+        assert (shown["forecast_id"], shown["forecast_urgency"]) == (forecast["id"], urgency)
+        assert shown["forecast_lower_h"] == pytest.approx(forecast["lower_h"] - 24 * days, abs=0.1)
+        assert shown["limit_at"] is not None
+        ranked = {"urgency": urgency, "sort": "urgency"}
+        found = call("GET", f"{v1}/alerts", 200, params=ranked).json()["items"]
+        assert [a["id"] for a in found] == [alert_id]
+    assert call("GET", f"{v1}/alerts", 200, params={"urgency": "High"}).json()["items"] == []
     call("GET", f"{v1}/alerts", 200, params={"sort": "persistence"})
     # a results-read key reads the active alerts (UC-18 step 3)
     active = call("GET", f"{v1}/alerts", 200, headers=results_key, params={"state": "active"})

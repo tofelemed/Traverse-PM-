@@ -14,7 +14,16 @@ import pytest
 import pmp.content
 import pmp.registry
 from pmp.content import MODES_FILE
-from pmp.diagnostics import Detection, Need, Reading, coverage, match_mode, mode_from_dict
+from pmp.diagnostics import (
+    Detection,
+    Need,
+    Reading,
+    coverage,
+    likely_cause,
+    match_mode,
+    mode_from_dict,
+    rank,
+)
 from pmp.registry import ANGLE
 
 MODES: list[dict[str, Any]] = json.loads(MODES_FILE.read_text(encoding="utf-8"))["modes"]
@@ -92,6 +101,55 @@ def test_modes_that_need_a_new_sensor_stay_out_of_the_ranking_without_it(kind: s
     assert {"motor_winding_overheating", "motor_bearing_wear"} <= unjudged
     if kind == "centrifugal_pump":
         assert {"rotor_imbalance", "blocked_strainer", "mechanical_seal_leak"} <= unjudged
+
+
+@pytest.mark.parametrize(
+    ("kind", "readings", "named"),
+    [
+        # a pump without pressures and flow: nothing that tells cavitation was measured
+        (
+            "centrifugal_pump",
+            {"de_vibration": 6, "nde_vibration": 5, "de_bearing_temp": 0.3},
+            "misalignment",
+        ),
+        (
+            "centrifugal_pump",
+            {
+                "de_vibration": 6,
+                "nde_vibration": 2,
+                "de_bearing_temp": 1,
+                "de_bearing_band": 8,
+                "nde_bearing_band": 2,
+            },
+            "de_bearing_wear",
+        ),
+        (
+            "centrifugal_pump",
+            {"suction_pressure": -6, "flow": -2, "de_vibration": 3, "nde_vibration": 3},
+            "cavitation",
+        ),
+        # fouling as the calculated heat transfer shows it first
+        (
+            "waste_heat_boiler",
+            {"heat_transfer": -6, "gas_outlet_temp": 2.6, "steam_flow": -2, "tube_metal_temp": -1},
+            "tube_fouling",
+        ),
+        (
+            "waste_heat_boiler",
+            {"heat_transfer": -6, "gas_outlet_temp": 2.6, "steam_flow": -2, "tube_metal_temp": 4},
+            "water_side_deposits",
+        ),
+    ],
+)
+def test_the_library_names_the_fault_that_the_readings_show(
+    kind: str, readings: dict[str, float], named: str
+) -> None:
+    specs = [spec for asset_type, spec in SPECS if asset_type == kind]
+    usual = {"motor_current": 0.2, "nde_bearing_temp": 0.2} if kind == "centrifugal_pump" else {}
+    seen = {role: Reading(z, True) for role, z in {**usual, **readings}.items()}
+    cause = likely_cause(rank([match_mode(s, seen) for s in specs]), None)
+    assert cause is not None
+    assert cause.match.spec.code == named
 
 
 @pytest.mark.parametrize(

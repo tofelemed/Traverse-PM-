@@ -25,6 +25,8 @@ ANY_QUANTITY = "any"
 # An angle has no up and down: 359° is next to 1°. Nothing that takes a difference from an
 # expected value, such as a model or a symptom, may read one.
 ANGLE = "angle"
+# Volume of a kmol of gas in m³ at 1.01325 bar: normal is at 0 °C, standard at 15 °C (ISO 13443).
+NORMAL_MOLAR_VOLUME, STANDARD_MOLAR_VOLUME = 22.414, 23.645
 
 
 @dataclass(frozen=True)
@@ -105,12 +107,18 @@ UNITS: tuple[Unit, ...] = (
     # standard volume flow, base Nm³/h
     Unit("Nm³/h", "standard_volume_flow", "normal cubic metre per hour", aliases=("Nm3/h",)),
     Unit("kNm³/h", "standard_volume_flow", "thousand Nm³ per hour", 1000.0, aliases=("kNm3/h",)),
-    Unit("Sm³/h", "standard_volume_flow", "standard cubic metre per hour", aliases=("Sm3/h",)),
+    Unit(
+        "Sm³/h",
+        "standard_volume_flow",
+        "standard cubic metre per hour",
+        NORMAL_MOLAR_VOLUME / STANDARD_MOLAR_VOLUME,
+        aliases=("Sm3/h",),
+    ),
     Unit(
         "MMSCFD",
         "standard_volume_flow",
         "million standard ft³ per day",
-        1177.17,
+        1177.17 * NORMAL_MOLAR_VOLUME / STANDARD_MOLAR_VOLUME,  # 1177.17 Sm³/h
         aliases=("mmscfd",),
     ),
     # mass flow, base kg/h

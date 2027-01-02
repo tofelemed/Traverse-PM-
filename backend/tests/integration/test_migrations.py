@@ -129,6 +129,7 @@ def test_pending_migrations_are_listed_oldest_first(
         "0054",
         "0055",
         "0056",
+        "0057",
     ]
 
 

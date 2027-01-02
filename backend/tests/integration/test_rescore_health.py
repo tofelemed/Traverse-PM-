@@ -37,6 +37,7 @@ from pmp.ingestion import (
 )
 from pmp.modelling import get_model
 from pmp.notifications import EventKind, Notifier
+from pmp.prognostics import UrgencyBands
 from pmp.scoring import (
     RESCORE_JOB,
     RescoreError,
@@ -307,8 +308,8 @@ def test_results_give_every_models_current_health_in_one_call(plant: Database) -
     _rules(plant, AlertRuleSpec(RuleKind.DI, 10, 20, persistence_n=2, persistence_m=2))
     _run(_scheduler(plant), 2)
     with plant.session() as s:
-        (model,) = _results(s, "SITE-A").models
-        assert _results(s, "EQ-1").models == [model]
+        (model,) = _results(s, "SITE-A", UrgencyBands()).models
+        assert _results(s, "EQ-1", UrgencyBands()).models == [model]
     assert (model.asset, model.model, model.band, model.status) == (
         "EQ-1",
         "main v1",

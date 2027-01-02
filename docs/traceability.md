@@ -80,7 +80,7 @@ closed the spec items below.
 | A3 | FR-MOD-07, SCR-03 | Scores could not be shown for one model version. | "Model version shown": all versions as scored, or one version only. |
 | A5, A6 | UC-09 3a, UC-13 2a | A false alert or an untrained operating condition did not reach the model engineers. | Review requests on the model: opened by a case closed as a false alert, by shelving an alert as an untrained condition, or by hand; shown on Models and the version page; closed by a deploy or with a note. |
 | A11 | UCS §6.8, FR-PRG-01 | A sensor forecast assumed an upper limit. | "Limit type" (upper or lower) on sensor forecasts. |
-| A12 | UCS §6.8 | A forecast could be stored with an alert on another target. | Stored only with an alert on the same DI or sensor; refused otherwise. |
+| A12 | UCS §6.8 | A forecast could be stored with an alert on another target. | Stored only with an alert on the same DI or sensor; refused otherwise. One to a limit of the user's own is a trial and is stored without an alert. |
 
 ## Phase 2: onboarding at scale (November 2026)
 

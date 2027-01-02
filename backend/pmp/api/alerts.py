@@ -9,13 +9,15 @@ found" when asked for by ID.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import case
+from sqlalchemy import Text, case, cast, literal
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -40,7 +42,6 @@ from pmp.alerting import (
     get_alerts,
     get_priority_matrix,
     held_alerts,
-    held_by_outage,
     judge,
     observe,
     persistence,
@@ -68,6 +69,7 @@ from pmp.api.deps import (
     settings_of,
     signed_in,
 )
+from pmp.api.forecasts import bands_of
 from pmp.api.problems import ProblemError
 from pmp.cases import (
     CaseQuery,
@@ -87,7 +89,7 @@ from pmp.modelling import (
     request_review,
     version_numbers,
 )
-from pmp.prognostics import latest_for_alerts, newest_urgency
+from pmp.prognostics import ForecastView, UrgencyBands, latest_for_alerts, time_left
 from pmp.registry import (
     AssetView,
     assets_within,
@@ -172,12 +174,25 @@ class AlertOut(BaseModel):
         default=None, description="of the rule's last m cycles, how many met the severity"
     )
     persistence_m: int | None = None
-    forecast_urgency: str | None = Field(
-        default=None, description="the newest forecast stored with the alert (FR-PRG-02)"
+    forecast_id: int | None = Field(
+        default=None,
+        description="the newest forecast stored with the alert (FR-PRG-02); null while the "
+        "equipment does not run",
     )
-    forecast_lower_h: float | None = Field(default=None, description="its 80 % interval")
+    forecast_at: datetime | None = Field(default=None, description="the newest data of it")
+    forecast_urgency: str | None = Field(default=None, description="its urgency as of now")
+    forecast_lower_h: float | None = Field(
+        default=None,
+        description="its 80 % interval, in hours from now; below 0: that time has gone by. All "
+        "are 0 when the limit was passed already",
+    )
     forecast_upper_h: float | None = None
     forecast_median_h: float | None = None
+    limit_at: datetime | None = Field(
+        default=None,
+        description="the earliest the limit may be reached; null: not within 30 days, or no "
+        "forecast",
+    )
     case_id: int | None = Field(default=None, description="the open case the alert is in")
     case_number: str | None = Field(default=None, description="C-nnnn")
     held_until: datetime | None = Field(
@@ -204,14 +219,26 @@ class AlertDetailOut(AlertOut):
     history: list[HistoryOut]
 
 
-def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -> list[AlertOut]:
+def _forecasts(
+    session: Session, alerts: list[AlertView], held: Mapping[int, datetime]
+) -> dict[int, ForecastView]:
+    """What is ahead of these alerts: nothing for one that has ended or is held by an outage."""
+    ahead = [a.id for a in alerts if a.state is not AlertState.NORMAL and a.id not in held]
+    return latest_for_alerts(session, ahead)
+
+
+def _outs(
+    session: Session, views: list[AlertView], models: dict[int, _Model], bands: UrgencyBands
+) -> list[AlertOut]:
     tags = {t.id: t.source_name for t in get_tags(session, {v.tag_id for v in views if v.tag_id})}
     cleared = cleared_times(session, [v.id for v in views if not v.condition_active])
     numbers = version_numbers(session, {v.version_id for v in views})
     runtimes = {r.model_id: r for r in get_runtime_statuses(session)} if views else {}
     persisted = persistence(session, [v.id for v in views])
-    held = held_alerts(session, views, datetime.now(UTC))
-    forecasts = latest_for_alerts(session, [v.id for v in views if v.id not in held])
+    now = datetime.now(UTC)
+    held = held_alerts(session, views, now)
+    forecasts = _forecasts(session, views, held)
+    left = {i: time_left(f, now, bands) for i, f in forecasts.items()}
     cases = open_cases_for_alerts(session, [v.id for v in views])
     return [
         AlertOut(
@@ -244,10 +271,13 @@ def _outs(session: Session, views: list[AlertView], models: dict[int, _Model]) -
             health=runtimes[v.model_id].health if v.model_id in runtimes else None,
             persistence_n=persisted[v.id][0] if v.id in persisted else None,
             persistence_m=persisted[v.id][1] if v.id in persisted else None,
-            forecast_urgency=forecasts[v.id].urgency if v.id in forecasts else None,
-            forecast_lower_h=forecasts[v.id].lower_h if v.id in forecasts else None,
-            forecast_upper_h=forecasts[v.id].upper_h if v.id in forecasts else None,
-            forecast_median_h=forecasts[v.id].median_h if v.id in forecasts else None,
+            forecast_id=forecasts[v.id].id if v.id in forecasts else None,
+            forecast_at=forecasts[v.id].at if v.id in forecasts else None,
+            forecast_urgency=left[v.id].urgency.value if v.id in left else None,
+            forecast_lower_h=left[v.id].lower_h if v.id in left else None,
+            forecast_upper_h=left[v.id].upper_h if v.id in left else None,
+            forecast_median_h=left[v.id].median_h if v.id in left else None,
+            limit_at=left[v.id].limit_at if v.id in left else None,
             case_id=cases.get(v.id),
             case_number=case_number(cases[v.id]) if v.id in cases else None,
             held_until=held.get(v.id),
@@ -291,6 +321,7 @@ def _ranked(
     query: AlertQuery,
     has_case: bool | None,
     urgency: list[str] | None,
+    bands: UrgencyBands,
 ) -> AlertQuery:
     """Filters and sorts that need cases and forecasts (FR-ALM-03, plan 9.4)."""
     conditions: list[ColumnElement[bool]] = []
@@ -301,12 +332,20 @@ def _ranked(
     if query.sort == "case":
         rank = case_of.scalar_subquery()
     if urgency or query.sort == "urgency":
-        held = held_by_outage(session, datetime.now(UTC))
-        newest = case((~held, newest_urgency(AlertColumns.id, AlertColumns.severity)))
+        # Worked out here as the list shows it. Only open alerts have one, and those are few.
+        now = datetime.now(UTC)
+        alerts, _ = search_alerts(
+            session, replace(query, sort="default", open_only=True), limit=1_000_000
+        )
+        ahead = {
+            str(i): time_left(f, now, bands).urgency.value
+            for i, f in _forecasts(session, alerts, held_alerts(session, alerts, now)).items()
+        }
+        shown = literal(ahead, JSONB)[cast(AlertColumns.id, Text)].astext
         if urgency:
-            conditions.append(newest.in_(urgency))
-        if query.sort == "urgency":  # of the open ones: a closed alert has no date ahead
-            rank = case((AlertColumns.is_open, case(URGENCY_RANK, value=newest)))
+            conditions.append(shown.in_(urgency))
+        if query.sort == "urgency":
+            rank = case(URGENCY_RANK, value=shown)
     return replace(query, conditions=tuple(conditions), rank=rank)
 
 
@@ -350,6 +389,7 @@ def list_alert_page(
     asset = asset or scope
     if sort not in SORTS:
         raise ProblemError(400, "invalid_sort", "Unknown sort", f"Use one of {', '.join(SORTS)}.")
+    bands = bands_of(settings_of(request))
     with database_of(request).session() as session:
         models = visible_models(session, user)
         ids = set(models)
@@ -373,13 +413,15 @@ def list_alert_page(
         if to_judge:
             has_case = False  # the outcome of a case judges its alerts
         if has_case is not None or urgency or sort in RANKED:
-            query = _ranked(session, query, has_case, list(urgency or ()))
+            query = _ranked(
+                session, query, has_case, list(urgency or ()), bands_of(settings_of(request))
+            )
         after = decode_cursor(cursor) if cursor else None
         try:
             views, last = search_alerts(session, query, after=after, limit=limit)
         except AlertError as error:
             raise ProblemError(400, "invalid_cursor", "Invalid request", str(error)) from None
-        items = _outs(session, views, models)
+        items = _outs(session, views, models, bands)
     return Page[AlertOut](items=items, next_cursor=encode_cursor(last) if last else None)
 
 
@@ -408,7 +450,9 @@ def get_alert_settings(request: Request, user: User) -> AlertSettingsOut:
 def get_one_alert(request: Request, user: User, alert_id: int) -> AlertDetailOut:
     with database_of(request).session() as session:
         view = _visible_alert(session, user, alert_id)
-        (base,) = _outs(session, [view], visible_models(session, user))
+        (base,) = _outs(
+            session, [view], visible_models(session, user), bands_of(settings_of(request))
+        )
         events = alert_history(session, alert_id)
         names = user_names(session, {e.user_id for e in events if e.user_id is not None})
         history = [
@@ -487,7 +531,7 @@ def _act(request: Request, user: SignedIn, ids: list[int], action: Any) -> list[
                 raise not_found("Alert")
             changes: list[AlertChanged] = action(session, datetime.now(UTC))
             views = get_alerts(session, [c.alert_id for c in changes])
-            return _outs(session, views, models)
+            return _outs(session, views, models, bands_of(settings_of(request)))
     except AlertError as error:
         raise ProblemError(
             409, "invalid_state", "Not possible in the alert's state", str(error)
@@ -653,7 +697,12 @@ def put_matrix(request: Request, user: User, body: PriorityCell) -> list[AlertOu
             )
             models = visible_models(session, user)
             views = get_alerts(session, [c.alert_id for c in changes])
-            return _outs(session, [v for v in views if v.model_id in models], models)
+            return _outs(
+                session,
+                [v for v in views if v.model_id in models],
+                models,
+                bands_of(settings_of(request)),
+            )
     except AlertError as error:
         raise ProblemError(400, "invalid_priority", "Invalid priority", str(error)) from None
 

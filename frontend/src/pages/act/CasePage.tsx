@@ -21,6 +21,7 @@ import {
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
 import { dayText, formatDateTime, toZoneInput } from "../../app/format";
+import { timeLeft } from "../../app/actBy";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { taskText } from "../../app/work";
@@ -43,6 +44,7 @@ import { NumberInput } from "../../components/NumberInput";
 import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
+import { urgencyText } from "../diagnostics/forecastModel";
 import { CloseDialog } from "./CloseCase";
 import { PlanDialog } from "./PlanDialog";
 import { WorkEffectPanels } from "./WorkEffect";
@@ -709,6 +711,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
     .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))
     .slice(0, 3);
   const mode = m.diagnosis?.find(named);
+  const left = m.forecast && timeLeft(m.forecast, Date.parse(c.snapshot.taken_at));
   return (
     <Panel
       title="Evidence when the case was opened"
@@ -772,7 +775,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
               {m.forecast.valid
                 ? m.forecast.upper_h === 0
                   ? "Limit already passed"
-                  : `${m.forecast.urgency}, ${Math.round(m.forecast.lower_h ?? 0)} to ${m.forecast.upper_h === null ? "more" : Math.round(m.forecast.upper_h)} h`
+                  : urgencyText(m.forecast.urgency, left!.lower, left!.upper, left!.median)
                 : "No trend to the limit"}
             </dd>
           </>

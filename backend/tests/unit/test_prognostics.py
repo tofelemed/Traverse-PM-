@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
@@ -15,12 +16,18 @@ from pmp.prognostics import (
     NOT_REACHED,
     Forecast,
     ForecastError,
+    ForecastView,
     Method,
+    Target,
+    ThresholdKind,
+    TimeLeft,
     Urgency,
     UrgencyBands,
+    describe,
     forecast,
     interval_text,
     median_text,
+    time_left,
 )
 
 T = np.arange(-7 * 96 + 1, 1) / 96.0  # 7 days of 15-minute means, in days up to now
@@ -237,3 +244,40 @@ def test_the_wording_stops_at_the_horizon() -> None:
     assert interval_text(18, 900) == "18 h to beyond 30 d"
     assert interval_text(18, None) == "18 h to beyond 30 d"
     assert median_text(720) == "30 d"
+
+
+AT = datetime(2026, 12, 31, 23, 45, tzinfo=UTC)
+
+
+def stored(lower: float | None, median: float | None, upper: float | None) -> ForecastView:
+    """A forecast of AT as it is stored."""
+    passed = upper == 0
+    return ForecastView(
+        id=1, model_id=1, version_id=1, alert_id=1, target=Target.CORRECTED, tag_id=1,
+        source_name="VI-1", threshold_kind=ThresholdKind.ALARM, threshold=450, direction=1,
+        window_days=7, at=AT, method=None if passed else "linear", params={}, r2=1, points=600,
+        valid=True, reason=None, median_h=median, lower_h=lower, upper_h=upper, urgency="High",
+        series=[], created_at=AT, created_by=None,
+    )  # fmt: skip
+
+
+def test_the_hours_and_the_urgency_count_from_now() -> None:
+    """A day after the forecast it still read "High, 29-38 h", with 5 h to go."""
+    view = stored(28.5, 33, 38)
+
+    def after(hours: float) -> TimeLeft:
+        return time_left(view, AT + timedelta(hours=hours))
+
+    limit = AT + timedelta(hours=28.5)
+    assert after(0) == TimeLeft(Urgency.HIGH, 33, 28.5, 38, limit)
+    assert after(23.5) == TimeLeft(Urgency.IMMEDIATE, 9.5, 5, 14.5, limit)
+    assert after(40) == TimeLeft(Urgency.IMMEDIATE, -7, -11.5, -2, limit)  # expected by now
+    assert describe(view, now=AT + timedelta(hours=23.5)).startswith("Reaches 450 in 5\u201314 h")
+    assert describe(view, now=AT + timedelta(hours=40)).startswith("Was to reach 450 by now")
+
+    beyond = stored(725, None, None)
+    assert time_left(beyond, AT) == TimeLeft(Urgency.LOW, None, 725)
+    sooner = time_left(beyond, AT + timedelta(hours=10))
+    assert (sooner.urgency, sooner.limit_at) == (Urgency.MEDIUM, AT + timedelta(hours=725))
+    passed = time_left(stored(0, 0, 0), AT + timedelta(hours=10))
+    assert (passed.urgency, passed.lower_h, passed.upper_h) == (Urgency.IMMEDIATE, 0, 0)
