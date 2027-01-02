@@ -26,7 +26,9 @@ did not name it: a 2x amplitude sharpens misalignment, and its absence does not 
 A mode is *supported* when at least one of its symptoms is past 3 sigma in the expected
 direction; only a supported mode is named as a likely cause (`likely_cause`). Otherwise the
 order would still name one when nothing matches. A supported mode with insufficient evidence
-is ranked with the others and named as unconfirmed: leaving it out would name a weaker one.
+comes behind those with enough, as long as one of them has a score x explained of 50 or more.
+When none has, it is ranked with them and named as unconfirmed: leaving it out would name a
+weaker one.
 """
 
 from __future__ import annotations
@@ -328,13 +330,21 @@ def _fit(match: ModeMatch) -> float:
 
 def rank(matches: Sequence[ModeMatch]) -> list[ModeMatch]:
     """Supported modes first, then the others that could be evaluated, then insufficient
-    evidence; within each the highest score x explained. On an equal result the mode with more
-    matched evidence (Σ w·g) comes first: all of a mode with four symptoms matching says more
-    than all of a mode with two."""
+    evidence; within each the highest score x explained. Of the supported ones, those with
+    insufficient evidence follow once another matches well: a few symptoms match easily. On an
+    equal result the mode with more matched evidence (Σ w·g) comes first: all of a mode with
+    four symptoms matching says more than all of a mode with two."""
+    known = any(m.supported and not m.insufficient and _fit(m) >= 100 * MATCH_AT for m in matches)
+
+    def place(m: ModeMatch) -> int:
+        if m.supported:
+            return 1 if m.insufficient and known else 0
+        return 3 if m.insufficient or m.score is None else 2
+
     return sorted(
         matches,
         key=lambda m: (
-            0 if m.supported else 2 if m.insufficient or m.score is None else 1,
+            place(m),
             -_fit(m),
             -(m.score or 0.0) * m.evaluated_weight,
             m.spec.name,
