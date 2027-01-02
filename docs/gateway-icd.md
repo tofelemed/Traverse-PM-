@@ -35,7 +35,7 @@ release 0.1.0. Items marked **To confirm** are open until the gateway owner agre
 
 | Field | Rule |
 | ----- | ---- |
-| `source` | The gateway's name, 1 to 100 characters. Tags are registered per source, so the same tag name under two sources is two tags. |
+| `source` | The gateway's name, 1 to 100 characters; spaces around it do not count. Tags are registered per source, so the same tag name under two sources is two tags. |
 | `tag` | The tag's source name as registered in PMP, 1 to 200 characters. |
 | `ts` | ISO 8601 with a time-zone offset (`Z` or `+04:00`); stored in UTC. A time without an offset is refused. The gateway's clock is the sample's clock: keep it synchronised (NTP). |
 | `v` | A number. `null` (no value, as OPC UA sends with Bad quality) refuses that sample only. |
@@ -229,7 +229,8 @@ model in service, under the asset if given (404 if the code is unknown):
 
 `band` is Healthy, Watch, Alert or Unknown; `status` the runtime status (null while a
 deployed model has not been scored yet); `health` and `di` are null when the band is
-Unknown; `urgency` is the most urgent forecast of the model's open alerts, or null.
+Unknown; `urgency` is the most urgent forecast of the model's open alerts as of `ts`, or null, also
+while the equipment does not run.
 Recommended: one call a minute, after the cycle (for example 10 s past the minute).
 
 The same key may also read the alerts: `GET /api/v1/alerts?state=active` returns the

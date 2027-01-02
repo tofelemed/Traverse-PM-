@@ -47,6 +47,7 @@ class AssetLevel(IntEnum):
 
 
 MAX_REASON = 200
+MAX_DESCRIPTION = 2000
 ROOT_LEVELS = frozenset({AssetLevel.ENTERPRISE, AssetLevel.SITE})
 
 
@@ -98,6 +99,14 @@ def check_name(name: str, what: str = "Name") -> str:
     if len(name) > 200:
         raise RegistryError(f"{what} is longer than 200 characters")
     return name
+
+
+def check_description(text: str) -> str:
+    """Each change keeps the text before and after it in the audit log, for years."""
+    text = text.strip()
+    if len(text) > MAX_DESCRIPTION:
+        raise RegistryError(f"The description is longer than {MAX_DESCRIPTION} characters")
+    return text
 
 
 def check_parent_level(level: AssetLevel, parent_level: AssetLevel | None) -> None:
@@ -257,12 +266,12 @@ class TagSpec:
             raise RegistryError("Tag source (100) or source name (200) is too long")
         if not unit:
             raise RegistryError("Tag unit is required")
-        for name, value in (("range_lo", self.range_lo), ("range_hi", self.range_hi)):
+        for name, value in (("range low", self.range_lo), ("range high", self.range_hi)):
             if not math.isfinite(value):
                 raise RegistryError(f"Tag {name} must be a finite number")
         if self.range_lo >= self.range_hi:
             raise RegistryError(
-                f"Tag range_lo ({self.range_lo:g}) must be below range_hi ({self.range_hi:g})"
+                f"Tag range low ({self.range_lo:g}) must be below range high ({self.range_hi:g})"
             )
         if self.interval_s <= 0:
             raise RegistryError("Tag sampling interval must be a positive number of seconds")
@@ -302,7 +311,7 @@ class TagSpec:
             range_lo=self.range_lo,
             range_hi=self.range_hi,
             interval_s=self.interval_s,
-            description=self.description.strip(),
+            description=check_description(self.description),
             alarm_lo=self.alarm_lo,
             alarm_hi=self.alarm_hi,
             trip_lo=self.trip_lo,

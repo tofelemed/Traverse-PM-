@@ -27,7 +27,7 @@ view               | ✔ | ✔ | ✔ | ✔ | ✔        | ✔ | ✔
 observe            |   | ✔ |   | ✔ | assigned | ✔ | ✔
 alert_actions      |   | ✔ |   | ✔ |          | ✔ | ✔
 record_maintenance |   | ✔ |   | ✔ | ✔        | ✔ | ✔
-plan_outage        |   | ✔ |   | ✔ |          | ✔ | ✔
+plan_outage        |   | ✔ |   | ✔ | ✔        | ✔ | ✔
 run_forecasts      |   |   |   | ✔ |          | ✔ | ✔
 manage_cases       |   |   |   | ✔ | assigned | ✔ | ✔
 work_on_cases      |   |   |   | ✔ | assigned | ✔ | ✔

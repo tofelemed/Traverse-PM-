@@ -75,6 +75,12 @@ export function formatDate(date: Date, timeZone = displayTimeZone()): string {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}`;
 }
 
+/** "5 Jan 1999 08:00" in the display time zone: for records, which may be years old. */
+export function formatRecorded(date: Date, timeZone = displayTimeZone()): string {
+  if (!Number.isFinite(date.getTime())) return "—";
+  return `${formatDate(date, timeZone)} ${formatTime(date, timeZone)}`;
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A moment as a datetime-local input value ("2026-10-21T14:05") in the display time zone. */
@@ -110,6 +116,11 @@ export function formatLimit(value: number | null | undefined): string {
   return Math.abs(rounded) >= 100
     ? rounded.toLocaleString("en-GB", { maximumFractionDigits: 0 })
     : rounded.toLocaleString("en-GB", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+}
+
+/** A limit as it was entered: 11250 is "11,250", not "11,300". */
+export function formatEntered(value: number): string {
+  return value.toLocaleString("en-GB", { maximumFractionDigits: 10 });
 }
 
 /** "3 h 20 min", "45 min", "2 d 4 h": what is left of a shelf, for example. */

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from pmp.api.common import refuse_changed_since
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import (
@@ -58,6 +59,17 @@ class NewUser(BaseModel):
     roles: list[RoleIn] = Field(min_length=1)
 
 
+class UserSeen(BaseModel):
+    """The values on the screen when the administrator began to change them."""
+
+    display_name: str | None = None
+    email: str | None = None
+    roles: list[RoleIn] | None = None
+
+
+USER_FIELDS = {"display_name": "Name", "email": "E-mail", "roles": "Role"}
+
+
 class UserPatch(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     email: str | None = Field(
@@ -70,6 +82,10 @@ class UserPatch(BaseModel):
         max_length=1024,
         description="reset to a temporary password: unlocks, ends sessions, changed at the "
         "next sign-in",
+    )
+    seen: UserSeen | None = Field(
+        default=None,
+        description="refuse the change (409) if someone else has changed one of these since",
     )
 
 
@@ -136,6 +152,8 @@ def patch_user(request: Request, user: User, user_id: int, body: UserPatch) -> U
     try:
         with database_of(request).session() as session:
             target = _by_id(session, user, user_id)
+            now = _out(target).model_dump(include=set(USER_FIELDS))
+            refuse_changed_since(session, body.seen, now, USER_FIELDS)
             if body.display_name is not None or body.email is not None:
                 set_details(
                     session,

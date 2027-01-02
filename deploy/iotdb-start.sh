@@ -13,9 +13,12 @@ fi
 sed -i "s/^MEMORY_SIZE=.*/MEMORY_SIZE=${DATANODE_MEMORY:-4G}/" /iotdb/conf/datanode-env.sh
 sed -i "s/^MEMORY_SIZE=.*/MEMORY_SIZE=${CONFIGNODE_MEMORY:-1G}/" /iotdb/conf/confignode-env.sh
 
+# The password goes through standard input, here and below: every user of the host can read the
+# arguments of a running program.
 signs_in() {
-    curl --silent --max-time 5 --user "root:$password" -H 'Content-Type: application/json' \
-        --data '{"sql":"show version"}' http://127.0.0.1:18080/rest/v2/query | grep -q '"1\.'
+    printf 'user = "root:%s"' "$password" |
+        curl --silent --max-time 5 --config - -H 'Content-Type: application/json' \
+            --data '{"sql":"show version"}' http://127.0.0.1:18080/rest/v2/query | grep -q '"1\.'
 }
 
 # Through IoTDB's own client: the REST service goes on accepting a password it has seen
@@ -24,8 +27,9 @@ set_password() {
     until curl --silent --max-time 5 --output /dev/null http://127.0.0.1:18080/ping; do sleep 1; done
     for _ in $(seq 20); do
         if signs_in; then return; fi
-        start-cli.sh -h 127.0.0.1 -u root -pw root \
-            -e "alter user root set password '$password'" >/dev/null 2>&1 || true
+        printf "alter user root set password '%s';\nexit;\n" "$password" |
+            start-cli.sh -h 127.0.0.1 -u root -pw root >/dev/null 2>&1 || true
+        rm -f /root/.iotdb_history*  # the client keeps what it was given
         sleep 1
     done
     echo "Cannot sign in as root: was the volume made with another PMP_IOTDB_PASSWORD?" >&2

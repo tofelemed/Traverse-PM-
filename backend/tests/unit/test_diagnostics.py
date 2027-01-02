@@ -161,6 +161,19 @@ def test_a_possible_cause_comes_before_one_that_explains_less() -> None:
     assert _cause(readings, other, bearing) == ("bearing", False, True)
 
 
+def test_too_little_evidence_comes_behind_a_mode_that_accounts_for_what_is_seen() -> None:
+    wear = ModeSpec("wear", "Wear", (Symptom("vib", UP, 3), Symptom("temp", UP, 2)))
+    flow = ModeSpec("flow", "Flow", (Symptom("vib", UP, 1), Symptom("pressure", DOWN, 3)))
+    readings = {"vib": Reading(6.0, True), "temp": Reading(1.0, True)}
+    first, second = rank([match_mode(m, readings) for m in (flow, wear)])
+    assert (first.spec.code, first.insufficient) == ("wear", False)
+    assert (second.score, second.insufficient) == (100.0, True)
+    # but not behind one that leaves most of it unexplained
+    readings = {**readings, "vib": Reading(60.0, True), "other": Reading(3.0, True)}
+    small = ModeSpec("small", "Small", (Symptom("other", UP, 1),))
+    assert _cause(readings, small, flow) == ("flow", False, True)
+
+
 def test_an_equal_score_ranks_the_mode_with_more_matched_evidence_first() -> None:
     small = ModeSpec("a_small", "A small", (Symptom("x", UP, 1),))
     large = ModeSpec("b_large", "B large", (Symptom("x", UP, 1), Symptom("y", UP, 3)))

@@ -137,6 +137,9 @@ def test_a_value_is_looked_at_saved_changed_and_removed(api: Any) -> None:
     changed = client.put(f"{API}/{value['tag']['id']}", json=other, headers=h["root"]).json()
     assert changed["constants"]["motor_efficiency"] == 50
     assert changed["past"]["status"] == "queued"
+    assert (value["revision"], changed["revision"]) == (1, 2)
+    late = client.put(f"{API}/{value['tag']['id']}", json={**other, "seen": 1}, headers=h["root"])
+    assert (late.status_code, late.json()["code"]) == (409, "changed_meanwhile")
     assert client.delete(f"{API}/{value['tag']['id']}", headers=h["root"]).status_code == 204
     assert client.get(API, params=shown, headers=h["vera"]).json() == []
 
@@ -284,6 +287,23 @@ def test_a_long_period_is_read_from_the_roll_up(
     first = found["machines"][0]
     assert found["step_s"] == 3600
     assert first["values"][-10:] == [pytest.approx(180)] * 4 + [None] * 2 + [pytest.approx(180)] * 4
+
+
+def test_any_period_and_width_can_be_compared(
+    sisters: tuple[Database, datetime], database_url: str, tmp_path: Path
+) -> None:
+    """Also with more steps than the scores can be read in parts of."""
+    db, start = sisters
+    refresh_rollup(db, start, start + timedelta(hours=10))
+    last = datetime.max.replace(tzinfo=UTC)
+    for begin, end in (
+        (datetime(1900, 1, 1, tzinfo=UTC), start + timedelta(hours=10)),
+        (start, last),
+        (datetime.min.replace(tzinfo=UTC), last),
+    ):
+        found = _compare(db, database_url, tmp_path, begin, end, role="flow", px=2000)
+        assert len(found["ts"]) <= 2001
+        assert any(v is not None for v in found["machines"][0]["values"])
 
 
 def test_a_comparison_of_other_things_is_refused(api: Any) -> None:

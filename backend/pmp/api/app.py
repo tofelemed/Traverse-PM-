@@ -264,7 +264,13 @@ def create_app(*, settings: Settings | None = None, database: Database | None = 
     @app.exception_handler(DataError)
     async def handle_bad_value(_request: Request, error: DataError) -> Response:
         """A value the database cannot store (too long, out of range, not a number): the
-        request is at fault, not the server."""
+        request is at fault, not the server. Without a statement it was not the database that
+        refused: a stored value could not be read."""
+        if error.statement is None:
+            logger.error("A stored value cannot be read: %s", error.orig)
+            return problem_response(
+                ProblemError(500, "unreadable_value", "A stored value cannot be read")
+            )
         return problem_response(
             ProblemError(400, "invalid_value", "A value cannot be stored", _database_says(error))
         )

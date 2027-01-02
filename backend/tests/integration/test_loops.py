@@ -229,6 +229,7 @@ def test_an_old_result_is_shown_as_stale(db: Database) -> None:
         (_result(pmp_ext={"site_id": "S2"}), "traverse/cpa/v1/t/S1/loops/PIC-1002/x", "site S1"),
         (_result(), "elsewhere", "names the site"),
         (_state(1, END.replace(tzinfo=None)), "", "timezone"),
+        (_state(1, END.replace(year=1899)), "", "before 1970"),
     ],
 )
 def test_what_cannot_be_used_is_refused_with_its_reason(

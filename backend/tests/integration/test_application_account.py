@@ -72,6 +72,19 @@ def test_the_application_cannot_alter_the_audit_log(application: Database, state
     assert getattr(refused.value.orig, "sqlstate", None) == "42501"  # insufficient privilege
 
 
+def test_an_entry_has_the_time_it_was_written_at(application: Database) -> None:
+    """Not that of the beginning of its transaction, which may have been open for hours."""
+    with application.session() as s:
+        began = s.scalar(text("SELECT now()"))
+        s.execute(text("SELECT pg_sleep(0.5)"))
+        record_audit(s, actor_type=ActorType.SYSTEM, entity="late", entity_id=1, action="x")
+        s.flush()
+        ts = s.scalar(text("SELECT ts FROM audit_log WHERE entity = 'late'"))
+    assert began is not None
+    assert ts is not None
+    assert ts - began >= timedelta(seconds=0.5)
+
+
 def test_only_entries_past_seven_years_can_be_removed(
     database: Database, application: Database
 ) -> None:

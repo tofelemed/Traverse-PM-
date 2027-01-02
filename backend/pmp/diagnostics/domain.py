@@ -26,7 +26,9 @@ did not name it: a 2x amplitude sharpens misalignment, and its absence does not 
 A mode is *supported* when at least one of its symptoms is past 3 sigma in the expected
 direction; only a supported mode is named as a likely cause (`likely_cause`). Otherwise the
 order would still name one when nothing matches. A supported mode with insufficient evidence
-is ranked with the others and named as unconfirmed: leaving it out would name a weaker one.
+comes behind those with enough, as long as one of them has a score x explained of 50 or more.
+When none has, it is ranked with them and named as unconfirmed: leaving it out would name a
+weaker one.
 """
 
 from __future__ import annotations
@@ -42,11 +44,16 @@ NAMED_FROM = 3.0  # |z| in sigma from which one symptom supports naming its mode
 COUNTS_FROM = 0.5  # |z| / z_ref from which a sensor's deviation needs explaining
 MATCH_AT, MAX_TASKS, MAX_SYMPTOMS = 0.5, 20, 30
 MAX_PARTS, MAX_HOURS = 200, 1000
+MAX_NAME, MAX_TEXT = 200, 2000
 _CODE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
 
 
 class LibraryError(ValueError):
     """A failure mode cannot be saved or used; the message is shown to the engineer."""
+
+
+class ModeExistsError(LibraryError):
+    """The equipment type has another failure mode of that name or code."""
 
 
 class Direction(StrEnum):
@@ -187,6 +194,13 @@ def check_mode(spec: ModeSpec, roles: Sequence[str]) -> None:
         )
     if not spec.name.strip():
         problems.append("The name is required")
+    texts = [("name", spec.name, MAX_NAME), ("description", spec.description, MAX_TEXT)]
+    texts += [(f"task {i}", t.description, MAX_TEXT) for i, t in enumerate(spec.tasks, start=1)]
+    problems += [
+        f"The {what} has at most {most} characters"
+        for what, text, most in texts
+        if len(text.strip()) > most
+    ]
     if not spec.symptoms:
         problems.append("Give at least one symptom")
     elif all(s.need is Need.EXTRA for s in spec.symptoms):
@@ -328,13 +342,21 @@ def _fit(match: ModeMatch) -> float:
 
 def rank(matches: Sequence[ModeMatch]) -> list[ModeMatch]:
     """Supported modes first, then the others that could be evaluated, then insufficient
-    evidence; within each the highest score x explained. On an equal result the mode with more
-    matched evidence (Σ w·g) comes first: all of a mode with four symptoms matching says more
-    than all of a mode with two."""
+    evidence; within each the highest score x explained. Of the supported ones, those with
+    insufficient evidence follow once another matches well: a few symptoms match easily. On an
+    equal result the mode with more matched evidence (Σ w·g) comes first: all of a mode with
+    four symptoms matching says more than all of a mode with two."""
+    known = any(m.supported and not m.insufficient and _fit(m) >= 100 * MATCH_AT for m in matches)
+
+    def place(m: ModeMatch) -> int:
+        if m.supported:
+            return 1 if m.insufficient and known else 0
+        return 3 if m.insufficient or m.score is None else 2
+
     return sorted(
         matches,
         key=lambda m: (
-            0 if m.supported else 2 if m.insufficient or m.score is None else 1,
+            place(m),
             -_fit(m),
             -(m.score or 0.0) * m.evaluated_weight,
             m.spec.name,

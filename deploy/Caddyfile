@@ -34,8 +34,11 @@
 		max_size 2MiB
 	}
 
-	# Prometheus reads web:8000/metrics on the internal network; not through the proxy.
-	respond /metrics 404
+	# Prometheus reads web:8000/metrics on the internal network; not through the proxy. In a
+	# `handle`, because Caddy puts those before a `respond` of its own.
+	handle /metrics {
+		respond 404
+	}
 
 	header {
 		Strict-Transport-Security "max-age=31536000"

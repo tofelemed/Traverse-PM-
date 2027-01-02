@@ -26,14 +26,19 @@ from pmp.calculated.domain import (
     Input,
     Point,
 )
+from pmp.registry import NORMAL_MOLAR_VOLUME, STANDARD_MOLAR_VOLUME
 
 GRAVITY = 9.80665  # m/s²
 GAS_CONSTANT = 8.314462618  # kJ/(kmol·K)
 WATER_DENSITY = 999.0  # kg/m³ at 15 °C, the reference of a relative density (IEC 60534-2-1)
 
-# Volume of a kmol of gas in the unit a flow at reference conditions is given in, m³: normal
-# is 0 °C, standard is 15 °C (ISO 13443), both at 1.01325 bar.
-MOLAR_VOLUME = {"Nm³/h": 22.414, "kNm³/h": 22.414, "Sm³/h": 23.645, "MMSCFD": 23.645}
+# Volume of a kmol of gas at the reference conditions of the unit its flow is given in, m³.
+MOLAR_VOLUME = {
+    "Nm³/h": NORMAL_MOLAR_VOLUME,
+    "kNm³/h": NORMAL_MOLAR_VOLUME,
+    "Sm³/h": STANDARD_MOLAR_VOLUME,
+    "MMSCFD": STANDARD_MOLAR_VOLUME,
+}
 
 # Differences below these are within the error of plant instruments, so what is divided by
 # them says nothing.
@@ -223,8 +228,11 @@ _COMPRESSIBILITY = Constant("compressibility", "Compressibility Z", "", 0.2, 2.0
 
 
 def _mass(f: Frame) -> Array:
-    """The flow in kg/h. The density of a gas flow at reference conditions is the one there."""
+    """The flow in kg/h. The density of a gas flow at reference conditions is the one at those
+    of its own unit, and the flow was converted to Nm³/h."""
     flow = f.inputs["flow"]
+    if f.measures("flow", "standard_volume_flow"):
+        flow = flow * MOLAR_VOLUME[f.units["flow"]] / NORMAL_MOLAR_VOLUME
     return flow if f.measures("flow", "mass_flow") else flow * _rho(f)
 
 
@@ -310,7 +318,7 @@ def _gas_coefficient(f: Frame) -> Array:
     before = _absolute(f, "inlet_pressure")
     flow = f.inputs["flow"]
     if f.measures("flow", "standard_volume_flow"):
-        flow = flow / MOLAR_VOLUME[f.units["flow"]] * f.number("molar_mass")
+        flow = flow / NORMAL_MOLAR_VOLUME * f.number("molar_mass")
     gas = f.number("compressibility") * GAS_CONSTANT / f.number("molar_mass")  # kJ/(kg·K)
     density = before * 100 / (gas * f.inputs["inlet_temp"])
     critical = f.number("heat_capacity_ratio") / 1.4 * f.number("critical_ratio")

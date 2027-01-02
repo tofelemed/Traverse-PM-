@@ -6,6 +6,9 @@ import { can } from "../../app/permissions";
 
 export const ARROW: Record<Direction, string> = { up: "↑", down: "↓", any: "any" };
 
+/** What a symptom is expected to do. */
+export const DIRECTION: Record<Direction, string> = { up: "Rise", down: "Fall", any: "Any" };
+
 /** What happens to the mode when the symptom is not measured. */
 export const NEED: Record<Need, string> = {
   usual: "Less certain",

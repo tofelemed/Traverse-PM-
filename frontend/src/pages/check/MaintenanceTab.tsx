@@ -4,12 +4,13 @@ import { useState } from "react";
 import { errorMessages } from "../../api/client";
 import {
   type Maintenance,
+  type MaintenanceIn,
   type MaintenanceKind,
   removeMaintenance,
   saveMaintenance,
 } from "../../api/maintenance";
 import { useAnnounce } from "../../app/liveContext";
-import { formatDateTime, fromZoneInput, toZoneInput } from "../../app/format";
+import { formatRecorded, fromZoneInput, toZoneInput } from "../../app/format";
 import {
   CHANGES_NORMAL,
   MAINTENANCE_LABEL,
@@ -17,6 +18,7 @@ import {
   useMaintenance,
 } from "../../app/maintenance";
 import { useCan } from "../../app/permissions";
+import { useSeen } from "../../app/seen";
 import { timeZoneLabel } from "../../app/timeRange";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { RowMenu } from "../../components/RowMenu";
@@ -31,7 +33,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
   const [removing, setRemoving] = useState<Maintenance | null>(null);
   const refresh = useRefresh(assetId);
   if (!work.data) return unread([work]);
-  const at = (iso: string) => formatDateTime(new Date(iso));
+  const at = (iso: string) => formatRecorded(new Date(iso));
   return (
     <Panel
       title="Maintenance"
@@ -69,7 +71,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
             <tbody>
               {work.data.map((w) => (
                 <tr key={w.id}>
-                  <td>
+                  <td className="w">
                     {MAINTENANCE_LABEL[w.kind]}
                     {w.description && <span className="sec">, {w.description}</span>}
                   </td>
@@ -113,7 +115,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
         <ConfirmDialog
           open
           onOpenChange={(o) => !o && setRemoving(null)}
-          title={`Remove this ${MAINTENANCE_LABEL[removing.kind].toLowerCase()}?`}
+          title={`Remove the maintenance record of ${at(removing.start_at)}?`}
           consequence="Models can then learn from the time it covers."
           confirmLabel="Remove"
           danger
@@ -141,6 +143,14 @@ function useRefresh(assetId: number) {
 
 const toInput = (iso: string | null | undefined) => (iso ? toZoneInput(new Date(iso)) : "");
 const toIso = (text: string) => (text ? fromZoneInput(text).toISOString() : null);
+const recorded = (w: Maintenance): MaintenanceIn => ({
+  kind: w.kind,
+  start_at: w.start_at,
+  end_at: w.end_at,
+  fault_from: w.fault_from,
+  new_baseline: w.new_baseline,
+  description: w.description,
+});
 
 function MaintenanceDialog({
   assetId,
@@ -161,6 +171,7 @@ function MaintenanceDialog({
   // Follows the kind of work until it is set by hand.
   const [changed, setChanged] = useState<boolean | null>(entry?.new_baseline ?? null);
   const [tried, setTried] = useState(false);
+  const { seen, onError } = useSeen(entry ? recorded(entry) : undefined);
   const refresh = useRefresh(assetId);
   const body = {
     kind,
@@ -173,7 +184,8 @@ function MaintenanceDialog({
   const problems = tried ? maintenanceProblems(body) : {};
   const save = useMutation({
     mutationFn: (start_at: string) =>
-      saveMaintenance(assetId, entry?.id ?? null, { ...body, start_at }),
+      saveMaintenance(assetId, entry?.id ?? null, { ...body, start_at, seen }),
+    onError,
     onSuccess: async () => {
       await refresh("Maintenance recorded");
       onClose();

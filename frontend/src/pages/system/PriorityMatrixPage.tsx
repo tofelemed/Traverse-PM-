@@ -4,6 +4,7 @@ import { useState } from "react";
 import { fetchPriorityMatrix, savePriority } from "../../api/alerts";
 import { errorMessages } from "../../api/client";
 import type { PriorityCell } from "../../api/types";
+import { UnsavedChanges } from "../../components/UnsavedChanges";
 import { unread } from "../../components/unread";
 import { HowTo, PageHeader, Panel, Problems } from "../../components/ui";
 
@@ -51,6 +52,7 @@ function Form({ cells }: { cells: PriorityCell[] }) {
   });
   return (
     <>
+      <UnsavedChanges dirty={changes.length > 0} />
       <PageHeader
         title="Priority matrix"
         actions={

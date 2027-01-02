@@ -80,12 +80,18 @@ const STEP: Record<Step, { label: string; tone: "warning" | "info" | "neutral" }
   none: { label: "Request approval", tone: "neutral" },
 };
 
-function Row({ row: { model: m, version, step } }: { row: Waiting }) {
-  const when = version.status_changed_at ?? version.created_at;
+function Row({ row: { model: m, version, step, request } }: { row: Waiting }) {
+  const when = request?.at ?? version.status_changed_at ?? version.created_at;
   return (
     <tr>
       <td>
-        <Pill tone={STEP[step].tone}>{STEP[step].label}</Pill>
+        {request?.own ? (
+          <Pill tone="neutral">
+            {step === "limits" ? "New limits requested" : "Approval requested"}
+          </Pill>
+        ) : (
+          <Pill tone={STEP[step].tone}>{STEP[step].label}</Pill>
+        )}
       </td>
       <td>
         <RecordLink to={`/models/${m.id}/versions/${version.version}`}>

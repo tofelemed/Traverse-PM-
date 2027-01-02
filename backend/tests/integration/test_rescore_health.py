@@ -22,13 +22,22 @@ from pmp.core import (
     Database,
     JobRegistry,
     Role,
+    SeriesRows,
+    TimeSeriesStore,
     Worker,
     get_job,
     series_of,
 )
-from pmp.ingestion import BatchIn, ingest_batch, ingestion_health, source_health
+from pmp.ingestion import (
+    BatchIn,
+    accepted_between,
+    ingest_batch,
+    ingestion_health,
+    source_health,
+)
 from pmp.modelling import get_model
 from pmp.notifications import EventKind, Notifier
+from pmp.prognostics import UrgencyBands
 from pmp.scoring import (
     RESCORE_JOB,
     RescoreError,
@@ -60,10 +69,10 @@ def plant(db: Database) -> Iterator[Database]:  # noqa: F811
     """The notification tests' plant: EQ-1 deployed, users ana, max, moe and vic. The
     sources these tests feed are removed afterwards: other test files add their own."""
     with db.session() as s:
-        s.execute(text("TRUNCATE ingest_source"))
+        s.execute(text("TRUNCATE ingest_source, ingest_minute, reject_log"))
     yield db
     with db.session() as s:
-        s.execute(text("TRUNCATE ingest_source"))
+        s.execute(text("TRUNCATE ingest_source, ingest_minute, reject_log"))
 
 
 def _version(plant: Database) -> int:
@@ -216,6 +225,29 @@ def test_a_stopped_feed_is_stale_within_3_scan_intervals(plant: Database) -> Non
     assert (skewed.skew_s, skewed.skewed) == (90, True)  # a gateway clock 90 s behind
 
 
+def test_accepted_samples_are_counted_by_the_minute_for_a_day(
+    plant: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = datetime.now(UTC).replace(second=30, microsecond=0)
+    for ago in (timedelta(days=1), timedelta(hours=23), timedelta(minutes=1), timedelta(0)):
+        _feed(plant, now - ago)
+        _feed(plant, now - ago, lag=timedelta(seconds=10))
+    asked: list[str] = []
+    query = TimeSeriesStore.query
+
+    def counted(self: TimeSeriesStore, sql: str) -> SeriesRows:
+        asked.append(sql)
+        return query(self, sql)
+
+    monkeypatch.setattr(TimeSeriesStore, "query", counted)
+    with plant.session() as s:
+        # The minute that runs has taken the place of the same one yesterday.
+        assert accepted_between(s, now - timedelta(days=2), now) == {"gw-1": 6}
+        screen = ingestion_health(s, Actor.system(), now)
+    assert screen.sources[0].per_minute == pytest.approx(0.4)  # the running minute is left out
+    assert len(asked) == 1  # when each tag last sent: counting those of every tag takes seconds
+
+
 def test_the_stale_source_is_emailed_to_subscribed_administrators_once(plant: Database) -> None:
     from pmp.core import RoleAssignment, create_user
 
@@ -276,8 +308,8 @@ def test_results_give_every_models_current_health_in_one_call(plant: Database) -
     _rules(plant, AlertRuleSpec(RuleKind.DI, 10, 20, persistence_n=2, persistence_m=2))
     _run(_scheduler(plant), 2)
     with plant.session() as s:
-        (model,) = _results(s, "SITE-A").models
-        assert _results(s, "EQ-1").models == [model]
+        (model,) = _results(s, "SITE-A", UrgencyBands()).models
+        assert _results(s, "EQ-1", UrgencyBands()).models == [model]
     assert (model.asset, model.model, model.band, model.status) == (
         "EQ-1",
         "main v1",

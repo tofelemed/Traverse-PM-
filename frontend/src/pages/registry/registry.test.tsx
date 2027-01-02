@@ -64,10 +64,12 @@ describe("SCR-13 registry and import", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
     const patch = calls.find((c: Call) => c.method === "PATCH")!;
-    expect(patch.body).toMatchObject({
+    // Not what was left as it was: someone else may have changed that meanwhile.
+    expect(patch.body).toEqual({
       criticality: "A",
+      criticality_basis: null,
+      criticality_reason: null,
       asset_type: "centrifugal_pump",
-      parent: "SA-AMM",
     });
   });
 
@@ -195,5 +197,36 @@ describe("SCR-13 registry and import", () => {
     renderApp("/setup/hierarchy");
     expect(await screen.findByText(/administrators change the register/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Edit/ })).not.toBeInTheDocument();
+  });
+
+  it("offers a template only to who may apply it", async () => {
+    const template = {
+      id: 4,
+      asset_type: "centrifugal_pump",
+      name: "standard",
+      model_name: "main",
+      description: "",
+      definition: {},
+      required_roles: [],
+      optional_roles: [],
+      updated_at: "2026-10-20T00:00:00Z",
+      updated_by: null,
+    };
+    for (const [role, shown] of [
+      ["operator", 0],
+      ["model_engineer", 1],
+    ] as const) {
+      const routes = registryRoutes();
+      routes["GET /auth/me"] = () => ({
+        status: 200,
+        body: { user: asRole(role), csrf_token: "c" },
+      });
+      routes["GET /model-templates"] = () => ({ status: 200, body: [template] });
+      fakeApi(routes);
+      const { unmount } = renderApp("/setup/types");
+      expect(await screen.findByText("standard")).toBeVisible();
+      expect(screen.queryAllByRole("link", { name: "Apply a template" })).toHaveLength(shown);
+      unmount();
+    }
   });
 });

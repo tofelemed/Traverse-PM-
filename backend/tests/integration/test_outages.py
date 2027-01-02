@@ -302,14 +302,18 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     unit, pump, site = (_id(plant, c) for c in ("UNIT-1", "EQ-1", "SITE-A"))
     with plant.session() as s:
         upsert_asset(s, ACTOR, AssetSpec("UNIT-2", "Unit 2", AssetLevel.UNIT, "SITE-A"))
-    for name, code in (("olga", "EQ-1"), ("omar", "UNIT-2")):
+    for name, code, held in (
+        ("olga", "EQ-1", Role.OPERATOR),
+        ("omar", "UNIT-2", Role.OPERATOR),
+        ("paula", "UNIT-2", Role.MAINTENANCE),
+    ):
         with plant.session() as s:
-            role = RoleAssignment(Role.OPERATOR, _id(plant, code))
+            role = RoleAssignment(held, _id(plant, code))
             create_user(
                 s,
                 ACTOR,
                 username=name,
-                display_name=name,
+                display_name=name.title(),
                 password="correct horse battery",
                 assignments=[role],
             )
@@ -335,16 +339,20 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     made = post(unit, body(1, 48))
     assert made.status_code == 201, made.text
     outage = made.json()
-    assert (outage["reason"], outage["planned_by"]) == ("Seal overhaul", "eng")
+    with plant.session() as s:
+        s.execute(text("UPDATE app_user SET display_name = 'Eve Ng' WHERE username = 'eng'"))
+    (listed_one,) = client.get("/api/v1/outages", headers=h["eng"]).json()
+    assert (outage["reason"], listed_one["planned_by"]) == ("Seal overhaul", "Eve Ng")
     one = f"/api/v1/outages/{outage['id']}"
 
     assert post(pump, body(2, 3), "vera").status_code == 403  # a viewer
     assert post(pump, body(2, 3), "omar").status_code == 404  # another unit
     assert post(unit, body(2, 3), "olga").status_code == 404  # one machine of it
-    assert post(pump, body(2, 3), "olga").status_code == 201
+    assert post(pump, body(2, 3), "olga").json()["planned_by"] == "Olga"
     for asset_id, sent, why in (
         (site, body(1, 2), "area, a unit or an equipment"),
-        (unit, body(2, 3), "already has a planned outage"),
+        (unit, body(2, 3), "Unit 1 already has a planned outage"),
+        (pump, body(2, 3), "EQ-1 already has a planned outage"),
         (pump, body(5, 5 + 24 * 91), "at most 90 days"),
         (pump, body(5, 6, " "), "Give the reason"),
         (pump, {**body(5, 6), "end_at": "2026-06-01T00:00:00"}, ""),  # no time zone
@@ -365,7 +373,12 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     assert hidden.status_code == 404
 
     later = {"end_at": (now + timedelta(hours=72)).isoformat()}
-    assert client.patch(one, json=later, headers=h["omar"]).status_code == 404
+    # The same answer whether the number belongs to another unit or to nothing.
+    for path in (one, "/api/v1/outages/999999"):
+        assert client.patch(path, json=later, headers=h["omar"]).status_code == 404
+        assert client.post(f"{path}/end", headers=h["omar"]).status_code == 404
+        assert client.delete(path, headers=h["omar"]).status_code == 404
+        assert client.patch(path, json=later, headers=h["vera"]).status_code == 403  # a viewer
     assert client.patch(one, json=later, headers=h["olga"]).status_code == 403
     assert (
         client.patch(one, json=later, headers=h["eng"]).json()["end_at"][:16]
@@ -387,6 +400,20 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     assert list(actions) == ["create", "create", "update", "delete"]
     assert listed("eng") == [("EQ-1", True)]
 
+    # A maintenance planner does all of it in the own part of the plant.
+    assert post(pump, body(2, 3), "paula").status_code == 404
+    other = _id(plant, "UNIT-2")
+    for start, until, last in ((-1, 9, "end"), (20, 30, "cancel")):
+        planned = post(other, body(start, until), "paula")
+        assert planned.status_code == 201, planned.text
+        its = f"/api/v1/outages/{planned.json()['id']}"
+        longer = {"end_at": body(0, until + 3)["end_at"]}
+        assert client.patch(its, json=longer, headers=h["paula"]).status_code == 200
+        if last == "end":
+            assert client.post(f"{its}/end", headers=h["paula"]).status_code == 200
+        else:
+            assert client.delete(its, headers=h["paula"]).status_code == 204
+
 
 def test_an_outage_is_extended_until_ninety_days_and_not_into_the_next(plant: Database) -> None:
     first = _plan(plant, "EQ-1", _at(0), _at(60))
@@ -397,6 +424,7 @@ def test_an_outage_is_extended_until_ninety_days_and_not_into_the_next(plant: Da
         (_at(210), 30, "already has a planned outage"),
         (LIVE + timedelta(days=91), 30, "at most 90 days"),
         (_at(250), 201, "has ended"),
+        (datetime.fromisoformat("9999-12-31T23:00-10:00"), 30, "outside the calendar"),
     ):
         with plant.session() as s, pytest.raises(RegistryError, match=why):
             extend_outage(s, ACTOR, first, end, now=_at(now))

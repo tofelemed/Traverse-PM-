@@ -53,7 +53,8 @@ export function lifecycleChoices(model: ModelSummary): Choice[] {
       version: current,
       label: `Pause v${current.version}`,
       consequence:
-        "Scoring stops until resumed. The equipment shows Unknown and its alerts go out of service.",
+        "Scoring stops until resumed. The equipment shows Unknown and its alerts go out of service. " +
+        "Unless another model is in service, its vibration zones are not watched either.",
       danger: false,
     });
   }

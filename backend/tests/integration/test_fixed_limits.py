@@ -26,6 +26,7 @@ from pmp.alerting import (
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
 from pmp.dataquality import ExclusionKind, add_exclusion
+from pmp.ingestion import Quality, SampleRow, write_samples
 from pmp.modelling import (
     Action,
     MaintenanceKind,
@@ -39,10 +40,18 @@ from pmp.modelling import (
     start_training,
 )
 from pmp.modelling.service import run_training
-from pmp.registry import OutageSpec, find_asset, plan_outage
-from pmp.scoring import Band, RuntimeStatus, Scheduler, get_runtime_statuses, health_tree
+from pmp.registry import OutageSpec, TagSpec, find_asset, find_tag, plan_outage, upsert_tag
+from pmp.scoring import (
+    Band,
+    RescoreRequest,
+    RuntimeStatus,
+    Scheduler,
+    get_runtime_statuses,
+    health_tree,
+    rescore_period,
+)
 from tests.integration.conftest import clear_samples
-from tests.integration.stored import stored_scores
+from tests.integration.stored import change_scores, stored_scores
 from tests.integration.test_alerts import _rules, _run, _scheduler
 from tests.integration.test_api_reads import PASSWORD
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -51,6 +60,7 @@ from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a
     T0,
     Clock,
     _definition,
+    _deploy,
     _register,
     _write,
     deployed,
@@ -135,6 +145,58 @@ def test_zones_count_while_the_model_lacks_data_and_not_while_it_stands(db: Data
     assert _run(_scheduler(db, minutes=66), 10) == []
 
 
+def test_at_part_load_a_zone_counts_although_the_model_does_not(db: Database) -> None:
+    _limits(db, "EQ1.T2", zone_bc=70, zone_cd=115)
+    rough = {"EQ1.T2": _level(118), "EQ1.MOTOR": _level(60)}  # the model wants more than 120
+    _write(db, LIVE, 20, **rough)
+    assert _said(_run(_scheduler(db, minutes=5), 5)) == [("raise", Severity.ALERT)]
+    with db.session() as s:
+        (status,) = get_runtime_statuses(s)
+    assert (status.status, status.band) == (RuntimeStatus.NOT_IN_OPERATING_MODE, Band.ALERT)
+
+
+def test_two_models_of_one_equipment_share_the_alert_of_a_zone(
+    clean_models: Database, tmp_path: Path
+) -> None:
+    """One scored every other minute, and not at part load, and one scored every minute."""
+    db = clean_models
+    _register(db)
+    _write(db, T0, 4 * 1440 + 60)
+    slow, often = replace(_definition("slow"), params={"cycle_s": 120}), _definition()
+    _deploy(db, tmp_path / "1", "slow", slow)
+    often = replace(often, sensors=often.sensors[:3], mode_filters=())
+    _deploy(db, tmp_path / "2", "main", often)
+    _rules(db, QUIET)
+    _rules(db, QUIET, name="slow")
+    _limits(db, "EQ1.T2", zone_cd=115)
+    part_load = {"EQ1.MOTOR": lambda i: 150 + i % 3 if i < 15 else 60 + i % 3}
+    _write(db, LIVE, 30, **{"EQ1.T2": _level(118), **part_load})
+    assert _said(_run(_scheduler(db, minutes=5), 20)) == [("raise", Severity.ALERT)]
+
+
+@pytest.mark.parametrize(
+    ("value", "motor", "said"),
+    [
+        (118, 150, [("raise", Severity.ALERT)]),  # it does not move at all
+        (405, 150, [("raise", Severity.ALERT)]),  # just above its range of 0 to 400
+        (430, 150, []),  # the signal of a failed transmitter
+        (118, 0, []),  # the machine stands
+    ],
+)
+def test_a_zone_of_a_sensor_outside_the_model(
+    db: Database, value: float, motor: float, said: list[tuple[str, Severity]]
+) -> None:
+    _write(db, LIVE, 20, **{"EQ1.MOTOR": _level(motor)})
+    with db.session() as s:
+        upsert_tag(s, ACTOR, TagSpec("gw-1", "EQ1.VIB", "EQ-1", "count", 0.0, 400.0, 60))
+        tag = find_tag(s, "gw-1", "EQ1.VIB")
+        assert tag is not None
+        minutes = [LIVE + timedelta(minutes=i) for i in range(-60, 20)]
+        write_samples(s, [SampleRow(tag.id, t, value, Quality.GOOD, None) for t in minutes])
+    _limits(db, "EQ1.VIB", zone_cd=115)
+    assert _said(_run(_scheduler(db, minutes=5), 6)) == said
+
+
 def test_a_sensor_has_one_alert_whatever_holds_it(db: Database) -> None:
     """The model's warning becomes the zone's alert, and lasts until neither holds."""
     with db.session() as s:
@@ -158,6 +220,32 @@ def test_a_sensor_has_one_alert_whatever_holds_it(db: Database) -> None:
     with db.session() as s:
         assert s.scalar(text("SELECT count(*) FROM alert_limit_state")) == 0
         assert get_alert(s, alert.id).conditions == ()  # the model's rule held it longest
+
+
+def test_a_rescored_cycle_takes_the_zones_as_a_live_one(db: Database) -> None:
+    """In zone C, then in zone D, also at part load, then in neither, and standing."""
+    _limits(db, "EQ1.T2", zone_bc=70, zone_cd=115)
+
+    def rough(i: int) -> float:
+        return (75 if i < 14 else 118 if i < 30 else 50) + 0.3 * (i % 3)
+
+    def motor(i: int) -> float:
+        return (60 if 20 <= i < 26 else 0 if 36 <= i < 41 else 150) + i % 4
+
+    _write(db, LIVE, 50, **{"EQ1.T2": rough, "EQ1.MOTOR": motor})
+    _run(_scheduler(db, minutes=0), 45)
+    live = {r.ts: (r.status, r.band, r.health) for r in stored_scores(db)}
+    assert {band for _, band, _ in live.values()} >= {"Alert", "Watch", "Healthy", "Not running"}
+    with db.session() as s:
+        version = get_model(s, "EQ-1", "main").latest.id
+        before = s.execute(text("SELECT count(*), max(updated_at) FROM alert")).one()
+    change_scores(db, lambda r: replace(r, band="Unknown", health=None, outputs=()))
+    start, end = LIVE + timedelta(minutes=12), LIVE + timedelta(minutes=44)
+    rescore_period(db, RescoreRequest(version, start, end))  # begins within zone C
+    again = {r.ts: (r.status, r.band, r.health) for r in stored_scores(db) if start <= r.ts < end}
+    assert again == {ts: pytest.approx(row) for ts, row in live.items() if start <= ts < end}
+    with db.session() as s:
+        assert s.execute(text("SELECT count(*), max(updated_at) FROM alert")).one() == before
 
 
 @pytest.mark.parametrize("repaired", [True, False])

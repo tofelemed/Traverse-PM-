@@ -39,7 +39,8 @@ open the new pages.
 
 - The menu and the buttons show what your role allows (section 9). A page outside your role
   says so and names who can open it.
-- On a tablet held upright the menu opens from the button at the top left.
+- On a tablet held upright the menu opens from the button at the top left, and a table leaves out
+  the columns that the page of the row shows too.
 - **Plant scope** (top bar) limits every screen to one site, area or unit.
 - **Search** (top bar) finds equipment by code or name, tags, cases by number (C-0006) or title and
   alerts by number (A-49).
@@ -52,8 +53,13 @@ open the new pages.
 - A figure shown as "—" could not be read; it does not mean zero. **Try again** reads it once more.
   When the connection to the server is lost, the page keeps its figures and says from when they
   are.
+- **Scoring has stopped** at the top of a page means that no new score has come for 10 minutes: the
+  states below are those of the time it names. Models then reads **Stopped** instead of Running.
 - If your session ends while you save, enter your password in the window that opens and save
   again: what you typed is still there.
+- If someone else changed the same record while you were editing it, the page says what changed and
+  keeps your entry; save again to replace it. Leaving a form with changes asks first.
+- Numbers take a decimal point or a decimal comma.
 
 ## 3. Finding problems
 
@@ -86,8 +92,9 @@ open the new pages.
 ## 4. Checking equipment (the equipment page)
 
 - **Conclusion** stands first: the state, the likely cause, the time to limit and what to do,
-  with the open alert and case. The tabs below hold the evidence. When the model
-  cannot score, it says so and why, instead of naming a cause. "No clear match" means that no
+  with the open alert and its case. An open case that is for another alert is named as such. The
+  tabs below hold the evidence. When the model cannot score, it says so and why, instead of naming
+  a cause. "No clear match" means that no
   failure mode has a symptom that deviates clearly (3 sigma) in the expected direction; the
   sensor that deviates most is named instead. "Possibly" stands before a cause whose symptoms
   are mostly not measured, and "or" between causes that the readings support equally well. If several models score the
@@ -103,8 +110,8 @@ open the new pages.
 - The **Deviation Index** and **Health** charts share one cursor and one zoom. Hover (or
   focus a chart and use the arrow keys) to read every value at a moment; drag across a
   chart, or use **+** and **−**, to zoom; the strip below shows where the zoom sits in the
-  whole window. Markers above the plot show alerts, cases and model changes; **What
-  happened in this period** lists them in words. Every chart has **View data**.
+  whole window. Markers above the plot show alerts, cases and model changes; **Events in this
+  period** lists them in words. Every chart has **View data**.
 - Shading on the charts:
   - **Grey bands**: periods that were not scored normally (stopped, paused, out of
     service) or where the machine ran outside the operating states seen in training.
@@ -117,7 +124,8 @@ open the new pages.
   each sensor's value, prediction, deviation and data quality.
 - **Diagnosis** ranks likely failure modes by how well the symptoms match, and by how much of
   the equipment's whole deviation those symptoms explain, and lists their
-  recommended tasks. The score is a ranking, not a probability.
+  recommended tasks. A mode with too little measured comes behind one that accounts for what is
+  seen. The score is a ranking, not a probability.
 - **Similar past cases** appear while an alert is active: closed cases in which its likely cause
   was confirmed, on this equipment first and then on others of its type, with what was learnt.
 - Every open alert is **forecast by itself** when it is raised and every 6 hours after: a
@@ -125,7 +133,10 @@ open the new pages.
   limit. When a warning grows into an alert, the forecast moves on to the alarm limit,
   and past the alarm limit to the trip limit, if the tag has one. If you
   run a forecast for the alert with other settings, the repeats keep yours. A forecast on
-  another target is a trial: it is shown on this tab only.
+  another target, or to a value you enter, is a trial: it is shown on this tab only. While the
+  equipment stands or settles after a start there is no forecast.
+- The hours and the urgency **count from now**, on every page. A forecast older than 12 hours says
+  of when it is.
 - **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
   sensor that matters most: an alert's own sensor, else the one contributing most to the
   deviation. A sensor is trended **load-corrected** by default, at a reference load (the
@@ -136,10 +147,10 @@ open the new pages.
   by how well each explains the data. The range is where the crossing falls with 80 %
   probability if the change goes on in the same way; early in a fault it is wide. "At the
   earliest" means that the limit is more likely not reached within 30 days. The limit is the tag's DCS alarm or trip limit
-  (high for a rising value, low for a falling one), vibration zone D, or a value you enter. A forecast to the trip
-  limit is a trial while the alarm limit is still ahead. Forecasts look 30 days ahead; beyond
-  that they read "not reached within 30 d". Run with an alert open, the forecast is stored
-  with that alert, whichever of its model's targets it is on, and sets its urgency
+  (high for a rising value, low for a falling one), vibration zone D, or a value you enter,
+  within the range of the tag. A forecast to the trip limit is a trial while the alarm limit is still ahead. Forecasts look 30 days ahead; beyond
+  that they read "not reached within 30 d". Run with an alert open, a forecast of
+  the DI or of the sensor the tab opens on is stored with the alert and sets its urgency
   (Immediate, High, Medium, Low) from the earliest end of the range.
 - **Start-up** compares a start with the earlier ones, sensor by sensor, over the time since the
   start. The shaded range holds the middle 90 % of the starts the model learnt from. A sensor
@@ -179,6 +190,9 @@ sensor puts it in Function check, out of every model, until the end you set.
 - A **fixed limit** raises an alert beside the model: vibration zone D, or a DCS alarm limit during
   a start. Zone C and a start outside its usual range give a warning. One sensor has one alert; it
   takes the higher severity, and its details name every reason.
+  The zones count as long as the machine runs, also at a load the model is not for, on a value that
+  does not move and on one just above the instrument range. They rest when its running signal is near zero, in a
+  planned outage, and while no model of the equipment is in service, as when its only model is paused.
 - **Alerts** lists what needs a response. The **Watch list** beside it holds warnings: the
   deviation is past the warning limit but not the alert limit. A warning sends no e-mail,
   needs no acknowledgement and closes by itself. If it passes the alert limit it moves to
@@ -189,16 +203,17 @@ sensor puts it in Function check, out of every model, until the end you set.
   comes back when the time ends. If the alert is an operating condition the model was not
   trained on, tick the box to ask the model engineers to retrain.
 - The alerts of one equipment are grouped under the most urgent one. Selecting a closed group
-  selects all of them; each action applies to the selected alerts that take it.
-- Filter by priority, state, severity, equipment, forecast urgency or whether it has a
-  case; save filters you use often.
+  selects all of them; each action applies to the selected alerts that take it. A filter takes back
+  the selection of what it hides.
+- Filter by priority, state, rule, forecast urgency or whether it has a case. **View** sets the
+  order and saves filters you use often.
 - An alert returns to normal by itself when the condition clears; an unacknowledged one
   stays in the list until it is acknowledged, also when it comes back at warning level.
 - **To judge** lists the alerts that ended without a case. Select those with the same cause and say
   what it was: a real problem, a false alert, a sensor issue, a known condition, or a stop, start
   or maintenance. The false-alert rate counts only alerts that someone judged. The outcome of a
   case judges its alerts, and when you acknowledge an alert that has already ended you can judge
-  it at once.
+  it at once. **Change judgement** in the details of the alert corrects it, unless a case gave it.
 
 ## 6. Cases: from alert to recorded outcome
 
@@ -210,7 +225,8 @@ sensor puts it in Function check, out of every model, until the end you set.
 2. Assign it, set the priority and due date, and add the likely failure mode. The date offered
    follows the priority (3, 7 or 14 days), or the latest date to act if that is earlier.
    **Days for parts and crew** says how long the work takes to prepare; **Act by** is the earliest
-   the limit may be reached, less these days. It turns red when the day has come, and amber when
+   the limit may be reached, less these days. Of several failure modes whose tasks you copy, the
+   longest days count, unless you set them yourself. It turns red when the day has come, and amber when
    the due date lies after it.
    If someone else changed the case while you were editing it, the page says what changed and keeps
    your entry; save again to apply it.
@@ -241,7 +257,7 @@ sensor puts it in Function check, out of every model, until the end you set.
 Maintenance users see and work on the cases assigned to them.
 
 **Action plan** lists the open actions of all cases, the most pressing first: by due date or, if
-earlier, by the day to **Act by**. It shows the equipment and the owner of each. The figures at the top show those overdue,
+earlier, by the day to **Act by**. It shows the equipment, the owner and the parts of each. The figures at the top show those overdue,
 due in 7 days, without a date and without an owner; choose one to see only those. An action
 without a date of its own takes the date of its case. **Needs** lists only the work that needs the
 equipment running, or stopped, for example to prepare a stop; **By** lists the work of operators,
@@ -251,8 +267,9 @@ no hours yet. **Plan** sets the owner, the date and these details;
 
 **Performance** opens with the value of the findings, the avoided events, the failures announced
 and the open risks. **Open risk** lists the equipment with an active alert by criticality and by how
-soon a limit may be reached; choose a figure to list only that equipment. A limit ahead without a
-case is marked.
+soon a limit may be reached, or without a forecast; choose a figure to list only that equipment.
+**Act by** and the case are those of the alert with the nearest limit. A limit ahead without a case
+is marked, also when another alert of the equipment has one.
 
 **Alert quality** shows which alerts help nobody, with the equipment of each. **Frequent** lists the
 sources of more than one alert in the window; **Come and go** those that were back 3 times or more within
@@ -294,12 +311,14 @@ e-mails about open alerts wait and are sent when it is back.
    every site. **Equipment library** shows them, with the **Role catalogue** on its second tab; nobody
    adds, renames or deletes them, and a new one comes with a PMP release. Its third tab,
    **Standard content**, is for model engineers: the failure modes and model templates of the
-   installed release beside your own. Take over what is new, or keep your version; an upgrade
-   changes neither by itself. A site can
+   installed release beside your own. Open a row to compare the two; what differs is marked. Take
+   over what is new, or keep your version; an upgrade changes neither by itself. A site can
    retire a type (no new equipment takes it) or a role (no new tag maps to it); what
    already uses it is kept. The roles export as CSV for preparing tag files. **Failure
    modes** exports and imports the whole library as one file; an import is checked first
-   and saved only when no mode is refused.
+   and saved only when no mode is refused. **Version history** opens the earlier versions of a
+   mode; **Restore this version** saves one again as the newest. A new mode needs a name that its
+   type does not have yet, also among the retired ones.
 3. **Tags**: the plant tags, imported or registered one at a time (**Register a tag** on
    Tags and mapping), with their DCS alarm and trip limits. A tag that measures vibration
    or shaft displacement also takes **Vibration zone limits**: enter those of your licensed copy of
@@ -321,7 +340,8 @@ e-mails about open alerts wait and are sent when it is back.
    **Possible only** when less than half the weight of its symptoms is measured, and an
    **Optional** sensor would only make it sharper. Drafts save as you go. Before training you
    confirm the equipment was healthy in the training periods:
-   anything in training is learnt as normal. Training runs in the background and the
+   anything in training is learnt as normal. When recorded maintenance leaves nothing of a period,
+   the page says after which date to choose. Training runs in the background and the
    validation report proposes limits. Every sensor gets an alert rule at |z| 3 and 5
    unless you change it; an alert is raised when 3 of the last 5 cycles are past its
    limit. **Alert limits** counts, as you set them, the false alerts each rule would raise
@@ -365,7 +385,9 @@ forecasts then use it as any other tag.
   back; the list of tags shows the progress. New values follow at most once a minute.
 - There is no value while the machine does not run, while an input is missing or no longer comes,
   or where the formula has no meaning (a pressure ratio close to 1). The quality is that of the
-  worst input. Samples that arrive late are taken in within a few minutes.
+  worst input. Samples that arrive late are taken in within about ten minutes.
+- What is normal for the inputs is learnt once the machine has run for a week within 30 days; what was
+  calculated before is then calculated again. Until then a steady input is not taken for a frozen one.
 - **⋯**, **Change the calculation** calculates all of it again and asks the models in service that
   use it to retrain. **Remove** deletes it, as long as no model and no other calculated value uses
   it.
@@ -421,7 +443,8 @@ an alert. Rule out a slowly developing fault first: a model trained on one learn
 normal, which is why nothing is retrained automatically. Deploying a new
 version closes every open request; a model engineer can also close one with a note of what
 was done. Requests to tune a sensor's data-quality rules are on **Sensor health**, tab **Data-quality rules**, and
-close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
+close when rules covering that sensor are saved. **Re-score** computes a past period again,
+with the DI limits and vibration zones set now, without raising alerts or sending e-mail.
 
 **Failure modes** holds the library of failure modes per equipment type, with their
 symptoms and recommended tasks, and what closed cases have confirmed. A task can say who does it,
@@ -455,7 +478,7 @@ can be kept in scoring despite the flatline rule, with a reason and an end date.
 | Operator | See everything in their part of the plant; acknowledge and shelve alerts, add observations to alerts and comments to cases, record maintenance, plan outages, and request model reviews |
 | Manager | See everything in their part of the plant |
 | Reliability analyst | Also add observations, acknowledge and shelve alerts, run forecasts, exclude sensors, record maintenance, plan outages, request model reviews, create and work on cases |
-| Maintenance planner | See everything; record maintenance; work on cases assigned to them |
+| Maintenance planner | See everything; record maintenance; plan outages; work on cases assigned to them |
 | Model engineer | Everything an analyst can, and set up the plant, build, deploy, pause and retire models, set alert limits, data-quality rules and the failure-mode library, and close review requests |
 | Administrator | Everything, including users and access, retention, ingestion, notifications and the audit log |
 

@@ -20,7 +20,9 @@ import {
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
-import { dayText, formatDateTime, toZoneInput } from "../../app/format";
+import { fetchLibrary } from "../../api/diagnostics";
+import { dayText, formatDateTime, formatRecorded, toZoneInput } from "../../app/format";
+import { timeLeft } from "../../app/actBy";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { taskText } from "../../app/work";
@@ -43,6 +45,7 @@ import { NumberInput } from "../../components/NumberInput";
 import { SimilarCases } from "../../components/SimilarCases";
 import { unread } from "../../components/unread";
 import { UnsavedChanges } from "../../components/UnsavedChanges";
+import { urgencyText } from "../diagnostics/forecastModel";
 import { CloseDialog } from "./CloseCase";
 import { PlanDialog } from "./PlanDialog";
 import { WorkEffectPanels } from "./WorkEffect";
@@ -152,13 +155,13 @@ function OneCase({ id }: { id: number }) {
             <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
             <RecordLink to={`/assets/${c.asset_id}`}>{c.asset_code}</RecordLink>
             <span>
-              Opened {formatDateTime(new Date(c.created_at))}
+              Opened {formatRecorded(new Date(c.created_at))}
               {created?.author ? ` by ${created.author}` : ""}
               {c.alert_ids.length
                 ? ` from alert ${c.alert_ids.map((a) => `A-${a}`).join(", ")}`
                 : ""}
               {c.functional_failure_at
-                ? `, failed ${formatDateTime(new Date(c.functional_failure_at))}`
+                ? `, failed ${formatRecorded(new Date(c.functional_failure_at))}`
                 : ""}
             </span>
           </span>
@@ -302,7 +305,7 @@ function Closed({ c }: { c: CaseDetail }) {
     .filter(Boolean)
     .join(" ");
   const facts = [
-    `Closed ${c.closed_at ? formatDateTime(new Date(c.closed_at)) : ""} as ${
+    `Closed ${c.closed_at ? formatRecorded(new Date(c.closed_at)) : ""} as ${
       c.outcome ? OUTCOME_LABEL[c.outcome]!.toLowerCase() : "—"
     }${c.mode_other ? `: ${c.mode_other}` : ""}`,
     c.avoided && "The work avoided a failure",
@@ -401,12 +404,9 @@ function Fields({
           <label htmlFor="cs-l">Days for parts and crew</label>
           <NumberInput
             id="cs-l"
-            min={0}
-            max={365}
-            step={1}
-            value={shown.lead_days ?? NaN}
+            value={shown.lead_days ?? null}
             disabled={!editable}
-            onChange={(v) => onChange({ lead_days: Number.isFinite(v) ? v : null })}
+            onChange={(lead_days) => onChange({ lead_days })}
           />
         </div>
         <span className="grow" />
@@ -420,7 +420,12 @@ function Fields({
           </span>
         )}
         {editable && (
-          <button className="btn btn-s" type="button" disabled={!onSave} onClick={onSave}>
+          <button
+            className="btn btn-s"
+            type="button"
+            disabled={!onSave || Number.isNaN(shown.lead_days)}
+            onClick={onSave}
+          >
             Save
           </button>
         )}
@@ -537,6 +542,7 @@ function ActivityPanel({
                 <input
                   className="in"
                   type="date"
+                  style={{ width: 150 }}
                   min={toZoneInput(new Date()).slice(0, 10)}
                   aria-label="Due"
                   value={due}
@@ -593,8 +599,20 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
   const owns = (a: CaseAction) =>
     caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
-  const modes = c.snapshot.models.flatMap((m) =>
+  const likely = c.snapshot.models.flatMap((m) =>
     (m.diagnosis ?? []).filter((d) => d.mode_id && named(d)).slice(0, 2),
+  );
+  const library = useQuery({
+    queryKey: ["library", null],
+    queryFn: ({ signal }) => fetchLibrary(null, false, signal),
+    enabled: open && likely.length > 0,
+  });
+  // The case takes each task once: a mode with none left is not offered.
+  const known = new Set(c.actions.map((a) => a.description));
+  const modes = likely.filter(
+    (d) =>
+      library.isError ||
+      library.data?.find((m) => m.id === d.mode_id)?.tasks.some((t) => !known.has(t.description)),
   );
   return (
     <Panel
@@ -613,7 +631,7 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
             {a.description}{" "}
             <span className="meta whole">
               {a.owner ?? "No owner"}
-              {a.status !== "done" && `, due ${a.due ? dayText(a.due) : "no date"}`}
+              {a.status !== "done" && (a.due ? `, due ${dayText(a.due)}` : ", no due date")}
               {taskText(a) && `. ${taskText(a)}`}
             </span>
           </span>
@@ -709,6 +727,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
     .sort((a, b) => (b.contribution ?? 0) - (a.contribution ?? 0))
     .slice(0, 3);
   const mode = m.diagnosis?.find(named);
+  const left = m.forecast && timeLeft(m.forecast, Date.parse(c.snapshot.taken_at));
   return (
     <Panel
       title="Evidence when the case was opened"
@@ -772,7 +791,7 @@ function ModelSnapshot({ c, m }: { c: CaseDetail; m: CaseDetail["snapshot"]["mod
               {m.forecast.valid
                 ? m.forecast.upper_h === 0
                   ? "Limit already passed"
-                  : `${m.forecast.urgency}, ${Math.round(m.forecast.lower_h ?? 0)} to ${m.forecast.upper_h === null ? "more" : Math.round(m.forecast.upper_h)} h`
+                  : urgencyText(m.forecast.urgency, left!.lower, left!.upper, left!.median)
                 : "No trend to the limit"}
             </dd>
           </>

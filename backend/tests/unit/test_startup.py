@@ -84,7 +84,7 @@ def _warned(model: LoadedModel, values: _Values, start: int) -> dict[str, int]:
     for minute in range(SETTLE_MIN):
         at = began + timedelta(minutes=minute)
         now = {i: float(values[n][start + minute]) for n, i in model.tag_ids.items()}
-        for check in limit_checks(model, Watched(), now, at, settling, first):
+        for check in limit_checks(model, Watched(), now, {}, at, settling, first):
             name = names[check.tag_id]
             if check.level is None or name in warned:
                 continue

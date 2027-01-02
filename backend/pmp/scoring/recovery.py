@@ -17,7 +17,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from pmp.core import enqueue
-from pmp.ingestion import MAX_GRACE_S
+from pmp.ingestion import CLOCK_SLACK
 from pmp.scoring.models import RuntimeStatusRow
 from pmp.scoring.outputs import RuntimeStatus
 
@@ -31,9 +31,6 @@ MIN_MISSED = timedelta(minutes=5)
 MAX_RECOVERY = timedelta(days=7)
 # Time for the senders to deliver what they kept during the outage.
 RECOVERY_DELAY = timedelta(minutes=10)
-# Live cycles follow the clock. One this far after the present cycle was scored while the clock
-# was ahead; a longer grace of a source moves the present cycle back by less.
-CLOCK_SLACK = timedelta(seconds=MAX_GRACE_S + 60)
 _NOT_SCORED = (RuntimeStatus.PAUSED.value, RuntimeStatus.OUT_OF_SERVICE.value)
 
 
@@ -44,9 +41,11 @@ def clock_was_ahead(last: datetime, cycle: datetime, cycle_s: int) -> bool:
 def forget_last_cycle(session: Session, version_ids: Iterable[int]) -> None:
     """Let live scoring go on after a clock that was ahead: without this the cycles up to the
     false one would count as completed."""
+    if not (version_ids := list(version_ids)):
+        return
     session.execute(
         update(RuntimeStatusRow)
-        .where(RuntimeStatusRow.version_id.in_(list(version_ids)))
+        .where(RuntimeStatusRow.version_id.in_(version_ids))
         .values(last_cycle=None, band=None, di=None, health=None)
     )
 

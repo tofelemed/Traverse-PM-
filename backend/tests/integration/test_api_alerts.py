@@ -12,11 +12,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import case, text
 
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
 from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
+from tests.integration.conftest import statements
 from tests.integration.test_alerts import _raise_one, _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
@@ -48,7 +49,7 @@ def api(
                 s,
                 ACTOR,
                 username=name,
-                display_name=name,
+                display_name=name.capitalize(),
                 password=PASSWORD,
                 assignments=[RoleAssignment(role, scope)],
             )
@@ -141,7 +142,7 @@ def test_acting_on_alerts_follows_the_matrix(api: dict[str, Any]) -> None:
     (review,) = call(api, "GET", "/api/v1/model-reviews", "vera").json()
     assert (review["source"], review["alert_id"]) == ("alert", alert_id)
     assert review["reason"].endswith("training did not cover: turndown")
-    assert review["requested_by"] == "ann"
+    assert review["requested_by"] == "Ann"
     models = {m["id"]: m for m in call(api, "GET", "/api/v1/models", "vera").json()}
     assert models[review["model_id"]]["open_reviews"] == 1
     back = call(api, "POST", f"/api/v1/alerts/{alert_id}/unshelve", "ann")
@@ -150,7 +151,7 @@ def test_acting_on_alerts_follows_the_matrix(api: dict[str, Any]) -> None:
     history = call(api, "GET", f"/api/v1/alerts/{alert_id}", "vera").json()["history"]
     assert [(h["action"], h["user"]) for h in history[:2]] == [
         ("raise", None),
-        ("acknowledge", "ann"),
+        ("acknowledge", "Ann"),
     ]
     assert history[1]["comment"] == "on it"
 
@@ -280,12 +281,13 @@ def test_a_thousand_alerts_filter_in_under_a_second(api: dict[str, Any]) -> None
     assert bad.status_code == 400
 
     # Plan 9.4 (FR-ALM-03): ranked sorts (urgency, persistence, case) page the same way.
-    from pmp.alerting import AlertQuery, search_alerts
+    from pmp.alerting import AlertColumns, AlertQuery, search_alerts
 
     with api["db"].session() as s:
         every, _ = search_alerts(s, AlertQuery(), limit=10_000)
         ranks = {a.id: a.id % 3 for a in every[::2]}  # half ranked 0 to 2, half unranked
-        query = AlertQuery(sort="urgency", rank=ranks, alert_ids=tuple(a.id for a in every))
+        rank = case(ranks, value=AlertColumns.id)
+        query = AlertQuery(sort="urgency", rank=rank)
         seen: list[int] = []
         after = None
         while True:
@@ -296,6 +298,157 @@ def test_a_thousand_alerts_filter_in_under_a_second(api: dict[str, Any]) -> None
     order = [ranks.get(i, 10**9) for i in seen]
     assert len(seen) == len(set(seen)) == len(every)
     assert order == sorted(order)  # ranked first, lowest rank first, then the rest
+
+
+def test_the_list_reads_a_page_however_many_alerts_have_ended(api: dict[str, Any]) -> None:
+    """What is asked of the database grows with the page, not with the years of alerts."""
+    with api["db"].session() as s:
+        s.execute(
+            text(
+                "INSERT INTO alert (model_id, kind, state, severity, priority, condition_active,"
+                " raised_at, closed_at, version_id, trace) "
+                "SELECT a.model_id, 'di', 'Normal', 'Alert', 'P1', false,"
+                " :t - i * interval '1 hour', :t, a.version_id, '{}' "
+                "FROM alert a, generate_series(1, 3000) i WHERE a.id = :id"
+            ),
+            {"t": LIVE, "id": api["alert_id"]},
+        )
+    closed = {"include_closed": True}
+    for params in (
+        {"to_judge": True, "sort": "newest"},
+        {**closed, "has_case": False},
+        {**closed, "sort": "urgency"},
+        {**closed, "sort": "persistence"},
+        {**closed, "sort": "case"},
+    ):
+        with statements(api["db"]) as sent:
+            found = call(api, "GET", "/api/v1/alerts", "vera", params={**params, "limit": 20})
+        assert len(found.json()["items"]) == 20, params
+        assert max(map(len, sent)) < 5_000, params
+
+
+def test_an_action_on_many_alerts_takes_no_more_statements_than_on_few(api: dict[str, Any]) -> None:
+    """The rows are locked meanwhile, and the scoring of the same models waits for them."""
+    with api["db"].session() as s:
+        s.execute(
+            text(
+                "INSERT INTO alert (model_id, kind, state, severity, priority, condition_active,"
+                " raised_at, version_id, trace) "
+                "SELECT a.model_id, 'di', 'Active-Unacknowledged', 'Alert', 'P1', true, :t,"
+                " a.version_id, '{}' FROM alert a, generate_series(1, 90) i WHERE a.id = :id"
+            ),
+            {"t": LIVE, "id": api["alert_id"]},
+        )
+        ids = s.scalars(text("SELECT id FROM alert WHERE severity = 'Alert' ORDER BY id")).all()
+        before = s.scalar(text("SELECT count(*) FROM audit_log WHERE entity = 'alert'"))
+    work = {"reason": "work", "minutes": 60}
+
+    def sent(path: str, ids: list[int], **body: Any) -> int:
+        with statements(api["db"]) as seen:
+            done = call(api, "POST", f"/api/v1/alerts/{path}", "ann", json={"ids": ids, **body})
+        assert (done.status_code, len(done.json())) == (200, len(ids)), done.text
+        return len(seen)
+
+    few, many = list(ids[:5]), list(ids[5:])
+    assert sent("ack", few) == sent("ack", many)
+    assert sent("shelve", few, **work) == sent("shelve", many, **work)
+    assert sent("unshelve", few) == sent("unshelve", many)
+    with api["db"].session() as s:
+        logged = s.execute(
+            text("SELECT count(*), count(DISTINCT alert_id) FROM alert_event WHERE user_id > 0")
+        ).one()
+        audited = s.scalar(text("SELECT count(*) FROM audit_log WHERE entity = 'alert'"))
+    assert tuple(logged) == (3 * 90, 90)
+    assert (audited or 0) - (before or 0) == 3 * 90
+
+
+def test_the_ranked_sorts_follow_what_the_list_shows(api: dict[str, Any]) -> None:
+    """Four sensor alerts: how persistent they are, how urgent and in which case."""
+    with api["db"].session() as s:
+        model, version = s.execute(
+            text("SELECT model_id, version_id FROM alert WHERE id = :id"), {"id": api["alert_id"]}
+        ).one()
+        given = {"m": model, "v": version, "t": LIVE}
+        tags = s.scalars(text("SELECT id FROM tag ORDER BY id LIMIT 4")).all()
+        ids: list[int] = []
+        for tag, severity, levels in (
+            (tags[0], "Warning", [2, 2, 0, 0, 1]),
+            (tags[1], "Alert", [2, 1, 2, 1, 2]),
+            (tags[2], "Warning", [0, 1, 1, 1, 1, 1]),
+            (tags[3], "Alert", [1, 1, 1, 1, 1]),
+        ):
+            each = {**given, "tag": tag, "severity": severity, "levels": json.dumps(levels)}
+            ids += s.scalars(
+                text(
+                    "WITH r AS (INSERT INTO alert_rule (model_id, kind, tag_id, warning, alert)"
+                    " VALUES (:m, 'sensor', :tag, 3, 5)"
+                    " ON CONFLICT (model_id, tag_id) WHERE kind = 'sensor'"
+                    " DO UPDATE SET warning = 3 RETURNING id),"
+                    " k AS (INSERT INTO alert_rule_state (rule_id, levels, clear_count, last_cycle)"
+                    " SELECT id, CAST(:levels AS jsonb), 0, :t FROM r ON CONFLICT (rule_id)"
+                    " DO UPDATE SET levels = excluded.levels)"
+                    " INSERT INTO alert (rule_id, model_id, kind, tag_id, state, severity,"
+                    " priority, condition_active, raised_at, version_id, trace)"
+                    " SELECT id, :m, 'sensor', :tag, 'Active-Acknowledged',"
+                    " :severity, 'P2', true, :t, :v, '{}' FROM r"
+                    " RETURNING id"
+                ),
+                each,
+            )
+        for alert_id, target, kind, hours in (
+            (ids[0], "actual", "alarm", 1000),
+            (ids[0], "actual", "alarm", 100),  # the newer one counts
+            (ids[1], "actual", "alarm", 500),
+            (ids[1], "di", "alert", 5),  # over: the alert is past the model's limit
+            (ids[3], "actual", "alarm", 5),
+        ):
+            s.execute(
+                text(
+                    "INSERT INTO forecast (model_id, version_id, alert_id, target,"
+                    " threshold_kind, threshold, direction, window_days, at, params, points,"
+                    " valid, lower_h, urgency, series)"
+                    " VALUES (:m, :v, :alert, :target, :kind, 1, 1, 7, now(), '{}', 9, true,"
+                    " :hours, 'Low', '{}')"
+                ),
+                {**given, "alert": alert_id, "target": target, "kind": kind, "hours": hours},
+            )
+        for alert_id in (ids[2], ids[0]):
+            s.execute(
+                text(
+                    'WITH c AS (INSERT INTO "case" (asset_id, title, status, priority, snapshot)'
+                    " SELECT asset_id, 'x', 'Open', 'P2', '{}' FROM model WHERE id = :m"
+                    " RETURNING id)"
+                    " INSERT INTO case_alert (case_id, alert_id, open)"
+                    " SELECT id, :alert, true FROM c"
+                ),
+                {"m": model, "alert": alert_id},
+            )
+
+    def listed(**params: Any) -> list[dict[str, Any]]:
+        """Of the four, in the order of the list, read one by one."""
+        items: list[dict[str, Any]] = []
+        cursor: dict[str, str] = {}
+        while True:
+            page = call(
+                api, "GET", "/api/v1/alerts", "ann", params={"limit": 1, **params, **cursor}
+            )
+            items += page.json()["items"]
+            if page.json()["next_cursor"] is None:
+                return [i for i in items if i["id"] in ids]
+            cursor = {"cursor": page.json()["next_cursor"]}
+
+    persistent = [(i["id"], i["persistence_n"]) for i in listed(sort="persistence")]
+    assert persistent[0] == (ids[2], 5)
+    assert sorted(persistent[1:3]) == [(ids[0], 3), (ids[1], 3)]
+    assert persistent[3] == (ids[3], 0)
+    urgent = [(i["id"], i["forecast_urgency"]) for i in listed(sort="urgency")]
+    assert urgent == [
+        *((ids[3], "Immediate"), (ids[0], "High"), (ids[1], "Medium"), (ids[2], None)),
+    ]
+    assert [i["id"] for i in listed(sort="case")][:2] == [ids[2], ids[0]]
+    assert {i["id"] for i in listed(has_case=True)} == {ids[0], ids[2]}
+    assert {i["id"] for i in listed(has_case=False)} == {ids[1], ids[3]}
+    assert [i["id"] for i in listed(urgency="Medium")] == [ids[1]]
 
 
 def test_an_alert_that_ended_without_a_case_waits_to_be_judged(api: dict[str, Any]) -> None:
@@ -324,6 +477,19 @@ def test_an_alert_that_ended_without_a_case_waits_to_be_judged(api: dict[str, An
     assert waiting() == []
     history = call(api, "GET", f"/api/v1/alerts/{alert_id}", "ann").json()["history"]
     assert history[-1]["comment"] == "False alert. Gauge was being cleaned"
+    # A later judgement replaces it, as long as no case judges the alert.
+    again = {**said, "judgement": "real"}
+    (changed,) = call(api, "POST", "/api/v1/alerts/judge", "ann", json=again).json()
+    assert changed["judgement"] == "real"
+    one = f"/api/v1/alerts/{alert_id}"
+    assert call(api, "GET", one, "ann").json()["judging_case"] is None
+    change("closed_at = NULL")
+    case = call(api, "POST", "/api/v1/cases", "ann", json={"alert_ids": [alert_id]}).json()
+    assert call(api, "GET", one, "ann").json()["judging_case"] == case["number"]
+    refused = call(api, "POST", "/api/v1/alerts/judge", "ann", json=said)
+    assert refused.json()["detail"] == (
+        f"The outcome of {case['number']} judges alert A-{alert_id}"
+    )
 
 
 def test_acknowledging_an_alert_that_has_ended_can_judge_it(api: dict[str, Any]) -> None:

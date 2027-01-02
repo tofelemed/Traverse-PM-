@@ -218,6 +218,7 @@ export async function mockContent(page: Page, asset: { id: number; code: string 
     actor_type: "user",
     entity: "tag",
     entity_id: "1",
+    name: "TI-1011",
     action: "update",
     before: { alarm_hi: 90 },
     after: { alarm_hi: 95 },

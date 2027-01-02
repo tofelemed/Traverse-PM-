@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { ModelSummary } from "../../api/types";
-import { MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
+import { KPIS, MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 import { alertRate, lifecycleChoices } from "./modelsModel";
 
@@ -59,6 +59,20 @@ describe("lifecycle choices (ARC Figure 7)", () => {
 });
 
 describe("SCR-10 model management", () => {
+  it("does not call a model running that has not been scored for ten minutes", async () => {
+    const routes = sessionRoutes(true);
+    routes["GET /fleet/kpis"] = () => ({ status: 200, body: { ...KPIS, stale_models: [1] } });
+    fakeApi(routes);
+    renderApp("/models");
+    const row = (name: string) => screen.getByRole("link", { name }).closest("tr")!;
+    await screen.findByRole("link", { name: "K-101 / main" });
+    await waitFor(() => expect(row("K-101 / main")).toHaveTextContent("Stopped"));
+    expect(row("K-101 / main")).not.toHaveTextContent("Running");
+    expect(row("E-110 / main")).toHaveTextContent("Running"); // its cycle may be a longer one
+    await userEvent.selectOptions(screen.getByLabelText("Runtime"), "Stopped");
+    expect(screen.queryByRole("link", { name: "E-110 / main" })).toBeNull();
+  });
+
   it("lists models and pauses one after confirming the consequence", async () => {
     const routes = sessionRoutes(true);
     routes["GET /models"] = () => ({
@@ -80,6 +94,7 @@ describe("SCR-10 model management", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Pause v1" }));
     const dialog = screen.getByRole("dialog", { name: "Pause v1 of K-101 / main?" });
     expect(dialog).toHaveTextContent("alerts go out of service");
+    expect(dialog).toHaveTextContent("vibration zones are not watched");
     await user.click(within(dialog).getByRole("button", { name: "Pause v1" }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path === "/versions/1/pause")).toBe(true),

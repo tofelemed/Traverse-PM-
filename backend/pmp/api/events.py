@@ -5,8 +5,9 @@ GET /api/v1/events is a server-sent-event stream of `score.updated`, `alert.chan
 change with a PostgreSQL NOTIFY in the same transaction as the change; every web process
 keeps one LISTEN connection (EventHub) and fans the notifications out to its open streams.
 
-A stream only carries events for models the user may see (their scope); job events go to
-every signed-in user. Holding a stream open is not user activity, so it does not keep the
+A stream only carries events of equipment the user may see (their scope): a score or an alert by
+its model, a case by its equipment. Job events go to every signed-in user, and an event that says
+neither to nobody. Holding a stream open is not user activity, so it does not keep the
 session alive: when the session ends (idle timeout, sign-out, deactivation) the stream
 sends `session.ended` and closes. A browser reconnects on its own and should re-read what
 it shows, since events sent while it was away are not replayed.
@@ -20,6 +21,7 @@ import logging
 import threading
 import time
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -29,6 +31,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.engine import make_url
 
 from pmp.api.alerts import visible_models
+from pmp.api.common import can_see
 from pmp.api.deps import SignedIn, database_of, policy_of, signed_in
 from pmp.core import EVENT_CHANNEL, resolve_session
 
@@ -121,6 +124,21 @@ def _frame(event: dict[str, Any]) -> str:
     return f"event: {event.get('type', 'message')}\ndata: {json.dumps(event, default=str)}\n\n"
 
 
+@dataclass(frozen=True)
+class _View:
+    """What the user of a stream may see now."""
+
+    user: SignedIn
+    models: frozenset[int]
+
+    def shows(self, event: dict[str, Any]) -> bool:
+        if "asset_path" in event:
+            return can_see(self.user, event["asset_path"])
+        if "model_id" in event:
+            return event["model_id"] in self.models
+        return event.get("type") == "job.progress"
+
+
 @router.get(
     "/events",
     response_class=StreamingResponse,
@@ -137,8 +155,8 @@ async def get_events(
     hub = hub_of(request)
     database, policy = database_of(request), policy_of(request)
 
-    def visible() -> set[int] | None:
-        """Model IDs the user may see now, or None if the session has ended."""
+    def visible() -> _View | None:
+        """None if the session has ended."""
         with database.session() as session:
             active = resolve_session(
                 session, user.token, datetime.now(UTC), policy=policy, touch=False
@@ -146,13 +164,13 @@ async def get_events(
             if active is None:
                 return None
             current = SignedIn(user.actor, active, user.token, user.via_cookie)
-            return set(visible_models(session, current))
+            return _View(current, frozenset(visible_models(session, current)))
 
-    models = await asyncio.to_thread(visible)
+    view = await asyncio.to_thread(visible)
     queue = hub.subscribe()
 
     async def stream() -> AsyncIterator[str]:
-        nonlocal models
+        nonlocal view
         started = last_check = sent = time.monotonic()
         try:
             yield ": connected\n\n"
@@ -161,8 +179,8 @@ async def get_events(
                 if timeout_s is not None and now - started >= timeout_s:
                     return
                 if now - last_check >= RECHECK_S:
-                    models, last_check = await asyncio.to_thread(visible), now
-                if models is None:
+                    view, last_check = await asyncio.to_thread(visible), now
+                if view is None:
                     yield _frame({"type": "session.ended"})
                     return
                 if now - sent >= KEEPALIVE_S:
@@ -175,12 +193,11 @@ async def get_events(
                     event = await asyncio.wait_for(queue.get(), timeout=wait)
                 except TimeoutError:
                     continue
-                model_id = event.get("model_id")
-                if model_id is not None and model_id not in models and now - last_check > 5:
-                    models, last_check = await asyncio.to_thread(visible), time.monotonic()
-                    if models is None:
+                if not view.shows(event) and now - last_check > 5:  # a new model, perhaps
+                    view, last_check = await asyncio.to_thread(visible), time.monotonic()
+                    if view is None:
                         continue  # reported at the top of the loop
-                if model_id is None or model_id in models:
+                if view.shows(event):
                     yield _frame(event)
                     sent = time.monotonic()
         finally:

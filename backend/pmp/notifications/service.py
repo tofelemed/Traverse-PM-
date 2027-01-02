@@ -634,7 +634,7 @@ def collect_sources(session: Session, now: datetime, public_url: str) -> int:
     e-mailed."""
     queued = 0
     in_outage = sources_in_outage(session, now)
-    for source in source_health(session, now, rates=False):
+    for source in source_health(session, now):
         if source.refused_since is not None:
             since = source.refused_since
             subject = f"[PMP] Data source refused · {source.source}"

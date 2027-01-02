@@ -69,13 +69,19 @@ export interface OpenRisk {
   alert_id: number;
   priority: string | null;
   raised_at: string;
+  /** The time of its forecast; null: none, or none with a trend towards a limit. */
+  forecast_at: string | null;
   /** A limit may be reached within 1, 7 or 30 days; null: not within 30 days, or no forecast. */
   urgency: "Immediate" | "High" | "Medium" | null;
   limit_at: string | null;
+  /** The open case that holds the alert. */
   case_id: number | null;
   case_number: string | null;
+  /** Without one: another open case of the equipment. */
+  other_case_id: number | null;
+  other_case_number: string | null;
   lead_days: number | null;
-  /** The latest day to start the work of its case, YYYY-MM-DD. */
+  /** The latest day to start the work, YYYY-MM-DD. */
   act_by: string | null;
   /** In a planned outage until then: no limit comes nearer meanwhile. */
   held_until?: string | null;

@@ -95,6 +95,12 @@ export interface VersionSummary {
 /** Where a Validated version stands with the second engineer's approval. */
 export type ApprovalState = "none" | "requested" | "approved";
 
+/** A request that waits; `own`: the signed-in user asked, so someone else approves. */
+export interface ApprovalRequest {
+  at: string;
+  own: boolean;
+}
+
 /** The request to deploy a version with these limits, and its approval. */
 export interface VersionApproval {
   rules: AlertRulesIn;
@@ -120,7 +126,9 @@ export interface ModelSummary {
   open_reviews?: number;
   /** Of the latest version; null when it is not Validated or no approval is needed here. */
   approval?: ApprovalState | null;
+  approval_request?: ApprovalRequest | null; // of the latest version, while it waits
   limits_requested?: boolean; // new limits for the version in service wait for approval
+  limits_request?: ApprovalRequest | null;
   too_few_sensors?: boolean; // in service with fewer than 3 sensors (made before the minimum)
 }
 
@@ -157,11 +165,16 @@ export interface Alert {
   health: number | null;
   persistence_n: number | null; // of the rule's last m cycles, how many met the severity
   persistence_m: number | null;
-  /** The newest forecast stored with the alert (FR-PRG-02). */
+  /** The newest forecast stored with the alert (FR-PRG-02), and its time. */
+  forecast_id?: number | null;
+  forecast_at?: string | null;
+  /** As of now, as are the hours: below 0 they have gone by. */
   forecast_urgency?: "Immediate" | "High" | "Medium" | "Low" | "None" | null;
   forecast_lower_h?: number | null;
   forecast_upper_h?: number | null;
   forecast_median_h?: number | null;
+  /** The earliest the limit may be reached; null: not within 30 days, or no forecast. */
+  limit_at?: string | null;
   /** The open case the alert is in (8.4). */
   case_id?: number | null;
   case_number?: string | null;
@@ -189,6 +202,8 @@ export interface AlertEvent {
 export interface AlertDetail extends Alert {
   trace: Record<string, unknown>;
   history: AlertEvent[];
+  /** The case whose outcome judges the alert; null: a person does. */
+  judging_case?: string | null;
 }
 
 export interface PriorityCell {
@@ -235,6 +250,7 @@ export interface AuditEntry {
   actor_type: string;
   entity: string;
   entity_id: string;
+  name: string; // what people call the record
   action: string;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;

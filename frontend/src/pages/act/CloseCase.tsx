@@ -9,7 +9,7 @@ import { fetchLibrary } from "../../api/diagnostics";
 import { fromZoneInput, toZoneInput } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { timeZoneLabel } from "../../app/timeRange";
-import { OUTCOME_LABEL, runningHours } from "../../app/words";
+import { OUTCOME_LABEL, runningHours, shortTag } from "../../app/words";
 import { Dialog, Problems } from "../../components/ui";
 
 /** What a closed case asks of the model engineers, where the outcome alone decides it. */
@@ -68,7 +68,9 @@ export function CloseDialog({
     ...new Map(
       c.snapshot.models
         .flatMap((m) => m.sensors ?? [])
-        .map((s) => [s.tag_id, s.source_name ?? `Tag ${s.tag_id}`] as const),
+        .map(
+          (s) => [s.tag_id, s.source_name ? shortTag(s.source_name) : `Tag ${s.tag_id}`] as const,
+        ),
     ),
   ];
   const [sensor, setSensor] = useState("");
@@ -97,7 +99,8 @@ export function CloseDialog({
       }),
     onSuccess: (updated) => {
       onDone(updated);
-      for (const key of ["cases", "alerts", "reports", "model-reviews"])
+      // A true finding is kept as maintenance too, and may ask for a retrain.
+      for (const key of ["cases", "alerts", "reports", "maintenance", "models", "model-reviews"])
         void client.invalidateQueries({ queryKey: [key] });
       onClose();
     },
@@ -314,7 +317,7 @@ function TooEarly({ c }: { c: CaseDetail }) {
       {active.length > 0 &&
         `${active.join(", ")} ${active.length === 1 ? "is" : "are"} still active. `}
       {short &&
-        `Only ${runningHours(hours)} since the last action; ${effect.watch_h} show whether the work held.`}
+        `${hours < 1 ? "Less than 1 running hour" : `Only ${runningHours(hours)}`} since the last action; ${effect.watch_h} show whether the work held.`}
     </p>
   );
 }

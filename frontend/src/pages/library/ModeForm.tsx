@@ -7,14 +7,16 @@ import {
   type FailureModeIn,
   type Need,
   type Task,
+  createMode,
   saveMode,
 } from "../../api/diagnostics";
 import { type AssetType, fetchIsoReference, isAngle } from "../../api/registry";
 import { useAnnounce } from "../../app/liveContext";
-import { Icon, ICONS } from "../../components/ui";
-import { UnsavedChanges } from "../../components/UnsavedChanges";
+import { useSeen } from "../../app/seen";
+import { Dialog, Icon, ICONS } from "../../components/ui";
+import { errorMessages } from "../../api/client";
 import { codeFrom, NEED } from "../diagnostics/diagnosticsModel";
-import { Field, Problems } from "../registry/common";
+import { Field } from "../registry/common";
 import { toNumber } from "../../app/numbers";
 import { DOERS, MACHINE_STATES, NO_DETAILS } from "../../app/work";
 
@@ -33,6 +35,7 @@ const NEW_TASK: TaskRow = { ...NO_DETAILS, description: "", hours: "" };
 const isBlank = (t: TaskRow) =>
   ![t.description, t.by, t.needs, t.parts, t.hours].some((v) => v?.trim());
 
+/** Add a failure mode to an equipment type, or save a new version of one. */
 export function ModeForm({
   type,
   mode,
@@ -63,7 +66,7 @@ export function ModeForm({
   );
   const [comment, setComment] = useState("");
   const [tried, setTried] = useState(false);
-  const [initial] = useState(() => JSON.stringify({ name, iso, description, symptoms, tasks }));
+  const { seen, onError } = useSeen(mode?.version);
   const body = (): FailureModeIn => ({
     asset_type: type.code,
     code: mode?.code ?? codeFrom(name),
@@ -88,7 +91,8 @@ export function ModeForm({
     comment: comment.trim(),
   });
   const save = useMutation({
-    mutationFn: () => saveMode(body()),
+    mutationFn: () => (mode ? saveMode({ ...body(), seen }) : createMode(body())),
+    onError,
     onSuccess: (saved) => {
       announce(`${saved.name} saved as version ${saved.version}`);
       void client.invalidateQueries({ queryKey: ["library"] });
@@ -100,7 +104,7 @@ export function ModeForm({
   const roles = new Set(symptoms.map((s) => s.role));
   const problems = [
     ...(!name.trim() ? ["The name is required"] : []),
-    ...(!mode && !codeFrom(name) ? ["The name needs letters or digits"] : []),
+    ...(name.trim() && !mode && !codeFrom(name) ? ["The name needs letters or digits"] : []),
     ...(symptoms.length === 0 ? ["Give at least one symptom"] : []),
     ...(symptoms.length > 0 && symptoms.every((s) => s.need === "extra")
       ? ["Give at least one symptom that is not left out when it is not measured"]
@@ -116,25 +120,35 @@ export function ModeForm({
       !t.hours.trim() || toNumber(t.hours) > 0 ? [] : [`Task ${i + 1}: the hours are above 0`],
     ),
   ];
-  const dirty =
-    !save.isSuccess && JSON.stringify({ name, iso, description, symptoms, tasks }) !== initial;
 
   return (
-    <section className="pnl registry-form" aria-labelledby="mode-form-title">
-      <UnsavedChanges dirty={dirty} />
-      <h2 id="mode-form-title" className="pt">
-        {mode
-          ? `Edit ${mode.name} (saves version ${mode.version + 1})`
-          : `New failure mode for ${type.name.toLowerCase()}`}
-      </h2>
-      <form
-        className="fg"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setTried(true);
-          if (!problems.length) save.mutate();
-        }}
-      >
+    <Dialog
+      open
+      wide
+      onOpenChange={(o) => !o && onDone()}
+      title={mode ? `Edit ${mode.name}` : `Add a failure mode to ${type.name}`}
+      problems={[...(tried ? problems : []), ...(save.isError ? errorMessages(save.error) : [])]}
+      onEdit={save.reset}
+      footer={
+        <>
+          <button type="button" className="btn btn-s" onClick={onDone}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn-p"
+            disabled={save.isPending}
+            onClick={() => {
+              setTried(true);
+              if (!problems.length) save.mutate();
+            }}
+          >
+            Save
+          </button>
+        </>
+      }
+    >
+      <div className="fg">
         <Field label="Name">
           <input className="in" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
@@ -148,93 +162,97 @@ export function ModeForm({
             ))}
           </select>
         </Field>
-        <Field label="Description">
-          <input
-            className="in"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </Field>
-        <fieldset className="builder-wide builder-filters">
-          <legend>Symptoms</legend>
-          <div className="tw">
-            <table className="tb">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Expected</th>
-                  <th className="num">Weight</th>
-                  <th>If not measured</th>
-                  <th aria-label="Actions" />
+        <div className="span2">
+          <Field label="Description">
+            <input
+              className="in"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </Field>
+        </div>
+      </div>
+      <fieldset className="te-set">
+        <legend>Symptoms</legend>
+        <div className="tw">
+          <table className="tb">
+            <thead>
+              <tr>
+                <th>Role</th>
+                <th>Expected</th>
+                <th className="num">Weight</th>
+                <th>If not measured</th>
+                <th aria-label="Actions" />
+              </tr>
+            </thead>
+            <tbody>
+              {symptoms.map((s, i) => (
+                <tr key={i}>
+                  <td>
+                    <select
+                      className="sl"
+                      aria-label={`Role ${i + 1}`}
+                      value={s.role}
+                      onChange={(e) => change(i, { role: e.target.value })}
+                    >
+                      {choices.map((r) => (
+                        <option key={r.code} value={r.code}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td>
+                    <select
+                      className="sl"
+                      aria-label={`Expected direction of symptom ${i + 1}`}
+                      value={s.direction}
+                      onChange={(e) => change(i, { direction: e.target.value as Direction })}
+                    >
+                      <option value="up">Rise</option>
+                      <option value="down">Fall</option>
+                      <option value="any">Any</option>
+                    </select>
+                  </td>
+                  <td className="num">
+                    <input
+                      className="in num control-narrow"
+                      aria-label={`Weight of symptom ${i + 1}`}
+                      inputMode="decimal"
+                      value={s.weight}
+                      onChange={(e) => change(i, { weight: e.target.value })}
+                    />
+                  </td>
+                  <td>
+                    <select
+                      className="sl"
+                      aria-label={`If symptom ${i + 1} is not measured`}
+                      value={s.need}
+                      onChange={(e) => change(i, { need: e.target.value as Need })}
+                    >
+                      {Object.entries(NEED).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="r">
+                    <button
+                      type="button"
+                      className="btn btn-s btn-sm"
+                      aria-label={`Remove symptom ${i + 1}`}
+                      onClick={() => setSymptoms(symptoms.filter((_, j) => j !== i))}
+                    >
+                      Remove
+                    </button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {symptoms.map((s, i) => (
-                  <tr key={i}>
-                    <td>
-                      <select
-                        className="sl"
-                        aria-label={`Role ${i + 1}`}
-                        value={s.role}
-                        onChange={(e) => change(i, { role: e.target.value })}
-                      >
-                        {choices.map((r) => (
-                          <option key={r.code} value={r.code}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td>
-                      <select
-                        className="sl"
-                        aria-label={`Expected direction of symptom ${i + 1}`}
-                        value={s.direction}
-                        onChange={(e) => change(i, { direction: e.target.value as Direction })}
-                      >
-                        <option value="up">Rise</option>
-                        <option value="down">Fall</option>
-                        <option value="any">Any</option>
-                      </select>
-                    </td>
-                    <td className="num">
-                      <input
-                        className="in num control-narrow"
-                        aria-label={`Weight of symptom ${i + 1}`}
-                        inputMode="decimal"
-                        value={s.weight}
-                        onChange={(e) => change(i, { weight: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <select
-                        className="sl"
-                        aria-label={`If symptom ${i + 1} is not measured`}
-                        value={s.need}
-                        onChange={(e) => change(i, { need: e.target.value as Need })}
-                      >
-                        {Object.entries(NEED).map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="r">
-                      <button
-                        type="button"
-                        className="btn btn-s btn-sm"
-                        aria-label={`Remove symptom ${i + 1}`}
-                        onClick={() => setSymptoms(symptoms.filter((_, j) => j !== i))}
-                      >
-                        Remove
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div>
           <button
             type="button"
             className="btn btn-s btn-sm"
@@ -252,10 +270,12 @@ export function ModeForm({
           >
             Add a symptom
           </button>
-        </fieldset>
-        <fieldset className="builder-wide builder-filters">
-          <legend>Recommended tasks</legend>
-          {tasks.length > 0 && <TaskRows tasks={tasks} onChange={setTasks} />}
+        </div>
+      </fieldset>
+      <fieldset className="te-set">
+        <legend>Recommended tasks</legend>
+        {tasks.length > 0 && <TaskRows tasks={tasks} onChange={setTasks} />}
+        <div>
           <button
             type="button"
             className="btn btn-s btn-sm"
@@ -263,23 +283,12 @@ export function ModeForm({
           >
             Add a task
           </button>
-        </fieldset>
-        <Field label="Comment (kept with the version)">
-          <input className="in" value={comment} onChange={(e) => setComment(e.target.value)} />
-        </Field>
-        <div className="builder-wide">
-          <Problems problems={tried ? problems : []} error={save.error} />
-          <div className="builder-buttons">
-            <button type="button" className="btn btn-s" onClick={onDone}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-p" disabled={save.isPending}>
-              Save
-            </button>
-          </div>
         </div>
-      </form>
-    </section>
+      </fieldset>
+      <Field label="Comment (kept with the version)">
+        <input className="in" value={comment} onChange={(e) => setComment(e.target.value)} />
+      </Field>
+    </Dialog>
   );
 }
 

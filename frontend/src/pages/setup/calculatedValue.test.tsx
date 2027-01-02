@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { CalculatedSetup } from "../../api/calculated";
 import type { Tag } from "../../api/types";
@@ -151,7 +151,8 @@ describe("add a calculated value", () => {
     const value = efficiencyOf(PUMP, { models: ["P-104A / main"] });
     const { calls } = fakeApi(routes([value.tag], value));
     const user = userEvent.setup();
-    renderApp("/setup/tags/calculated?asset=7&tag=90");
+    const { client } = renderApp("/setup/tags/calculated?asset=7&tag=90");
+    const refreshed = vi.spyOn(client, "invalidateQueries");
     const constant = await screen.findByLabelText("Motor efficiency (%)");
     expect(constant).toHaveProperty("value", "94");
     expect(screen.getByLabelText("Calculate")).toHaveProperty("disabled", true);
@@ -164,8 +165,23 @@ describe("add a calculated value", () => {
     await waitFor(() =>
       expect(calls.find((c) => c.method === "PUT")?.body).toMatchObject({
         constants: { motor_efficiency: 92, running_above: 10 },
+        seen: 1, // the revision the change began from
       }),
     );
+    await waitFor(() => expect(refreshed).toHaveBeenCalledWith({ queryKey: ["model-reviews"] }));
+  });
+
+  it("asks before what was typed is left", async () => {
+    const value = efficiencyOf(PUMP);
+    fakeApi(routes([value.tag], value));
+    const user = userEvent.setup();
+    const { router } = renderApp("/setup/tags/calculated?asset=7&tag=90");
+    await user.type(await screen.findByLabelText("Motor efficiency (%)"), ".5");
+    void router.navigate("/setup/tags");
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    expect(router.state.location.pathname).toBe("/setup/tags/calculated");
+    await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/setup/tags"));
   });
 
   it("is closed to a role that cannot change tags", async () => {

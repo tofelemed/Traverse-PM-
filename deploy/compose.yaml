@@ -162,7 +162,8 @@ services:
       test:
         - CMD-SHELL
         - >-
-          curl --silent --max-time 5 --user "root:$$PMP_IOTDB_PASSWORD"
+          printf 'user = "root:%s"' "$$PMP_IOTDB_PASSWORD" |
+          curl --silent --max-time 5 --config -
           -H 'Content-Type: application/json' --data '{"sql":"show version"}'
           http://127.0.0.1:18080/rest/v2/query | grep -q '"1\.'
       interval: 5s

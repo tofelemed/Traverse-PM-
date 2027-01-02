@@ -44,6 +44,7 @@ from pmp.reporting import (
     case_indicators,
     repeated_findings,
 )
+from tests.integration.stored import give_type
 from tests.integration.test_alerts import _raise_alert
 from tests.integration.test_cases import actor, copy_alert, db  # noqa: F401  (a fixture)
 from tests.integration.test_model_reviews import NOW, _monitored_case
@@ -81,14 +82,7 @@ def test_a_true_finding_gives_the_lead_time_and_an_avoided_event(db: Database) -
     alert_id = _raise_alert(db)
     case_id, ana = _monitored_case(db, alert_id)
     with db.session() as s:
-        upsert_asset_type(s, ACTOR, code="pump", name="Pump")
-        upsert_role(s, ACTOR, "pump", RoleSpec("brg_temp", "Bearing temperature", "°C"))
-        mode = save_mode(
-            s,
-            ACTOR,
-            "pump",
-            ModeSpec("wear", "Bearing wear", (Symptom("brg_temp", Direction.UP, 1.0),)),
-        )
+        mode = _wear(s)
         raised = get_alerts(s, [alert_id])[0].raised_at
         closed_at = raised + timedelta(days=5)
         close_case(
@@ -96,7 +90,7 @@ def test_a_true_finding_gives_the_lead_time_and_an_avoided_event(db: Database) -
             ana,
             case_id,
             Outcome.TRUE_FINDING,
-            mode.id,
+            mode,
             now=closed_at,
             dcs_alarm_at=raised + timedelta(hours=52),
             avoided=True,
@@ -138,6 +132,7 @@ def test_a_true_finding_gives_the_lead_time_and_an_avoided_event(db: Database) -
 def _wear(s: Session) -> int:
     upsert_asset_type(s, ACTOR, code="pump", name="Pump")
     upsert_role(s, ACTOR, "pump", RoleSpec("brg_temp", "Bearing temperature", "°C"))
+    give_type(s, "pump")
     symptom = Symptom("brg_temp", Direction.UP, 1.0)
     return save_mode(s, ACTOR, "pump", ModeSpec("wear", "Bearing wear", (symptom,))).id
 
@@ -279,6 +274,23 @@ def test_a_finding_outside_the_library_asks_for_the_mode_and_a_new_baseline(
     assert work.fault_from is not None
     assert work.end_at is not None
     assert work.fault_from <= min(judged.raised_at, work.start_at) <= work.end_at <= NOW
+
+
+def test_work_done_before_the_failure_did_not_repair_it(db: Database) -> None:  # noqa: F811
+    """The repair was recorded as ended before the failure, which a model then learnt as normal."""
+    alert_id = _raise_alert(db)
+    case_id, ana = _monitored_case(db, alert_id)
+    failed, closed = NOW + timedelta(days=2), NOW + timedelta(days=4)
+    with db.session() as s:
+        raised = get_alerts(s, [alert_id])[0].raised_at
+        ordered = add_action(s, ana, case_id, "Order the bearing", now=NOW).actions[-1]
+        complete_action(s, ana, case_id, ordered.id, now=NOW + timedelta(hours=2))
+        case = close_case(
+            s, ana, case_id, Outcome.TRUE_FINDING, _wear(s),
+            now=closed, functional_failure_at=failed,
+        )  # fmt: skip
+        (work,) = list_maintenance(s, case.asset_id)
+    assert (work.fault_from, work.start_at, work.end_at) == (raised, failed, closed)
 
 
 def test_the_effect_of_the_work_compares_the_deviation_before_and_after(db: Database) -> None:  # noqa: F811

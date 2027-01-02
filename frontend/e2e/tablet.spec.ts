@@ -19,6 +19,7 @@ test("Monitor and Work fit a tablet, upright and across, with a menu within reac
     "/sensors",
     "/cases",
     "/actions",
+    "/performance",
   ];
   for (const size of [
     { width: 768, height: 1024 },
@@ -34,6 +35,15 @@ test("Monitor and Work fit a tablet, upright and across, with a menu within reac
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(over, `${path} at ${size.width} px`).toBeLessThanOrEqual(0);
+      const cut = await page.evaluate(() => [
+        ...[...document.querySelectorAll(".tw")]
+          .filter((table) => table.scrollWidth > table.clientWidth)
+          .map((table) => `table ${table.textContent.slice(0, 40)}`),
+        ...[...document.querySelectorAll(".kpi")]
+          .filter((card) => card.scrollWidth > card.clientWidth)
+          .map((card) => `figure ${card.textContent}`),
+      ]);
+      expect(cut, `${path} at ${size.width} px: values cut at the edge`).toEqual([]);
     }
   }
   // Upright, the menu opens over the page and closes once a page is chosen.
@@ -43,7 +53,7 @@ test("Monitor and Work fit a tablet, upright and across, with a menu within reac
   await menu.getByRole("link", { name: "Units" }).tap();
   await expect(page).toHaveURL(/\/units$/);
   await expect(menu).toBeHidden();
-  // The buttons of a row stay on the screen in a table that scrolls sideways.
+  // The buttons of a row are on the screen without scrolling sideways.
   await page.goto("/actions");
   await expect(page.getByRole("button", { name: /^Mark done/ })).toBeInViewport({ ratio: 1 });
 });

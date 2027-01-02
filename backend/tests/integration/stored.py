@@ -7,12 +7,15 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pmp.core import Database, series_of
+from sqlalchemy.orm import Session
+
+from pmp.core import Actor, Database, series_of
 from pmp.ingestion import Quality, read_samples
-from pmp.registry import list_tags
+from pmp.registry import AssetSpec, get_asset, list_tags, upsert_asset
 from pmp.scoring.series import score_store
 from pmp.scoring.store import ScoreRecord
 
+ACTOR = Actor.system()
 FIRST, LAST = datetime(1971, 1, 1, tzinfo=UTC), datetime(2100, 1, 1, tzinfo=UTC)
 
 
@@ -78,3 +81,10 @@ def change_scores(db: Database, change: Callable[[ScoreRecord], ScoreRecord]) ->
 def forget_scores(db: Database, model_id: int, version_id: int) -> None:
     with db.session() as s:
         score_store(s).replace(model_id, version_id, FIRST, LAST, [])
+
+
+def give_type(session: Session, asset_type: str, code: str = "EQ-1") -> None:
+    """Makes the equipment one of this type: a failure mode belongs to one."""
+    a = get_asset(session, code)
+    spec = AssetSpec(code, a.name, a.level, "SITE-A", a.criticality, asset_type)
+    upsert_asset(session, ACTOR, spec)

@@ -44,7 +44,7 @@ export function ExportPackButton({ type }: { type: string }) {
   });
   return (
     <button
-      className="btn btn-s btn-sm"
+      className="btn btn-s"
       type="button"
       disabled={save.isPending}
       title={save.isError ? errorMessages(save.error).join(" ") : undefined}

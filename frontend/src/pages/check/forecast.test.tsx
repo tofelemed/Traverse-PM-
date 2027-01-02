@@ -4,9 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
+import type { Forecast } from "../../api/forecasts";
 import type { Alert, ModelDetail, SensorNow } from "../../api/types";
 import { ADMIN, ALERTS, fakeApi } from "../../test/fakeApi";
 import { ME_KEY } from "../../app/queryClient";
+import { ChartGroup } from "../../components/ChartGroup";
 import { ForecastTab } from "./AnalysisPage";
 
 const MODEL = { id: 1, in_service: { version: 1 } } as unknown as ModelDetail;
@@ -19,6 +21,37 @@ const SENSOR = {
 const OTHER = { ...SENSOR, tag_id: 98, source_name: "K101.PI1002.PV", unit: "barg" };
 const DI_ALERT = ALERTS[0] as unknown as Alert;
 const SENSOR_ALERT = { ...ALERTS[1], kind: "sensor", tag_id: 99 } as unknown as Alert;
+
+const NO_TREND = {
+  id: 5,
+  model_id: 1,
+  target: "di",
+  tag_id: null,
+  tag: null,
+  threshold_kind: "alert",
+  threshold: 25,
+  direction: "up",
+  window_days: 7,
+  at: "2026-10-21T10:00:00Z",
+  fit: { method: null, params: {}, r2: null },
+  points: 0,
+  valid: false,
+  reason: "No trend to threshold",
+  median_h: null,
+  lower_h: null,
+  upper_h: null,
+  crossing_at: null,
+  urgency: "None",
+  summary: "No trend to threshold",
+  reference_basis: null,
+  reference_value: null,
+  series: [],
+  alert_id: null,
+  created_at: "2026-10-21T10:00:00Z",
+  created_by: null,
+  onset_at: null,
+  version_id: 1,
+};
 
 function signedIn(user = ADMIN) {
   const client = new QueryClient();
@@ -143,39 +176,47 @@ describe("time-to-threshold forecast settings", () => {
   });
 });
 
+describe("the picture of a forecast", () => {
+  it("shows the projection up to the crossing, also where the page's period ends now", async () => {
+    const at = Date.parse("2026-10-21T10:00:00Z");
+    const hour = (n: number) => new Date(at + n * 3_600_000).toISOString();
+    const forecast = {
+      ...NO_TREND,
+      at: hour(0),
+      fit: { method: "linear", params: { a: 15, b: 2 }, r2: 0.9 },
+      points: 48,
+      valid: true,
+      reason: null,
+      median_h: 120,
+      lower_h: 100,
+      upper_h: 140,
+      crossing_at: hour(120),
+      urgency: "High",
+      series: Array.from({ length: 48 }, (_, i) => ({ ts: hour(i - 47), value: 11 + i / 12 })),
+    };
+    fakeApi({ "GET /forecasts/5": () => ({ status: 200, body: forecast }) });
+    render(
+      <QueryClientProvider client={signedIn()}>
+        <MemoryRouter>
+          <ChartGroup from={at - 7 * 86_400_000} to={at}>
+            <ForecastTab
+              model={MODEL}
+              sensors={[SENSOR]}
+              alert={DI_ALERT}
+              last={forecast as unknown as Forecast}
+            />
+          </ChartGroup>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const chart = await screen.findByRole("slider", { name: /^Forecast/ });
+    expect(Number(chart.getAttribute("aria-valuemax"))).toBeGreaterThan(at + 140 * 3_600_000);
+  });
+});
+
 describe("a forecast on screen is re-run each scoring cycle (PHI-001 §12.3)", () => {
   it("asks again with the same settings a cycle later", async () => {
-    const forecast = {
-      id: 5,
-      model_id: 1,
-      target: "di",
-      tag_id: null,
-      tag: null,
-      threshold_kind: "alert",
-      threshold: 25,
-      direction: "up",
-      window_days: 7,
-      at: "2026-10-21T10:00:00Z",
-      fit: { method: null, params: {}, r2: null },
-      points: 0,
-      valid: false,
-      reason: "No trend to threshold",
-      median_h: null,
-      lower_h: null,
-      upper_h: null,
-      crossing_at: null,
-      urgency: "None",
-      summary: "No trend to threshold",
-      reference_basis: null,
-      reference_value: null,
-      series: [],
-      alert_id: null,
-      created_at: "2026-10-21T10:00:00Z",
-      created_by: null,
-      onset_at: null,
-      version_id: 1,
-    };
-    const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 201, body: forecast }) });
+    const { calls } = fakeApi({ "POST /forecasts": () => ({ status: 201, body: NO_TREND }) });
     render(
       <QueryClientProvider client={signedIn()}>
         <MemoryRouter>

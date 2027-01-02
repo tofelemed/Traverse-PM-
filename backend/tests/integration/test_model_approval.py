@@ -114,6 +114,10 @@ def test_a_version_is_deployed_with_the_limits_a_second_engineer_approved(api: A
     # The model's own limits, which a version in service would use, have not changed.
     assert [r["warning"] for r in first["alert_rules"]] == [90]
 
+    for user, own_request in (("eng", True), ("amy", False)):
+        (listed,) = api(user, "GET", "/models", 200)
+        assert listed["approval_request"] == {"at": asked["requested_at"], "own": own_request}
+
     assert "second engineer" in asked["cannot_approve"]
     own = api(
         "eng", "POST", f"/versions/{version}/approval", 400, requested_at=asked["requested_at"]
@@ -166,7 +170,12 @@ def test_new_limits_for_the_version_in_service_need_the_second_engineer(
 
     asked = api("eng", "POST", request, 200, rules=quiet, note="new seal")
     assert (asked["limits_requested"], asked["approval"]) == (True, None)
-    assert [m["limits_requested"] for m in api("amy", "GET", "/models", 200)] == [True]
+    # The list says since when it waits, and who asked is not asked to approve.
+    for user, own in (("amy", False), ("eng", True)):
+        (listed,) = api(user, "GET", "/models", 200)
+        assert (listed["limits_requested"], listed["approval_request"]) == (True, None)
+        since = asked["versions"][0]["approval"]["requested_at"]
+        assert listed["limits_request"] == {"at": since, "own": own}
     assert [(r["warning"], r["alert"]) for r in asked["alert_rules"]] == [(95, 130)]  # not yet
     at = asked["versions"][0]["approval"]["requested_at"]
     own = api("eng", "POST", f"/versions/{version}/approval", 400, requested_at=at)

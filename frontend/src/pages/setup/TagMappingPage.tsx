@@ -756,7 +756,9 @@ export function TagMappingPage() {
         {spare > 0 && (
           <div className="more">
             <button className="btn btn-s" type="button" onClick={() => setEveryRole(!everyRole)}>
-              {everyRole ? "Hide optional roles" : `Show ${spare} optional roles`}
+              {everyRole
+                ? "Hide optional roles"
+                : `Show ${spare} optional role${spare === 1 ? "" : "s"}`}
             </button>
           </div>
         )}

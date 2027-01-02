@@ -1,12 +1,14 @@
 """Re-scoring a past period (FR-RUN-05, UCS §6.2, plan 8.7).
 
 A re-score replaces one version's scores and sensor outputs for a period with ones
-computed again from the stored samples, the version's model and its current DI limits.
+computed again from the stored samples, the version's model and the limits in force now:
+those of the DI, and the vibration zones beside the model, as live cycles take them.
 It runs as a background job, an hour of cycles per transaction. The hour is written under
 the same lock as the live cycle, which waits for that at most.
 
 A re-score changes no alert, sends no notification and leaves the live runtime status
-alone: the alert rules are not evaluated, so a re-scored band follows the DI limits only.
+alone. The alert rules of the sensors are not evaluated, so a re-scored band does not follow
+them.
 The version's latest live cycle and everything after it are never replaced, so the
 current band and Health stay those of the live cycle (decision 8.7). A cycle whose samples
 are gone, as when they are past their retention period, keeps the score it has.
@@ -24,6 +26,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from pmp.alerting import PastLimits, Severity, Source, list_alert_rules
 from pmp.core import (
     Actor,
     Database,
@@ -34,20 +37,37 @@ from pmp.core import (
     enqueue,
     lock_for_transaction,
     report_progress,
+    time_problem,
 )
-from pmp.dataquality import SensorReading, read_sensors_over
-from pmp.modelling import LoadedModel, ModelCache, ModelError, asset_path, model_of_version
-from pmp.registry import outage_plan
+from pmp.dataquality import Reference, SensorReading, read_sensors_over
+from pmp.modelling import (
+    LoadedModel,
+    ModelCache,
+    ModelError,
+    Settling,
+    asset_path,
+    model_of_version,
+)
+from pmp.registry import OutagePlan, outage_plan
+from pmp.scoring.fixed_limits import Watched, stands
 from pmp.scoring.models import RuntimeStatusRow
-from pmp.scoring.outputs import RuntimeStatus
+from pmp.scoring.outputs import Limits, ModelOutput, RuntimeStatus
 from pmp.scoring.runtime import (
     OUTAGE_REMEMBERED,
     CycleResult,
+    LimitsNow,
+    OutageAt,
+    beside,
     evaluate,
+    in_service,
     limits_for,
+    limits_now,
     outage_at,
     references_for,
     score_record,
+    settling_of,
+    with_limits,
+    with_siblings,
 )
 from pmp.scoring.series import refresh_scores, score_store
 
@@ -56,6 +76,7 @@ logger = logging.getLogger(__name__)
 RESCORE_JOB = "scoring.rescore"
 MAX_RESCORE_DAYS = 366
 CHUNK = timedelta(hours=1)
+COUNTED = 10  # cycles: longer than the usual persistence of a limit
 
 
 class RescoreError(Exception):
@@ -84,8 +105,9 @@ class RescoreRequest:
         )
 
     def check(self, now: datetime) -> None:
-        if self.start.tzinfo is None or self.end.tzinfo is None:
-            raise RescoreError("Start and end need a time zone")
+        problem = time_problem(self.start, "the start") or time_problem(self.end, "the end")
+        if problem is not None:
+            raise RescoreError(problem)
         if self.start >= self.end:
             raise RescoreError("The period must end after it starts")
         if self.end > now:
@@ -155,11 +177,71 @@ def _cycles(start: datetime, end: datetime, cycle_s: int) -> list[datetime]:
 
 
 def _without_samples(
-    status: RuntimeStatus, readings: Mapping[int, SensorReading], cycle: datetime
+    status: RuntimeStatus, readings: Iterable[SensorReading | None], cycle: datetime
 ) -> bool:
     return status is RuntimeStatus.INSUFFICIENT_DATA and not any(
-        r.sample_ts is not None and r.sample_ts > cycle - CHUNK for r in readings.values()
+        r is not None and r.sample_ts is not None and r.sample_ts > cycle - CHUNK for r in readings
     )
+
+
+class _Zones:
+    """The vibration zones beside one version over cycles that are past: shared out among the
+    models in service now, with this version in the place of its model's."""
+
+    def __init__(self, session: Session, model: LoadedModel) -> None:
+        service = in_service(session)
+        others = [v for v in service.versions if v.model_id != model.model_id]
+        self.model = model
+        self.models = with_siblings(session, [model], others, ModelCache())
+        found = beside(session, self.models, service.zone_alerts)
+        self.tags = Watched(zones=found.limits[model.version_id].zones)
+        self.tag_ids = found.tags_of(model) if self.tags.zones else set()
+        self._running = found.running[model.asset_id]
+        rules = list_alert_rules(session, model.model_id)
+        self._past = PastLimits(
+            {r.spec.tag_id: r.spec for r in rules if r.spec.enabled and r.spec.tag_id is not None}
+        )
+
+    def applied(
+        self,
+        limits: Limits,
+        output: ModelOutput,
+        readings: Mapping[int, SensorReading],
+        cycle: datetime,
+        settling: Settling | None,
+        outage: OutageAt,
+    ) -> ModelOutput:
+        """The output of the next cycle, with what the zones make of its band and Health."""
+        found = self._count(readings, cycle, settling, outage)
+        return with_limits(self.model, limits, output, *found) if found else output
+
+    def _count(
+        self,
+        readings: Mapping[int, SensorReading],
+        cycle: datetime,
+        settling: Settling | None,
+        outage: OutageAt,
+    ) -> tuple[LimitsNow, Mapping[int, Severity]] | None:
+        if not self.tags.zones or outage.reason is not None:
+            return None
+        still = stands(self._running, readings)
+        now = limits_now(self.model, self.tags, readings, cycle, settling, {}, still=still)
+        now = replace(now, checks=[c for c in now.checks if c.source is Source.ZONE])
+        return now, self._past.judge(cycle, now.checks, outage.ended)
+
+    def before(
+        self, session: Session, start: datetime, outages: OutagePlan, refs: Mapping[int, Reference]
+    ) -> None:
+        """Count the cycles just before the period, in which a zone may have been passed."""
+        if not self.tags.zones:
+            return
+        length = max(CHUNK, COUNTED * timedelta(seconds=self.model.cycle_s))
+        cycles = _cycles(start - length, start, self.model.cycle_s)
+        settling = self.model.settling(session, cycles)
+        for cycle, readings in read_sensors_over(session, cycles, self.tag_ids, references=refs):
+            outage = outage_at(session, outages, self.model, cycle)
+            found = settling_of(self.model, settling.get(cycle), cycle, outage)
+            self._count(readings, cycle, found, outage)
 
 
 def _parts(
@@ -200,8 +282,10 @@ def rescore_period(
         limits = limits_for(session, model)
         end = _live_end(session, model, request.end)
         outages = outage_plan(session, request.start - OUTAGE_REMEMBERED, [model.asset_id])
-    references = references_for([model])
-    tag_ids = {*model.tag_ids.values(), *model.filter_tag_ids.values()}
+        zones = _Zones(session, model)
+        references = references_for(zones.models)
+        zones.before(session, request.start, outages, references)
+    own = {*model.tag_ids.values(), *model.filter_tag_ids.values()}
     cycles = _cycles(request.start, end, model.cycle_s)
     version = (model.model_id, model.version_id)
     replaced = done = passed = kept = 0
@@ -218,18 +302,21 @@ def rescore_period(
                 wanted = [c for c in wanted if c not in there]
             settling = model.settling(session, wanted)
             for cycle, readings in read_sensors_over(
-                session, wanted, tag_ids, references=references
+                session, wanted, own | zones.tag_ids, references=references
             ):
                 outage = outage_at(session, outages, model, cycle)
+                settles = settling_of(model, settling.get(cycle), cycle, outage)
                 status, reason, output = evaluate(
                     model,
                     readings,
                     limits,
-                    settling=outage.settling or cycle in settling,
+                    settling=settles is not None,
                     sensor_alerts={},
                     outage=outage.reason,
                 )
-                if not only_missing and _without_samples(status, readings, cycle):
+                output = zones.applied(limits, output, readings, cycle, settles, outage)
+                sampled = map(readings.get, own)
+                if not only_missing and _without_samples(status, sampled, cycle):
                     no_samples.append(cycle)
                     continue
                 result = CycleResult(

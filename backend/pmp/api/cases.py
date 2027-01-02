@@ -28,6 +28,7 @@ from pmp.api.common import (
     visible_scopes,
 )
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
+from pmp.api.forecasts import bands_of
 from pmp.api.problems import ProblemError
 from pmp.cases import (
     MAX_ATTACHMENT_BYTES,
@@ -66,7 +67,7 @@ from pmp.cases import (
     update_case,
     work_effect,
 )
-from pmp.core import active_people, plant_day, user_names
+from pmp.core import person_names, plant_day
 from pmp.diagnostics import MAX_LEAD_DAYS
 from pmp.registry import AssetLevel, assets_within, list_subtree
 
@@ -212,15 +213,12 @@ def _summary_fields(
     }
 
 
-def _display_names(session: Session, ids: set[int | None]) -> dict[int, str]:
-    wanted = {i for i in ids if i is not None}
-    people = {p.principal.user_id: p.display_name for p in active_people(session, wanted)}
-    usernames = user_names(session, wanted)
-    return {i: people.get(i) or usernames.get(i, f"user {i}") for i in wanted}
+def _names(session: Session, ids: set[int | None]) -> dict[int, str]:
+    return person_names(session, {i for i in ids if i is not None})
 
 
 def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
-    names = _display_names(
+    names = _names(
         session,
         {c.assignee_id, c.created_by}
         | {a.author_id for a in c.activities}
@@ -368,7 +366,7 @@ def get_cases(
             text=q,
         )
         cases, following = page_of_cases(session, query, after, limit)
-        names = _display_names(session, {c.assignee_id for c in cases})
+        names = _names(session, {c.assignee_id for c in cases})
         today = _today(session)
         found = deadlines(session, cases)
         return CasePage(
@@ -415,9 +413,11 @@ class PlannedActionOut(ActionOut):
     forecast_urgency: str | None = Field(
         description="the soonest limit among the forecasts of the case's alerts"
     )
-    forecast_lower_h: float | None = Field(description="its 80 % interval, in hours")
+    forecast_lower_h: float | None = Field(
+        description="its 80 % interval, in hours from now; below 0: that time has gone by"
+    )
     forecast_upper_h: float | None
-    forecast_at: datetime | None = Field(description="the hours count from here")
+    forecast_at: datetime | None = Field(description="the newest data of that forecast")
     lead_days: int | None = Field(description="the case's days for parts and crew")
     act_by: date | None = Field(description="the latest day to start (see the case)")
     limit_at: datetime | None
@@ -454,15 +454,19 @@ def get_actions(
                 if p.action.owner_id == me
                 or (p.action.owner_id is None and p.case.assignee_id == me)
             ]
-        names = _display_names(session, {p.action.owner_id for p in planned})
-        found = deadlines(session, {p.case.id: p.case for p in planned}.values())
+        names = _names(session, {p.action.owner_id for p in planned})
+        found = deadlines(
+            session,
+            {p.case.id: p.case for p in planned}.values(),
+            bands=bands_of(settings_of(request)),
+        )
         out = []
         for p in planned:
             machine = assets[p.case.asset_id]
             above = [assets[int(i)] for i in machine.path.split(".") if int(i) in assets]
             unit = next((a for a in above if a.level is AssetLevel.UNIT), None)
             deadline = found.get(p.case.id)
-            soonest = deadline.forecast if deadline else None
+            left = deadline.left if deadline else None
             out.append(
                 PlannedActionOut(
                     id=p.action.id,
@@ -489,10 +493,10 @@ def get_actions(
                     asset_name=machine.name,
                     unit_id=unit.id if unit else None,
                     unit=unit.name if unit else None,
-                    forecast_urgency=soonest.urgency if soonest else None,
-                    forecast_lower_h=soonest.lower_h if soonest else None,
-                    forecast_upper_h=soonest.upper_h if soonest else None,
-                    forecast_at=soonest.at if soonest else None,
+                    forecast_urgency=left.urgency.value if left else None,
+                    forecast_lower_h=left.lower_h if left else None,
+                    forecast_upper_h=left.upper_h if left else None,
+                    forecast_at=deadline.forecast.at if deadline else None,
                     **_deadline_fields(p.case, found),
                 )
             )

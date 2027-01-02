@@ -23,7 +23,7 @@ from pmp.registry import (
     get_tags,
     tags_within,
 )
-from pmp.scoring import RuntimeStatus, score_trends, status_periods
+from pmp.scoring import MAX_PX, RuntimeStatus, score_trends, status_periods
 
 LONG = timedelta(days=30)  # from here on the hourly roll-up is read, as for the other trends
 FINER = 4  # parts a step is read in, so that a stop takes its own minutes out and not the step
@@ -118,7 +118,11 @@ def compare(
         if head.in_service and head.asset_code in codes:
             models[codes[head.asset_code]].append(head.id)
     scores = score_trends(
-        session, [m for ids in models.values() for m in ids], first, end, px=steps * FINER
+        session,
+        [m for ids in models.values() for m in ids],
+        first,
+        end,
+        px=min(steps * FINER, MAX_PX),
     )
 
     def health(asset: AssetView) -> list[float | None]:

@@ -9,7 +9,7 @@ import {
   fetchCaseTotals,
   fetchCases,
 } from "../../api/cases";
-import { formatDateTime } from "../../app/format";
+import { dayText } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useDebounced } from "../../app/useDebounced";
@@ -210,7 +210,7 @@ export function CasesPage() {
                     <th>Status</th>
                     <th>Assignee</th>
                     <th>Due</th>
-                    <th>Outcome</th>
+                    <th className="only-wide">Outcome</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -229,18 +229,21 @@ export function CasesPage() {
                       <td>
                         <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
                       </td>
-                      <td>{c.assignee ?? <span className="sec">Unassigned</span>}</td>
+                      <td className="nm">
+                        {c.assignee ?? <span className="sec">Unassigned</span>}
+                      </td>
                       <td
+                        className="nm"
                         style={
                           c.overdue
                             ? { color: "var(--traverse-status-danger-fg)", fontWeight: 600 }
                             : undefined
                         }
                       >
-                        {c.due ? formatDateTime(new Date(`${c.due}T12:00:00`)).slice(0, 6) : "—"}
+                        {c.due ? dayText(c.due) : "—"}
                         {c.overdue ? ", overdue" : ""}
                       </td>
-                      <td>{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>
+                      <td className="only-wide">{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

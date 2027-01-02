@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
 
+import { STALE_AFTER_MS } from "../app/data";
 import { formatDateTime } from "../app/format";
 import { useLive } from "../app/liveContext";
-
-/** Ten cycles of 60 s with no new score: scoring has stopped, not just paused for a cycle. */
-export const STALE_AFTER_MS = 10 * 60_000;
 
 function age(ms: number): string {
   const minutes = Math.round(ms / 60_000);
@@ -14,9 +12,9 @@ function age(ms: number): string {
 }
 
 /**
- * Says so when scoring has stopped (no gateway data, or the worker down), on the screens
- * operators watch: otherwise every machine turns Unknown and every sensor fails with no word
- * of the one cause. Everyone sees it; the cause itself is on Live data.
+ * Says so when scoring has stopped (no gateway data, or the worker down), on every page that
+ * shows a state: otherwise what it shows reads as the present, or every machine turns Unknown
+ * and every sensor fails with no word of the one cause. Everyone sees it; the cause itself is on Live data.
  */
 export function ScoringStale() {
   const { lastCycle } = useLive();

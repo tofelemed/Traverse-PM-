@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 
 from pmp.alerting import AlertSource
 from pmp.api.common import can_see, not_found, utc
-from pmp.api.deps import SignedIn, database_of, signed_in
+from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
+from pmp.api.forecasts import bands_of
 from pmp.api.problems import ProblemError
 from pmp.cases import Announcement
 from pmp.core import plant_currency
@@ -113,15 +114,25 @@ class OpenRiskOut(BaseModel):
     alert_id: int = Field(description="of its active alerts, the one with the nearest limit")
     priority: str | None
     raised_at: datetime
+    forecast_at: datetime | None = Field(
+        description="the newest data of its forecast; null: no forecast, or none with a trend "
+        "towards a limit"
+    )
     urgency: str | None = Field(
-        description="Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days; "
-        "null: no limit within 30 days, or no forecast"
+        description="Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days "
+        "from now; null: no limit within 30 days, or no forecast"
     )
     limit_at: datetime | None = Field(description="the earliest the limit may be reached")
-    case_id: int | None
+    case_id: int | None = Field(description="the open case the alert is in")
     case_number: str | None
-    lead_days: int | None = Field(description="the case's days for parts and crew")
-    act_by: date | None = Field(description="the latest day to start the work of its case")
+    other_case_id: int | None = Field(
+        description="without one: another open case of the equipment, which is not for this alert"
+    )
+    other_case_number: str | None
+    lead_days: int | None = Field(
+        description="days for parts and crew: of the case, or without one of the likely cause"
+    )
+    act_by: date | None = Field(description="the latest day to start the work")
     held_until: datetime | None = Field(
         description="the end of the planned outage that holds the alert, if there is one"
     )
@@ -315,15 +326,20 @@ def get_open_risk(
                 alert_id=r.alert_id,
                 priority=r.priority,
                 raised_at=r.raised_at,
+                forecast_at=r.forecast_at,
                 urgency=r.urgency.value if r.urgency else None,
                 limit_at=r.limit_at,
                 case_id=r.case.id if r.case else None,
                 case_number=r.case.number if r.case else None,
-                lead_days=r.case.lead_days if r.case else None,
+                other_case_id=r.other_case.id if r.other_case else None,
+                other_case_number=r.other_case.number if r.other_case else None,
+                lead_days=r.lead_days,
                 act_by=r.act_by,
                 held_until=r.held_until,
             )
-            for r in open_risks(session, _visible(session, user, scope))
+            for r in open_risks(
+                session, _visible(session, user, scope), bands=bands_of(settings_of(request))
+            )
         ]
 
 

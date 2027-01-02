@@ -33,6 +33,10 @@ it("states the time to limit, or that there is none", () => {
   expect(
     limitText(action({ forecast_urgency: "High", forecast_lower_h: 96, forecast_upper_h: 144 })),
   ).toMatch(/^High, 4/);
+  const old = { forecast_lower_h: 5, forecast_upper_h: 14, forecast_at: "2026-12-30T08:00:00Z" };
+  expect(limitText(action({ forecast_urgency: "Immediate", ...old }))).toBe(
+    "Immediate, 5–14 h, forecast of 30 Dec 08:00",
+  );
   expect(limitText(action({ forecast_urgency: "Low", forecast_lower_h: 2000 }))).toBe(
     "Not within 30 days",
   );

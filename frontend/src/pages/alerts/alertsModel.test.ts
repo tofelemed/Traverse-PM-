@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import type { Forecast } from "../../api/forecasts";
 import type { Alert } from "../../api/types";
-import { alertText } from "../../app/words";
+import { deadlineOf } from "../../app/actBy";
+import { alertText, plainReason } from "../../app/words";
 import { ALERTS } from "../../test/fakeApi";
 import {
   applicable,
@@ -99,7 +101,7 @@ describe("rows and actions", () => {
 
   it("names the model, version and rule", () => {
     expect(modelText(alert({ kind: "sensor", tag: "P104A.TI1044.PV", version: 3 }))).toBe(
-      "K-101 TI1044, model v3",
+      "K-101 TI-1044, model v3",
     );
     expect(modelText(alert({ kind: "di", version: 1 }))).toBe("K-101 DI, model v1");
   });
@@ -138,18 +140,27 @@ describe("rows and actions", () => {
 
   it("offers a due date by priority, or before the forecast limit", () => {
     const now = Date.parse("2027-01-01T00:00:00Z");
-    const days = (alerts: Alert[], priority: string) =>
-      (proposedDue(alerts, priority, now).getTime() - now) / 86_400_000;
-    const calm = alert({ forecast_urgency: null, forecast_lower_h: null });
-    expect(days([calm], "P1")).toBe(3);
-    expect(days([calm], "P2")).toBe(7);
-    expect(days([calm], "P4")).toBe(14);
-    const soon = alert({ forecast_urgency: "Immediate", forecast_lower_h: 48 });
-    expect(days([calm, soon], "P2")).toBe(2);
-    expect(days([alert({ forecast_urgency: "None", forecast_lower_h: 1 })], "P2")).toBe(7);
-    const later = alert({ forecast_urgency: "Medium", forecast_lower_h: 240 });
-    expect((proposedDue([later], "P2", now, 6).getTime() - now) / 86_400_000).toBe(4);
-    expect(proposedDue([later], "P2", now, 30).getTime()).toBe(now); // never in the past
+    const calm = alert({ limit_at: null });
+    expect(proposedDue([calm], "P1", now)).toBe("2027-01-04");
+    expect(proposedDue([calm], "P2", now)).toBe("2027-01-08");
+    expect(proposedDue([calm], "P4", now)).toBe("2027-01-15");
+    const soon = alert({ limit_at: "2027-01-03T00:00:00Z" });
+    expect(proposedDue([calm, soon], "P2", now)).toBe("2027-01-03");
+    const later = alert({ limit_at: "2027-01-11T00:00:00Z" });
+    expect(proposedDue([later], "P2", now, 6)).toBe("2027-01-05");
+    expect(proposedDue([later], "P2", now, 30)).toBe("2027-01-01"); // never in the past
+  });
+
+  it("offers no due date after the day to act by", () => {
+    // A forecast of 08:30 with 84 h to go, opened at 14:00: it offered the 14th.
+    const at = "2026-12-10T08:30:00Z";
+    const limitAt = new Date(Date.parse(at) + 84 * 3_600_000).toISOString();
+    const forecast = { at, valid: true, lower_h: 84, median_h: 90, upper_h: 99 } as Forecast;
+    const opened = Date.parse("2026-12-10T14:00:00Z");
+    for (const days of [0, 2]) {
+      const offered = proposedDue([alert({ limit_at: limitAt })], "P3", opened, days);
+      expect(offered).toBe(deadlineOf(forecast, days, opened).act_by);
+    }
   });
 
   it("offers shelf lengths up to the configured maximum", () => {
@@ -173,14 +184,25 @@ describe("an alert that a fixed limit raised", () => {
   });
 
   it("names the limit instead of the model", () => {
-    expect(ruleText(zone)).toBe("VI1012, zone D");
+    expect(ruleText(zone)).toBe("VI-1012, zone D");
     expect(alertText(zone)).toBe("VI-1012 zone D, above 7.1 mm/s");
     expect(alertText({ ...zone, condition_active: false })).toBe("VI-1012 returned to normal");
   });
 
   it("keeps the words of the model's own alert when that is the worst", () => {
     const model = { ...zone, conditions: [...zone.conditions!].reverse() };
-    expect(ruleText(model)).toBe("VI1012, model v3");
+    expect(ruleText(model)).toBe("VI-1012, model v3");
     expect(alertText(model)).toMatch(/^VI-1012 residual above/);
+  });
+});
+
+describe("why there is no state", () => {
+  it("is said without the figures of the check", () => {
+    expect(plainReason("Insufficient data: Coverage 0% (needs 70%)")).toBe(
+      "Too few usable sensors",
+    );
+    expect(plainReason("Insufficient data: Required sensor not usable: TI-1012")).toBe(
+      "Required sensor not usable",
+    );
   });
 });

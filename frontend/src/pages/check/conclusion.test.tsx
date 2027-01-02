@@ -4,6 +4,7 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
+import type { CaseSummary } from "../../api/cases";
 import type { Diagnosis, LikelyCause } from "../../api/diagnostics";
 import type { User } from "../../api/auth";
 import type { Forecast } from "../../api/forecasts";
@@ -30,6 +31,20 @@ function show(
     "GET /auth/me": () => ({
       status: 200,
       body: { user: { ...ADMIN, permissions }, csrf_token: "c" },
+    }),
+    "GET /roles": () => ({
+      status: 200,
+      body: [
+        {
+          code: "de_vibration",
+          name: "Drive-end vibration",
+          quantity: "vibration velocity",
+          unit: "mm/s",
+          description: "",
+          retired: false,
+          types: [],
+        },
+      ],
     }),
     "GET /models/1/diagnostics": () => ({
       status: 200,
@@ -135,7 +150,9 @@ describe("the likely cause (one rule for every page)", () => {
     });
     expect(await screen.findByText("Possibly bearing wear")).toBeVisible();
     expect(
-      screen.getByText("Not confirmed: de vibration, axial displacement not measured"),
+      await screen.findByText(
+        "Not confirmed: Drive-end vibration, axial displacement not measured",
+      ),
     ).toBeVisible();
     expect(screen.getByText("Does not explain the largest deviation, TI-1016")).toBeVisible();
   });
@@ -263,7 +280,46 @@ describe("an alert held during a planned outage", () => {
   });
 });
 
+describe("the time to the limit", () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const forecast = (age: number) =>
+    ({
+      valid: true,
+      target: "di",
+      threshold_kind: "alert",
+      threshold: 25,
+      at: hoursAgo(age),
+      lower_h: 97,
+      median_h: 120,
+      upper_h: 143,
+      fit: { method: "linear", params: {}, r2: 0.9 },
+    }) as unknown as Forecast;
+
+  it("counts from now, and says when the forecast is an old one", async () => {
+    show({ cause: null, largest: null }, { forecast: forecast(48) });
+    expect(await screen.findByText(/2–4\sd to alert limit/)).toBeVisible();
+    expect(screen.getByText(/^Forecast of /)).toBeVisible();
+  });
+
+  it("states none while the machine stands, also with an alert in force", async () => {
+    show(
+      { cause: null, largest: null },
+      { band: "Not running", health: null, forecast: forecast(1) },
+    );
+    expect(await screen.findByText("Not assessed while stopped")).toBeVisible();
+    expect(screen.queryByText(/alert limit/)).not.toBeInTheDocument();
+  });
+});
+
 describe("what to do", () => {
+  it("names a case that is for another alert, and does not take it as the answer", async () => {
+    const otherCase = { id: 9, number: "C-0009", status: "New" } as unknown as CaseSummary;
+    show({ cause: CAUSE, largest: null }, { otherCase });
+    expect(await screen.findByText("Check, then open a case")).toBeVisible();
+    expect(screen.getByRole("link", { name: "C-0009" })).toHaveAttribute("href", "/cases/9");
+    expect(screen.getByText(/is for another alert/)).toBeVisible();
+  });
+
   it("asks for an acknowledgement once the readings returned, not for a case", async () => {
     show(
       { cause: CAUSE, largest: null },

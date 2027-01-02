@@ -257,10 +257,13 @@ def test_the_migrations_that_change_rows_change_the_right_ones(old_url: str) -> 
         f"{case} 'First', 'Closed', 'false_alert', NULL, '2026-05-02T00:00Z')",
         f"{case} 'Repaired', 'Closed', 'true_finding', 1, '2026-05-09T00:00Z')",
         f"{case} 'Still open', 'Open', NULL, NULL, NULL)",
+        f"{case} 'Failed later', 'Closed', 'true_finding', 1, '2026-05-09T00:00Z')",
+        "UPDATE \"case\" SET functional_failure_at = '2026-05-07T00:00Z' WHERE id = 4",
         "INSERT INTO case_alert (case_id, alert_id, open) VALUES"
         " (1, 1, false), (2, 1, false), (1, 2, false), (3, 3, true)",
-        "INSERT INTO case_activity (case_id, ts, type, data) VALUES (2, now(), 'action',"
-        """ '{"status": "done", "done_at": "2026-05-06T00:00:00+00:00"}')""",
+        "INSERT INTO case_activity (case_id, ts, type, data) SELECT i, now(), 'action',"
+        """ '{"status": "done", "done_at": "2026-05-06T00:00:00+00:00"}'"""
+        " FROM unnest(ARRAY[2, 4]) i",
     )
     _to(old_url, "0046")
     assert _all(old_url, "SELECT judgement FROM alert ORDER BY id") == [
@@ -271,8 +274,57 @@ def test_the_migrations_that_change_rows_change_the_right_ones(old_url: str) -> 
     _to(old_url, "0048")
     moment = "to_char({} AT TIME ZONE 'UTC', 'DD')"
     times = ", ".join(moment.format(c) for c in ("fault_from", "start_at", "end_at"))
-    assert _all(old_url, f"SELECT case_id, kind, {times} FROM maintenance_event") == [
-        (2, "repair", "01", "06", "06")
+    work = f"SELECT case_id, kind, {times} FROM maintenance_event ORDER BY case_id"
+    assert _all(old_url, work)[0] == (2, "repair", "01", "06", "06")
+
+    # 0055: times outside the calendar, which nobody could read a list with, are corrected.
+    far = "'0001-01-01T00:00:00+14:00'"
+    _to(
+        old_url,
+        "0054",
+        f"""UPDATE "case" SET dcs_alarm_at = {far},"""
+        """ functional_failure_at = '2026-05-02T00:00Z' WHERE id = 2""",
+        "INSERT INTO maintenance_event (asset_id, kind, fault_from, start_at, end_at, created_at)"
+        f" VALUES (1, 'repair', {far}, {far}, '2026-05-10T00:00Z', '2026-05-11T00:00Z'),"
+        f" (1, 'repair', NULL, {far}, {far}, '2026-05-12T00:00Z'),"
+        f" (1, 'repair', {far}, '2026-05-13T00:00Z', NULL, '2026-05-14T00:00Z')",
+        "INSERT INTO planned_outage (asset_id, start_at, end_at, reason) VALUES"
+        " (1, '9999-12-31T10:00:00-14:00', '9999-12-31T11:00:00-14:00', 'x'),"
+        " (1, '2026-05-20T00:00Z', '2026-05-21T00:00Z', 'y')",
+        "INSERT INTO model_version (model_id, version, algorithm, params, status, training_def)"
+        " VALUES (1, 1, 'pca', '{}', 'Draft', '{}')",
+        "INSERT INTO training_period (version_id, kind, starts_at, ends_at)"
+        f" VALUES (1, 'training', {far}, '2026-05-01T00:00Z')",
+    )
+    _to(old_url, "0055")
+    day = "to_char({} AT TIME ZONE 'UTC', 'DD')"
+    assert _all(
+        old_url,
+        'SELECT dcs_alarm_at IS NULL, functional_failure_at IS NULL FROM "case" WHERE id = 2',
+    ) == [(True, False)]
+    times = ", ".join(day.format(c) for c in ("fault_from", "start_at", "end_at"))
+    corrected = f"SELECT {times} FROM maintenance_event WHERE case_id IS NULL ORDER BY id"
+    assert _all(old_url, corrected) == [(None, "10", "10"), (None, "12", "12"), (None, "13", None)]
+    assert _all(old_url, "SELECT reason FROM planned_outage") == [("y",)]
+    assert _all(old_url, "SELECT starts_at FROM training_period") == [
+        (datetime(1970, 1, 1, tzinfo=UTC),)
+    ]
+    assert _all(
+        old_url,
+        "SELECT entity, action, count(*) FROM audit_log WHERE action IN ('correct_times', 'delete')"
+        " AND before_after->'before' IS NOT NULL GROUP BY 1, 2 ORDER BY 1",
+    ) == [
+        *(("case", "correct_times", 1), ("maintenance", "correct_times", 3)),
+        ("planned_outage", "delete", 1),
+    ]
+
+    # 0057: work done before the failure did not repair it.
+    _to(old_url, "0056")
+    assert _all(old_url, work)[1] == (4, "repair", "06", "06", "06")
+    _to(old_url, "0057")
+    assert _all(old_url, work)[:2] == [
+        (2, "repair", "01", "06", "06"),
+        (4, "repair", "06", "07", "09"),
     ]
 
     run_migrations(old_url)

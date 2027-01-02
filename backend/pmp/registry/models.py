@@ -32,7 +32,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.types import UserDefinedType
 
-from pmp.core import Base
+from pmp.core import Base, in_range
 
 
 class Ltree(UserDefinedType[str]):
@@ -146,6 +146,7 @@ class PlannedOutage(Base):
     __table_args__ = (
         CheckConstraint("start_at < end_at", name="planned_outage_order"),
         CheckConstraint("end_at - start_at <= interval '90 days'", name="planned_outage_length"),
+        CheckConstraint(in_range("start_at", "end_at"), name="times_in_range"),
         Index("planned_outage_asset", "asset_id", "start_at"),
         Index("planned_outage_end", "end_at"),
     )

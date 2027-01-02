@@ -11,7 +11,14 @@ from datetime import UTC, datetime, timedelta
 from enum import IntEnum, StrEnum
 from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 
 MAX_SAMPLES = 10_000
 MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -92,7 +99,11 @@ class BatchIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    source: Annotated[str, Field(min_length=1, max_length=100, pattern=_NAME)]
+    # Without spaces around it from here on: the key, the tags and the counts see one name.
+    source: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=100, pattern=_NAME),
+    ]
     samples: list[SampleIn]
 
 

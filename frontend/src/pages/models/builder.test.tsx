@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Maintenance } from "../../api/maintenance";
+import type { Outage } from "../../api/outages";
 import type { ModelDetail, Tag, TrainingData, VersionDetail } from "../../api/types";
 import { alertRule, job, summaryOf } from "../../test/answers";
 import { type Call, MODELS, fakeApi, sessionRoutes } from "../../test/fakeApi";
@@ -15,6 +17,7 @@ import {
   fromLocalInput,
   furthestStep,
   newDraft,
+  nothingLeft,
   stepProblems,
   toDefinition,
   trainingTrend,
@@ -173,9 +176,46 @@ describe("builder rules (UC-05)", () => {
       "The settling time must be from 0 minutes to 7 days",
     ]);
     expect(stepProblems(5, { ...draft, di: { warning: 30, alert: 20, n: 4, m: 3 } })).toEqual([
-      "DI limits need 0 < warning < alert",
+      "DI: the warning limit must be above 0 and below the alert limit",
       "Persistence needs whole numbers with 2 ≤ n ≤ m",
     ]);
+  });
+
+  it("asks for an emptied limit instead of calling it wrong", () => {
+    const draft = { ...newDraft("K-101", NOW), di: { warning: NaN, alert: 20, n: 3, m: 5 } };
+    expect(stepProblems(5, draft)).toEqual(["Enter the warning limit of DI"]);
+  });
+
+  it("says when maintenance or an outage leaves nothing of a period, and when that ends", () => {
+    const draft = {
+      ...newDraft("K-101", NOW),
+      training: [{ start: "2026-09-01T00:00", end: "2026-10-01T00:00" }],
+      validation: { start: "2026-10-01T00:00", end: "2026-10-02T00:00" },
+    };
+    const work = (start: string, end: string | null, baseline = false) =>
+      ({
+        start_at: `${start}:00Z`,
+        end_at: end && `${end}:00Z`,
+        fault_from: null,
+        new_baseline: baseline,
+      }) as Maintenance;
+    const outage = (start: string, end: string) =>
+      ({ start_at: `${start}:00Z`, end_at: `${end}:00Z`, reason: "Shutdown" }) as Outage;
+    expect(nothingLeft(draft, [work("2026-09-05T00:00", "2026-09-06T00:00")])).toBeNull();
+    // It ends after the chosen periods: their own end would be no help.
+    expect(nothingLeft(draft, [work("2026-09-30T00:00", "2026-10-04T21:54")])).toBe(
+      "Maintenance leaves nothing of the validation period. Choose periods after 4 Oct 2026 21:54.",
+    );
+    expect(nothingLeft(draft, [work("2026-09-30T08:00", null)])).toBe(
+      "Maintenance leaves nothing of the validation period. The work of 30 Sep 2026 is still under way.",
+    );
+    expect(nothingLeft(draft, [work("2026-10-01T06:00", "2026-10-01T18:00", true)])).toBe(
+      "Maintenance leaves nothing of the training period. Choose periods after 1 Oct 2026 18:00.",
+    );
+    expect(nothingLeft(draft, [], [outage("2026-09-30T00:00", "2026-10-03T00:00")])).toBe(
+      "A planned outage leaves nothing of the validation period. Choose periods after 3 Oct 2026 00:00.",
+    );
+    expect(nothingLeft({ ...draft, training: [{ start: "", end: "" }] }, [])).toBeNull();
   });
 
   it("starts a new version from the latest version and the model's limits", () => {
@@ -362,8 +402,8 @@ describe("validation report (plan 7.3)", () => {
     expect(screen.getByText(/1.5 false alerts per week/, { selector: "p" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Next" }));
 
-    expect(await screen.findByLabelText("DI warning (%)")).toHaveValue(12);
-    expect(screen.getByLabelText("DI alert (%)")).toHaveValue(21);
+    expect(await screen.findByLabelText("DI warning (%)")).toHaveValue("12");
+    expect(screen.getByLabelText("DI alert (%)")).toHaveValue("21");
     await user.clear(screen.getByLabelText("DI warning (%)"));
     await user.type(screen.getByLabelText("DI warning (%)"), "9");
     expect(screen.getByText(/Below the proposed 12 %/)).toBeInTheDocument();
@@ -381,8 +421,8 @@ describe("validation report (plan 7.3)", () => {
     fakeApi(routes);
     renderApp("/models/9/build/5"); // straight to the limits, step 4 never left by Next
 
-    expect(await screen.findByLabelText("DI warning (%)")).toHaveValue(12);
-    expect(screen.getByLabelText("DI alert (%)")).toHaveValue(21);
+    expect(await screen.findByLabelText("DI warning (%)")).toHaveValue("12");
+    expect(screen.getByLabelText("DI alert (%)")).toHaveValue("21");
   });
 });
 
@@ -470,6 +510,37 @@ describe("SCR-06 model builder", () => {
     // The draft moved to the saved model, so it survives leaving the page.
     expect(window.localStorage.getItem("pmp.builder.1.9")).toContain('"jobId":5');
     expect(window.localStorage.getItem("pmp.builder.1.new")).toBeNull();
+  });
+
+  it("says at once that work under way leaves nothing of a period, and stops there", async () => {
+    const routes = sessionRoutes(true);
+    routes["GET /tags"] = () => ({ status: 200, body: { items: TAGS, next_cursor: null } });
+    routes["GET /tags/11/trend"] = () => ({ status: 200, body: { ts: [], mean: [] } });
+    routes["GET /models"] = () => ({ status: 200, body: [] });
+    const work = {
+      id: 1,
+      kind: "repair",
+      start_at: "2020-01-05T06:00:00Z",
+      end_at: null,
+      fault_from: null,
+      description: "",
+      new_baseline: false,
+      case_id: null,
+      case_number: null,
+      recorded_by: null,
+    };
+    routes["GET /assets/6/maintenance"] = () => ({ status: 200, body: [work] });
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    renderApp("/models/new/build/1?asset=K-101");
+    for (const t of [1, 2, 3])
+      await user.click(await screen.findByRole("checkbox", { name: `Use K101.TI${t}.PV` }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Maintenance leaves nothing of the training period. The work of 5 Jan 2020 is still under way.",
+    );
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(calls.some((c) => c.path === "/models/training-data")).toBe(false);
   });
 
   it("does not let a new model take an existing model's name", async () => {

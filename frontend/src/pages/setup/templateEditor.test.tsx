@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type { AssetType } from "../../api/registry";
@@ -59,7 +59,7 @@ const stored = (id: number, sent: unknown) => ({
 function wrap(ui: React.ReactNode) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: ui }])} />
     </QueryClientProvider>,
   );
   return userEvent.setup();
@@ -94,7 +94,7 @@ describe("template form", () => {
 describe("template editor", () => {
   it("makes a new template from the type's roles", async () => {
     const { calls } = fakeApi({
-      "PUT /model-templates": (c) => ({ status: 200, body: stored(3, c.body) }),
+      "POST /model-templates": (c) => ({ status: 201, body: stored(3, c.body) }),
     });
     let closed = false;
     const user = wrap(
@@ -107,6 +107,9 @@ describe("template editor", () => {
     expect(
       screen.getByText("Use at least 3 roles: the model estimates each sensor from the others."),
     ).toBeInTheDocument();
+    // What is missing stands at the button, out of the part that scrolls.
+    const missing = screen.getByText(/^Use at least 3 roles/);
+    expect(missing.closest(".dlgb")).toBeNull();
     await user.selectOptions(screen.getByLabelText("Use of DE bearing temperature"), "optional");
     await user.type(screen.getByLabelText("Training period 1 starts, days before"), "90");
     await user.type(screen.getByLabelText("Training period 1 ends, days before"), "30");
@@ -116,15 +119,15 @@ describe("template editor", () => {
     expect(
       screen.getByText('Centrifugal pump already has a template named "standard".'),
     ).toBeInTheDocument();
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
 
     const name = screen.getByLabelText("Template name");
     await user.clear(name);
     await user.type(name, "night duty");
     await user.click(screen.getByRole("button", { name: "Save template" }));
     await waitFor(() => expect(closed).toBe(true));
-    const put = calls.find((c) => c.method === "PUT")!;
-    expect(put.body).toEqual({
+    const sent = calls.find((c) => c.method === "POST")!;
+    expect(sent.body).toEqual({
       asset_type: "pump",
       name: "night duty",
       model_name: "main",
@@ -156,7 +159,7 @@ describe("template editor", () => {
       }),
       "GET /asset-types": () => ({ status: 200, body: [PUMP] }),
       "GET /model-templates": () => ({ status: 200, body: [] }),
-      "PUT /model-templates": (c) => ({ status: 200, body: stored(4, c.body) }),
+      "POST /model-templates": (c) => ({ status: 201, body: stored(4, c.body) }),
     });
     const user = wrap(<SaveAsTemplateButton versionId={9} />);
     await user.click(screen.getByRole("button", { name: "Save as template" }));
@@ -168,8 +171,8 @@ describe("template editor", () => {
     await user.type(within(dialog).getByLabelText("Template name"), "from P-01");
     await user.click(within(dialog).getByRole("button", { name: "Save template" }));
     await screen.findByRole("button", { name: "Save as template" });
-    const put = calls.find((c) => c.method === "PUT")!;
-    expect(put.body).toMatchObject({
+    const sent = calls.find((c) => c.method === "POST")!;
+    expect(sent.body).toMatchObject({
       name: "from P-01",
       model_name: "tuned",
       definition: DEFINITION,

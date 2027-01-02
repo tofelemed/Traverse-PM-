@@ -5,6 +5,23 @@ import { describe, expect, it } from "vitest";
 import { ALERTS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
 
+const FOULING = {
+  model_id: 1,
+  asset_code: "K-101",
+  asset_type: "centrifugal_compressor",
+  version_id: 1,
+  at: "2026-10-21T08:15:00Z",
+  modes: [],
+  cause: {
+    mode_id: 4,
+    name: "Fouling",
+    confirmed: false,
+    not_measured: [],
+    explains_largest: true,
+  },
+  largest: null,
+};
+
 describe("watch list (ISA-18.2)", () => {
   it("lists warnings apart from alerts, with nothing to acknowledge", async () => {
     const warning = { ...ALERTS[0]!, id: 71, severity: "Warning", state: "Active-Unacknowledged" };
@@ -160,5 +177,138 @@ describe("alerts that ended without a case", () => {
         comment: null,
       }),
     );
+  });
+});
+
+describe("the selection and the filters of the list", () => {
+  function list() {
+    const base = { ...ALERTS[0]!, severity: "Alert" };
+    const items = [
+      { ...base, id: 72, asset_id: 6, state: "Active-Unacknowledged" },
+      { ...base, id: 73, asset_id: 7, asset_code: "P-104A", state: "Active-Acknowledged" },
+    ];
+    const routes = sessionRoutes(true);
+    routes["GET /alerts"] = () => ({ status: 200, body: { items, next_cursor: null } });
+    routes["POST /alerts/ack"] = () => ({ status: 200, body: [] });
+    return { base, routes, user: userEvent.setup() };
+  }
+
+  it("leaves no alert selected that a tile hides", async () => {
+    const { routes, user } = list();
+    fakeApi(routes);
+    renderApp("/alerts");
+    await user.click(await screen.findByRole("checkbox", { name: "Select alert A-73" }));
+    expect(screen.getByText("1 selected")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Unacknowledged/ }));
+    expect(screen.queryByText("1 selected")).toBeNull();
+    expect(screen.getByLabelText("Priority")).toBeVisible(); // the filters are back
+    await user.click(screen.getByRole("button", { name: /^Unacknowledged/ }));
+    expect(screen.getByRole("checkbox", { name: "Select alert A-73" })).not.toBeChecked();
+  });
+
+  it("marks Open alerts only while the list shows them all, and shows them all on a click", async () => {
+    const { routes, user } = list();
+    fakeApi(routes);
+    const { router } = renderApp("/alerts?priority=P1&closed=true&sort=newest");
+    const all = await screen.findByRole("button", { name: /^Open alerts/ });
+    expect(all).toHaveAttribute("aria-pressed", "false");
+    await user.click(all);
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(router.state.location.search).toBe("?sort=newest");
+  });
+
+  it("acts on the alert whose details are open, in the list or not", async () => {
+    const { base, routes, user } = list();
+    const other = { ...base, id: 55, state: "RTN-Unacknowledged", condition_active: false };
+    routes["GET /alerts/55"] = () => ({ status: 200, body: { ...other, trace: {}, history: [] } });
+    const { calls } = fakeApi(routes);
+    renderApp("/alerts?alert=55");
+    const details = await screen.findByRole("complementary", { name: "Alert A-55" });
+    const shelve = await within(details).findByRole("button", { name: "Shelve" });
+    expect(shelve).toBeDisabled();
+    expect(shelve).toHaveAttribute("title", "Only an active alert can be shelved");
+    await user.click(within(details).getByRole("button", { name: "Acknowledge" }));
+    const dialog = await screen.findByRole("dialog", { name: "Acknowledge 1 alert" });
+    await user.click(within(dialog).getByRole("button", { name: "Acknowledge" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/alerts/ack")?.body).toMatchObject({ ids: [55] }),
+    );
+  });
+
+  it("names a sensor by its code, and opens a case whose title can be emptied", async () => {
+    const { base, routes, user } = list();
+    const sensor = { ...base, id: 56, kind: "sensor", tag_id: 9, tag: "K101.TI1012.PV" };
+    routes["GET /alerts/56"] = () => ({
+      status: 200,
+      body: {
+        ...sensor,
+        trace: { value: 4.2, inputs: { "K101.TI1012.PV": { value: 88, usable: true } } },
+        history: [],
+      },
+    });
+    routes["GET /models/1/diagnostics"] = () => ({ status: 200, body: FOULING });
+    routes["GET /assets/6/people"] = () => ({ status: 200, body: [] });
+    fakeApi(routes);
+    renderApp("/alerts?alert=56");
+    const details = await screen.findByRole("complementary", { name: "Alert A-56" });
+    expect(await within(details).findByText(/\|z\| of TI-1012 4\.2/)).toBeVisible();
+    await user.click(within(details).getByRole("button", { name: /Show inputs/ }));
+    expect(within(details).getByText("TI-1012")).toBeVisible();
+    await user.click(within(details).getByRole("button", { name: "Create case" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create case" });
+    const title = within(dialog).getByLabelText("Title");
+    await waitFor(() => expect(title).toHaveValue("K-101 fouling suspected"));
+    await user.clear(title);
+    expect(title).toHaveValue("");
+    await user.type(title, "Cooler");
+    expect(title).toHaveValue("Cooler");
+  });
+});
+
+describe("a judgement", () => {
+  const judged = {
+    ...ALERTS[0]!,
+    id: 91,
+    severity: "Alert",
+    state: "Normal",
+    condition_active: false,
+    closed_at: "2026-10-20T09:00:00Z",
+    judgement: "false",
+    trace: {},
+    history: [],
+  };
+
+  it("can be changed", async () => {
+    const routes = sessionRoutes(true);
+    routes["GET /alerts/91"] = () => ({ status: 200, body: judged });
+    routes["POST /alerts/judge"] = () => ({ status: 200, body: [] });
+    const { calls } = fakeApi(routes);
+    const user = userEvent.setup();
+    renderApp("/alerts?alert=91");
+    await user.click(await screen.findByRole("button", { name: "Change judgement" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change judgement" });
+    const what = within(dialog).getByLabelText("What was it?");
+    expect(what).toHaveValue("false");
+    await user.selectOptions(what, "real");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === "/alerts/judge")?.body).toMatchObject({
+        ids: [91],
+        judgement: "real",
+      }),
+    );
+  });
+
+  it("is not offered where the outcome of a case judges", async () => {
+    const routes = sessionRoutes(true);
+    routes["GET /alerts/91"] = () => ({
+      status: 200,
+      body: { ...judged, judging_case: "C-0009" },
+    });
+    fakeApi(routes);
+    renderApp("/alerts?alert=91");
+    const details = await screen.findByRole("complementary", { name: "Alert A-91" });
+    expect(await within(details).findByText("Judged")).toBeVisible();
+    expect(within(details).queryByRole("button", { name: /judge/i })).toBeNull();
   });
 });

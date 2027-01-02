@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from pmp.api import create_app
 from pmp.core import (
@@ -134,6 +135,16 @@ def test_invalid_json_is_400(setup: dict[str, Any], client: TestClient) -> None:
     assert response.status_code == 400
 
 
+def test_a_body_nested_too_deeply_is_refused_and_logged(
+    setup: dict[str, Any], client: TestClient
+) -> None:
+    response = client.post(URL, content=b"[" * 100_000, headers=_auth(setup["ingest"].key))
+    assert (response.status_code, response.json()["code"]) == (400, "invalid_payload")
+    with setup["db"].session() as s:
+        last = list_rejections(s)[0]
+    assert (last.reason, last.detail) == ("malformed", "Body is nested too deeply")
+
+
 def test_more_than_10000_samples_is_413(setup: dict[str, Any], client: TestClient) -> None:
     sample = {"tag": "K101.TI1012.PV", "ts": setup["now"].isoformat(), "v": 1.0}
     batch = {"source": SOURCE, "samples": [sample] * 10_001}
@@ -225,3 +236,10 @@ def test_a_key_sends_only_for_its_gateway_sources(
         assert list_rejections(s)[0].reason == "source_not_allowed"
         set_key_sources(s, ACTOR, other.id, ["gw-site-b", SOURCE])
     assert client.post(URL, json=batch, headers=_auth(other.key)).status_code == 202
+    # Spaces around the name do not make another source of it.
+    spaced = client.post(
+        URL, json={**batch, "source": f" {SOURCE}\u00a0"}, headers=_auth(other.key)
+    )
+    assert (spaced.status_code, spaced.json()["accepted"]) == (202, 2)
+    with setup["db"].session() as s:
+        assert s.scalars(text("SELECT source FROM ingest_source")).all() == [SOURCE]

@@ -19,12 +19,18 @@ excluded sensor) leave the memory unchanged: they neither count for nor against.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from pmp.alerting.domain import AlertRuleSpec
+from pmp.alerting.domain import (
+    DEFAULT_SENSOR_ALERT,
+    DEFAULT_SENSOR_WARNING,
+    AlertRuleSpec,
+    LimitCheck,
+    RuleKind,
+)
 
 
 class AlertError(ValueError):
@@ -166,6 +172,46 @@ def step_level(
     if clear_count >= spec.clear_cycles:
         return StepResult(RuleMemory(), level, None, True)
     return StepResult(RuleMemory(levels, clear_count, since), level, escalate, False)
+
+
+def limit_spec(rule: AlertRuleSpec | None, check: LimitCheck) -> AlertRuleSpec:
+    """How long a limit beside the model must be passed: as the sensor's own rule says, or the
+    usual for a sensor without one."""
+    spec = rule or AlertRuleSpec(
+        RuleKind.SENSOR, DEFAULT_SENSOR_WARNING, DEFAULT_SENSOR_ALERT, tag_id=check.tag_id
+    )
+    return replace(spec, on_delay_s=max(spec.on_delay_s, check.on_delay_s))
+
+
+class PastLimits:
+    """What the limits beside a model hold in cycles that are over, each after the one before
+    it. They count as in live cycles, but there is no alert: nothing is stored or sent."""
+
+    def __init__(self, rules: Mapping[int, AlertRuleSpec]) -> None:
+        """`rules`: the enabled rules of the model's sensors, by tag."""
+        self._rules = rules
+        self._memory: dict[int, tuple[datetime, RuleMemory]] = {}
+        self._active: dict[int, Severity] = {}
+
+    def judge(
+        self, ts: datetime, checks: Iterable[LimitCheck], outage_ended: datetime | None = None
+    ) -> dict[int, Severity]:
+        """The severity of each tag whose limit holds at `ts`; one check of each tag."""
+        for check in checks:
+            if check.level is None:
+                continue
+            tag_id, active = check.tag_id, self._active.get(check.tag_id)
+            last, memory = self._memory.get(tag_id, (ts, RuleMemory()))
+            if any(t is not None and last < t for t in (check.since, outage_ended)):
+                memory = RuleMemory()
+            spec = limit_spec(self._rules.get(tag_id), check)
+            result = step_level(spec, memory, check.level, check.clear, ts, active)
+            self._memory[tag_id] = ts, result.memory
+            if result.raise_to is not None:
+                self._active[tag_id] = result.raise_to
+            elif result.cleared:
+                del self._active[tag_id]
+        return dict(self._active)
 
 
 # ------------------------------------------------------------------ replay (tests, 9.2)

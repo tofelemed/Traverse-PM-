@@ -15,7 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from pmp.core import Database, report_progress
+from pmp.core import Database, report_progress, time_problem
 from pmp.ingestion.backfill import (
     BackfillOptions,
     BackfillReport,
@@ -56,8 +56,9 @@ class HistoryRequest:
     mode: OverlapMode = OverlapMode.SKIP
 
     def __post_init__(self) -> None:
-        if self.start.tzinfo is None or self.end.tzinfo is None:
-            raise HistoryError("Start and end need a time zone")
+        problem = time_problem(self.start, "the start") or time_problem(self.end, "the end")
+        if problem is not None:
+            raise HistoryError(problem)
         if self.start >= self.end:
             raise HistoryError("The start must be before the end")
         if self.every is not None and self.every < MIN_INTERVAL:

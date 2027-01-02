@@ -112,10 +112,13 @@ describe("reports (PHI-001 §13.2)", () => {
       alert_id: 7,
       priority: "P1",
       raised_at: at(-3),
+      forecast_at: at(-0.1),
       urgency: "High",
       limit_at: at(4),
       case_id: 9,
       case_number: "C-0009",
+      other_case_id: null,
+      other_case_number: null,
       lead_days: 6,
       act_by: at(-2).slice(0, 10),
       held_until: null,
@@ -132,10 +135,23 @@ describe("reports (PHI-001 §13.2)", () => {
             asset_id: 6,
             asset_code: "P-2",
             criticality: null,
-            urgency: null,
-            limit_at: null,
             case_id: null,
             case_number: null,
+            other_case_id: 9,
+            other_case_number: "C-0009",
+            urgency: null,
+            limit_at: null,
+            act_by: null,
+          },
+          {
+            ...risk,
+            asset_id: 7,
+            asset_code: "P-3",
+            case_id: null,
+            case_number: null,
+            forecast_at: null,
+            urgency: null,
+            limit_at: null,
             act_by: null,
           },
         ],
@@ -144,10 +160,18 @@ describe("reports (PHI-001 §13.2)", () => {
     const user = userEvent.setup();
     renderApp("/performance");
     const list = await screen.findByRole("table", { name: "Equipment at risk" });
+    expect(within(list).getByRole("columnheader", { name: "Raised" })).toBeVisible();
     expect(within(list).getByRole("row", { name: /P-1/ })).toHaveTextContent("NowC-0009");
-    expect(within(list).getByRole("row", { name: /P-2/ })).toHaveTextContent("No case");
+    expect(within(list).getByRole("row", { name: /P-2/ })).toHaveTextContent(
+      "Not within 30 days—No caseC-0009 is for another alert",
+    );
+    expect(within(list).getByRole("row", { name: /P-3/ })).toHaveTextContent("No forecast—No case");
+    expect(
+      screen.getByRole("button", { name: "1 of criticality not set, no limit in 30 days" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "1 of criticality A, no forecast" })).toBeVisible();
     expect(screen.getByRole("region", { name: "Value and risk" })).toHaveTextContent(
-      "Open risks, 1 to act on now2",
+      "Open risks, 1 to act on now3",
     );
     const figure = screen.getByRole("button", { name: "1 of criticality A, within 7 days" });
     await user.click(figure);
@@ -171,10 +195,13 @@ describe("reports (PHI-001 §13.2)", () => {
             alert_id: 7,
             priority: "P1",
             raised_at: "2026-10-01T00:00:00Z",
+            forecast_at: null,
             urgency: null,
             limit_at: null,
             case_id: null,
             case_number: null,
+            other_case_id: null,
+            other_case_number: null,
             lead_days: null,
             act_by: null,
             held_until: "2026-10-25T06:00:00Z",

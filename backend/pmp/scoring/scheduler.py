@@ -24,7 +24,12 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pmp.alerting import close_ruleless_alerts, expire_shelves, sync_out_of_service
+from pmp.alerting import (
+    close_ruleless_alerts,
+    expire_shelves,
+    sync_out_of_service,
+    zone_alert_models,
+)
 from pmp.calculated import calculate_due, calculated_graces
 from pmp.core import (
     RETENTION_JOB,
@@ -41,7 +46,7 @@ from pmp.core import (
     retention_due,
     try_advisory_lock,
 )
-from pmp.dataquality import read_sensors
+from pmp.dataquality import forget_later_statuses, read_sensors
 from pmp.ingestion import SAMPLES, source_graces
 from pmp.modelling import ActiveVersion, LoadedModel, ModelCache, ModelError, list_active_versions
 from pmp.registry import list_tags, tag_sources
@@ -49,6 +54,7 @@ from pmp.scoring.drift import queue_drift_check
 from pmp.scoring.recovery import clock_was_ahead, forget_last_cycle
 from pmp.scoring.runtime import (
     CycleResult,
+    InService,
     last_cycles,
     mark_out_of_service,
     references_for,
@@ -104,7 +110,8 @@ class Scheduler:
         self.poll_s = poll_s
         self.cache = ModelCache(self.bus)
         self._last: dict[int, datetime] | None = None
-        self._deployed: list[int] = []
+        self._deployed: list[tuple[int, int]] = []  # model and version
+        self._zone_alerts: dict[int, int] = {}  # as they were when the above last changed
         self._kept: datetime | None = None
         self._rhythm: set[tuple[int, int]] = set()  # cycle and grace of the active versions
         self._swept: datetime | None = None
@@ -157,13 +164,24 @@ class Scheduler:
                 previous = None
             if previous is None or cycle > previous:
                 due[cycle].append(version)
-        if ahead:
+        swept = latest_due_cycle(now, STATUS_CYCLE_S, self.grace_s)
+        if self._swept is None or clock_was_ahead(self._swept, swept, STATUS_CYCLE_S):
+            self._swept = None  # after a start, and when the clock is right again
+        if ahead or self._swept is None:
             with self.database.session() as session:
                 forget_last_cycle(session, ahead)
+                forget_later_statuses(session, now)
         results: list[CycleResult] = []
         started = time.monotonic()
         for cycle in sorted(due):
-            batch = score_models(self.database, cycle, due[cycle], self.cache, bus=self.bus)
+            batch = score_models(
+                self.database,
+                cycle,
+                due[cycle],
+                self.cache,
+                bus=self.bus,
+                service=InService(active, self._zone_alerts),
+            )
             for version in due[cycle]:
                 last[version.version_id] = cycle
             results += batch
@@ -265,7 +283,7 @@ class Scheduler:
         deleting old data never holds up a scoring cycle."""
         if self.retention_months is None:
             return
-        if self._retention_queued and now - self._retention_queued < timedelta(hours=1):
+        if self._retention_queued and abs(now - self._retention_queued) < timedelta(hours=1):
             return
         try:
             with self.database.session() as session:
@@ -278,7 +296,7 @@ class Scheduler:
     def _shadow(self, now: datetime) -> None:
         """Versions waiting to be deployed are scored in shadow by a job each, once an
         hour, so they never hold up a scoring cycle (pmp.scoring.shadow)."""
-        if self._shadow_queued and now - self._shadow_queued < SHADOW_EVERY:
+        if self._shadow_queued and abs(now - self._shadow_queued) < SHADOW_EVERY:
             return
         self._shadow_queued = now
         try:
@@ -289,7 +307,7 @@ class Scheduler:
 
     def _drift(self, now: datetime) -> None:
         """The daily check that each model still fits its machine (pmp.scoring.drift)."""
-        if self._drift_looked and now - self._drift_looked < timedelta(hours=1):
+        if self._drift_looked and abs(now - self._drift_looked) < timedelta(hours=1):
             return
         self._drift_looked = now
         try:
@@ -304,7 +322,7 @@ class Scheduler:
         """Shelving that has run out ends, and alerts follow their model in and out of
         service (paused or retired models; UC-10). The latter at once when a model changed;
         otherwise, for what nobody announces, now and then between two cycles."""
-        deployed = [v.model_id for v in active if v.status.value == "Deployed"]
+        deployed = [(v.model_id, v.version_id) for v in active if v.status.value == "Deployed"]
         with self.database.session() as session:
             changes = expire_shelves(session, now)
         for change in changes:
@@ -317,8 +335,10 @@ class Scheduler:
         ):
             return
         with self.database.session() as session:  # its own locks, in the order of the alerts
-            changes = sync_out_of_service(session, deployed, now)
+            changes = sync_out_of_service(session, [model_id for model_id, _ in deployed], now)
             changes += close_ruleless_alerts(session, now)
+            if deployed != self._deployed:
+                self._zone_alerts = zone_alert_models(session)
         self._kept, self._deployed = now, deployed
         for change in changes:
             self.bus.publish(change)

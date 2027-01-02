@@ -21,16 +21,18 @@ from pydantic import (
     ValidationError,
 )
 
+from pmp.core import time_problem
+
 MAX_BYTES = 256 * 1024
 Flag = Literal["F", "C", "S", "M"]
 Identifier = Annotated[str, Field(min_length=1, max_length=128)]
 
 
 def _utc(moment: datetime) -> datetime:
-    try:
-        return moment.astimezone(UTC)
-    except OverflowError:
-        raise ValueError("the time is outside the calendar") from None
+    problem = time_problem(moment, "the time")
+    if problem is not None:
+        raise ValueError(problem)
+    return moment.astimezone(UTC)
 
 
 Utc = Annotated[AwareDatetime, AfterValidator(_utc)]

@@ -119,7 +119,10 @@ class TimeSeriesStore:
 
     def prepare(self) -> None:
         """Create PMP's database if the server does not have it yet, and wait until it takes a
-        first value: for a moment after that the server has no place to keep one (error 305)."""
+        first value: for a moment after that the server has no place to keep one (error 305).
+        An account that may only use the database, not create one, is enough when it exists."""
+        if self.query(f"show databases {self.database}").columns.get("Database"):
+            return
         answer = self._send(
             "/rest/v2/nonQuery", {"sql": f"create database {self.database}"}, accept=(_OK, _EXISTS)
         )

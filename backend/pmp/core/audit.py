@@ -59,7 +59,10 @@ class AuditLog(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
-    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # When it is written, not when its transaction began: nobody can date an entry back.
+    ts: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     user_id: Mapped[int | None] = mapped_column(BigInteger)
     actor_type: Mapped[str] = mapped_column(String(20))
     entity: Mapped[str] = mapped_column(String(100))

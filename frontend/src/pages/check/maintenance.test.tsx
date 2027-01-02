@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { RouterProvider, createMemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
 import type { Maintenance } from "../../api/maintenance";
@@ -37,18 +37,22 @@ const OVERHAUL: Maintenance = {
 const day = (text: string) => Date.parse(`${text}T08:00:00Z`);
 
 function renderTab(work: Maintenance[], user = ADMIN) {
+  let listed = work;
   const { calls } = fakeApi({
-    "GET /assets/6/maintenance": () => ({ status: 200, body: work }),
+    "GET /assets/6/maintenance": () => ({ status: 200, body: listed }),
     "POST /assets/6/maintenance": () => ({ status: 201, body: REPAIR }),
-    "DELETE /maintenance/1": () => ({ status: 204 }),
+    "PUT /maintenance/1": () => ({ status: 200, body: REPAIR }),
+    "DELETE /maintenance/1": () => {
+      listed = listed.filter((w) => w.id !== 1);
+      return { status: 204 };
+    },
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(ME_KEY, user);
+  const tab = <MaintenanceTab assetId={6} code="K-101" />;
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <MaintenanceTab assetId={6} code="K-101" />
-      </MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: "/", element: tab }])} />
     </QueryClientProvider>,
   );
   return { calls, user: userEvent.setup() };
@@ -129,8 +133,48 @@ describe("maintenance tab", () => {
     expect(await screen.findByRole("link", { name: "C-0004" })).toHaveAttribute("href", "/cases/4");
     await user.click(screen.getByRole("button", { name: /Repair of/ }));
     await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    expect(screen.getByRole("dialog")).toHaveAccessibleName(
+      "Remove the maintenance record of 10 Sep 2026 08:00?",
+    );
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/maintenance/1")).toBe(true);
+    // The button that had the focus went with the row.
+    await screen.findByText("No maintenance recorded.");
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Maintenance" })).toContainElement(
+        document.activeElement as HTMLElement,
+      ),
+    );
+  });
+
+  it("gives the focus back to the row when it stays", async () => {
+    const { user } = renderTab([REPAIR]);
+    const menu = await screen.findByRole("button", { name: /Repair of/ });
+    await user.click(menu);
+    await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(menu).toHaveFocus());
+  });
+
+  it("dates a record of years ago with its year", async () => {
+    renderTab([{ ...REPAIR, start_at: "1999-01-05T08:00:00Z", fault_from: null }]);
+    expect(await screen.findByRole("row", { name: /Repair/ })).toHaveTextContent(
+      "5 Jan 1999 08:00",
+    );
+  });
+
+  it("changes an entry from what was shown, so that a later change is not replaced", async () => {
+    const { calls, user } = renderTab([REPAIR]);
+    await user.click(await screen.findByRole("button", { name: /Repair of/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText(/^Description/), ", new seal");
+    await user.click(dialog.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const { kind, start_at, end_at, fault_from, description, new_baseline } = REPAIR;
+    const sent = calls.find((c) => c.method === "PUT")!.body as Record<string, unknown>;
+    expect(sent.description).toBe(`${description}, new seal`);
+    expect(sent.seen).toEqual({ kind, start_at, end_at, fault_from, description, new_baseline });
   });
 
   it("only shows the work to who may not record it", async () => {

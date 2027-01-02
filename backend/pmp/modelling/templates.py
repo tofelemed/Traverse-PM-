@@ -12,6 +12,7 @@ training at once (UC-07 step 3).
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -24,7 +25,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core import Actor, Base, Permission, audit_change, authorize
-from pmp.modelling.definitions import MIN_SENSORS, ModelError, definition_from_dict
+from pmp.modelling.definitions import (
+    MAX_DESCRIPTION,
+    MAX_PARAMS,
+    MIN_SENSORS,
+    ModelError,
+    definition_from_dict,
+)
 from pmp.modelling.maintenance_periods import usable_periods
 from pmp.modelling.service import find_model, model_of_version, save_draft, start_training
 from pmp.registry import (
@@ -221,9 +228,11 @@ def save_template(
     *,
     model_name: str = "main",
     description: str = "",
+    create: bool = False,
     now: datetime | None = None,
 ) -> TemplateView:
-    """Create or replace the asset type's template of this name (audited)."""
+    """Create or replace the asset type's template of this name (audited). `create`: a new
+    one only."""
     authorize(actor, Permission.MODELS, None, what="model templates")
     try:
         type_view = get_asset_type(session, asset_type)
@@ -235,6 +244,8 @@ def save_template(
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", model_name):
         raise ModelError("The model name has 1 to 64 letters, digits, '.', '_' or '-'")
     content = _check(definition, [r.code for r in type_view.roles])
+    if len(description) > MAX_DESCRIPTION or len(json.dumps(content)) > MAX_PARAMS:
+        raise ModelError("The description or the definition is too long")
     angles = {r.code for r in type_view.roles if r.quantity == ANGLE}
     if refused := [s["role"] for s in content["sensors"] if s["role"] in angles]:
         raise ModelError(f"An angle cannot be a model input: {', '.join(refused)}")
@@ -247,14 +258,15 @@ def save_template(
     if row is None:
         row = TemplateRow(asset_type_id=type_view.id, name=name)
         session.add(row)
+    elif create:
+        raise ModelError(f"{type_view.name} already has a template named {name}")
     else:
         before = {"model_name": row.model_name, "definition": row.definition}
     row.model_name = model_name
     row.description = description.strip()
     row.definition = content
     row.updated_by = actor.user_id
-    if now is not None:
-        row.updated_at = now
+    row.updated_at = now or func.now()
     session.flush()
     session.refresh(row)
     audit_change(

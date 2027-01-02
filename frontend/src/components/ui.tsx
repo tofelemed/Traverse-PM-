@@ -13,8 +13,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link } from "react-router-dom";
+import { type Blocker, Link, NavigationType, useInRouterContext } from "react-router-dom";
 
+import { openedFrom, returnFocus } from "../app/returnFocus";
+import { leaves, useLeaveGuard } from "../app/useLeaveGuard";
 import { BackLink } from "./BackLink";
 import { settlingText } from "../app/words";
 import { Icon } from "./icon";
@@ -394,13 +396,6 @@ export function Steps({ steps, label }: { steps: StepItem[]; label: string }) {
 const FIRST_FIELD =
   ".dlgb :is(input:not([type=hidden], [readonly]), select, textarea):not(:disabled)";
 
-/** The button behind a dialog: of a choice in a row menu, the button of that menu. */
-function openedFrom(active: Element | null): HTMLElement | null {
-  const menu = active?.closest('[role="menu"]');
-  const button = menu && document.getElementById(menu.getAttribute("aria-labelledby") ?? "");
-  return button ?? (active instanceof HTMLElement ? active : null);
-}
-
 const focusOnShow = (button: HTMLButtonElement | null) => button?.focus();
 
 /** Typed text, a date or a chosen file: what would have to be entered again. */
@@ -410,9 +405,17 @@ function isTyping(target: EventTarget): boolean {
   return !["checkbox", "radio", "search", "range"].includes(target.type);
 }
 
+/** The browser's back leaves the page under a dialog, and with it what was typed. */
+function BackGuard({ onChange }: { onChange: (blocker: Blocker) => void }) {
+  const blocker = useLeaveGuard((to) => to.historyAction === NavigationType.Pop && leaves(to));
+  useEffect(() => onChange(blocker), [blocker, onChange]);
+  return null;
+}
+
 /**
  * Modal dialog with the design's coloured title bar. Once something has been typed, Escape, a
- * click beside it and the cross ask before they close it; a Cancel button in `footer` does not.
+ * click beside it, the cross and the browser's back ask before they close it; a Cancel button in
+ * `footer` does not. `problems` stay in view above the footer, however long the form is.
  */
 export function Dialog({
   open,
@@ -422,6 +425,8 @@ export function Dialog({
   footer,
   wide,
   description,
+  problems = [],
+  onEdit,
   keepsTyping = true,
 }: {
   open: boolean;
@@ -431,19 +436,32 @@ export function Dialog({
   footer?: ReactNode;
   wide?: boolean;
   description?: string;
+  problems?: string[];
+  /** An entry was changed: a refusal of the earlier one says nothing any more. */
+  onEdit?: () => void;
   /** False once what was typed has been saved and the dialog only shows the result. */
   keepsTyping?: boolean;
 }) {
-  const typed = useRef(false);
+  const [typed, setTyped] = useState(false);
   const opener = useRef<HTMLElement | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const [back, setBack] = useState<Blocker | null>(null);
+  const routed = useInRouterContext();
+  const guarded = typed && keepsTyping;
+  const asking = guarded && (closing || back?.state === "blocked");
+  const stay = () => {
+    if (back?.state === "blocked") back.reset();
+    setClosing(false);
+  };
   const change = (next: boolean) => {
-    if (!next && typed.current && keepsTyping) return setAsking(!asking);
-    onOpenChange(next);
+    if (next || !guarded) return onOpenChange(next);
+    if (asking) stay();
+    else setClosing(true);
   };
   const leave = () => {
-    typed.current = false;
-    setAsking(false);
+    if (back?.state === "blocked") back.proceed();
+    setTyped(false);
+    setClosing(false);
     onOpenChange(false);
   };
   return (
@@ -455,8 +473,8 @@ export function Dialog({
             aria-describedby={description ? undefined : undefined}
             style={{ fontFamily: "var(--app-font)", fontSize: 14, lineHeight: 1.5 }}
             onOpenAutoFocus={(e) => {
-              typed.current = false;
-              setAsking(false);
+              setTyped(false);
+              setClosing(false);
               opener.current = openedFrom(document.activeElement);
               const first = (e.target as HTMLElement).querySelector<HTMLElement>(FIRST_FIELD);
               if (!first) return;
@@ -465,10 +483,11 @@ export function Dialog({
             }}
             onCloseAutoFocus={(e) => {
               e.preventDefault();
-              if (opener.current?.isConnected) opener.current.focus();
+              returnFocus(opener.current);
             }}
             onInput={(e) => {
-              if (isTyping(e.target)) typed.current = true;
+              if (isTyping(e.target)) setTyped(true);
+              onEdit?.();
             }}
           >
             <div className="dlgh">
@@ -482,16 +501,17 @@ export function Dialog({
             {description && (
               <RadixDialog.Description className="sr">{description}</RadixDialog.Description>
             )}
+            {guarded && routed && <BackGuard onChange={setBack} />}
             <div className="dlgb">{children}</div>
+            {problems.length > 0 && (
+              <div className="dlgp">
+                <Problems messages={problems} />
+              </div>
+            )}
             {asking ? (
               <div className="dlgf" role="alert">
                 <b className="grow">Leave without saving?</b>
-                <button
-                  className="btn btn-s"
-                  type="button"
-                  ref={focusOnShow}
-                  onClick={() => setAsking(false)}
-                >
+                <button className="btn btn-s" type="button" ref={focusOnShow} onClick={stay}>
                   Keep editing
                 </button>
                 <button className="btn btn-d" type="button" onClick={leave}>

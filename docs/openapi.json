@@ -535,6 +535,31 @@
       "description": "the model's latest DI",
       "title": "Di"
      },
+     "forecast_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest data of it",
+      "title": "Forecast At"
+     },
+     "forecast_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest forecast stored with the alert (FR-PRG-02); null while the equipment does not run",
+      "title": "Forecast Id"
+     },
      "forecast_lower_h": {
       "anyOf": [
        {
@@ -544,7 +569,7 @@
         "type": "null"
        }
       ],
-      "description": "its 80 % interval",
+      "description": "its 80 % interval, in hours from now; below 0: that time has gone by. All are 0 when the limit was passed already",
       "title": "Forecast Lower H"
      },
      "forecast_median_h": {
@@ -578,7 +603,7 @@
         "type": "null"
        }
       ],
-      "description": "the newest forecast stored with the alert (FR-PRG-02)",
+      "description": "its urgency as of now",
       "title": "Forecast Urgency"
      },
      "health": {
@@ -628,10 +653,35 @@
       ],
       "description": "what the alert turned out to be, once someone said so"
      },
+     "judging_case": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "number of the case whose outcome judges the alert; null: a person does",
+      "title": "Judging Case"
+     },
      "kind": {
       "description": "di or sensor",
       "title": "Kind",
       "type": "string"
+     },
+     "limit_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the earliest the limit may be reached; null: not within 30 days, or no forecast",
+      "title": "Limit At"
      },
      "model": {
       "title": "Model",
@@ -879,6 +929,31 @@
       "description": "the model's latest DI",
       "title": "Di"
      },
+     "forecast_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest data of it",
+      "title": "Forecast At"
+     },
+     "forecast_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest forecast stored with the alert (FR-PRG-02); null while the equipment does not run",
+      "title": "Forecast Id"
+     },
      "forecast_lower_h": {
       "anyOf": [
        {
@@ -888,7 +963,7 @@
         "type": "null"
        }
       ],
-      "description": "its 80 % interval",
+      "description": "its 80 % interval, in hours from now; below 0: that time has gone by. All are 0 when the limit was passed already",
       "title": "Forecast Lower H"
      },
      "forecast_median_h": {
@@ -922,7 +997,7 @@
         "type": "null"
        }
       ],
-      "description": "the newest forecast stored with the alert (FR-PRG-02)",
+      "description": "its urgency as of now",
       "title": "Forecast Urgency"
      },
      "health": {
@@ -969,6 +1044,19 @@
       "description": "di or sensor",
       "title": "Kind",
       "type": "string"
+     },
+     "limit_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the earliest the limit may be reached; null: not within 30 days, or no forecast",
+      "title": "Limit At"
      },
      "model": {
       "title": "Model",
@@ -1606,6 +1694,27 @@
      "rules"
     ],
     "title": "ApprovalRequestIn",
+    "type": "object"
+   },
+   "ApprovalRequestOut": {
+    "description": "A request that waits for the approval of a second engineer.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "own": {
+      "description": "the signed-in user asked for it, so someone else approves",
+      "title": "Own",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "at",
+     "own"
+    ],
+    "title": "ApprovalRequestOut",
     "type": "object"
    },
    "ApproveIn": {
@@ -2397,6 +2506,11 @@
       ],
       "title": "Ip"
      },
+     "name": {
+      "description": "what people call the record; its ID if it has no name",
+      "title": "Name",
+      "type": "string"
+     },
      "ts": {
       "format": "date-time",
       "title": "Ts",
@@ -2421,6 +2535,7 @@
      "actor_type",
      "entity",
      "entity_id",
+     "name",
      "action",
      "before",
      "after",
@@ -2701,6 +2816,7 @@
      },
      "quality_column": {
       "default": "quality",
+      "maxLength": 200,
       "title": "Quality Column",
       "type": "string"
      },
@@ -2712,12 +2828,14 @@
      },
      "tag_column": {
       "default": "tag",
+      "maxLength": 200,
       "title": "Tag Column",
       "type": "string"
      },
      "timezone": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -2728,12 +2846,14 @@
      },
      "ts_column": {
       "default": "ts",
+      "maxLength": 200,
       "title": "Ts Column",
       "type": "string"
      },
      "ts_format": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -2744,6 +2864,7 @@
      },
      "value_column": {
       "default": "value",
+      "maxLength": 200,
       "title": "Value Column",
       "type": "string"
      }
@@ -2890,6 +3011,18 @@
       },
       "title": "Inputs",
       "type": "object"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the revision the change began from: refuse it (409) if there is a later one",
+      "title": "Seen"
      }
     },
     "required": [
@@ -3055,12 +3188,18 @@
       ],
       "description": "null: all of the past is calculated"
      },
+     "revision": {
+      "description": "counts the changes of inputs and constants",
+      "title": "Revision",
+      "type": "integer"
+     },
      "tag": {
       "$ref": "#/components/schemas/TagOut"
      }
     },
     "required": [
      "tag",
+     "revision",
      "formula",
      "formula_name",
      "inputs",
@@ -4637,14 +4776,6 @@
       "title": "Asset Type",
       "type": "string"
      },
-     "changes": {
-      "description": "what taking it over changes in the plant's copy: 'field: before → after'",
-      "items": {
-       "type": "string"
-      },
-      "title": "Changes",
-      "type": "array"
-     },
      "code": {
       "description": "the failure mode's code or the template's name",
       "title": "Code",
@@ -4661,6 +4792,25 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "plant": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the plant's version in the same form; null: not there, or retired",
+      "title": "Plant"
+     },
+     "standard": {
+      "additionalProperties": true,
+      "description": "the release's version: a failure mode as in a library file, or a template's model_name, description and definition",
+      "title": "Standard",
+      "type": "object"
      },
      "state": {
       "description": "new: the plant does not have it; update: the standard changed and the plant's copy did not; changed: both differ; own: the plant keeps its own version; current: the plant has the standard",
@@ -4681,7 +4831,8 @@
      "code",
      "name",
      "state",
-     "changes"
+     "standard",
+     "plant"
     ],
     "title": "ContentItem",
     "type": "object"
@@ -5307,7 +5458,7 @@
         "type": "null"
        }
       ],
-      "description": "store with this alert of the same model, setting its urgency: the alert's own forecast (default: the newest alert on the target, if any). A trip limit is stored without one while the alarm limit is still ahead",
+      "description": "store with this alert of the same model, setting its urgency: the alert's own forecast (default: the newest alert on the target, if any). A trip limit is stored without one while the alarm limit is still ahead, a custom value always",
       "title": "Alert Id"
      },
      "direction": {
@@ -5379,12 +5530,12 @@
         "type": "null"
        }
       ],
-      "description": "custom: in the target's units",
+      "description": "custom: in the target's units, within the range of the tag",
       "title": "Threshold"
      },
      "threshold_kind": {
       "default": "alert",
-      "description": "the model's DI warning or alert limit, the tag's alarm limit, the limit of its vibration zone D or its trip limit (sensor value or load-corrected value) or a custom value",
+      "description": "the model's DI warning or alert limit, the tag's alarm limit, the limit of its vibration zone D or its trip limit (sensor value or load-corrected value) or a custom value, which is a trial",
       "enum": [
        "warning",
        "alert",
@@ -5566,6 +5717,7 @@
       "type": "array"
      },
      "summary": {
+      "description": "in words, the hours counted from now",
       "title": "Summary",
       "type": "string"
      },
@@ -5616,7 +5768,7 @@
       "title": "Upper H"
      },
      "urgency": {
-      "description": "Immediate, High, Medium, Low or None",
+      "description": "as of now: Immediate, High, Medium, Low or None",
       "title": "Urgency",
       "type": "string"
      },
@@ -5738,6 +5890,7 @@
       "title": "Upperhours"
      },
      "urgency": {
+      "description": "as of `ts`",
       "title": "Urgency",
       "type": "string"
      },
@@ -6147,7 +6300,7 @@
         "type": "null"
        }
       ],
-      "description": "username; null for the system",
+      "description": "name of the person; null for the system",
       "title": "User"
      },
      "user_id": {
@@ -6506,7 +6659,7 @@
    "IngestionHealthOut": {
     "properties": {
      "accepted_24h": {
-      "description": "samples time-stamped in the last 24 h",
+      "description": "samples accepted in the last 24 h",
       "title": "Accepted 24H",
       "type": "integer"
      },
@@ -7265,6 +7418,7 @@
      "quality_column": {
       "default": "quality",
       "description": "empty: no quality column, all samples are good",
+      "maxLength": 200,
       "title": "Quality Column",
       "type": "string"
      },
@@ -7276,12 +7430,14 @@
      },
      "tag_column": {
       "default": "tag",
+      "maxLength": 200,
       "title": "Tag Column",
       "type": "string"
      },
      "timezone": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -7292,12 +7448,14 @@
      },
      "ts_column": {
       "default": "ts",
+      "maxLength": 200,
       "title": "Ts Column",
       "type": "string"
      },
      "ts_format": {
       "anyOf": [
        {
+        "maxLength": 200,
         "type": "string"
        },
        {
@@ -7308,6 +7466,7 @@
      },
      "value_column": {
       "default": "value",
+      "maxLength": 200,
       "title": "Value Column",
       "type": "string"
      }
@@ -7625,6 +7784,73 @@
     "title": "MachineOut",
     "type": "object"
    },
+   "MaintenanceChange": {
+    "properties": {
+     "description": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Description",
+      "type": "string"
+     },
+     "end_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null: still under way",
+      "title": "End At"
+     },
+     "fault_from": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "since when the equipment was not normal, if before the work",
+      "title": "Fault From"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/MaintenanceKind"
+     },
+     "new_baseline": {
+      "default": false,
+      "description": "the work changed what is normal: models learn only from operation after it",
+      "title": "New Baseline",
+      "type": "boolean"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MaintenanceIn"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "what was recorded when the correction began: refuse it (409) if someone else has changed that since"
+     },
+     "start_at": {
+      "format": "date-time",
+      "title": "Start At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "start_at"
+    ],
+    "title": "MaintenanceChange",
+    "type": "object"
+   },
    "MaintenanceIn": {
     "properties": {
      "description": {
@@ -7812,6 +8038,88 @@
      "unit"
     ],
     "title": "MeasurementOut",
+    "type": "object"
+   },
+   "ModeChange": {
+    "properties": {
+     "asset_type": {
+      "title": "Asset Type",
+      "type": "string"
+     },
+     "code": {
+      "description": "lower-case letters, digits and underscores",
+      "title": "Code",
+      "type": "string"
+     },
+     "comment": {
+      "default": "",
+      "description": "kept with the version",
+      "title": "Comment",
+      "type": "string"
+     },
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "iso_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "ISO 14224 failure mode code",
+      "title": "Iso Code"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the version the change began from: refuse it (409) if there is a later one",
+      "title": "Seen"
+     },
+     "symptoms": {
+      "items": {
+       "$ref": "#/components/schemas/SymptomBody"
+      },
+      "title": "Symptoms",
+      "type": "array"
+     },
+     "tasks": {
+      "description": "recommended tasks (FR-ADV-01), with or without details",
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "$ref": "#/components/schemas/TaskBody"
+        }
+       ]
+      },
+      "title": "Tasks",
+      "type": "array"
+     }
+    },
+    "required": [
+     "asset_type",
+     "code",
+     "name",
+     "symptoms"
+    ],
+    "title": "ModeChange",
     "type": "object"
    },
    "ModeCoverageOut": {
@@ -8218,6 +8526,17 @@
       ],
       "description": "the latest version's approval; null when it is not Validated or this installation deploys without approval"
      },
+     "approval_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of the latest version, while it waits"
+     },
      "approval_required": {
       "description": "a second engineer approves a version before it is deployed",
       "title": "Approval Required",
@@ -8247,6 +8566,17 @@
      },
      "latest": {
       "$ref": "#/components/schemas/VersionSummary"
+     },
+     "limits_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of these limits, while they wait"
      },
      "limits_requested": {
       "default": false,
@@ -8491,6 +8821,17 @@
       ],
       "description": "the latest version's approval; null when it is not Validated or this installation deploys without approval"
      },
+     "approval_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of the latest version, while it waits"
+     },
      "asset_code": {
       "title": "Asset Code",
       "type": "string"
@@ -8515,6 +8856,17 @@
      },
      "latest": {
       "$ref": "#/components/schemas/VersionSummary"
+     },
+     "limits_request": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ApprovalRequestOut"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "of these limits, while they wait"
      },
      "limits_requested": {
       "default": false,
@@ -9036,7 +9388,7 @@
         "type": "null"
        }
       ],
-      "description": "the latest day to start the work of its case",
+      "description": "the latest day to start the work",
       "title": "Act By"
      },
      "alert_id": {
@@ -9065,6 +9417,7 @@
         "type": "null"
        }
       ],
+      "description": "the open case the alert is in",
       "title": "Case Id"
      },
      "case_number": {
@@ -9094,6 +9447,19 @@
       ],
       "title": "Criticality"
      },
+     "forecast_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the newest data of its forecast; null: no forecast, or none with a trend towards a limit",
+      "title": "Forecast At"
+     },
      "held_until": {
       "anyOf": [
        {
@@ -9116,7 +9482,7 @@
         "type": "null"
        }
       ],
-      "description": "the case's days for parts and crew",
+      "description": "days for parts and crew: of the case, or without one of the likely cause",
       "title": "Lead Days"
      },
      "limit_at": {
@@ -9131,6 +9497,29 @@
       ],
       "description": "the earliest the limit may be reached",
       "title": "Limit At"
+     },
+     "other_case_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "without one: another open case of the equipment, which is not for this alert",
+      "title": "Other Case Id"
+     },
+     "other_case_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Other Case Number"
      },
      "priority": {
       "anyOf": [
@@ -9157,7 +9546,7 @@
         "type": "null"
        }
       ],
-      "description": "Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days; null: no limit within 30 days, or no forecast",
+      "description": "Immediate, High or Medium: a limit may be reached within 1, 7 or 30 days from now; null: no limit within 30 days, or no forecast",
       "title": "Urgency"
      }
     },
@@ -9169,10 +9558,13 @@
      "alert_id",
      "priority",
      "raised_at",
+     "forecast_at",
      "urgency",
      "limit_at",
      "case_id",
      "case_number",
+     "other_case_id",
+     "other_case_number",
      "lead_days",
      "act_by",
      "held_until"
@@ -9326,7 +9718,7 @@
         "type": "null"
        }
       ],
-      "description": "username; null: the system",
+      "description": "name of the person; null: the system",
       "title": "Planned By"
      },
      "reason": {
@@ -9940,7 +10332,7 @@
         "type": "null"
        }
       ],
-      "description": "the hours count from here",
+      "description": "the newest data of that forecast",
       "title": "Forecast At"
      },
      "forecast_lower_h": {
@@ -9952,7 +10344,7 @@
         "type": "null"
        }
       ],
-      "description": "its 80 % interval, in hours",
+      "description": "its 80 % interval, in hours from now; below 0: that time has gone by",
       "title": "Forecast Lower H"
      },
      "forecast_upper_h": {
@@ -12339,7 +12731,7 @@
       "title": "Last Sample Ts"
      },
      "per_minute": {
-      "description": "samples stored per minute, last 5 minutes",
+      "description": "samples accepted per minute, last 5 minutes",
       "title": "Per Minute",
       "type": "number"
      },
@@ -13653,6 +14045,17 @@
       ],
       "title": "Role"
      },
+     "seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TagValues"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "refuse the change (409) if someone else has changed one of these since"
+     },
      "trip_hi": {
       "anyOf": [
        {
@@ -13774,6 +14177,140 @@
     "title": "TagPreviewOut",
     "type": "object"
    },
+   "TagValues": {
+    "properties": {
+     "alarm_hi": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Alarm Hi"
+     },
+     "alarm_lo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Alarm Lo"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "range_hi": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Range Hi"
+     },
+     "range_lo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Range Lo"
+     },
+     "trip_hi": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Trip Hi"
+     },
+     "trip_lo": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Trip Lo"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     },
+     "zone_ab": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Zone Ab"
+     },
+     "zone_bc": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Zone Bc"
+     },
+     "zone_cd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "null clears it",
+      "title": "Zone Cd"
+     }
+    },
+    "title": "TagValues",
+    "type": "object"
+   },
    "TaskBody": {
     "properties": {
      "by": {
@@ -13846,6 +14383,56 @@
      "mode_id"
     ],
     "title": "TasksIn",
+    "type": "object"
+   },
+   "TemplateChange": {
+    "properties": {
+     "asset_type": {
+      "title": "Asset Type",
+      "type": "string"
+     },
+     "definition": {
+      "additionalProperties": true,
+      "description": "a model definition with roles: sensors [{role, required}], algorithm, params, training_periods, validation_period, mode_filters ('{role} > 90'), alert_rules {di, sensors [{role, warning, alert}]}",
+      "title": "Definition",
+      "type": "object"
+     },
+     "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+     },
+     "model_name": {
+      "default": "main",
+      "description": "the name of each model it creates",
+      "title": "Model Name",
+      "type": "string"
+     },
+     "name": {
+      "description": "unique within the asset type",
+      "title": "Name",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "`updated_at` of the template the change began from: refuse it (409) if it was saved again since",
+      "title": "Seen"
+     }
+    },
+    "required": [
+     "asset_type",
+     "name",
+     "definition"
+    ],
+    "title": "TemplateChange",
     "type": "object"
    },
    "TemplateDraftOut": {
@@ -14560,9 +15147,63 @@
        }
       ],
       "title": "Roles"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/UserSeen"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "refuse the change (409) if someone else has changed one of these since"
      }
     },
     "title": "UserPatch",
+    "type": "object"
+   },
+   "UserSeen": {
+    "description": "The values on the screen when the administrator began to change them.",
+    "properties": {
+     "display_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Name"
+     },
+     "email": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Email"
+     },
+     "roles": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/RoleIn"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Roles"
+     }
+    },
+    "title": "UserSeen",
     "type": "object"
    },
    "VersionOut": {
@@ -22430,13 +23071,67 @@
      "diagnostics"
     ]
    },
+   "post": {
+    "operationId": "post_mode_api_v1_library_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ModeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModeOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Invalid request"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Error (problem details)"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create a failure mode; refused if the type has one of that name or code (UC-16)",
+    "tags": [
+     "diagnostics"
+    ]
+   },
    "put": {
     "operationId": "put_mode_api_v1_library_put",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ModeIn"
+        "$ref": "#/components/schemas/ModeChange"
        }
       }
      },
@@ -22946,7 +23641,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/MaintenanceIn"
+        "$ref": "#/components/schemas/MaintenanceChange"
        }
       }
      },
@@ -23241,13 +23936,67 @@
      "models"
     ]
    },
+   "post": {
+    "operationId": "post_template_api_v1_model_templates_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TemplateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TemplateOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Invalid request"
+     },
+     "default": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Problem"
+        }
+       }
+      },
+      "description": "Error (problem details)"
+     }
+    },
+    "security": [
+     {
+      "HTTPBearer": []
+     }
+    ],
+    "summary": "Create a template; refused if the asset type has one of that name (model engineers)",
+    "tags": [
+     "models"
+    ]
+   },
    "put": {
     "operationId": "put_template_api_v1_model_templates_put",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/TemplateIn"
+        "$ref": "#/components/schemas/TemplateChange"
        }
       }
      },
@@ -26585,7 +27334,7 @@
       "description": "Error (problem details)"
      }
     },
-    "summary": "The latest time to limit of each model of an asset (results-read API key)",
+    "summary": "The latest time to limit of each running model of an asset (results-read API key)",
     "tags": [
      "results"
     ]

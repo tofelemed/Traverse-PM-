@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from pmp.api.assets import TagOut, tag_out
-from pmp.api.common import asset_for, can_see, not_found, visible_scopes
+from pmp.api.common import asset_for, can_see, changed_meanwhile, not_found, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.calculated import (
@@ -131,6 +131,10 @@ class CalculatedNew(CalculatedIn):
 class CalculatedChange(BaseModel):
     inputs: dict[str, int]
     constants: dict[str, ConstantValue]
+    seen: int | None = Field(
+        default=None,
+        description="the revision the change began from: refuse it (409) if there is a later one",
+    )
 
 
 class InputTagOut(BaseModel):
@@ -149,6 +153,7 @@ class PastOut(BaseModel):
 
 class CalculatedOut(BaseModel):
     tag: TagOut
+    revision: int = Field(description="counts the changes of inputs and constants")
     formula: str
     formula_name: str
     inputs: dict[str, InputTagOut]
@@ -247,6 +252,7 @@ def _out(session: Session, user: SignedIn, view: CalculatedView) -> CalculatedOu
     hidden = InputTagOut(tag_id=None, source_name=None, asset_code=None)
     return CalculatedOut(
         tag=tag_out(view.tag, view.tag.id in tags_with_history(session, [view.tag.id])),
+        revision=view.revision,
         formula=view.formula.code,
         formula_name=view.formula.name,
         inputs={
@@ -408,7 +414,11 @@ def put_value(request: Request, user: User, tag_id: int, body: CalculatedChange)
     try:
         with database_of(request).session() as session:
             authorize(user.actor, Permission.REGISTRY, what="tags", anywhere=True)
-            _visible_value(session, user, tag_id)
+            now = _visible_value(session, user, tag_id)
+            path = asset_places(session, [now.tag.asset_id])[now.tag.asset_id].path
+            authorize(user.actor, Permission.REGISTRY, path, what="tags")
+            if body.seen not in (None, now.revision):
+                raise changed_meanwhile({now.tag.source_name: None})
             _check_visible(session, user, body.inputs)
             view = change_calculated(session, user.actor, tag_id, body.inputs, body.constants)
             return _out(session, user, view)

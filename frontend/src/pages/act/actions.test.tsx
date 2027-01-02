@@ -75,7 +75,9 @@ describe("the action plan", () => {
     await user.selectOptions(screen.getByLabelText("Done by"), "Maintenance");
     expect(screen.queryByText("Align coupling")).toBeNull();
     expect(figures).toHaveTextContent("Hours6.5");
-    expect(screen.queryByText(/Bearings/)).toBeNull(); // parts stand on the case's action
+    expect(screen.getByRole("row", { name: /Replace bearing/ })).toHaveTextContent(
+      "Parts: bearings",
+    );
   });
 
   it("plans what the work takes", async () => {

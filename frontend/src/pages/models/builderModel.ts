@@ -9,7 +9,7 @@ import type {
   TrainingData,
   VersionDetail,
 } from "../../api/types";
-import { fromZoneInput, toZoneInput } from "../../app/format";
+import { formatDate, formatTime, fromZoneInput, toZoneInput } from "../../app/format";
 import { leftOut } from "../../app/maintenance";
 
 /**
@@ -251,6 +251,16 @@ function overlaps(a: DraftPeriod, b: DraftPeriod): boolean {
   );
 }
 
+/** An emptied limit is not a wrong one: it is asked for. */
+function limitProblems(of: string, { warning, alert }: { warning: number; alert: number }) {
+  const missing = [
+    ...(Number.isNaN(warning) ? [`Enter the warning limit of ${of}`] : []),
+    ...(Number.isNaN(alert) ? [`Enter the alert limit of ${of}`] : []),
+  ];
+  if (missing.length || (warning > 0 && warning < alert)) return missing;
+  return [`${of}: the warning limit must be above 0 and below the alert limit`];
+}
+
 /** What stops Next on a step (UC-05 rules; the server checks them all again). */
 export function stepProblems(step: number, draft: BuilderDraft): string[] {
   const problems: string[] = [];
@@ -297,13 +307,11 @@ export function stepProblems(step: number, draft: BuilderDraft): string[] {
     });
   }
   if (step === 5) {
-    const { warning, alert, n, m } = draft.di;
-    if (!(warning > 0 && warning < alert)) problems.push("DI limits need 0 < warning < alert");
+    const { n, m } = draft.di;
+    problems.push(...limitProblems("DI", draft.di));
     if (!(Number.isInteger(n) && Number.isInteger(m) && n >= 2 && n <= m))
       problems.push("Persistence needs whole numbers with 2 ≤ n ≤ m");
-    for (const r of draft.sensorRules)
-      if (!(r.warning > 0 && r.warning < r.alert))
-        problems.push(`${r.tag}: limits need 0 < warning < alert`);
+    for (const r of draft.sensorRules) problems.push(...limitProblems(r.tag, r));
   }
   return problems;
 }
@@ -539,6 +547,47 @@ export function leftOutOf(
       }))
       .filter((o) => o.from < o.to),
   };
+}
+
+/** Why maintenance or a planned outage leaves nothing of a period, as the server says it. */
+export function nothingLeft(
+  draft: BuilderDraft,
+  work: readonly Maintenance[],
+  outages: readonly Outage[] = [],
+): string | null {
+  const span = (p: DraftPeriod) => ({
+    from: fromLocalInput(p.start).getTime(),
+    to: fromLocalInput(p.end).getTime(),
+  });
+  const removed = leftOutOf(draft, work, outages);
+  const chosen = { training: draft.training.map(span), validation: [span(draft.validation)] };
+  const all = [...chosen.training, ...chosen.validation];
+  if (!all.length || !all.every((p) => p.from < p.to)) return null;
+  const [first, last] = [Math.min(...chosen.training.map((p) => p.from)), chosen.validation[0]!.to];
+  for (const [what, periods] of Object.entries(chosen)) {
+    const out = [...removed.maintenance, ...removed.outages];
+    if (periods.some((p) => timeLeft(p.from, p.to, out) > 0)) continue;
+    const inside = (spans: readonly { from: number; to: number }[]) =>
+      spans.some((s) => periods.some((p) => s.from < p.to && s.to > p.from));
+    const done = work.filter((w) => inside(leftOut([w], first, last)));
+    const held = outages
+      .map((o) => ({ from: Date.parse(o.start_at), to: Date.parse(o.end_at) }))
+      .filter((o) => inside([o]));
+    const cause = !held.length
+      ? "Maintenance leaves"
+      : done.length
+        ? "Maintenance and planned outages leave"
+        : "A planned outage leaves";
+    const open = done.filter((w) => !w.end_at).map((w) => Date.parse(w.start_at));
+    const end = new Date(
+      Math.max(...done.map((w) => Date.parse(w.end_at!)), ...held.map((o) => o.to)),
+    );
+    const advice = open.length
+      ? `The work of ${formatDate(new Date(Math.min(...open)))} is still under way.`
+      : `Choose periods after ${formatDate(end)} ${formatTime(end)}.`;
+    return `${cause} nothing of the ${what} period. ${advice}`;
+  }
+  return null;
 }
 
 /** How much of a period is left, in milliseconds; spans that overlap count once. */

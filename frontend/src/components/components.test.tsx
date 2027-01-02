@@ -1,9 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { NUMBER_HINT } from "../app/numbers";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { HealthBar } from "./HealthBar";
+import { NumberInput } from "./NumberInput";
 import { StatusChip } from "./StatusChip";
 import { BANDS, SEVERITIES, bandLook, type Ne107 } from "./status";
 
@@ -103,5 +106,30 @@ describe("ConfirmDialog (PDS §6)", () => {
       "Only a Deployed version can be retired.",
     );
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("a number field", () => {
+  it("reads a decimal comma, and says when a text is no clear number", async () => {
+    const values: (number | null)[] = [];
+    const user = userEvent.setup();
+    function Hours() {
+      const [hours, setHours] = useState<number | null>(8);
+      const change = (v: number | null) => {
+        values.push(v);
+        setHours(v);
+      };
+      return <NumberInput aria-label="Hours" value={hours} onChange={change} />;
+    }
+    render(<Hours />);
+    const field = screen.getByLabelText("Hours");
+    await user.clear(field);
+    expect(values.at(-1)).toBeNull();
+    await user.type(field, "2,5");
+    expect([values.at(-1), (field as HTMLInputElement).value]).toEqual([2.5, "2,5"]);
+    await user.type(field, " h");
+    expect(values.at(-1)).toBeNaN();
+    expect(field).toBeInvalid();
+    expect(screen.getByText(NUMBER_HINT)).toBeVisible();
   });
 });

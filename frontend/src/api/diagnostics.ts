@@ -165,7 +165,13 @@ export function fetchModeVersions(id: number, signal?: AbortSignal): Promise<Fai
   return api<FailureMode[]>(`/library/${id}/versions`, { signal });
 }
 
-export function saveMode(body: FailureModeIn): Promise<FailureMode> {
+/** A new mode, refused when the type has one of that name. */
+export function createMode(body: FailureModeIn): Promise<FailureMode> {
+  return api<FailureMode>("/library", { method: "POST", body });
+}
+
+/** `seen`: the version the change began from; refused when there is a later one. */
+export function saveMode(body: FailureModeIn & { seen?: number }): Promise<FailureMode> {
   return api<FailureMode>("/library", { method: "PUT", body });
 }
 

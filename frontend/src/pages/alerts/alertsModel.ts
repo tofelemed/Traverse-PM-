@@ -2,7 +2,8 @@
 
 import type { AlertFilter } from "../../api/alerts";
 import type { Alert } from "../../api/types";
-import { lowerFirst } from "../../app/words";
+import { latestStart } from "../../app/actBy";
+import { lowerFirst, shortTag } from "../../app/words";
 
 export const STATES = [
   ["Active-Unacknowledged", "Active · unack"],
@@ -180,20 +181,17 @@ export function persistenceText(alert: Alert): string {
 
 const LIMIT_RULE = { alarm: "alarm limit", startup: "start-up range" } as const;
 
-/** The rule, and the version of the model when that raised it: "TI1012, model v3",
- * "VI1012, zone D". For a list that names the equipment beside it. */
+/** The rule, and the version of the model when that raised it: "TI-1012, model v3",
+ * "VI-1012, zone D". For a list that names the equipment beside it. */
 export function ruleText(alert: Alert): string {
   const worst = alert.conditions?.[0];
-  const rule =
-    alert.kind === "di"
-      ? "DI"
-      : (alert.tag ?? "sensor").replace(/^[^.]+\./, "").replace(/\.PV$/, "");
+  const rule = alert.kind === "di" ? "DI" : shortTag(alert.tag ?? "sensor");
   if (worst && worst.source !== "model")
     return `${rule}, ${worst.source === "zone" ? lowerFirst(worst.text.split(",")[0]!) : LIMIT_RULE[worst.source]}`;
   return alert.version ? `${rule}, model v${alert.version}` : rule;
 }
 
-/** "K-101 v3 · DI", "P-104A v1 · TI1044". */
+/** "K-101 v3 · DI", "P-104A v1 · TI-1044". */
 export function modelText(alert: Alert): string {
   return `${alert.asset_code}${alert.version ? " " : " · "}${ruleText(alert)}`;
 }
@@ -258,22 +256,18 @@ export function groupByEquipment(rows: readonly Alert[]): { lead: Alert; rest: A
 
 const PRIORITY_DAYS: Record<string, number> = { P1: 3, P2: 7 };
 
-/** The due date a case is offered: by priority, or earlier when the forecast reaches a limit
- * before that, less the days for parts and crew; today at the earliest. */
+/** The due date a case is offered, YYYY-MM-DD: by priority, or the latest day to start if that
+ * is earlier ("Act by" of the case); today at the earliest. */
 export function proposedDue(
   alerts: readonly Alert[],
   priority: string,
   now = Date.now(),
   leadDays = 0,
-): Date {
-  const hours = alerts
-    .map((a) => (a.forecast_urgency && a.forecast_urgency !== "None" ? a.forecast_lower_h : null))
-    .filter((h): h is number => h != null);
-  return new Date(
-    now +
-      Math.min(
-        (PRIORITY_DAYS[priority] ?? 14) * 86_400_000,
-        ...hours.map((h) => Math.max(0, h * 3_600_000 - leadDays * 86_400_000)),
-      ),
+): string {
+  const starts = alerts.flatMap((a) =>
+    a.limit_at ? [latestStart(Date.parse(a.limit_at), leadDays)] : [],
   );
+  const days = [latestStart(now, -(PRIORITY_DAYS[priority] ?? 14)), ...starts].sort();
+  const today = latestStart(now, 0);
+  return days[0]! < today ? today : days[0]!;
 }

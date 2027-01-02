@@ -107,10 +107,10 @@ export function ToJudge({ onDetails }: { onDetails: (id: number) => void }) {
                       {a.asset_code}
                     </RecordLink>
                   </td>
-                  <td>{ruleText(a)}</td>
+                  <td className="nm">{ruleText(a)}</td>
                   <td>{formatDateTime(new Date(a.raised_at))}</td>
                   <td className="r num">{lasted(a)}</td>
-                  <td>
+                  <td className="nm">
                     <Pill tone={alertState(a.state).tone}>{alertState(a.state).label}</Pill>
                   </td>
                   <td className="r">

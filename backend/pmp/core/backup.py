@@ -170,7 +170,7 @@ def run_backup(
     """One backup (see the module docstring). Raises BackupError on failure, after
     recording it."""
     now = now or datetime.now(UTC)
-    with _only_one(target_dir):
+    with _only_one(target_dir), _for_the_owner_only():
         return _backup(
             database,
             database_url,
@@ -196,6 +196,17 @@ def _only_one(target_dir: Path) -> Iterator[None]:
         yield
     finally:
         os.close(folder)  # and with it the lock
+
+
+@contextmanager
+def _for_the_owner_only() -> Iterator[None]:
+    """A backup holds the hashes of passwords and keys: no other account may read its files,
+    wherever they are copied to. For pg_dump and the time series too."""
+    before = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(before)
 
 
 def _backup(

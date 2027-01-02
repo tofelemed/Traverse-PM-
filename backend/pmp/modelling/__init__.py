@@ -54,7 +54,14 @@ from pmp.modelling.lifecycle import (
     list_active_versions,
     list_shadow_versions,
 )
-from pmp.modelling.loading import LoadedModel, ModelCache, Settling, load_version, settling_at
+from pmp.modelling.loading import (
+    LoadedModel,
+    ModelCache,
+    RunningSignal,
+    Settling,
+    load_version,
+    settling_at,
+)
 from pmp.modelling.maintenance import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -110,6 +117,7 @@ from pmp.modelling.service import (
     save_draft,
     start_training,
     version_cycles,
+    version_names,
     version_numbers,
 )
 from pmp.modelling.startup import MIN_STARTS, StartupBand, find_starts, read_start, start_value
@@ -175,6 +183,7 @@ __all__ = [
     "ReviewView",
     "RuleCount",
     "RuleShape",
+    "RunningSignal",
     "SavedComparison",
     "ScaleError",
     "SensorChoice",
@@ -256,6 +265,7 @@ __all__ = [
     "training_data_in_service",
     "up_to_three_figures",
     "version_cycles",
+    "version_names",
     "version_numbers",
 ]
 

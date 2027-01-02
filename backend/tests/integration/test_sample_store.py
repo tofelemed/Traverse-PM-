@@ -140,10 +140,8 @@ def test_the_last_samples_of_silent_and_new_tags_are_read_together(
 
 
 def test_counts_and_what_has_history(store: Samples) -> None:
-    assert (store.newest(), store.total(None), store.counts(T0)) == (None, 0, {})
+    assert (store.newest(), store.total(None)) == (None, 0)
     store.write([_row(1, T0 + i * MINUTE) for i in range(4)] + [_row(2, T0)])
-    assert store.counts(T0) == {1: 4, 2: 1}
-    assert store.counts(T0 + MINUTE, T0 + 2 * MINUTE) == {1: 2}
     assert (store.total(None), store.total([1]), store.total([2, 3])) == (5, 4, 1)
     assert store.with_history([1, 2, 3]) == {1, 2}
     assert store.newest() == T0 + 3 * MINUTE
@@ -246,6 +244,29 @@ def test_a_new_database_takes_values_at_once(
         new.prepare()  # it is there: nothing is written to try it
     finally:
         new.execute(f"delete database {new.database}")
+
+
+def test_an_account_with_rights_on_the_one_database_is_enough(store: Samples) -> None:
+    """What docs/security-asvs-l1.md advises for a server that the plant has already."""
+    root, name = store.series, f"{store.series.database.removeprefix('root.')}_user"
+    root.execute(f"create user {name} 'only-one-1'")
+    try:
+        root.execute(f"grant READ, WRITE on {root.database}.** to user {name}")
+        client = JsonClient(
+            "IoTDB", root.client.base, username=name, password="only-one-1", allow_http=True
+        )
+        mine = TimeSeriesStore(client, root.database)
+        mine.prepare()
+        assert root.database in mine.check()
+        Samples(mine).write([_row(1, T0), _row(2, T0)])
+        assert [v for _, v, _ in Samples(mine).read(1, T0, T0 + MINUTE)] == [1.0]
+        mine.execute(f"delete timeseries {root.database}.**")
+        with pytest.raises(TimeSeriesError, match="803"):
+            TimeSeriesStore(client, f"{root.database}_other").prepare()
+        with pytest.raises(TimeSeriesError, match="803"):
+            mine.execute(f"delete database {root.database}")
+    finally:
+        root.execute(f"drop user {name}")
 
 
 def test_the_worker_keeps_the_roll_up_and_goes_on_after_an_outage(

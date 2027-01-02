@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 import operator
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -39,6 +39,7 @@ _TOKEN = re.compile(
 )
 _KEYWORDS = {"and", "or", "not"}
 _FLIP = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
+_NEGATED = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
 _COMPARE: Mapping[str, Callable[[Any, Any], Any]] = {
     "<": operator.lt,
     "<=": operator.le,
@@ -63,7 +64,7 @@ class Compare:
     value: float
 
     def __str__(self) -> str:
-        return f"{self.name} {self.op} {self.value:g}"
+        return f"{self.name} {self.op} {repr(self.value).removesuffix('.0')}"  # nothing rounded
 
 
 @dataclass(frozen=True)
@@ -229,6 +230,22 @@ class Expression:
     def names(self) -> frozenset[str]:
         return frozenset(_names(self.root))
 
+    @property
+    def levels(self) -> dict[str, float]:
+        """The tags it wants above zero, as a running machine has them, and the lowest value it
+        takes: 120 of `K101.II1001.PV > 120`. An upper limit says nothing of that."""
+        found: dict[str, float] = {}
+        for name, op, value in _comparisons(self.root):
+            above = (op == ">" and value >= 0) or (op in (">=", "==") and value > 0)
+            if above or (op == "!=" and value == 0):
+                found[name] = min(value, found.get(name, value))
+        return found
+
+    @property
+    def has_alternatives(self) -> bool:
+        """Whether one of several conditions is enough."""
+        return _has_alternatives(self.root)
+
     def evaluate(self, values: Mapping[str, float | None]) -> bool:
         """One cycle: tag source name to its usable value (None or NaN: not usable)."""
         for name in self.names:
@@ -260,6 +277,27 @@ def _names(node: Node) -> set[str]:
     if isinstance(node, Not):
         return _names(node.operand)
     return set().union(*(_names(o) for o in node.operands))
+
+
+def _has_alternatives(node: Node, negated: bool = False) -> bool:
+    if isinstance(node, Compare):
+        return False
+    if isinstance(node, Not):
+        return _has_alternatives(node.operand, not negated)
+    return isinstance(node, And if negated else Or) or any(
+        _has_alternatives(o, negated) for o in node.operands
+    )
+
+
+def _comparisons(node: Node, negated: bool = False) -> Iterator[tuple[str, str, float]]:
+    """Every comparison, as it counts under the "not" before it."""
+    if isinstance(node, Compare):
+        yield node.name, _NEGATED[node.op] if negated else node.op, node.value
+    elif isinstance(node, Not):
+        yield from _comparisons(node.operand, not negated)
+    else:
+        for operand in node.operands:
+            yield from _comparisons(operand, negated)
 
 
 def _evaluate(node: Node, values: Mapping[str, Any]) -> Any:

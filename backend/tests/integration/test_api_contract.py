@@ -143,6 +143,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("GET", "/api/v1/library/{mode_id}/versions"): V,
     ("GET", "/api/v1/library.json"): V,
     ("POST", "/api/v1/library/import"): Permission.FAILURE_MODES,
+    ("POST", "/api/v1/library"): Permission.FAILURE_MODES,
     ("PUT", "/api/v1/library"): Permission.FAILURE_MODES,
     ("PUT", "/api/v1/library/{mode_id}/lead-time"): Permission.FAILURE_MODES,
     ("POST", "/api/v1/library/{mode_id}/retire"): Permission.FAILURE_MODES,
@@ -189,6 +190,7 @@ PERMISSIONS: dict[tuple[str, str], Permission | str | None] = {
     ("POST", "/api/v1/cases/{case_id}/close"): Permission.WORK_ON_CASES,
     ("GET", "/api/v1/model-templates"): V,
     ("GET", "/api/v1/model-templates/{template_id}"): V,
+    ("POST", "/api/v1/model-templates"): Permission.MODELS,
     ("PUT", "/api/v1/model-templates"): Permission.MODELS,
     ("POST", "/api/v1/model-templates/{template_id}/apply"): Permission.MODELS,
     ("DELETE", "/api/v1/model-templates/{template_id}"): Permission.MODELS,
@@ -674,6 +676,22 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert [s["need"] for s in mode["symptoms"]] == ["usual", "extra"]
     unheard = [{"role": "flow", "direction": "down", "weight": 1, "need": "sometimes"}]
     call("PUT", f"{v1}/library", 400, json={**mode, "symptoms": unheard})
+    # A new mode never replaces one of that name or code, and a change not one made meanwhile.
+    for taken in ({"name": " BLOCKAGE", "code": "other"}, {"name": "Other"}):
+        refused_mode = call("POST", f"{v1}/library", 409, json={**mode, **taken}).json()
+        assert refused_mode["code"] == "exists"
+        assert "Pump already has a failure mode" in refused_mode["title"]
+    other = call("POST", f"{v1}/library", 201, json={**mode, "name": "Wear", "code": "wear"}).json()
+    call("PUT", f"{v1}/library", 409, json={**other, "name": "Blockage"})
+    changed = {**other, "description": "By the first", "seen": 1}
+    assert call("PUT", f"{v1}/library", 200, json=changed).json()["version"] == 2
+    late = call("PUT", f"{v1}/library", 409, json={**changed, "description": "Late"}).json()
+    assert late["detail"] == (
+        "Wear was changed meanwhile, to: version 2. Save again to replace it."
+    )
+    call("POST", f"{v1}/library/{other['id']}/retire", 200)
+    gone = call("POST", f"{v1}/library", 409, json={**other, "code": "wear_2"}).json()
+    assert "Wear (retired)" in gone["title"]
     call("GET", f"{v1}/library", 200, params={"asset_type": "pump"})
     template = call(
         "PUT",
@@ -694,6 +712,12 @@ def test_every_operation_is_exercised_and_matches_its_schema(
         },
     ).json()
     call("PUT", f"{v1}/model-templates", 400, json={**template, "definition": {"sensors": []}})
+    call("POST", f"{v1}/model-templates", 400, json=template)  # there is one of that name
+    second = call("POST", f"{v1}/model-templates", 201, json={**template, "name": "second"}).json()
+    begun = {**second, "seen": second["updated_at"]}
+    call("PUT", f"{v1}/model-templates", 200, json=begun)
+    call("PUT", f"{v1}/model-templates", 409, json=begun)
+    call("DELETE", f"{v1}/model-templates/{second['id']}", 204)
     call("GET", f"{v1}/model-templates", 200, params={"asset_type": "pump"})
     call("GET", f"{v1}/model-templates/{template['id']}", 200)
     report = call(
@@ -710,6 +734,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/equipment-packs/nothing", 404)
 
     standard = call("GET", f"{v1}/standard-content", 200).json()["items"][0]
+    # Both versions, to lay beside each other.
+    assert {"name", "symptoms", "tasks"} <= standard["standard"].keys()
+    assert standard["plant"] is None  # this installation has other equipment
     decision = {"decision": "keep_own", "items": [standard]}
     kept = call("POST", f"{v1}/standard-content", 200, json=decision).json()["items"][0]
     assert (kept["code"], kept["state"]) == (standard["code"], "own")
@@ -1027,8 +1054,8 @@ def test_every_operation_is_exercised_and_matches_its_schema(
             "alert_id": alert_id,
         },
     ).json()
-    assert forecast["urgency"] == "High"
-    assert forecast["alert_id"] == alert_id
+    assert forecast["alert_id"] is None  # a limit of one's own is a trial
+    assert forecast["urgency"] == "Immediate"  # as of now: its data is of long ago
     call("POST", f"{v1}/forecasts", 400, json={"model_id": model_id, "target": "actual"})
     call("GET", f"{v1}/forecasts", 200, params={"model_id": model_id})
     light = call("GET", f"{v1}/forecasts", 200, params={"model_id": model_id, "series": "false"})
@@ -1072,12 +1099,26 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     assert compared["faults"] == ["bearing"]
     assert compared["candidates"][0]["with_sensor_rules"]["lead_h"] == [30.0]
     assert compared["candidates"][0]["di_only"]["lead_h"] == [None]
-    listed = call("GET", f"{v1}/alerts", 200).json()["items"]
-    assert {a["id"]: a["forecast_urgency"] for a in listed}[alert_id] == "High"
-    # filters and sorts by urgency, linked case and persistence (FR-ALM-03, plan 9.4)
-    high = call("GET", f"{v1}/alerts", 200, params={"urgency": "High", "sort": "urgency"})
-    assert [a["id"] for a in high.json()["items"]] == [alert_id]
-    assert call("GET", f"{v1}/alerts", 200, params={"urgency": "Low"}).json()["items"] == []
+    # filters and sorts by urgency, linked case and persistence (FR-ALM-03, plan 9.4); what was
+    # forecast High is Immediate four days later
+    for days, urgency in ((0, "High"), (4, "Immediate")):
+        with db.session() as s:
+            s.execute(
+                text(
+                    "UPDATE forecast SET alert_id = :a, target = 'corrected',"
+                    " threshold_kind = 'alarm', at = now() - :d * interval '1 day'"
+                ),
+                {"a": alert_id, "d": days},
+            )
+        listed = call("GET", f"{v1}/alerts", 200).json()["items"]
+        shown = {a["id"]: a for a in listed}[alert_id]
+        assert (shown["forecast_id"], shown["forecast_urgency"]) == (forecast["id"], urgency)
+        assert shown["forecast_lower_h"] == pytest.approx(forecast["lower_h"] - 24 * days, abs=0.1)
+        assert shown["limit_at"] is not None
+        ranked = {"urgency": urgency, "sort": "urgency"}
+        found = call("GET", f"{v1}/alerts", 200, params=ranked).json()["items"]
+        assert [a["id"] for a in found] == [alert_id]
+    assert call("GET", f"{v1}/alerts", 200, params={"urgency": "High"}).json()["items"] == []
     call("GET", f"{v1}/alerts", 200, params={"sort": "persistence"})
     # a results-read key reads the active alerts (UC-18 step 3)
     active = call("GET", f"{v1}/alerts", 200, headers=results_key, params={"state": "active"})

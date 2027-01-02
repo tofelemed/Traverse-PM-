@@ -60,6 +60,47 @@ test.describe("SCR-01 overview, 500 assets", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Pump S0U0E2" })).toBeVisible();
   });
 
+  test("the codes of the search stand on one line, and its hint is readable", async ({ page }) => {
+    const { leaves } = await mockApi(page, { sites: 1, units: 2, perUnit: 5 });
+    const items = ["TI1012", "VI1043A", "PDI10"].map((name, i) => ({
+      id: i + 1,
+      source_name: `S0U0E0.${name}.PV`,
+      description: "Drive-end bearing temperature of the synthesis gas compressor",
+      asset_id: leaves[0]!.id,
+    }));
+    await page.route("**/api/v1/tags?**", (route) =>
+      route.fulfill({ json: { items, next_cursor: null } }),
+    );
+    for (const width of [1440, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/fleet");
+      const field = page.getByRole("combobox", { name: /Search/ });
+      const hint = await field.evaluate((input: HTMLInputElement) => {
+        const { fontFamily, fontSize, letterSpacing } = getComputedStyle(input);
+        const text = document.createElement("span");
+        text.textContent = input.placeholder;
+        Object.assign(text.style, { fontFamily, fontSize, letterSpacing, position: "fixed" });
+        document.body.append(text);
+        const clear = 16; // kept free for the cross that empties a search field
+        const room = input.clientWidth - clear - text.offsetWidth;
+        text.remove();
+        return room;
+      });
+      expect(hint, `room left beside the hint at ${width}`).toBeGreaterThanOrEqual(0);
+      await field.fill("bearing");
+      const hits = page.getByRole("option");
+      await expect(hits.nth(2)).toBeVisible();
+      const codes = await hits
+        .locator(".mono")
+        .evaluateAll((all) => all.map((c) => c.clientHeight));
+      expect(Math.max(...codes), `height of a code at ${width}`).toBeLessThan(25);
+      const starts = await hits
+        .locator(".sec")
+        .evaluateAll((all) => all.map((text) => Math.round(text.getBoundingClientRect().left)));
+      expect(new Set(starts).size, `places where the texts start at ${width}`).toBe(1);
+    }
+  });
+
   test("a summary figure opens the equipment list filtered by band", async ({ page }) => {
     await mockApi(page, { sites: 1, units: 2, perUnit: 6 });
     await page.goto("/fleet");

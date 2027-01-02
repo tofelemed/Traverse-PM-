@@ -2,6 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { ROLES } from "../api/admin";
 import { find, nodesOfLevel, useScope } from "../app/scope";
 import { useMe, useSignOut } from "../app/session";
 import { useNarrow } from "../app/useNarrow";
@@ -163,7 +164,9 @@ function UserMenu() {
             <DropdownMenu.Label className="menu-label">
               <b>{user.username}</b>
               <span className="meta">
-                {user.roles.map((r) => r.role.replace("_", " ")).join(", ")}
+                {user.roles
+                  .map((r) => ROLES.find((role) => role.value === r.role)?.label ?? r.role)
+                  .join(", ")}
               </span>
             </DropdownMenu.Label>
             <DropdownMenu.Separator className="menu-sep" />

@@ -104,6 +104,8 @@ for name in "${names[@]}"; do
     at "$name" ./pmpctl install
     curl --fail --silent --show-error --insecure --retry 10 --retry-delay 2 --retry-all-errors \
         "https://localhost:$port/healthz"
+    expect "/metrics through the proxy" "$(curl --silent --insecure --output /dev/null \
+        --write-out '%{http_code}' "https://localhost:$port/metrics")" 404
     port=$((port + 1000))
 done
 from=$(<"$work/test-one/VERSION")

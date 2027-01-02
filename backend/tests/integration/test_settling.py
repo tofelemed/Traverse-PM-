@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import text
 
 from pmp.core import Database
-from pmp.modelling import Period, get_model
+from pmp.modelling import Period, StartupBand, get_model, load_version, settling_at
 from pmp.modelling.service import data_sources
 from pmp.scoring import RescoreRequest, Scheduler, rescore_period
 from pmp.scoring.store import ScoreRecord
@@ -75,6 +76,18 @@ def test_live_and_past_cycles_soon_after_a_start_are_not_scored(plant: Database)
     rescore_period(plant, RescoreRequest(version, _at(13), _at(SETTLED + 1)))
     again = {m: r for m, r in _reasons(stored_scores(plant)).items() if 13 <= m <= SETTLED}
     assert again == {**dict.fromkeys(range(13, SETTLED), REASON), SETTLED: None}
+
+
+def test_a_period_settles_as_its_cycles_do_one_by_one(plant: Database) -> None:
+    _write(plant, _at(30), 60, **{"EQ1.MOTOR": lambda i: 0.0})
+    _write(plant, _at(90), 20)
+    cycles = [_at(minute) for minute in range(110)]
+    with plant.session() as s:
+        version = get_model(s, "EQ-1", "main").latest.id
+        model = replace(load_version(s, version), startup=StartupBand(60, (), {}))
+        found = {c: settling_at(s, [model], c).get(version) for c in cycles}
+        assert model.settling(s, cycles) == {c: each for c, each in found.items() if each}
+    assert [c for c, each in found.items() if each and each.from_standstill] == cycles[90:99]
 
 
 def test_training_data_leaves_the_same_cycles_out(plant: Database) -> None:

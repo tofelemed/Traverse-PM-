@@ -21,6 +21,7 @@ from pmp.dataquality import (
     Ne107,
     Rule,
     RuleParams,
+    domain,
 )
 from pmp.dataquality.domain import (
     RULE_ORDER,
@@ -400,6 +401,7 @@ def test_defaults_are_the_ucs_defaults() -> None:
         ({"spike_pct": "nan"}, "finite"),
         ({"flatline_window": 2.5}, "whole number"),
         ({"flatline_window": 1}, "whole number"),
+        ({"flatline_window": 1001}, "at most 1000"),
         ({"stale": "maybe"}, "on or off"),
         ({"bogus": 1}, "Unknown rule parameter"),
     ],
@@ -415,6 +417,21 @@ def test_switches_accept_on_off_words() -> None:
         "stale": True,
         "flatline_window": 20,
     }
+
+
+def test_a_window_saved_before_it_had_a_maximum_counts_as_the_maximum() -> None:
+    assert resolve_params({"flatline_window": 2_000_000_000}, {"spike_pct": 30}) == replace(
+        DEFAULTS, flatline_window=1000, spike_pct=30.0
+    )
+
+
+def test_a_long_history_is_judged_in_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    values = samples([*healthy(40), *[50.0] * 30, *healthy(40)])
+    cycles = to_ns([minute(i) for i in range(110)])
+    whole = evaluate_rules(values, CONFIG, DEFAULTS, cycles)
+    monkeypatch.setattr(domain, "STD_AT_ONCE", 200)  # six windows of 30
+    assert evaluate_rules(values, CONFIG, DEFAULTS, cycles).tolist() == whole.tolist()
+    assert RULE_ORDER.index(Rule.FLATLINE) in whole
 
 
 @pytest.mark.parametrize("rule", ["stale", "out_of_range", "spike"])

@@ -132,7 +132,7 @@ def get_start_curve(
     at: Annotated[datetime, Query(description="one of the model's starts")],
     tag_id: Annotated[int, Query(description="one of the band's sensors")],
 ) -> StartCurveOut:
-    start = utc(at, "at") or at
+    start = utc(at, "at")
     with database_of(request).session() as session:
         model = _loaded(request, session, user, model_id)
         band = model.startup

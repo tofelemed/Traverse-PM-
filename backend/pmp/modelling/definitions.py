@@ -8,6 +8,7 @@ version is trained (3.2); once Validated a version never changes (ARC §6.2).
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+from pmp.core import time_problem
 from pmp.modelling.expressions import ExpressionError, parse_expression
 from pmp.modelling.settling import MAX_SETTLE_S
 
@@ -50,8 +52,10 @@ class Period:
     end: datetime
 
     def problems(self, label: str) -> list[str]:
-        if self.start.tzinfo is None or self.end.tzinfo is None:
-            return [f"{label} needs times with a time zone"]
+        for when, which in ((self.start, "start"), (self.end, "end")):
+            problem = time_problem(when, f"the {which}")
+            if problem is not None:
+                return [f"{label}: {problem}"]
         if not self.start < self.end:
             return [f"{label} must end after it starts"]
         return []
@@ -89,6 +93,8 @@ MIN_CYCLE_S = 10  # FR-RUN-01: default 60 s, minimum 10 s
 # A multivariate model needs related signals (PHI-001 §3.2): one or two sensors cannot
 # estimate each other.
 MIN_SENSORS = 3
+MAX_DESCRIPTION = 2000
+MAX_PARAMS = 100_000  # characters as JSON, far above 500 duty sensors: the audit log keeps them
 
 
 def check_definition(
@@ -104,6 +110,10 @@ def check_definition(
     problems: list[str] = []
     if not _NAME.fullmatch(definition.name.strip()):
         problems.append("Model name must be 1 to 100 letters, digits, spaces, '.', '_' or '-'")
+    if len(definition.description) > MAX_DESCRIPTION:
+        problems.append(f"The description has at most {MAX_DESCRIPTION} characters")
+    if len(json.dumps(dict(definition.params), default=str)) > MAX_PARAMS:
+        problems.append("The parameters are too long")
     if definition.algorithm and definition.algorithm not in algorithms:
         problems.append(f"Unknown or refused algorithm {definition.algorithm!r}")
 
@@ -203,7 +213,10 @@ def _moment(value: Any, now: datetime, label: str) -> datetime:
     match = _RELATIVE.fullmatch(value.strip())
     if match:
         midnight = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-        return midnight - timedelta(days=int(match.group(1)))
+        try:
+            return midnight - timedelta(days=int(match.group(1)))
+        except OverflowError:
+            raise ModelError(f"{label}: {value!r} is outside the calendar") from None
     try:
         moment = datetime.fromisoformat(value)
     except ValueError:

@@ -59,6 +59,7 @@ export const NE107_CODE: Record<string, { code: string; cls: string; tone: ToneN
 
 /** "Zone D" within a sentence: "zone D". */
 export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+export const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** "Deviation above alert limit" for a DI alert, "TI-1012 residual above warning limit" for a
  * sensor, "VI-1012 zone D, above 7.1 mm/s" when a limit beside the model raised it. */
@@ -107,6 +108,7 @@ export function settlingText(until: string, now = new Date()): string {
 export function plainReason(reason: string | null | undefined): string {
   if (!reason) return "Data check needed";
   const text = reason.replace(/^(Insufficient data|Not in operating mode):\s*/i, "");
+  if (text.startsWith("Coverage")) return "Too few usable sensors";
   return text.split(":")[0] ?? text;
 }
 

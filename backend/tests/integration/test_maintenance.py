@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from pmp.core import AuditLog, Database
+from pmp.core import AuditLog, Database, Role, RoleAssignment, create_user
 from pmp.modelling import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -20,8 +20,12 @@ from pmp.modelling import (
     run_training,
     start_training,
 )
-from pmp.registry import find_asset
-from tests.integration.test_api_writes import _eq1, api  # noqa: F401  (api is a fixture)
+from pmp.registry import AssetLevel, AssetSpec, find_asset, upsert_asset
+from tests.integration.test_api_writes import (  # noqa: F401  (api is a fixture)
+    PASSWORD,
+    _eq1,
+    api,
+)
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -97,11 +101,15 @@ def test_work_that_changed_what_is_normal_asks_for_a_retrain(
     assert client.put(one, json=done, headers=h["eng"]).status_code == 200
     client.put(one, json={**done, "description": "New impeller and seal"}, headers=h["eng"])
     assert len(asked()) == 1  # once for the work, however often it is corrected
-    assert asked()[0].startswith("Overhaul (New impeller) changed what is normal. Retrain on")
+    day = f"{T0 + timedelta(days=3.6):%d %b %Y}"
+    assert asked() == [
+        f"Overhaul (New impeller) changed what is normal. Retrain on operation after {day}."
+    ]
 
     blocked = client.post("/api/v1/models/training-data", json=_eq1(), headers=h["eng"]).json()
-    assert "nothing of the training period" in blocked["blocked"]
-    assert (blocked["retained"], blocked["excluded_removed"] > 0) == (0, True)
+    assert "nothing of the training period. Choose periods after " + day in blocked["blocked"]
+    assert blocked["retained"] == 0
+    assert blocked["excluded_removed"] == 0  # nothing was excluded on the trend
     with deployed.session() as s:
         assert get_model(s, "EQ-1", "main").in_service is not None
     client.post("/api/v1/models", json=_eq1(), headers=h["eng"])
@@ -145,6 +153,26 @@ def test_only_work_that_happened_is_recorded_by_those_who_may(
     assert (
         client.put("/api/v1/maintenance/999", json=_work(1, 2), headers=h["eng"]).status_code == 404
     )
+    recorded = client.post(url, json=_work(1, 2), headers=h["eng"]).json()["id"]
+    with deployed.session() as s:
+        upsert_asset(s, ACTOR, AssetSpec("SITE-Z", "Elsewhere", AssetLevel.SITE))
+        elsewhere = find_asset(s, "SITE-Z")
+        assert elsewhere is not None
+        create_user(
+            s,
+            ACTOR,
+            username="omar",
+            display_name="omar",
+            password=PASSWORD,
+            assignments=[RoleAssignment(Role.MODEL_ENGINEER, elsewhere.id)],
+        )
+    sign_in = {"username": "omar", "password": PASSWORD}
+    token = client.post("/api/v1/auth/token", json=sign_in).json()["access_token"]
+    omar = {"Authorization": f"Bearer {token}"}
+    # The same answer whether the number belongs to another unit or to nothing.
+    for path in (f"/api/v1/maintenance/{recorded}", "/api/v1/maintenance/999999"):
+        assert client.put(path, json=_work(1, 2), headers=omar).status_code == 404
+        assert client.delete(path, headers=omar).status_code == 404
     with deployed.session() as s:
         plant = find_asset(s, "EQ-1")
         assert plant is not None

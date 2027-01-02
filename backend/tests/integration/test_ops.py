@@ -11,13 +11,13 @@ from pmp.api.ops import metrics_text, operational_alerts
 from pmp.core import (
     SCORING_STATE,
     Database,
+    SeriesRows,
     TimeSeriesError,
     TimeSeriesStore,
     enqueue,
     record_state,
 )
 from pmp.ingestion import server_now
-from pmp.ingestion.store import Samples
 from tests.integration.test_alerts import _run, _scheduler
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     LIVE,
@@ -95,10 +95,13 @@ def test_no_sample_is_counted_for_the_alerts_and_metrics(
     """Every page of an administrator asks once a minute: counting those of 5,000 tags each
     time took half a second."""
 
-    def read(*_: object) -> object:
-        raise AssertionError("the samples were read")
+    query = TimeSeriesStore.query
 
-    monkeypatch.setattr(Samples, "counts", read)
+    def no_count(self: TimeSeriesStore, sql: str) -> SeriesRows:
+        assert "count(" not in sql.lower()
+        return query(self, sql)
+
+    monkeypatch.setattr(TimeSeriesStore, "query", no_count)
     assert _kinds(ops) == {}
     with ops.session() as s:
         assert "pmp_time_series_store_up 1" in metrics_text(s, server_now(s), 0).splitlines()

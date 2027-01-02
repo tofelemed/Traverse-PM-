@@ -169,7 +169,7 @@ export function SensorHealthPage() {
                   <th>Description</th>
                   <th>Equipment</th>
                   <th>Reason</th>
-                  <th>Since</th>
+                  <th className="only-wide">Since</th>
                   <th>Scoring</th>
                   <th>
                     <span className="sr">Actions</span>
@@ -185,7 +185,7 @@ export function SensorHealthPage() {
                     : reason(s.rule, s.effect);
                   return (
                     <tr key={s.tag_id}>
-                      <td>
+                      <td className="nm">
                         <span className="ne">
                           {ne?.code && <span className={`diag ${ne.cls}`}>{ne.code}</span>}
                           {s.status}
@@ -203,7 +203,7 @@ export function SensorHealthPage() {
                         )}
                       </td>
                       <td className="wn">{why}</td>
-                      <td className="num sec">{formatDateTime(new Date(s.since))}</td>
+                      <td className="num sec only-wide">{formatDateTime(new Date(s.since))}</td>
                       <td className="sec">{EFFECT[s.effect] ?? s.effect}</td>
                       <td className="r">
                         {!mayExclude ? null : s.exclusion ? (

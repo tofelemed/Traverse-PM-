@@ -32,6 +32,7 @@ export const INVALIDATES: Record<string, { now?: readonly string[]; settled?: re
       settled: ["fleet", "assets", "models", "scores", "health", "sensors", "outages"],
     },
     "alert.changed": { now: ["alerts", "fleet", "assets", "models"] },
-    "case.changed": { now: ["cases", "alerts"] },
+    // Closing a case may leave a maintenance entry.
+    "case.changed": { now: ["cases", "alerts", "maintenance"] },
     "job.progress": { now: ["jobs"], settled: ["models"] },
   };

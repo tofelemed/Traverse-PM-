@@ -6,12 +6,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
+from sqlalchemy.orm import Session
 
 from pmp.alerting import RuleKind, list_alert_rules, template_rules_setter
-from pmp.api.common import can_see, not_found
+from pmp.api.common import can_see, changed_meanwhile, not_found
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
+from pmp.core import Permission, authorize
 from pmp.modelling import (
     AssetResult,
     ModelError,
@@ -39,6 +41,14 @@ class TemplateIn(BaseModel):
         description="a model definition with roles: sensors [{role, required}], algorithm, "
         "params, training_periods, validation_period, mode_filters ('{role} > 90'), "
         "alert_rules {di, sensors [{role, warning, alert}]}"
+    )
+
+
+class TemplateChange(TemplateIn):
+    seen: AwareDatetime | None = Field(
+        default=None,
+        description="`updated_at` of the template the change began from: refuse it (409) if it "
+        "was saved again since",
     )
 
 
@@ -134,15 +144,10 @@ def get_one_template(request: Request, user: User, template_id: int) -> Template
         raise _problem(error) from None
 
 
-@router.put(
-    "/model-templates",
-    response_model=TemplateOut,
-    summary="Create or replace an asset type's template (model engineers)",
-)
-def put_template(request: Request, user: User, body: TemplateIn) -> TemplateOut:
+def _save(session: Session, user: SignedIn, body: TemplateIn, *, create: bool) -> TemplateOut:
     try:
-        with database_of(request).session() as session:
-            saved = save_template(
+        return _out(
+            save_template(
                 session,
                 user.actor,
                 body.asset_type,
@@ -150,10 +155,43 @@ def put_template(request: Request, user: User, body: TemplateIn) -> TemplateOut:
                 body.definition,
                 model_name=body.model_name,
                 description=body.description,
+                create=create,
             )
-            return _out(saved)
+        )
     except ModelError as error:
         raise _problem(error) from None
+
+
+@router.post(
+    "/model-templates",
+    status_code=201,
+    response_model=TemplateOut,
+    summary="Create a template; refused if the asset type has one of that name (model engineers)",
+)
+def post_template(request: Request, user: User, body: TemplateIn) -> TemplateOut:
+    with database_of(request).session() as session:
+        return _save(session, user, body, create=True)
+
+
+@router.put(
+    "/model-templates",
+    response_model=TemplateOut,
+    summary="Create or replace an asset type's template (model engineers)",
+)
+def put_template(request: Request, user: User, body: TemplateChange) -> TemplateOut:
+    with database_of(request).session() as session:
+        authorize(user.actor, Permission.MODELS, None, what="model templates")
+        now = next(
+            (
+                t
+                for t in list_templates(session)
+                if (t.asset_type, t.name) == (body.asset_type, body.name.strip())
+            ),
+            None,
+        )
+        if body.seen is not None and now is not None and now.updated_at != body.seen:
+            raise changed_meanwhile({f"Template {now.name}": None})
+        return _save(session, user, body, create=False)
 
 
 @router.post(

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Forecast } from "../api/forecasts";
-import { actByReason, actByText, actByTone, deadlineOf } from "./actBy";
+import { actByReason, actByText, actByTone, deadlineOf, latestStart, timeLeft } from "./actBy";
+import { setDisplayTimeZone } from "./timeRange";
 
 const forecast = (lower_h: number | null, valid = true) =>
-  ({ valid, lower_h, at: "2027-01-01T00:00:00Z" }) as Forecast;
+  ({ valid, lower_h, median_h: lower_h, upper_h: lower_h, at: "2027-01-01T12:00:00Z" }) as Forecast;
 
 describe("latest date to act", () => {
   beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-01T12:00:00Z") }));
@@ -31,4 +32,18 @@ describe("latest date to act", () => {
     expect(actByText(late)).toBe("Now");
     expect(actByTone(late)).toBe("danger");
   });
+
+  it("counts days of the calendar when the clocks change", () => {
+    setDisplayTimeZone("Europe/Berlin");
+    expect(latestStart(Date.parse("2027-03-29T00:30:00+02:00"), 2)).toBe("2027-03-27");
+    setDisplayTimeZone("UTC");
+  });
+});
+
+it("counts the hours of a forecast from now", () => {
+  const f = { at: "2027-01-01T00:00:00Z", lower_h: 28.5, median_h: 33, upper_h: null };
+  const later = Date.parse("2027-01-01T23:30:00Z");
+  expect(timeLeft(f, later)).toEqual({ lower: 5, median: 9.5, upper: null });
+  const passed = { ...f, lower_h: 0, median_h: 0, upper_h: 0 };
+  expect(timeLeft(passed, later)).toEqual({ lower: 0, median: 0, upper: 0 });
 });

@@ -44,14 +44,21 @@ export function createUser(user: {
   return api<AdminUser>("/users", { method: "POST", body: user });
 }
 
+export interface UserFields {
+  display_name: string;
+  email: string | null;
+  roles: RoleGrant[];
+}
+
 export function changeUser(
   id: number,
   patch: {
     display_name?: string;
-    email?: string; // blank: no address
+    email?: string | null; // blank: no address
     roles?: RoleGrant[];
     active?: boolean;
     password?: string;
+    seen?: Partial<UserFields>;
   },
 ): Promise<AdminUser> {
   return api<AdminUser>(`/users/${id}`, { method: "PATCH", body: patch });

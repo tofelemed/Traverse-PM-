@@ -2,6 +2,150 @@
 
 ## Unreleased: maintenance
 
+### Corrections of the second independent review (migrations 0055 to 0057)
+
+**Alarms, scores and calculated values**
+
+- **Corrected: vibration zones are watched whenever the machine runs**, also outside the operating mode of the
+  model, where the equipment read only "Not running". A value that does not move counts, and one just above
+  the instrument range as the top of it. The zones rest only in a planned outage or when the
+  running signal of the machine is near zero.
+- **Corrected: one alert for one vibration.** Two models of the same equipment no longer raise an alert each
+  for the same tag, nor do two that are scored at different intervals clear each other's.
+- **Corrected: scores that are calculated again keep the vibration zones.** **Re-score** and the recovery
+  after an interruption made Health and band look better than the live ones they replaced.
+- **Pausing a model says** when the vibration zones of the equipment are then not watched either.
+- **Corrected: the first values of a calculated value** (migration 0056). A steady healthy machine had bad
+  values for good when the value was made soon after the data began. What is normal is now learnt from a
+  week of running, and what was calculated before is then calculated again. Existing calculated values
+  do this once after the upgrade, in the background.
+- **Corrected: calculated values and late samples.** A source that is always late no longer fills the jobs and
+  the change list every minute. Late samples are taken in within about ten minutes. A value that
+  cannot be calculated no longer holds up the others; its job says which one it was.
+- **The flatline window has a maximum of 1,000 samples.** A very long one could stop all scoring; one
+  that is set higher now counts as 1,000.
+- **Corrected: one model that cannot be read no longer stops the others**, and a cycle that could not be stored
+  because a database was away is scored again on the next round.
+- **Corrected: after a clock that was ahead** the data quality, the hourly and daily jobs and the clean-up of
+  old data go on at once, or after one interval. They waited until the real time had caught up.
+- **Corrected: the trial of a new version and the drift check** compare the models only. An alert of a
+  vibration zone no longer counts for or against them.
+- **Corrected: operating modes show their limits with all digits**; 12345.67 read as 12345.7.
+
+**Time to a limit, causes and cases**
+
+- **Corrected: the time to a limit counts from now** on every page, in the action plan, in the open risk
+  and in the results API, and so does the urgency. It stood still between two forecasts, and for good
+  once they stopped. A forecast older than 12 hours says of when it is.
+- **Corrected: no forecast for a machine that stands.** The forecast rests while the equipment does not
+  run or settles after a start, and counts from the last cycle with a score. A forecast from before a
+  stand of more than 6 hours no longer counts.
+- **Corrected: a limit of your own is a trial.** A forecast to a value you enter stays on the tab
+  **Time to limit**: it no longer sets the urgency of the alert or the date to act, nor appears in the
+  results API. The value must be within the range of the tag.
+- **Corrected: the forecast chart** shows the projection, its range and the crossing of the limit. They
+  lay outside the period shown.
+- **Corrected: Open risk** shows the case that holds the alert, and names one that is for another alert as
+  such, as the equipment page now does too. **Act by** is there without a case as well. Equipment
+  without a forecast has a column of its own instead of counting as "No limit in 30 days".
+- **Corrected: the repair of a case that failed** (migration 0057). Work done before the failure no longer
+  ends the repair, so the run to failure and its repair stay out of the training of models. The
+  upgrade corrects the closed cases.
+- **Corrected: the confirmed failure mode** must belong to the type of the equipment, and so must the one
+  whose tasks are copied.
+- **Corrected: days for parts and crew.** Of several failure modes the longest days count, unless
+  somebody set those of the case. **Act by** and the due date offered no longer shift by a day when
+  the clocks change.
+- **Corrected: the likely cause with few sensors.** A failure mode with too little measured comes behind one
+  that accounts for what is seen, and cavitation of a pump is judged only with a suction pressure,
+  discharge pressure or flow. A falling heat transfer now counts as a sign of fouled boiler tubes. The
+  upgrade offers the changed modes under **Standard content**.
+- **Corrected: comparing machines with gas flows** in Nm³/h and in Sm³/h or MMSCFD. Normal (0 °C) and standard
+  (15 °C) cubic metres were taken as the same, 5.5 % apart. Calculated values were right and stay as
+  they are.
+
+**Pages for monitoring and work**
+
+- **Corrected: every page that shows a state says when scoring has stopped**, with the time of the
+  states. It was said only on the Overview, Units and Sensor health. A model that has had no score for
+  10 minutes reads **Stopped** instead of Running, and its equipment no longer "Ready and scoring".
+- **A judgement can be changed.** **Change judgement** in the details of an alert corrects a wrong one.
+  A judgement that the outcome of a case gave stays with the case.
+- **Corrected: the selection on Alerts.** A tile or a filter no longer leaves alerts selected that it
+  hides, and a button in the details acts on the alert shown there. **Open alerts** clears the filters.
+- **Corrected: charts.** The labels of the value axis have the decimals that their distance needs; they
+  repeated ("11, 12, 12, 13") on a narrow range. A value that does not move is drawn in the middle.
+- **Corrected: whole values on a tablet held upright.** Tables and figures no longer cut their last
+  column or digit. The filters of Alerts stay on one line beside the details, and the codes of the
+  search stand on one line.
+- **The action plan shows the parts** of each action, for the planner.
+- **One name for one thing.** Persons stand by their name, alerts as A-43, units by their name, tags by
+  their code and sensor roles by the name in the role catalogue, in lists, histories and messages.
+- **Corrected: smaller points.** The title of a new case can be emptied and typed anew. Records show their
+  year. A history is in order of time. Open risk says when the alert was **Raised**. "Add tasks of ..." goes
+  once the case has them. After a record is removed the keyboard stays at its list, and the requests
+  under Reviews and approvals follow a closed case at once.
+
+**Set-up, models and administration**
+
+- **Corrected: nothing is overwritten unnoticed.** **Add a failure mode** and **New template** refuse a name
+  that exists, also of a retired one; before, they replaced it. Tags, failure modes, maintenance records,
+  users, calculated values and templates now say when somebody else changed them meanwhile, as cases do, and a
+  tag or an equipment sends only what was changed.
+- **New: earlier versions of a failure mode** open from its **Version history**; **Restore this version** saves
+  one again as the newest.
+- **Standard content compares.** A row opens with the present and the new symptoms and tasks, or the two
+  templates, side by side in the words of the page, with what differs marked (`/standard-content` gives
+  `standard` and `plant` instead of `changes`).
+- **Maintenance planners plan outages**: they may plan, extend, end and cancel one, as operators may.
+- **Corrected: training after maintenance.** When recorded work leaves nothing of a period, the builder says
+  after which date to choose, and does not go on. Time left out for maintenance no longer counts as left
+  out on the trend.
+- **Corrected: limits of a model.** A warning above its alert, an empty or an impossible limit is named
+  before it is sent, beside the sensor it belongs to.
+- **Corrected: numbers** may have a decimal comma or a minus sign in every field. Some browsers emptied such a
+  field, and the value was lost.
+- **Corrected: leaving a form with changes** asks first also with the browser's back button, and on the
+  priority matrix, the retention and the calculated value.
+- **Corrected: a shorter retention** asks before it deletes, and says what goes.
+- **Corrected: Reviews and approvals** shows since when a version waits and which request is your own.
+- **Corrected: audit log.** Entries name the record and not only its number, a click lists its other changes,
+  days are those of the plant, and the address keeps the filters.
+- **Corrected: names and messages.** Pages and messages use the names of people, roles, units and sensor
+  roles instead of their codes, and refusals stand beside the buttons and disappear with the next change.
+- **Corrected: layout.** Date fields show the whole time in a 12-hour browser, table rows have one
+  height, and after removing a record the keyboard stays at its place in the list.
+
+**Operation and access**
+
+- **Corrected: a time far outside the calendar is refused** (migration 0055). A planned outage, maintenance,
+  a case or a history file with a time before 1970 or after the year 9999 was taken, and lists, or the
+  scoring after it, could not be read any more. The migration corrects what is there and writes it to
+  the audit log. Lists and trends take any period and show what there is in it.
+- **The alert list reads only the page it shows**, also when it is sorted by risk, urgency, persistence or case. With
+  100,000 ended alerts it took 6 to 9 s or ended in an error, and takes 0.1 to 0.6 s now. An action on 200
+  alerts takes 0.2 s instead of 1.9 s.
+- **Live data opens faster with thousands of tags** (0.2 to 0.35 s instead of 0.75 to 0.9 s with 5,000). **Accepted, 24 h**
+  now means the samples accepted in the last 24 hours, whatever their own time; after the upgrade it starts
+  from zero and is complete after a day.
+- **Corrected: a case is announced only to those who may see its equipment.** Other signed-in users were told
+  that one had changed, without what or where.
+- **Who may see what.** Maintenance and planned outages answer the same for equipment of another area and
+  for equipment that does not exist, and an ingest key no longer learns the import profiles of other sources.
+- **The proxy does not pass on `/metrics`**; Prometheus reads it inside the stack, as the runbook says.
+- **Backup files can be read by the backup service alone.** Use the new command in `deploy/README.md` for a copy
+  off the host: it keeps these rights.
+- **`./pmpctl upgrade` checks and loads its own copy of the package**, for which it needs room next to the
+  installation. The password of IoTDB no longer shows in the list of processes.
+- **PMP's account on a plant's IoTDB needs rights on its own database only**: the two commands for its
+  administrator are in `deploy/.env.example`.
+- **Every text has a maximum length**: names 200, descriptions and comments 2,000 characters. What is stored already stays.
+- **Gateways.** Spaces around the name of a source no longer make another source of it, and a body that is nested
+  too deeply is refused with 400 and stands in the list of refusals.
+- **An entry of the audit log has the time at which it was written**, not the one at which a long change began.
+
+### New and changed
+
 - **Security of the installation** (migration 0054). Web and worker use a database account of their own,
   which owns nothing and can only add to the audit log; a service `migrate` runs the migrations at
   each start. An ingest key can be limited to sources (**Administration**, **API keys**); existing keys stay

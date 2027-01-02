@@ -87,6 +87,18 @@ def test_naive_timestamps_can_be_read_as_utc() -> None:
     assert staged["ts"].iloc[0] == pd.Timestamp("2026-10-01T00:02:00Z")
 
 
+def test_a_time_before_the_first_day_is_refused() -> None:
+    """A spreadsheet writes its day 0 for an empty date cell."""
+    rows = [["1899-12-31T00:00:00Z", "1"], ["2026-10-01T00:00:00Z", "1"]]
+    staged, report = _long([[ts, "K101.TI1012.PV", value, ""] for ts, value in rows])
+    wide = bf.BackfillReport(layout=Layout.WIDE)
+    frame = pd.DataFrame(rows, columns=["ts", "K101.TI1012.PV"])
+    cells = bf._wide_chunk(frame, 0, BackfillOptions("gw"), wide, TAGS, FUTURE_LIMIT, {})
+    assert len(staged) == len(cells) == 1
+    for made in (report, wide):
+        assert dict(made.rejected_by_reason) == {"invalid_timestamp": 1}
+
+
 def test_wide_chunks_melt_into_samples_and_skip_empty_cells() -> None:
     frame = pd.DataFrame(
         {

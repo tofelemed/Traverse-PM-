@@ -102,9 +102,10 @@ verify() {
     say "Release $1 runs and reaches its databases"
 }
 
-# Whether the vendor made this package, by the public key of the installed release.
+# Whether the vendor made this package ($3: its name for the user), by the public key of the
+# installed release.
 check_signature() {
-    local bundle=$1 key=release-key.pub
+    local package=$1 bundle=$3 key=release-key.pub
     if [[ $2 == --unsigned-own-build ]]; then
         cat >&2 <<'TEXT'
 
@@ -122,9 +123,9 @@ TEXT
     [[ -z $2 ]] || fail "unknown option $2"
     local help="Get the package again from the vendor. Nothing was changed"
     [[ -f $key ]] || fail "no $key here, so the package cannot be checked (README.md, Signature)"
-    [[ -f $bundle.sig ]] || fail "$bundle is not signed: there is no $bundle.sig. $help"
+    [[ -f $package.sig ]] || fail "$bundle is not signed: there is no $bundle.sig. $help"
     command -v openssl >/dev/null || fail "openssl is needed to check the signature"
-    openssl dgst -sha256 -verify "$key" -signature "$bundle.sig" "$bundle" >/dev/null 2>&1 ||
+    openssl dgst -sha256 -verify "$key" -signature "$package.sig" "$package" >/dev/null 2>&1 ||
         fail "the signature of $bundle is wrong: PMP's vendor did not make it. $help"
     say "The signature is right"
 }
@@ -142,17 +143,23 @@ install_release() {
 }
 
 upgrade() {
-    local bundle=${1:?which release? ./pmpctl upgrade pmp-X.tar} from to new added dump
+    local bundle=${1:?which release? ./pmpctl upgrade pmp-X.tar} package from to new added dump
     local kept=/data/backups/before-upgrade
     check
     [[ -f $bundle && -f $bundle.sha256 ]] || fail "$bundle and $bundle.sha256 are both needed"
-    (cd "$(dirname "$bundle")" && sha256sum --check --quiet "$(basename "$bundle").sha256") ||
-        fail "$bundle is damaged: copy it again"
-    check_signature "$bundle" "${2:-}"
     new=$(mktemp -d ./.upgrade.XXXXXX)
     # shellcheck disable=SC2064  # the folder of now
     trap "rm -rf '$new'" EXIT
-    tar -xf "$bundle" -C "$new" --strip-components=1
+    # A copy that nobody else can change is checked and unpacked: others may write beside it.
+    mkdir "$new/package" "$new/release"
+    cp "$bundle" "$bundle.sha256" "$new/package/" || fail "no room here for a copy of $bundle"
+    [[ ! -f $bundle.sig ]] || cp "$bundle.sig" "$new/package/"
+    package=$new/package/$(basename "$bundle") new=$new/release
+    (cd "$(dirname "$package")" && sha256sum --check --quiet "$(basename "$package").sha256") ||
+        fail "$bundle is damaged: copy it again"
+    check_signature "$package" "${2:-}" "$bundle"
+    tar -xf "$package" -C "$new" --strip-components=1
+    rm "$package"
     from=$(<VERSION) to=$(<"$new/VERSION")
     [[ $from != "$to" && $(printf '%s\n' "$from" "$to" | sort -V | tail -1) == "$to" ]] ||
         fail "release $to is not newer than $from"

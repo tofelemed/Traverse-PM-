@@ -36,6 +36,7 @@ NAME = re.compile(r"[A-Za-z0-9 _.()-]{1,64}")
 DELIMITERS = (",", ";", "\t", "|")
 DECIMALS = (".", ",")
 LAYOUTS = ("long", "wide")
+MAX_NAME, MAX_DESCRIPTION = 200, 2000
 
 
 class ProfileError(ValueError):
@@ -154,6 +155,9 @@ def _check_settings(s: ProfileSettings, problems: list[str]) -> None:
     ):  # the quality column may be empty: every sample is then good
         if not column.strip():
             problems.append(f"Name the {label} column")
+    texts = (s.ts_column, s.tag_column, s.value_column, s.quality_column, s.ts_format or "")
+    if any(len(text) > MAX_NAME for text in texts):
+        problems.append(f"A column name or a time format has at most {MAX_NAME} characters")
     if s.delimiter not in DELIMITERS:
         problems.append("The separator is a comma, a semicolon, a tab or a bar")
     if s.decimal not in DECIMALS:
@@ -243,11 +247,15 @@ def save_profile(
         problems.append("The read settings are malformed")
         parsed = ProfileSettings()
     _check_settings(parsed, problems)
+    if len(description) > MAX_DESCRIPTION:
+        problems.append(f"The description has at most {MAX_DESCRIPTION} characters")
     clean_aliases: dict[str, str] = {}
     for alias, target in aliases.items():
         a, t = str(alias).strip(), str(target).strip()
         if not a or not t:
             problems.append("Each alias has a name in the file and a registry tag")
+        elif len(a) > MAX_NAME:
+            problems.append(f"An alias has at most {MAX_NAME} characters")
         elif a in clean_aliases:
             problems.append(f"Alias {a!r} is listed twice")
         else:

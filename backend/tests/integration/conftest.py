@@ -184,7 +184,7 @@ def equipment_library(clean_registry: Database) -> Database:
     return clean_registry
 
 
-INGESTION_TABLES = "unmapped_tag, ingest_source"
+INGESTION_TABLES = "unmapped_tag, ingest_source, ingest_minute"
 
 
 @pytest.fixture
