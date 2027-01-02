@@ -119,6 +119,10 @@ def test_a_backup_restores_into_an_empty_database(
     )
 
     assert result.dump.stat().st_size > 0
+    # For its owner only, the folders of the time series too: it holds the hashes of passwords.
+    written = list((tmp_path / "backups").rglob("*"))
+    assert any(path.suffix == ".parquet" for path in written)
+    assert {path.stat().st_mode & 0o077 for path in written} == {0}
     with database.session() as s:
         run = last_backup(s)
     assert run is not None

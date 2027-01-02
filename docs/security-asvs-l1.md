@@ -37,6 +37,15 @@ each has a test. What is still open is listed at the end.
 - The private key that signs releases does not exist yet. Until the release manager makes it
   (deploy/README.md, Signature), no release can be made, and upgrades need `--unsigned-own-build`.
 - IoTDB and the proxy run as root inside their containers.
+- Web and worker sign in to the stack's own IoTDB with its account `root`, so whoever takes one of
+  them over can change or delete the time series. An account with rights on PMP's database only would not
+  prevent that: PMP itself writes and deletes there, and the server holds nothing else. What protects
+  the series is the backup. On a server that the plant already has, give PMP such an account
+  (`deploy/.env.example`; `tests/integration/test_sample_store.py`).
+- Web believes the client address that the proxy tells it, from every container that reaches it. One that
+  was taken over on the network of the databases could get around the limit of failed sign-ins per
+  address, not the lock of the account; from outside the proxy replaces the address. Trusting the
+  proxy only needs a fixed address range for the network, another for each installation on a host.
 - Traffic between the containers is not encrypted, as is usual on one host.
 - Backups are not encrypted by PMP; deploy/README.md says where they may be kept and who may read them.
 

@@ -56,7 +56,7 @@ digest: what is pulled is exactly what was tested.
    of the memory, and `PMP_IOTDB_MEMORY` another quarter.
 4. Notifications: set the `PMP_SMTP_*` lines for the plant's relay (587 with STARTTLS).
 5. Time series: `.env` starts the installation's own IoTDB. To use a server the plant already
-   has, follow the comments there. Its version must be 1.3 (tested with 1.3.7 and 1.3.2). Two
+   has, follow the comments there; they name the rights that PMP's account needs. Its version must be 1.3 (tested with 1.3.7 and 1.3.2). Two
    installations on one server need a `PMP_IOTDB_DATABASE` each.
 6. Start, then create the first administrator:
    ```
@@ -115,18 +115,20 @@ the next night. Copy the volume off the host as the plant's backup policy requir
 
 ```
 docker compose run --rm --no-deps backup backup     # one now
-docker run --rm -v pmp-acme_backups:/b -v "$PWD":/out alpine cp -r /b /out/pmp-backups
+sudo install -d -m 700 pmp-backups                  # a copy off the host: a folder only root reads
+docker run --rm -v pmp-acme_backups:/b:ro -v "$PWD/pmp-backups":/out alpine sh -c 'cp -a /b/* /out'
 ```
 
 **Who may read a backup.** It is not encrypted. It holds all data of the plant in PMP, the users'
 names and e-mail addresses, and the hashes of passwords and API keys; the passwords of `.env` are not
-in it. On the host only root and those who may use Docker can read the volume. Keep the copies where
+in it. On the host only root and those who may use Docker can read the volume; the files
+themselves are for the service alone, and `cp -a` keeps that, also on the way back. Keep the copies where
 only the people who may restore PMP can read them, in storage that is encrypted, and keep `.env`
 somewhere else. For a disk or a server that is not encrypted, encrypt the copy itself:
 
 ```
-tar -c pmp-backups | gpg --symmetric --cipher-algo AES256 -o pmp-backups.tar.gpg   # asks for a password
-gpg --decrypt pmp-backups.tar.gpg | tar -x
+sudo tar -c pmp-backups | gpg --symmetric --cipher-algo AES256 -o pmp-backups.tar.gpg   # asks for a password
+gpg --decrypt pmp-backups.tar.gpg | sudo tar -x
 ```
 
 PMP does not encrypt backups itself, because the key would have to lie on the same host for the
@@ -201,7 +203,7 @@ Releases follow semantic versioning. Read `release-notes.md` of the new one firs
 
 | Step | What it does | If it fails |
 | ---- | ------------ | ----------- |
-| 1 | Checks the file and its signature, that it is newer, and that `.env` has every setting it needs | Nothing has changed |
+| 1 | Checks a copy of the file and its signature (this needs room for it here), that it is newer, and that `.env` has every setting it needs | Nothing has changed |
 | 2 | The new release checks the running installation: migrations, equipment library, IoTDB | Nothing has changed |
 | 3 | Stops web, worker and backup. **Users and the gateway cannot reach PMP from here on** | |
 | 4 | Backs up both databases and the artefacts | Starts the old release again |
