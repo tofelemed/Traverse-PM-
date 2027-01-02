@@ -75,6 +75,12 @@ export function formatDate(date: Date, timeZone = displayTimeZone()): string {
   return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.year}`;
 }
 
+/** "5 Jan 1999 08:00" in the display time zone: for records, which may be years old. */
+export function formatRecorded(date: Date, timeZone = displayTimeZone()): string {
+  if (!Number.isFinite(date.getTime())) return "—";
+  return `${formatDate(date, timeZone)} ${formatTime(date, timeZone)}`;
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 /** A moment as a datetime-local input value ("2026-10-21T14:05") in the display time zone. */

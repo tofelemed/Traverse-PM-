@@ -18,7 +18,7 @@ import {
 } from "../../api/alerts";
 import { errorMessages } from "../../api/client";
 import type { Alert, AlertDetail } from "../../api/types";
-import { formatDateTime, formatDuration } from "../../app/format";
+import { formatDateTime, formatRecorded, formatDuration } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useScope } from "../../app/scope";
 import { useMe } from "../../app/session";
@@ -779,7 +779,7 @@ export function AlertInspector({
               {a.priority ?? "—"}, {a.severity}
             </dd>
             <dt>Raised</dt>
-            <dd>{formatDateTime(new Date(a.raised_at))}</dd>
+            <dd>{formatRecorded(new Date(a.raised_at))}</dd>
             {a.judgement && (
               <>
                 <dt>Judged</dt>

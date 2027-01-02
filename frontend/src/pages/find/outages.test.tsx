@@ -191,6 +191,23 @@ describe("planning an outage", () => {
     expect(body).toMatchObject({ end_at: `${end}:00.000Z`, reason: "Turnaround" });
   });
 
+  it("drops a refusal once the entry it was about changes", async () => {
+    const title = "Ammonia unit already has a planned outage from 02 Jan 06:00 to 03 Jan 06:00";
+    const { user } = open("/units/5", [], "operator", {
+      "POST /assets/5/outages": () => ({ status: 400, body: { status: 400, title } }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Actions for SA-AMM" }));
+    await user.click(screen.getByRole("menuitem", { name: "Plan an outage" }));
+    const dialog = screen.getByRole("dialog", { name: "Plan an outage of Ammonia unit" });
+    const end = within(dialog).getByLabelText(/^Planned end/);
+    await user.type(end, `${inDays(5).slice(0, 10)}T06:00`);
+    await user.type(within(dialog).getByLabelText(/^Reason/), "Turnaround");
+    await user.click(within(dialog).getByRole("button", { name: "Plan outage" }));
+    expect(await within(dialog).findByText(title)).toBeVisible();
+    await user.type(end, `${inDays(6).slice(0, 10)}T06:00`);
+    expect(within(dialog).queryByText(title)).toBeNull();
+  });
+
   it("is not offered to those who may not", async () => {
     open("/units/5", [OUTAGE], "viewer");
     expect(await screen.findByText(/Planned outage until /)).toBeVisible();

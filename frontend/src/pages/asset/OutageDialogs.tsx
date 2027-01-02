@@ -74,6 +74,11 @@ export function PlanOutageDialog({ place, onClose }: { place: Place; onClose: ()
       onClose();
     },
   });
+  /** What the server refused is no longer what stands in the form. */
+  const changing = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    plan.reset();
+  };
   return (
     <Dialog
       open
@@ -108,7 +113,7 @@ export function PlanOutageDialog({ place, onClose }: { place: Place; onClose: ()
           id="ot-s"
           label="Starts (required)"
           value={start}
-          onChange={setStart}
+          onChange={changing(setStart)}
           problem={problems.start}
           help={timeZoneLabel()}
         />
@@ -116,7 +121,7 @@ export function PlanOutageDialog({ place, onClose }: { place: Place; onClose: ()
           id="ot-e"
           label="Planned end (required)"
           value={end}
-          onChange={setEnd}
+          onChange={changing(setEnd)}
           problem={problems.end}
         />
       </div>
@@ -130,7 +135,7 @@ export function PlanOutageDialog({ place, onClose }: { place: Place; onClose: ()
           placeholder="For example turnaround"
           aria-invalid={!!problems.reason}
           aria-describedby={problems.reason ? "ot-r-x" : undefined}
-          onChange={(e) => setReason(e.target.value)}
+          onChange={(e) => changing(setReason)(e.target.value)}
         />
         {problems.reason && (
           <span id="ot-r-x" className="err">
@@ -191,7 +196,10 @@ export function ExtendOutageDialog({
         id="oe-e"
         label="Planned end"
         value={end}
-        onChange={setEnd}
+        onChange={(value) => {
+          setEnd(value);
+          extend.reset();
+        }}
         problem={tried ? extensionProblem(outage, until) : null}
         help={timeZoneLabel()}
       />

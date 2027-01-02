@@ -20,7 +20,7 @@ import {
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
-import { dayText, formatDateTime, toZoneInput } from "../../app/format";
+import { dayText, formatDateTime, formatRecorded, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
 import { taskText } from "../../app/work";
@@ -152,13 +152,13 @@ function OneCase({ id }: { id: number }) {
             <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
             <RecordLink to={`/assets/${c.asset_id}`}>{c.asset_code}</RecordLink>
             <span>
-              Opened {formatDateTime(new Date(c.created_at))}
+              Opened {formatRecorded(new Date(c.created_at))}
               {created?.author ? ` by ${created.author}` : ""}
               {c.alert_ids.length
                 ? ` from alert ${c.alert_ids.map((a) => `A-${a}`).join(", ")}`
                 : ""}
               {c.functional_failure_at
-                ? `, failed ${formatDateTime(new Date(c.functional_failure_at))}`
+                ? `, failed ${formatRecorded(new Date(c.functional_failure_at))}`
                 : ""}
             </span>
           </span>
@@ -302,7 +302,7 @@ function Closed({ c }: { c: CaseDetail }) {
     .filter(Boolean)
     .join(" ");
   const facts = [
-    `Closed ${c.closed_at ? formatDateTime(new Date(c.closed_at)) : ""} as ${
+    `Closed ${c.closed_at ? formatRecorded(new Date(c.closed_at)) : ""} as ${
       c.outcome ? OUTCOME_LABEL[c.outcome]!.toLowerCase() : "—"
     }${c.mode_other ? `: ${c.mode_other}` : ""}`,
     c.avoided && "The work avoided a failure",
