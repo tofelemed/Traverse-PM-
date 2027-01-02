@@ -34,7 +34,7 @@ import type {
 import { chartEvents } from "../../app/chartEvents";
 import { useMaintenance } from "../../app/maintenance";
 import { taskText } from "../../app/work";
-import { caseIsOpen, useCasesOf, useSensorHealth } from "../../app/data";
+import { caseIsOpen, useCasesOf, useRoleName, useSensorHealth } from "../../app/data";
 import { formatDateTime, formatLimit } from "../../app/format";
 import { NUMBER_HINT, readNumber } from "../../app/numbers";
 import { outageLine, useOutagesOver } from "../../app/outages";
@@ -828,7 +828,7 @@ function TrendsTab({
   );
 }
 
-function DiagnosisTab({
+export function DiagnosisTab({
   model,
   sensors,
   alert,
@@ -851,10 +851,9 @@ function DiagnosisTab({
   const [done, setDone] = useState<Set<string>>(new Set());
   const modes = diag.data?.modes ?? [];
   const cur = modes[pick];
-  const label = (role: string, source: string | null) => {
-    const s = sensors.find((x) => x.source_name === source);
-    return s?.description || role.replace(/_/g, " ");
-  };
+  const roleName = useRoleName(!!cur);
+  const label = (role: string, source: string | null) =>
+    sensors.find((x) => x.source_name === source)?.description || roleName(role);
   return (
     <div className="two">
       <Panel

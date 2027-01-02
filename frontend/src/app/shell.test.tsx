@@ -118,6 +118,8 @@ describe("app shell", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: /^Account menu/ }));
     expect(screen.getByText("PMP version 9.8.7")).toBeInTheDocument();
+    // the role, in the words of Users
+    expect(within(screen.getByRole("menu")).getByText("Administrator")).toBeVisible();
     await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/sign-in"));
   });

@@ -12,7 +12,7 @@ const mode = {
   detection: "possible",
   measured: 0.25,
   not_measured: [
-    { role: "bearing_vibration", name: "Bearing vibration", source_name: "P205.VI1" },
+    { role: "bearing_vibration", name: "Bearing vibration", source_name: "P205.VI2051.PV" },
     { role: "oil_temp", name: "Oil temperature", source_name: null },
   ],
   extras: [],
@@ -38,7 +38,7 @@ it("says what the sensors can detect, what is missing and the tag that would hel
   ]);
   const wear = (await screen.findByText("Bearing wear")).closest("tr")!;
   expect(wear).toHaveTextContent("Possible only");
-  expect(wear).toHaveTextContent("Bearing vibration (P205.VI1 not used), Oil temperature");
+  expect(wear).toHaveTextContent("Bearing vibration (VI-2051 not used), Oil temperature");
   expect(wear).toHaveTextContent("Overheating");
   expect(screen.getByText("Surge").closest("tr")).toHaveTextContent("Not detected");
   expect(calls[0]!.query.getAll("tag_id")).toEqual(["4", "9"]);

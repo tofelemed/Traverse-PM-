@@ -1,8 +1,8 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { type ReactNode, useId, useRef, useState } from "react";
 
+import { openedFrom, returnFocus } from "../app/returnFocus";
 import { ICONS } from "./icons";
-import { openedFrom } from "./openedFrom";
 import { Icon } from "./ui";
 
 /**
@@ -39,7 +39,7 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
-  const behind = useRef<(HTMLElement | null)[]>([]);
+  const opener = useRef<HTMLElement | null>(null);
   const hasReason = reasonLabel !== undefined;
   const needsReason = hasReason && !reasonOptional;
   const ready = !needsReason || reason.trim().length > 0;
@@ -76,18 +76,10 @@ export function ConfirmDialog({
           <Dialog.Content
             className="dlg"
             style={{ fontFamily: "var(--app-font)", fontSize: 14, lineHeight: 1.5 }}
-            onOpenAutoFocus={() => {
-              const opener = openedFrom(document.activeElement);
-              behind.current = [opener, opener?.closest<HTMLElement>(".pnl") ?? null];
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              // The action may have removed the row with its button: then to the list it was in.
-              const [opener, list] = behind.current;
-              if (opener?.isConnected) return opener.focus();
-              if (!list) return;
-              list.tabIndex = -1;
-              list.focus();
+            onOpenAutoFocus={() => (opener.current = openedFrom(document.activeElement))}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              returnFocus(opener.current);
             }}
           >
             <div className="dlgh">

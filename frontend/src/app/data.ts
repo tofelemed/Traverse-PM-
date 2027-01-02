@@ -6,6 +6,7 @@ import { fetchAllAlerts } from "../api/alerts";
 import { fetchAllCases } from "../api/cases";
 import { fetchFleetKpis } from "../api/fleet";
 import { fetchModels } from "../api/models";
+import { fetchRoles } from "../api/registry";
 import type { ModelSummary } from "../api/types";
 
 /** Every alert that is not closed. */
@@ -18,6 +19,16 @@ export function useOpenAlerts() {
 
 export function useModels() {
   return useQuery({ queryKey: ["models", "all"], queryFn: ({ signal }) => fetchModels(signal) });
+}
+
+/** The name of a sensor role as the role catalogue has it. `wanted`: false while no role is shown. */
+export function useRoleName(wanted: boolean): (code: string) => string {
+  const roles = useQuery({
+    queryKey: ["roles"],
+    queryFn: ({ signal }) => fetchRoles(signal),
+    enabled: wanted,
+  }).data;
+  return (code) => roles?.find((r) => r.code === code)?.name ?? code.replace(/_/g, " ");
 }
 
 /** Ten cycles of 60 s with no new score: scoring has stopped, not just paused for a cycle. */

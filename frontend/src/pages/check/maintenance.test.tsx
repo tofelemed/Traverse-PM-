@@ -140,7 +140,11 @@ describe("maintenance tab", () => {
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/maintenance/1")).toBe(true);
     // The button that had the focus went with the row.
     await screen.findByText("No maintenance recorded.");
-    await waitFor(() => expect(screen.getByRole("region", { name: "Maintenance" })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Maintenance" })).toContainElement(
+        document.activeElement as HTMLElement,
+      ),
+    );
   });
 
   it("gives the focus back to the row when it stays", async () => {

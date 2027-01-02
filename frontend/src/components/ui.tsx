@@ -19,7 +19,6 @@ import { BackLink } from "./BackLink";
 import { settlingText } from "../app/words";
 import { Icon } from "./icon";
 import { ICONS } from "./icons";
-import { openedFrom } from "./openedFrom";
 
 import type { Band } from "./status";
 import { bandTone } from "./tones";
@@ -394,6 +393,13 @@ export function Steps({ steps, label }: { steps: StepItem[]; label: string }) {
 
 const FIRST_FIELD =
   ".dlgb :is(input:not([type=hidden], [readonly]), select, textarea):not(:disabled)";
+
+/** The button behind a dialog: of a choice in a row menu, the button of that menu. */
+function openedFrom(active: Element | null): HTMLElement | null {
+  const menu = active?.closest('[role="menu"]');
+  const button = menu && document.getElementById(menu.getAttribute("aria-labelledby") ?? "");
+  return button ?? (active instanceof HTMLElement ? active : null);
+}
 
 const focusOnShow = (button: HTMLButtonElement | null) => button?.focus();
 
