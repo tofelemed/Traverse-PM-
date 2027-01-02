@@ -15,12 +15,15 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import case
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from pmp.alerting import (
     RANKED,
     SORTS,
     AlertChanged,
+    AlertColumns,
     AlertError,
     AlertQuery,
     AlertState,
@@ -37,6 +40,7 @@ from pmp.alerting import (
     get_alerts,
     get_priority_matrix,
     held_alerts,
+    held_by_outage,
     judge,
     observe,
     persistence,
@@ -70,6 +74,7 @@ from pmp.cases import (
     case_number,
     cases_judging,
     count_cases,
+    open_case_of,
     open_cases_for_alerts,
 )
 from pmp.core import ApiKeyScope, user_names
@@ -82,7 +87,7 @@ from pmp.modelling import (
     request_review,
     version_numbers,
 )
-from pmp.prognostics import latest_for_alerts
+from pmp.prognostics import latest_for_alerts, newest_urgency
 from pmp.registry import (
     AssetView,
     assets_within,
@@ -287,29 +292,22 @@ def _ranked(
     has_case: bool | None,
     urgency: list[str] | None,
 ) -> AlertQuery:
-    """Filters and sorts that need cases, forecasts and persistence (FR-ALM-03, plan 9.4):
-    worked out here over the matching alerts, then handed to the query as IDs and ranks."""
-    every, _ = search_alerts(session, replace(query, sort="default"), limit=1_000_000)
-    ids = [v.id for v in every]
-    cases = open_cases_for_alerts(session, ids)
-    held = held_alerts(session, every, datetime.now(UTC))
-    forecasts = latest_for_alerts(session, [i for i in ids if i not in held])
-    keep = [
-        i
-        for i in ids
-        if (has_case is None or (i in cases) == has_case)
-        and (not urgency or (i in forecasts and forecasts[i].urgency in urgency))
-    ]
-    rank: dict[int, int] | None = None
-    if query.sort == "urgency":
-        rank = {i: URGENCY_RANK.get(forecasts[i].urgency, 5) for i in keep if i in forecasts}
-    elif query.sort == "case":
-        rank = {i: cases[i] for i in keep if i in cases}
-    elif query.sort == "persistence":  # the most persistent first
-        rank = {
-            i: 1000 - round(1000 * n / m) for i, (n, m) in persistence(session, keep).items() if m
-        }
-    return replace(query, alert_ids=tuple(keep), rank=rank)
+    """Filters and sorts that need cases and forecasts (FR-ALM-03, plan 9.4)."""
+    conditions: list[ColumnElement[bool]] = []
+    rank: ColumnElement[Any] | None = None
+    case_of = open_case_of(AlertColumns.id)
+    if has_case is not None:
+        conditions.append(case_of.exists() if has_case else ~case_of.exists())
+    if query.sort == "case":
+        rank = case_of.scalar_subquery()
+    if urgency or query.sort == "urgency":
+        held = held_by_outage(session, datetime.now(UTC))
+        newest = case((~held, newest_urgency(AlertColumns.id, AlertColumns.severity)))
+        if urgency:
+            conditions.append(newest.in_(urgency))
+        if query.sort == "urgency":  # of the open ones: a closed alert has no date ahead
+            rank = case((AlertColumns.is_open, case(URGENCY_RANK, value=newest)))
+    return replace(query, conditions=tuple(conditions), rank=rank)
 
 
 @router.get("/alerts", response_model=Page[AlertOut], summary="The alert list (FR-ALM-03)")

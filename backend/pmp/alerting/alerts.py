@@ -15,8 +15,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import (
+    Integer,
     and_,
     case,
+    cast,
     delete,
     func,
     insert,
@@ -27,6 +29,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from pmp.alerting.domain import (
     DEFAULT_SENSOR_ALERT,
@@ -61,8 +64,8 @@ from pmp.alerting.models import (
     PriorityEntry,
 )
 from pmp.core import Actor, Event, Permission, audit_change, authorize, notify
-from pmp.modelling import asset_path, model_asset_code, model_assets
-from pmp.registry import asset_criticalities, find_asset, outage_plan
+from pmp.modelling import model_assets
+from pmp.registry import asset_criticalities, asset_places, outage_plan
 
 MAX_SHELVE = timedelta(days=7)  # UCS §6.6: up to 7 days (configurable maximum)
 _OPEN = [s.value for s in AlertState if s is not AlertState.NORMAL]
@@ -226,10 +229,11 @@ def get_priority_matrix(session: Session) -> dict[tuple[str, Severity], str]:
     }
 
 
-def _criticality(session: Session, model_id: int) -> str:
-    """The model's asset criticality; an asset without a class counts as C (decision 4.2)."""
-    asset = find_asset(session, model_asset_code(session, model_id))
-    return asset.criticality.value if asset is not None and asset.criticality else "C"
+def _criticalities(session: Session) -> dict[int, str]:
+    """The criticality of every model's asset; one without a class counts as C (decision 4.2)."""
+    assets = {m: asset for m, (asset, _) in model_assets(session).items()}
+    classes = asset_criticalities(session, assets.values())
+    return {m: classes[asset].value for m, asset in assets.items()}
 
 
 class _Priorities:
@@ -242,12 +246,7 @@ class _Priorities:
 
     def of(self, model_id: int, severity: Severity) -> str:
         if self._read is None:
-            assets = {m: asset for m, (asset, _) in model_assets(self._session).items()}
-            classes = asset_criticalities(self._session, assets.values())
-            self._read = (
-                get_priority_matrix(self._session),
-                {m: classes[asset].value for m, asset in assets.items()},
-            )
+            self._read = get_priority_matrix(self._session), _criticalities(self._session)
         matrix, class_of = self._read
         return matrix.get((class_of[model_id], severity), "P4")
 
@@ -340,18 +339,6 @@ def _record_all(session: Session, changes: Sequence[_Change]) -> list[AlertChang
     ]
 
 
-def _record(
-    session: Session,
-    row: Alert,
-    action: str,
-    previous: AlertState | None,
-    ts: datetime,
-    actor: Actor,
-    comment: str | None = None,
-) -> AlertChanged:
-    return _record_all(session, [_changed(row, action, previous, ts, actor, comment)])[0]
-
-
 def _move(
     row: Alert, trigger: Trigger, ts: datetime, actor: Actor, comment: str | None = None
 ) -> _Change:
@@ -360,17 +347,6 @@ def _move(
     if row.state == AlertState.NORMAL.value:
         row.closed_at = ts
     return _changed(row, trigger.value, previous, ts, actor, comment)
-
-
-def _apply(
-    session: Session,
-    row: Alert,
-    trigger: Trigger,
-    ts: datetime,
-    actor: Actor,
-    comment: str | None = None,
-) -> AlertChanged:
-    return _record_all(session, [_move(row, trigger, ts, actor, comment)])[0]
 
 
 # ------------------------------------------------------------------ evaluation per cycle
@@ -874,9 +850,9 @@ def _authorize_rows(
 ) -> None:
     """An action on alerts needs the right on every alert's asset (ARC §9.2), checked
     before any change: bulk actions are all or nothing."""
-    for model_id in sorted({r.model_id for r in rows}):
-        code = model_asset_code(session, model_id)
-        authorize(actor, permission, asset_path(session, code), what=code)
+    assets = model_assets(session)
+    for place in asset_places(session, {assets[r.model_id][0] for r in rows}).values():
+        authorize(actor, permission, place.path, what=place.code)
 
 
 def _check_all(rows: Sequence[Alert], trigger: Trigger) -> None:
@@ -904,8 +880,8 @@ def acknowledge(
     changes = []
     for row in rows:
         row.ack_by, row.ack_at = actor.user_id, now
-        changes.append(_apply(session, row, Trigger.ACK, now, actor, comment))
-    return changes
+        changes.append(_move(row, Trigger.ACK, now, actor, comment))
+    return _record_all(session, changes)
 
 
 def _judged(row: Alert, actor: Actor, judgement: Judgement, now: datetime, note: str) -> _Change:
@@ -960,10 +936,10 @@ def observe(
     _authorize_rows(session, actor, rows, Permission.OBSERVE)
     if not text.strip():
         raise AlertError("Describe the observation")
-    return [
-        _record(session, r, "observation", AlertState(r.state), now, actor, text.strip())
-        for r in rows
-    ]
+    return _record_all(
+        session,
+        [_changed(r, "observation", AlertState(r.state), now, actor, text.strip()) for r in rows],
+    )
 
 
 def acknowledge_with_case(
@@ -982,8 +958,8 @@ def acknowledge_with_case(
         except AlertError:
             continue
         row.ack_by, row.ack_at = actor.user_id, now
-        changes.append(_apply(session, row, Trigger.ACK, now, actor, f"Taken into case {case}"))
-    return changes
+        changes.append(_move(row, Trigger.ACK, now, actor, f"Taken into case {case}"))
+    return _record_all(session, changes)
 
 
 def shelve(
@@ -1007,16 +983,16 @@ def shelve(
     changes = []
     for row in rows:
         row.shelved_until, row.shelve_reason = now + duration, reason.strip()
-        changes.append(_apply(session, row, Trigger.SHELVE, now, actor, reason.strip()))
-    return changes
+        changes.append(_move(row, Trigger.SHELVE, now, actor, reason.strip()))
+    return _record_all(session, changes)
 
 
-def _end_shelf(session: Session, row: Alert, now: datetime, actor: Actor, why: str) -> AlertChanged:
+def _end_shelf(row: Alert, now: datetime, actor: Actor, why: str) -> _Change:
     trigger = Trigger.EXPIRE_ACTIVE if row.condition_active else Trigger.EXPIRE_NORMAL
     row.shelved_until = row.shelve_reason = None
     if trigger is Trigger.EXPIRE_ACTIVE:
         row.ack_by = row.ack_at = None  # back to Active-Unacknowledged
-    return _apply(session, row, trigger, now, actor, why)
+    return _move(row, trigger, now, actor, why)
 
 
 def unshelve(
@@ -1028,7 +1004,7 @@ def unshelve(
     not_shelved = [r.id for r in rows if r.state != AlertState.SHELVED]
     if not_shelved:
         raise AlertError(f"Not shelved: alert {', '.join(map(str, not_shelved))}")
-    return [_end_shelf(session, r, now, actor, "unshelved") for r in rows]
+    return _record_all(session, [_end_shelf(r, now, actor, "unshelved") for r in rows])
 
 
 def expire_shelves(session: Session, now: datetime) -> list[AlertChanged]:
@@ -1038,7 +1014,8 @@ def expire_shelves(session: Session, now: datetime) -> list[AlertChanged]:
         .order_by(Alert.id)
         .with_for_update()
     ).all()
-    return [_end_shelf(session, r, now, Actor.system(), "shelving expired") for r in rows]
+    system = Actor.system()
+    return _record_all(session, [_end_shelf(r, now, system, "shelving expired") for r in rows])
 
 
 def sync_out_of_service(
@@ -1066,10 +1043,10 @@ def sync_out_of_service(
     ).all():
         row.condition_active = False
         if row.state == AlertState.OUT_OF_SERVICE:
-            changes.append(_apply(session, row, Trigger.RETURN_TO_SERVICE, now, system))
+            changes.append(_move(row, Trigger.RETURN_TO_SERVICE, now, system))
         else:
             row.shelved_until = row.shelve_reason = None
-            changes.append(_apply(session, row, Trigger.OUT_OF_SERVICE, now, system))
+            changes.append(_move(row, Trigger.OUT_OF_SERVICE, now, system))
 
     absent = AlertRule.model_id.not_in(deployed)
     for memory, model_id in session.execute(
@@ -1080,12 +1057,10 @@ def sync_out_of_service(
         memory.out_of_service = model_id not in deployed
         memory.levels, memory.clear_count, memory.condition_since = [], 0, None
     session.execute(delete(AlertLimitState).where(AlertLimitState.model_id.not_in(deployed)))
-    return changes
+    return _record_all(session, changes)
 
 
-def _lose_rule(
-    session: Session, row: Alert, now: datetime, actor: Actor, why: str
-) -> list[AlertChanged]:
+def _lose_rule(row: Alert, now: datetime, actor: Actor, why: str) -> list[_Change]:
     """Close an alert whose rule is off or gone. One with a limit beside the model as a reason
     only loses the model as another: it ends by itself."""
     if row.conditions is not None:
@@ -1093,7 +1068,7 @@ def _lose_rule(
         return []
     row.condition_active = False
     row.shelved_until = row.shelve_reason = None
-    return [_apply(session, row, Trigger.RULE_REMOVED, now, actor, why)]
+    return [_move(row, Trigger.RULE_REMOVED, now, actor, why)]
 
 
 def close_rule_alerts(
@@ -1111,14 +1086,14 @@ def close_rule_alerts(
         .order_by(Alert.id)
         .with_for_update()
     ).all()
-    changes = []
+    changes: list[_Change] = []
     for row in rows:
-        changes += _lose_rule(session, row, now, actor, why)
+        changes += _lose_rule(row, now, actor, why)
     for memory in session.scalars(
         select(AlertRuleState).where(AlertRuleState.rule_id.in_(ids))
     ).all():
         memory.levels, memory.clear_count, memory.condition_since = [], 0, None
-    return changes
+    return _record_all(session, changes)
 
 
 def close_ruleless_alerts(session: Session, now: datetime) -> list[AlertChanged]:
@@ -1132,10 +1107,10 @@ def close_ruleless_alerts(session: Session, now: datetime) -> list[AlertChanged]
         .order_by(Alert.id)
         .with_for_update()
     ).all()
-    changes = []
+    changes: list[_Change] = []
     for row in rows:
-        changes += _lose_rule(session, row, now, Actor.system(), "alert rule is off")
-    return changes
+        changes += _lose_rule(row, now, Actor.system(), "alert rule is off")
+    return _record_all(session, changes)
 
 
 def rule_states(session: Session, model_id: int) -> dict[int, AlertState]:
@@ -1186,17 +1161,26 @@ def set_priority(
         before={"priority": before},
         after={"priority": priority},
     )
+    class_of = _criticalities(session)
     changes = []
     for row in session.scalars(
         select(Alert).where(Alert.state.in_(_OPEN), Alert.severity == severity.value)
     ).all():
-        if _criticality(session, row.model_id) == criticality and row.priority != priority:
+        if class_of[row.model_id] == criticality and row.priority != priority:
             row.priority = priority
-            changes.append(_record(session, row, "reprioritise", AlertState(row.state), now, actor))
-    return changes
+            changes.append(_changed(row, "reprioritise", AlertState(row.state), now, actor))
+    return _record_all(session, changes)
 
 
 # ------------------------------------------------------------------ queries
+
+
+class AlertColumns:
+    """What a caller's part of an AlertQuery may be written over."""
+
+    id = Alert.id
+    severity = Alert.severity
+    is_open = Alert.state.in_(_OPEN)
 
 
 @dataclass(frozen=True)
@@ -1213,49 +1197,101 @@ class AlertQuery:
     raised_before: datetime | None = None
     to_judge: bool = False  # ended and not judged yet; warnings need no judgement
     sort: str = "default"
-    # Set by callers that know more about alerts than this module (plan 9.4): only these
-    # alerts, and for the ranked sorts a rank per alert (lower first; others last).
-    alert_ids: tuple[int, ...] | None = None
-    rank: Mapping[int, int] | None = None
+    # From callers that know more about alerts than this module (plan 9.4), in SQL over
+    # AlertColumns: conditions, and the rank for the sorts in RANKED (lowest first, those
+    # without one last). The database then reads a page, not every alert there ever was.
+    conditions: tuple[ColumnElement[bool], ...] = ()
+    rank: ColumnElement[Any] | None = None
 
 
 _UNACK = (AlertState.ACTIVE_UNACK.value, AlertState.RTN_UNACK.value)
 SORTS = ("default", "newest", "oldest", "priority", "severity", "urgency", "persistence", "case")
-RANKED = ("urgency", "persistence", "case")  # ranked by the caller: AlertQuery.rank
+RANKED = ("urgency", "case")  # ranked by the caller: AlertQuery.rank
 UNRANKED = 1_000_000_000
 
 
 def _sort_columns(
-    sort: str = "default", rank: Mapping[int, int] | None = None
+    sort: str = "default", rank: ColumnElement[Any] | None = None
 ) -> tuple[tuple[Any, str], ...]:
-    """The list order as (expression, kind) pairs, all ascending so keyset paging is one
-    row comparison. PDS §4.2 default: unacknowledged first, then priority, then age, out
-    of service last; the others let the user sort by age, priority or severity."""
+    """The list order as (expression, kind) pairs. All go the same way, up or, for the newest
+    first, down, so keyset paging is one row comparison. PDS §4.2 default: unacknowledged
+    first, then priority, then age, out of service last; the others let the user sort by age,
+    priority or severity."""
     out_of_service = case((Alert.state == AlertState.OUT_OF_SERVICE.value, 1), else_=0)
     acknowledged = case((Alert.state.in_(_UNACK), 0), else_=1)
     severity = case((Alert.severity == Severity.ALERT.value, 0), else_=1)
-    epoch = func.extract("epoch", Alert.raised_at)
+    raised = (Alert.raised_at, "time")
     orders: dict[str, tuple[tuple[Any, str], ...]] = {
         "default": (
             (out_of_service, "int"),
             (acknowledged, "int"),
             (Alert.priority, "str"),
-            (epoch, "float"),
+            raised,
         ),
-        "newest": ((-epoch, "float"),),
-        "oldest": ((epoch, "float"),),
-        "priority": ((Alert.priority, "str"), (epoch, "float")),
-        "severity": ((severity, "int"), (Alert.priority, "str"), (epoch, "float")),
+        "newest": (raised,),
+        "oldest": (raised,),
+        "priority": ((Alert.priority, "str"), raised),
+        "severity": ((severity, "int"), (Alert.priority, "str"), raised),
     }
     by = orders.get(sort)
-    if by is None:  # a ranked sort: the caller's rank, then the default order
-        ranked: Any = case(rank, value=Alert.id, else_=UNRANKED) if rank else literal(UNRANKED)
+    if by is None:  # a ranked sort: the rank, then the default order
+        if sort == "persistence":
+            rank = _persistence_rank()
+        ranked = func.coalesce(rank, UNRANKED)
         by = ((ranked, "int"), *_sort_columns("default")[:-1])
-    last: tuple[Any, str] = (-Alert.id, "int") if sort == "newest" else (Alert.id, "int")
-    return (*by, last)
+    return (*by, (Alert.id, "int"))
 
 
-_CAST: dict[str, Any] = {"int": int, "str": str, "float": float}
+def _persistence_rank() -> ColumnElement[Any]:
+    """`persistence` in SQL, the most persistent first. Of open alerts only: what a rule meets
+    now says nothing of an alert that is closed."""
+
+    def rank(levels: Any, m: Any) -> ColumnElement[Any]:
+        each = func.jsonb_array_elements_text(levels)
+        level = each.table_valued("value", with_ordinality="n", name="level").render_derived()
+        least = case((Alert.severity == Severity.ALERT.value, 2), else_=1)
+        met = (
+            select(func.count())
+            .select_from(level)
+            .where(
+                level.c.n > func.jsonb_array_length(levels) - m,
+                cast(level.c.value, Integer) >= least,
+            )
+            .correlate_except(level)
+            .scalar_subquery()
+        )
+        share: ColumnElement[Any] = 1000 * met // m
+        return 1000 - share
+
+    of_rule = (
+        select(rank(AlertRuleState.levels, AlertRule.persistence_m))
+        .select_from(AlertRuleState)
+        .join(AlertRule, AlertRule.id == AlertRuleState.rule_id)
+        .where(AlertRuleState.rule_id == Alert.rule_id)
+        .correlate(Alert)
+        .scalar_subquery()
+    )
+    m = func.coalesce(AlertRule.persistence_m, _DEFAULT_M)
+    of_limits = (
+        select(func.min(rank(AlertLimitState.levels, m)))
+        .select_from(AlertLimitState)
+        .outerjoin(AlertRule, AlertRule.id == Alert.rule_id)
+        .where(
+            AlertLimitState.model_id == Alert.model_id,
+            AlertLimitState.tag_id == Alert.tag_id,
+            Alert.conditions.is_not(None),
+        )
+        .correlate(Alert)
+        .scalar_subquery()
+    )
+    return case((AlertColumns.is_open, func.least(of_rule, of_limits)))
+
+
+def _time(value: object) -> datetime:
+    return datetime.fromisoformat(str(value))
+
+
+_CAST: dict[str, Callable[[Any], Any]] = {"int": int, "str": str, "time": _time}
 
 
 def search_alerts(
@@ -1271,11 +1307,13 @@ def search_alerts(
         raise AlertError(f"Sort by one of {', '.join(SORTS)}")
     columns = _sort_columns(query.sort, query.rank)
     exprs = [e for e, _ in columns]
-    stmt = select(Alert, *(e.label(f"sort_{i}") for i, e in enumerate(exprs)))
+    keys = [e.label(f"sort_{i}") for i, e in enumerate(exprs)]
+    down = query.sort == "newest"
+    stmt = select(Alert, *keys)
     if query.open_only:
         stmt = stmt.where(Alert.state.in_(_OPEN))
     if query.model_ids is not None:
-        stmt = stmt.where(Alert.model_id.in_(query.model_ids))
+        stmt = stmt.where(Alert.model_id == func.any(list(query.model_ids)))
     if query.states:
         stmt = stmt.where(Alert.state.in_([s.value for s in query.states]))
     if query.priorities:
@@ -1290,25 +1328,28 @@ def search_alerts(
             Alert.severity == Severity.ALERT.value,
             Alert.condition_active.is_(False),
         )
-    if query.alert_ids is not None:
-        stmt = stmt.where(Alert.id.in_(query.alert_ids))
+    stmt = stmt.where(*query.conditions)
     if query.raised_after is not None:
         stmt = stmt.where(Alert.raised_at >= query.raised_after)
     if query.raised_before is not None:
         stmt = stmt.where(Alert.raised_at < query.raised_before)
     if after is not None:
-        if len(after) != len(columns):
-            raise AlertError("The cursor belongs to another sort order")
-        values = [literal(_CAST[kind](v)) for (_, kind), v in zip(columns, after, strict=True)]
-        stmt = stmt.where(tuple_(*exprs) > tuple_(*values))
-    rows = session.execute(stmt.order_by(*exprs).limit(limit + 1)).all()
+        try:
+            values = [literal(_CAST[kind](v)) for (_, kind), v in zip(columns, after, strict=True)]
+        except (TypeError, ValueError):
+            raise AlertError("The cursor belongs to another sort order") from None
+        here, there = tuple_(*exprs), tuple_(*values)
+        stmt = stmt.where(here < there if down else here > there)
+    order = [key.desc() for key in keys] if down else keys
+    rows = session.execute(stmt.order_by(*order).limit(limit + 1)).all()
     more = len(rows) > limit
     rows = rows[:limit]
     views = [_view(row[0]) for row in rows]
     if not more or not rows:
         return views, None
     return views, [
-        _CAST[kind](value) for (_, kind), value in zip(columns, rows[-1][1:], strict=True)
+        value.isoformat() if kind == "time" else value
+        for (_, kind), value in zip(columns, rows[-1][1:], strict=True)
     ]
 
 
@@ -1474,6 +1515,14 @@ def get_alerts(session: Session, alert_ids: Iterable[int]) -> list[AlertView]:
 
 def get_alert(session: Session, alert_id: int) -> AlertView:
     return _view(_load(session, [alert_id], lock=False)[0])
+
+
+def held_by_outage(session: Session, now: datetime) -> ColumnElement[bool]:
+    """`held_alerts` for a query over alerts."""
+    plan = outage_plan(session, now)
+    assets = model_assets(session) if plan.by_asset else {}
+    held = [m for m, (asset_id, _) in assets.items() if plan.until(asset_id, now) is not None]
+    return and_(Alert.condition_active, Alert.model_id == func.any(held))
 
 
 def held_alerts(

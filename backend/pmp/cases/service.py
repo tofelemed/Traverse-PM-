@@ -26,7 +26,18 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePath
 from typing import Any
 
-from sqlalchemy import Select, Text, cast, func, literal, or_, select, tuple_, update
+from sqlalchemy import (
+    Select,
+    SQLColumnExpression,
+    Text,
+    cast,
+    func,
+    literal,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.sql.elements import ColumnElement
@@ -1947,6 +1958,15 @@ def list_actions(
     out = [PlannedAction(_actions([a])[0], summaries[c.id]) for a, c in rows]
     out.sort(key=lambda p: (p.due or date.max, p.case.priority, p.action.id))
     return out
+
+
+def open_case_of(alert_id: SQLColumnExpression[int]) -> Select[int]:
+    """`open_cases_for_alerts` for a query over alerts, given the column of their ID."""
+    return (
+        select(CaseAlertRow.case_id)
+        .where(CaseAlertRow.alert_id == alert_id, CaseAlertRow.open)
+        .correlate_except(CaseAlertRow)
+    )
 
 
 def open_cases_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, int]:

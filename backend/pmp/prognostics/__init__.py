@@ -34,6 +34,7 @@ from pmp.prognostics.service import (
     latest_for_alerts,
     list_forecasts,
     median_text,
+    newest_urgency,
     run_forecast,
 )
 
@@ -67,5 +68,6 @@ __all__ = [
     "latest_for_alerts",
     "list_forecasts",
     "median_text",
+    "newest_urgency",
     "run_forecast",
 ]

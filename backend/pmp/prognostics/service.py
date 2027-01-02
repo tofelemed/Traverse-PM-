@@ -17,8 +17,9 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 import numpy as np
-from sqlalchemy import and_, func, select
+from sqlalchemy import SQLColumnExpression, and_, func, select
 from sqlalchemy.orm import Session, defer
+from sqlalchemy.sql.elements import ColumnElement
 
 from pmp.alerting import (
     AlertError,
@@ -473,6 +474,29 @@ def list_forecasts(
     return [_view(r, light=light, source_name=n) for r, n in session.execute(query).all()]
 
 
+_OF_A_DI_LIMIT = and_(
+    ForecastRow.target == Target.DI.value,
+    ForecastRow.threshold_kind != ThresholdKind.CUSTOM.value,
+)
+
+
+def newest_urgency(
+    alert_id: SQLColumnExpression[int], severity: SQLColumnExpression[str]
+) -> ColumnElement[str]:
+    """The urgency of `latest_for_alerts` for a query over alerts, given their columns."""
+    return (
+        select(ForecastRow.urgency)
+        .where(
+            ForecastRow.alert_id == alert_id,
+            ~and_(severity == Severity.ALERT.value, _OF_A_DI_LIMIT),
+        )
+        .order_by(ForecastRow.id.desc())
+        .limit(1)
+        .correlate_except(ForecastRow)
+        .scalar_subquery()
+    )
+
+
 def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, ForecastView]:
     """The newest forecast stored with each alert (the alert list's urgency, FR-PRG-02). Once
     an alert is past the model's own DI limit, a forecast against that limit is over: it would
@@ -481,11 +505,7 @@ def latest_for_alerts(session: Session, alert_ids: Iterable[int]) -> dict[int, F
     if not severities:
         return {}
     past = [i for i, severity in severities.items() if severity is Severity.ALERT]
-    over = and_(
-        ForecastRow.alert_id.in_(past),
-        ForecastRow.target == Target.DI.value,
-        ForecastRow.threshold_kind != ThresholdKind.CUSTOM.value,
-    )
+    over = and_(ForecastRow.alert_id.in_(past), _OF_A_DI_LIMIT)
     newest = (
         select(func.max(ForecastRow.id))
         .where(ForecastRow.alert_id.in_(severities), ~over)
