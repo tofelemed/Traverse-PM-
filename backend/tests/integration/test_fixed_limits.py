@@ -41,9 +41,17 @@ from pmp.modelling import (
 )
 from pmp.modelling.service import run_training
 from pmp.registry import OutageSpec, TagSpec, find_asset, find_tag, plan_outage, upsert_tag
-from pmp.scoring import Band, RuntimeStatus, Scheduler, get_runtime_statuses, health_tree
+from pmp.scoring import (
+    Band,
+    RescoreRequest,
+    RuntimeStatus,
+    Scheduler,
+    get_runtime_statuses,
+    health_tree,
+    rescore_period,
+)
 from tests.integration.conftest import clear_samples
-from tests.integration.stored import stored_scores
+from tests.integration.stored import change_scores, stored_scores
 from tests.integration.test_alerts import _rules, _run, _scheduler
 from tests.integration.test_api_reads import PASSWORD
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -212,6 +220,32 @@ def test_a_sensor_has_one_alert_whatever_holds_it(db: Database) -> None:
     with db.session() as s:
         assert s.scalar(text("SELECT count(*) FROM alert_limit_state")) == 0
         assert get_alert(s, alert.id).conditions == ()  # the model's rule held it longest
+
+
+def test_a_rescored_cycle_takes_the_zones_as_a_live_one(db: Database) -> None:
+    """In zone C, then in zone D, also at part load, then in neither, and standing."""
+    _limits(db, "EQ1.T2", zone_bc=70, zone_cd=115)
+
+    def rough(i: int) -> float:
+        return (75 if i < 14 else 118 if i < 30 else 50) + 0.3 * (i % 3)
+
+    def motor(i: int) -> float:
+        return (60 if 20 <= i < 26 else 0 if 36 <= i < 41 else 150) + i % 4
+
+    _write(db, LIVE, 50, **{"EQ1.T2": rough, "EQ1.MOTOR": motor})
+    _run(_scheduler(db, minutes=0), 45)
+    live = {r.ts: (r.status, r.band, r.health) for r in stored_scores(db)}
+    assert {band for _, band, _ in live.values()} >= {"Alert", "Watch", "Healthy", "Not running"}
+    with db.session() as s:
+        version = get_model(s, "EQ-1", "main").latest.id
+        before = s.execute(text("SELECT count(*), max(updated_at) FROM alert")).one()
+    change_scores(db, lambda r: replace(r, band="Unknown", health=None, outputs=()))
+    start, end = LIVE + timedelta(minutes=12), LIVE + timedelta(minutes=44)
+    rescore_period(db, RescoreRequest(version, start, end))  # begins within zone C
+    again = {r.ts: (r.status, r.band, r.health) for r in stored_scores(db) if start <= r.ts < end}
+    assert again == {ts: pytest.approx(row) for ts, row in live.items() if start <= ts < end}
+    with db.session() as s:
+        assert s.execute(text("SELECT count(*), max(updated_at) FROM alert")).one() == before
 
 
 @pytest.mark.parametrize("repaired", [True, False])

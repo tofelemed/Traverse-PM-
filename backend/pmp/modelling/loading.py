@@ -28,10 +28,11 @@ from pmp.modelling.lifecycle import ModelStatusChanged
 from pmp.modelling.models import Model, ModelVersion
 from pmp.modelling.scaling import ScaleError, SensorScale
 from pmp.modelling.service import _version_view
-from pmp.modelling.settling import last_outside, settling
-from pmp.modelling.startup import StartupBand, stood_still
+from pmp.modelling.settling import last_outside, outside_mode
+from pmp.modelling.startup import StartupBand, stands_still, standstill_cycles, stood_still
 from pmp.registry import TagView, find_unit, get_asset_by_id, list_tags
 
+_NS = 1_000_000_000
 # A machine that idles still draws a quarter of its current, and a turning gear makes a few
 # percent of its speed: a tenth of what a filter asks for lies between running and standing.
 STANDS_BELOW = 0.10
@@ -121,15 +122,31 @@ class LoadedModel:
         )
         return Settling(began, stop + timedelta(seconds=self.settle_s), cold)
 
-    def settling(self, session: Session, cycles: Sequence[datetime]) -> set[datetime]:
-        """Those of `cycles` (oldest first) that are within the settling time."""
-        if not self.settle_s or not cycles:
-            return set()
-        cycle_ns = np.array([int(c.timestamp()) * 1_000_000_000 for c in cycles], dtype=np.int64)
-        within = settling(
-            session, self.filters, self.filter_tag_ids, cycle_ns, self.cycle_s, self.settle_s
-        )
-        return {c for c, unsettled in zip(cycles, within, strict=True) if unsettled}
+    def settling(self, session: Session, cycles: Sequence[datetime]) -> dict[datetime, Settling]:
+        """The settling time each of `cycles` (oldest first) is in, as `settling_at` gives it for
+        one; the others are scored."""
+        if not self.settle_s or not self.mode_filters or not cycles:
+            return {}
+        before = standstill_cycles(self.cycle_s * _NS)
+        at = np.array([int(c.timestamp()) for c in cycles], dtype=np.int64)
+        first = int(at[0]) - (self.settle_s // self.cycle_s + before) * self.cycle_s
+        grid = np.arange(first, int(at[-1]) + 1, self.cycle_s, dtype=np.int64)
+        outside = outside_mode(session, self.filters, self.filter_tag_ids, grid * _NS)
+        stops = np.maximum.accumulate(np.where(outside, np.arange(len(grid)), -1))
+        found = {}
+        for cycle, index in zip(cycles, ((at - first) // self.cycle_s).tolist(), strict=True):
+            stop = int(stops[index])
+            since = timedelta(seconds=(index - stop) * self.cycle_s)
+            if stop < 0 or since.total_seconds() >= self.settle_s:
+                continue
+            found[cycle] = Settling(
+                cycle - since + timedelta(seconds=self.cycle_s),
+                cycle - since + timedelta(seconds=self.settle_s),
+                self.startup is not None
+                and stop < index
+                and stands_still(int(outside[stop + 1 - before : stop + 1].sum()), before),
+            )
+        return found
 
 
 def settling_at(

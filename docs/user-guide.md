@@ -179,6 +179,9 @@ sensor puts it in Function check, out of every model, until the end you set.
 - A **fixed limit** raises an alert beside the model: vibration zone D, or a DCS alarm limit during
   a start. Zone C and a start outside its usual range give a warning. One sensor has one alert; it
   takes the higher severity, and its details name every reason.
+  The zones count as long as the machine runs, also at a load the model is not for, on a value that
+  does not move and on one just above the instrument range. They rest when its running signal is near zero, in a
+  planned outage, and while no model of the equipment is in service, as when its only model is paused.
 - **Alerts** lists what needs a response. The **Watch list** beside it holds warnings: the
   deviation is past the warning limit but not the alert limit. A warning sends no e-mail,
   needs no acknowledgement and closes by itself. If it passes the alert limit it moves to
@@ -421,7 +424,8 @@ an alert. Rule out a slowly developing fault first: a model trained on one learn
 normal, which is why nothing is retrained automatically. Deploying a new
 version closes every open request; a model engineer can also close one with a note of what
 was done. Requests to tune a sensor's data-quality rules are on **Sensor health**, tab **Data-quality rules**, and
-close when rules covering that sensor are saved. **Re-score** computes a past period again without raising alerts or sending e-mail.
+close when rules covering that sensor are saved. **Re-score** computes a past period again,
+with the DI limits and vibration zones set now, without raising alerts or sending e-mail.
 
 **Failure modes** holds the library of failure modes per equipment type, with their
 symptoms and recommended tasks, and what closed cases have confirmed. A task can say who does it,

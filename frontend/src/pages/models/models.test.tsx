@@ -80,6 +80,7 @@ describe("SCR-10 model management", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Pause v1" }));
     const dialog = screen.getByRole("dialog", { name: "Pause v1 of K-101 / main?" });
     expect(dialog).toHaveTextContent("alerts go out of service");
+    expect(dialog).toHaveTextContent("vibration zones are not watched");
     await user.click(within(dialog).getByRole("button", { name: "Pause v1" }));
     await waitFor(() =>
       expect(calls.some((c) => c.method === "POST" && c.path === "/versions/1/pause")).toBe(true),

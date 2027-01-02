@@ -278,7 +278,7 @@ def outage_at(session: Session, plan: OutagePlan, model: LoadedModel, cycle: dat
     )
 
 
-def _settling(
+def settling_of(
     model: LoadedModel, found: Settling | None, cycle: datetime, outage: OutageAt
 ) -> Settling | None:
     """The settling time the cycle is in, after a start (`found`) or after a planned outage,
@@ -586,7 +586,7 @@ def score_models(
 
     with database.session() as session:
         service = service or in_service(session)
-        together = _with_siblings(session, loaded, service.versions, cache)
+        together = with_siblings(session, loaded, service.versions, cache)
         left_over = score_store(session).left_over(cycle)
         outages = outage_plan(session, cycle - OUTAGE_REMEMBERED)
         limits = beside(session, together, service.zone_alerts)
@@ -636,7 +636,7 @@ def score_models(
     return _published(results, bus)
 
 
-def _with_siblings(
+def with_siblings(
     session: Session,
     loaded: Sequence[LoadedModel],
     versions: Iterable[ActiveVersion],
@@ -796,7 +796,7 @@ def _evaluated(
 ) -> _Scored:
     limits = _limits_from(model, rules)
     outage = outage_at(session, shared.outages, model, shared.at)
-    settling = _settling(model, settles, shared.at, outage)
+    settling = settling_of(model, settles, shared.at, outage)
     status, reason, output = evaluate(
         model, readings, limits, settling=settling is not None, outage=outage.reason
     )
@@ -874,16 +874,17 @@ class LimitsNow:
 
 
 def limits_now(
-    session: Session,
     model: LoadedModel,
     tags: Watched,
     readings: Mapping[int, SensorReading],
     at: datetime,
     settling: Settling | None,
+    at_start: Mapping[int, float],
     *,
     still: bool,
 ) -> LimitsNow:
-    """`still`: the equipment is known to stand, and its zones rest."""
+    """`at_start`: see limit_checks. `still`: the equipment is known to stand, and its zones
+    rest."""
     if settling is not None and settling.began > at:
         settling = None  # not started yet: it is outside the operating mode
     told = _usable_value if settling is None else start_value
@@ -894,8 +895,7 @@ def limits_now(
         else zone_value(t, readings.get(t.tag_id), starting=settling is not None)
         for t in tags.zones
     }
-    start = _at_start(session, model, settling)
-    checks = limit_checks(model, tags, values, zoned, at, settling, start)
+    checks = limit_checks(model, tags, values, zoned, at, settling, at_start)
     known = {t for some in (values, zoned) for t, value in some.items() if value is not None}
     return LimitsNow(tags, checks, known, zoned)
 
@@ -917,7 +917,8 @@ def _judge_alerts(
     for s in judged:
         model = s.model
         tags = shared.beside.limits[model.version_id]
-        now = limits_now(session, model, tags, readings, shared.at, s.settling, still=s.stands)
+        start = _at_start(session, model, s.settling, shared.at)
+        now = limits_now(model, tags, readings, shared.at, s.settling, start, still=s.stands)
         limits.append(now)
         inputs.append(
             CycleInput(
@@ -975,10 +976,14 @@ def with_limits(
     )
 
 
-def _at_start(session: Session, model: LoadedModel, settling: Settling | None) -> dict[int, float]:
+def _at_start(
+    session: Session, model: LoadedModel, settling: Settling | None, at: datetime
+) -> dict[int, float]:
     """The sensors' values at the start under way, if they are to be compared with earlier
     starts."""
-    if settling is None or not settling.from_standstill or model.startup is None:
+    if settling is None or settling.began > at or not settling.from_standstill:
+        return {}
+    if model.startup is None:
         return {}
     ids = [model.tag_ids[name] for name in model.startup.sensors if name in model.tag_ids]
     first = read_start(
