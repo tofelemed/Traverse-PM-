@@ -83,6 +83,8 @@ export function Conclusion({
   otherCase,
   forecast,
   forecastUnit,
+  limitAlert,
+  limitCase,
   vibration = [],
   facts,
   picker,
@@ -109,6 +111,10 @@ export function Conclusion({
   otherCase?: CaseSummary;
   forecast: Forecast | undefined;
   forecastUnit?: string | null;
+  /** The alert the forecast belongs to, when it is not the one shown: its limit comes first. */
+  limitAlert?: Alert;
+  /** The open case of that alert. */
+  limitCase?: CaseSummary;
   /** The readings now; those with vibration zones are named with the worst zone. */
   vibration?: readonly ZonedTag[];
   facts: ReactNode;
@@ -159,7 +165,8 @@ export function Conclusion({
   const ahead = held || standing || settlingUntil ? undefined : forecast;
   const old = ahead?.valid && oldForecast(ahead.at);
   const unknown = standing ? "stopped" : why;
-  const deadline: Deadline = openCase ?? deadlineOf(ahead, repair?.lead_days);
+  const timedBy = limitAlert ? limitCase : openCase;
+  const deadline: Deadline = timedBy ?? deadlineOf(ahead, repair?.lead_days);
   const inHand = openCase && `${openCase.number}, ${openCase.status.toLowerCase()}`;
   const waiting = loading || (diagnosed && diagnosis.isPending);
   const limit = alert?.condition_active
@@ -270,9 +277,14 @@ export function Conclusion({
           }
         >
           {old && <p className="s13">{upperFirst(old)}</p>}
+          {ahead && limitAlert && (
+            <p className="s13">
+              From <Link to={`/alerts?alert=${limitAlert.id}`}>alert A-{limitAlert.id}</Link>
+            </p>
+          )}
           {deadline.lead_days != null && (
             <p className="s13">
-              <ActBy of={deadline} due={openCase?.due} sentence />
+              <ActBy of={deadline} due={timedBy?.due} sentence />
             </p>
           )}
         </Answer>
