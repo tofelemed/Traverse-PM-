@@ -4655,14 +4655,6 @@
       "title": "Asset Type",
       "type": "string"
      },
-     "changes": {
-      "description": "what taking it over changes in the plant's copy: 'field: before → after'",
-      "items": {
-       "type": "string"
-      },
-      "title": "Changes",
-      "type": "array"
-     },
      "code": {
       "description": "the failure mode's code or the template's name",
       "title": "Code",
@@ -4679,6 +4671,25 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "plant": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "the plant's version in the same form; null: not there, or retired",
+      "title": "Plant"
+     },
+     "standard": {
+      "additionalProperties": true,
+      "description": "the release's version: a failure mode as in a library file, or a template's model_name, description and definition",
+      "title": "Standard",
+      "type": "object"
      },
      "state": {
       "description": "new: the plant does not have it; update: the standard changed and the plant's copy did not; changed: both differ; own: the plant keeps its own version; current: the plant has the standard",
@@ -4699,7 +4710,8 @@
      "code",
      "name",
      "state",
-     "changes"
+     "standard",
+     "plant"
     ],
     "title": "ContentItem",
     "type": "object"

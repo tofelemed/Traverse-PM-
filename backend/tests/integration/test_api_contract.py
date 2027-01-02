@@ -734,6 +734,9 @@ def test_every_operation_is_exercised_and_matches_its_schema(
     call("GET", f"{v1}/equipment-packs/nothing", 404)
 
     standard = call("GET", f"{v1}/standard-content", 200).json()["items"][0]
+    # Both versions, to lay beside each other.
+    assert {"name", "symptoms", "tasks"} <= standard["standard"].keys()
+    assert standard["plant"] is None  # this installation has other equipment
     decision = {"decision": "keep_own", "items": [standard]}
     kept = call("POST", f"{v1}/standard-content", 200, json=decision).json()["items"][0]
     assert (kept["code"], kept["state"]) == (standard["code"], "own")

@@ -1,19 +1,18 @@
 """Standard content of the release, compared with the plant's (ADR-0002).
 
-GET  /api/v1/standard-content    each item, its state and what taking it over changes
+GET  /api/v1/standard-content    each item, its state and both versions of it
 POST /api/v1/standard-content    take items over, or keep the plant's own version
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 import pmp
-from pmp.api.common import differences, trimmed
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.content import ContentError, ItemKey, Kind, keep_own, list_standard, take_over
@@ -38,8 +37,12 @@ class ContentItem(ContentKey):
         "plant's copy did not; changed: both differ; own: the plant keeps its own version; "
         "current: the plant has the standard"
     )
-    changes: list[str] = Field(
-        description="what taking it over changes in the plant's copy: 'field: before → after'"
+    standard: dict[str, Any] = Field(
+        description="the release's version: a failure mode as in a library file, or a "
+        "template's model_name, description and definition"
+    )
+    plant: dict[str, Any] | None = Field(
+        description="the plant's version in the same form; null: not there, or retired"
     )
 
 
@@ -63,7 +66,8 @@ def _listed(session: Session) -> StandardContentOut:
                 code=i.key.code,
                 name=i.name,
                 state=i.state.value,
-                changes=trimmed(differences(i.plant, i.standard)) if i.plant else [],
+                standard=i.standard,
+                plant=i.plant,
             )
             for i in list_standard(session)
         ],
