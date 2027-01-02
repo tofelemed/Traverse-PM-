@@ -76,7 +76,7 @@ import {
   Tabs,
 } from "../../components/ui";
 import { AckDialog, CaseDialog } from "../alerts/AlertDialogs";
-import { byUrgency, needsAck } from "../alerts/alertsModel";
+import { byUrgency, needsAck, soonestLimit } from "../alerts/alertsModel";
 import {
   WINDOW_CHOICES,
   crossingText,
@@ -170,15 +170,21 @@ export function AnalysisPage() {
   const ofModel = open
     .filter((x) => x.model_id === modelId)
     .sort((x, y) => Number(y.condition_active) - Number(x.condition_active) || byUrgency(x, y));
-  const shownAlert = ofModel.find((x) => x.id === askedAlert?.id) ?? ofModel[0];
-  const listed = statedForecast(forecasts.data ?? [], shownAlert);
+  const named = ofModel.find((x) => x.id === askedAlert?.id);
+  const shownAlert = named ?? ofModel[0];
+  // The time left is the equipment's: a newer alert without a forecast does not hide the limit
+  // that another one is heading for.
+  const limitAlert =
+    shownAlert && soonestLimit([shownAlert, ...ofModel.filter((x) => x.condition_active)]);
+  const listed = statedForecast(forecasts.data ?? [], limitAlert);
   // Trials, run again each cycle while somebody looks at them, can push it out of the list.
   const further = useQuery({
-    queryKey: ["forecasts", "one", shownAlert?.forecast_id],
-    queryFn: ({ signal }) => fetchForecast(shownAlert!.forecast_id!, signal),
-    enabled: !!shownAlert?.forecast_id && forecasts.isSuccess && !listed,
+    queryKey: ["forecasts", "one", limitAlert?.forecast_id],
+    queryFn: ({ signal }) => fetchForecast(limitAlert!.forecast_id!, signal),
+    enabled: !!limitAlert?.forecast_id && forecasts.isSuccess && !listed,
   });
-  const forecast = listed ?? (shownAlert?.forecast_id ? further.data : undefined);
+  const forecast = listed ?? (limitAlert?.forecast_id ? further.data : undefined);
+  const tabAlert = named ?? limitAlert; // whose forecast the Time to limit tab opens
   const loops = useAssetLoops(id, from);
   const maintenance = useMaintenance(id);
   const outages = useOutagesOver(id);
@@ -291,6 +297,8 @@ export function AnalysisPage() {
             openCase={openCase}
             otherCase={otherCase}
             forecast={forecast}
+            limitAlert={limitAlert?.id === shownAlert?.id ? undefined : limitAlert}
+            limitCase={openCases.find((c) => c.id === limitAlert?.case_id)}
             forecastUnit={sensors.find((s) => s.tag_id === forecast?.tag_id)?.unit}
             vibration={[...sensors, ...(latest.data?.zoned ?? [])]}
             picker={
@@ -412,11 +420,16 @@ export function AnalysisPage() {
           <DiagnosisTab key={m.id} model={m} sensors={sensors} alert={shownAlert} />
         ) : tab === "forecast" ? (
           <ForecastTab
-            key={`${m.id}-${shownAlert?.id}`}
+            key={`${m.id}-${tabAlert?.id}`}
             model={m}
             sensors={sensors}
-            alert={shownAlert}
-            last={forecast ?? openingForecast(forecasts.data ?? [], shownAlert)}
+            alert={tabAlert}
+            last={
+              (tabAlert === limitAlert
+                ? forecast
+                : statedForecast(forecasts.data ?? [], tabAlert)) ??
+              openingForecast(forecasts.data ?? [], tabAlert)
+            }
             stored={forecasts.data}
           />
         ) : tab === "startup" ? (

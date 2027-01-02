@@ -301,6 +301,43 @@ describe("the time to the limit", () => {
     expect(screen.getByText(/^Forecast of /)).toBeVisible();
   });
 
+  it("names the alert the limit belongs to, and the last day to act of its case", async () => {
+    const limitCase = {
+      id: 6,
+      number: "C-0006",
+      status: "New",
+      act_by: "2099-01-08",
+      lead_days: 4,
+      due: null,
+    } as unknown as CaseSummary;
+    show(
+      { cause: null, largest: null },
+      { forecast: forecast(1), limitAlert: { ...ALERT, id: 49 }, limitCase },
+    );
+    expect(await screen.findByRole("link", { name: "alert A-49" })).toHaveAttribute(
+      "href",
+      "/alerts?alert=49",
+    );
+    expect(screen.getByText("Act by 8 Jan")).toBeVisible();
+  });
+
+  it("does not take the date of the shown alert's case for the limit of another", async () => {
+    const openCase = {
+      id: 7,
+      number: "C-0007",
+      status: "New",
+      act_by: "2099-01-08",
+      lead_days: 4,
+      due: null,
+    } as unknown as CaseSummary;
+    show(
+      { cause: null, largest: null },
+      { forecast: forecast(1), limitAlert: { ...ALERT, id: 49 }, openCase },
+    );
+    expect(await screen.findByRole("link", { name: "alert A-49" })).toBeVisible();
+    expect(screen.queryByText("Act by 8 Jan")).not.toBeInTheDocument();
+  });
+
   it("states none while the machine stands, also with an alert in force", async () => {
     show(
       { cause: null, largest: null },
