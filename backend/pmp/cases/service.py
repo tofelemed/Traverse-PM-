@@ -102,7 +102,14 @@ from pmp.modelling import (
     request_review,
     request_sensor_review,
 )
-from pmp.prognostics import ForecastView, latest_for_alerts, list_forecasts
+from pmp.prognostics import (
+    ForecastView,
+    TimeLeft,
+    UrgencyBands,
+    latest_for_alerts,
+    latest_for_models,
+    time_left,
+)
 from pmp.registry import (
     AssetView,
     asset_places,
@@ -197,6 +204,7 @@ class Deadline:
     """When the work of a case must start, to be done before a limit is reached."""
 
     forecast: ForecastView  # the soonest limit ahead of the case's alerts
+    left: TimeLeft  # until then, as of now
     limit_at: datetime  # the earliest end of its range
     act_by: date  # that, less the days for parts and crew
 
@@ -469,6 +477,7 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
     once and never changed, so later data cannot alter it."""
     tags = {t.id: t for t in get_tags(session, {a.tag_id for a in alerts if a.tag_id})}
     forecasts = latest_for_alerts(session, [a.id for a in alerts])
+    others = latest_for_models(session, {a.model_id for a in alerts})
     models: list[dict[str, Any]] = []
     for model_id in dict.fromkeys(a.model_id for a in alerts):
         try:
@@ -548,16 +557,14 @@ def take_snapshot(session: Session, alerts: list[AlertView], now: datetime) -> d
             ]
         model_alerts = [a.id for a in alerts if a.model_id == model_id]
         forecast = next((forecasts[i] for i in model_alerts if i in forecasts), None)
-        if forecast is None:
-            newest = list_forecasts(session, model_id=model_id, limit=1)
-            forecast = newest[0] if newest else None
+        forecast = forecast or others.get(model_id)
         entry["forecast"] = (
             {
                 "id": forecast.id,
                 "target": forecast.target.value,
                 "tag": forecast.source_name,
                 "threshold": forecast.threshold,
-                "urgency": forecast.urgency,
+                "urgency": time_left(forecast, now).urgency.value,
                 "median_h": forecast.median_h,
                 "lower_h": forecast.lower_h,
                 "upper_h": forecast.upper_h,
@@ -1808,28 +1815,38 @@ def _summaries(session: Session, rows: list[CaseRow]) -> list[CaseSummary]:
 BEFORE_THE_WORK = (CaseStatus.OPEN, CaseStatus.INVESTIGATING, CaseStatus.ACTION_REQUIRED)
 
 
+def latest_start(session: Session, limit_at: datetime, lead_days: int | None) -> date:
+    """The day the work must start to be done before the limit. In days of the calendar: the day
+    the clocks change has 23 or 25 hours."""
+    return plant_day(session, limit_at) - timedelta(days=lead_days or 0)
+
+
 def deadlines(
-    session: Session, cases: Iterable[CaseSummary], now: datetime | None = None
+    session: Session,
+    cases: Iterable[CaseSummary],
+    now: datetime | None = None,
+    bands: UrgencyBands | None = None,
 ) -> dict[int, Deadline]:
     """By case, for those whose work is not done: only alerts still active have a limit ahead,
     and only a limit within the forecast horizon gives a date. An equipment in a planned
     outage is not running towards a limit."""
+    now = now or datetime.now(UTC)
     waiting = [c for c in cases if c.status in BEFORE_THE_WORK]
     ids = {i for c in waiting for i in c.alert_ids}
     active = [a for a in get_alerts(session, sorted(ids)) if a.condition_active]
-    held = held_alerts(session, active, now or datetime.now(UTC))
+    held = held_alerts(session, active, now)
     forecasts = latest_for_alerts(session, [a.id for a in active if a.id not in held])
     out = {}
     for case in waiting:
         ahead = [
-            (f.limit_at, f)
-            for f in (forecasts.get(i) for i in case.alert_ids)
-            if f is not None and f.limit_at is not None
+            (left.limit_at, left, f)
+            for f in (forecasts[i] for i in case.alert_ids if i in forecasts)
+            if (left := time_left(f, now, bands)).limit_at is not None
         ]
         if ahead:
-            limit_at, soonest = min(ahead, key=lambda found: found[0])
-            start = limit_at - timedelta(days=case.lead_days or 0)
-            out[case.id] = Deadline(soonest, limit_at, plant_day(session, start))
+            limit_at, left, soonest = min(ahead, key=lambda found: found[0])
+            start = latest_start(session, limit_at, case.lead_days)
+            out[case.id] = Deadline(soonest, left, limit_at, start)
     return out
 
 

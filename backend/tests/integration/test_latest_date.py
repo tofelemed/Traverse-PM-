@@ -4,7 +4,8 @@ for parts and crew (on-condition maintenance must fit in the P-F interval)."""
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
@@ -20,11 +21,12 @@ from pmp.cases import (
     create_case,
     deadlines,
     get_case,
+    latest_start,
     mode_evidence,
     update_case,
 )
 from pmp.content import MODES_FILE
-from pmp.core import Database
+from pmp.core import Database, set_plant_time_zone
 from pmp.diagnostics import ModeView, import_library, list_modes, set_lead_days
 from pmp.registry import sync_library
 from tests.integration.stored import give_type
@@ -43,11 +45,11 @@ def _forecast(db: Database, alert_id: int, lower_h: float) -> None:  # noqa: F81
     with db.session() as s:
         s.execute(
             text(
-                "INSERT INTO forecast (model_id, version_id, alert_id, target, threshold_kind, "
-                "threshold, direction, window_days, at, params, points, valid, lower_h, "
-                "median_h, upper_h, urgency, series) SELECT model_id, version_id, id, 'di', "
-                "'custom', 300, 1, 7, :at, '{}', 100, true, :h, :h + 24, :h + 48, 'Medium', "
-                "'{}' FROM alert WHERE id = :id"
+                "INSERT INTO forecast (model_id, version_id, alert_id, target, tag_id, "
+                "threshold_kind, threshold, direction, window_days, at, method, params, points, "
+                "valid, lower_h, median_h, upper_h, urgency, series) SELECT model_id, version_id, "
+                "id, 'corrected', (SELECT min(id) FROM tag), 'alarm', 300, 1, 7, :at, 'linear', "
+                "'{}', 100, true, :h, :h + 24, :h + 48, 'Medium', '{}' FROM alert WHERE id = :id"
             ),
             {"id": alert_id, "h": lower_h, "at": LIVE},
         )
@@ -55,7 +57,7 @@ def _forecast(db: Database, alert_id: int, lower_h: float) -> None:  # noqa: F81
 
 def _act_by(db: Database, case_id: int) -> date | None:  # noqa: F811
     with db.session() as s:
-        found = deadlines(s, [get_case(s, case_id)])
+        found = deadlines(s, [get_case(s, case_id)], NOW)
     return found[case_id].act_by if found else None
 
 
@@ -101,6 +103,18 @@ def test_no_date_once_the_alert_has_returned_or_the_work_is_done(
         done = complete_action(s, ana, case.id, acting.actions[0].id, now=NOW)
     assert done.status is CaseStatus.MONITORING
     assert _act_by(db, case.id) is None
+
+
+def test_the_days_are_of_the_calendar_when_the_clocks_change(
+    db: Database,  # noqa: F811
+) -> None:
+    """The night to summer time has 23 h: two days of 24 h before 00:30 is three dates back."""
+    with db.session() as s:
+        set_plant_time_zone(s, ACTOR, "Europe/Berlin")
+        limit = datetime(2027, 3, 29, 0, 30, tzinfo=ZoneInfo("Europe/Berlin")).astimezone(UTC)
+        assert latest_start(s, limit, 2) == date(2027, 3, 27)
+        assert latest_start(s, limit, None) == date(2027, 3, 29)
+        s.rollback()
 
 
 def _pump_modes(db: Database) -> list[ModeView]:  # noqa: F811

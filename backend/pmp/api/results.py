@@ -19,11 +19,12 @@ from sqlalchemy.orm import Session
 
 from pmp.alerting import AlertState, held_alerts, list_alerts
 from pmp.api.common import not_found
-from pmp.api.deps import authenticate_api_key, database_of
+from pmp.api.deps import authenticate_api_key, database_of, settings_of
+from pmp.api.forecasts import bands_of
 from pmp.core import ApiKeyScope
 from pmp.ingestion import server_now
 from pmp.modelling import list_active_versions
-from pmp.prognostics import latest_for_alerts, list_forecasts
+from pmp.prognostics import UrgencyBands, latest_for_alerts, latest_for_models, time_left
 from pmp.registry import RegistryError, list_subtree
 from pmp.scoring import get_runtime_statuses, model_healths
 
@@ -52,7 +53,7 @@ class HealthResults(BaseModel):
     models: list[ModelResult]
 
 
-def _results(session: Session, scope: str | None) -> HealthResults:
+def _results(session: Session, scope: str | None, bands: UrgencyBands) -> HealthResults:
     try:
         assets = {a.id: a.code for a in list_subtree(session, scope)}
     except RegistryError:
@@ -60,15 +61,17 @@ def _results(session: Session, scope: str | None) -> HealthResults:
     versions = {v.model_id: v for v in list_active_versions(session)}
     di = {s.model_id: s.di for s in get_runtime_statuses(session)}
     open_alerts = list_alerts(session, open_only=True)
-    held = held_alerts(session, open_alerts, server_now(session))
+    now = server_now(session)
+    held = held_alerts(session, open_alerts, now)
     forecasts = latest_for_alerts(session, [a.id for a in open_alerts if a.id not in held])
+    left = {i: time_left(f, now, bands).urgency.value for i, f in forecasts.items()}
     active: dict[int, int] = {}
     urgencies: dict[int, list[str]] = {}
     for alert in open_alerts:
         if alert.state in ACTIVE:
             active[alert.model_id] = active.get(alert.model_id, 0) + 1
-        if alert.id in forecasts and forecasts[alert.id].urgency in URGENCY_ORDER:
-            urgencies.setdefault(alert.model_id, []).append(forecasts[alert.id].urgency)
+        if left.get(alert.id) in URGENCY_ORDER:
+            urgencies.setdefault(alert.model_id, []).append(left[alert.id])
     models = []
     for h in model_healths(session):
         if h.asset_id not in assets:
@@ -91,7 +94,7 @@ def _results(session: Session, scope: str | None) -> HealthResults:
             )
         )
     models.sort(key=lambda m: (m.asset, m.model))
-    return HealthResults(ts=server_now(session), models=models)
+    return HealthResults(ts=now, models=models)
 
 
 @router.get(
@@ -108,7 +111,7 @@ async def get_results_health(
 
     def read() -> HealthResults:
         with database_of(request).session() as session:
-            return _results(session, scope)
+            return _results(session, scope, bands_of(settings_of(request)))
 
     return await run_in_threadpool(read)
 
@@ -146,7 +149,7 @@ class ForecastResult(BaseModel):
     median_h: float | None = Field(alias="medianHours")
     lower_h: float | None = Field(alias="lowerHours", description="80 % interval, low end")
     upper_h: float | None = Field(alias="upperHours", description="80 % interval, high end")
-    urgency: str
+    urgency: str = Field(description="as of `ts`")
 
 
 class ForecastResults(BaseModel):
@@ -208,7 +211,7 @@ async def get_results_alerts(
     "/forecast",
     response_model=ForecastResults,
     response_model_by_alias=True,
-    summary="The latest time to limit of each model of an asset (results-read API key)",
+    summary="The latest time to limit of each running model of an asset (results-read API key)",
 )
 async def get_results_forecast(
     request: Request,
@@ -219,12 +222,13 @@ async def get_results_forecast(
     def read() -> ForecastResults:
         with database_of(request).session() as session:
             models = _scope(session, asset)
+            now = server_now(session)
+            latest = latest_for_models(session, models)
             out = []
             for model_id, code in sorted(models.items(), key=lambda m: m[1]):
-                latest = list_forecasts(session, model_id=model_id, limit=1)
-                if not latest:
+                f = latest.get(model_id)
+                if f is None:
                     continue
-                f = latest[0]
                 out.append(
                     ForecastResult(
                         asset=code,
@@ -237,9 +241,9 @@ async def get_results_forecast(
                         median_h=f.median_h,
                         lower_h=f.lower_h,
                         upper_h=f.upper_h,
-                        urgency=f.urgency,
+                        urgency=time_left(f, now, bands_of(settings_of(request))).urgency.value,
                     )
                 )
-            return ForecastResults(ts=server_now(session), forecasts=out)
+            return ForecastResults(ts=now, forecasts=out)
 
     return await run_in_threadpool(read)

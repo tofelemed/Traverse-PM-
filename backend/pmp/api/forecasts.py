@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -26,6 +26,7 @@ from pmp.prognostics import (
     get_forecast,
     list_forecasts,
     run_forecast,
+    time_left,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["prognostics"])
@@ -50,9 +51,11 @@ class ForecastIn(BaseModel):
         default="alert",
         description="the model's DI warning or alert limit, the tag's alarm limit, the limit of "
         "its vibration zone D or its trip limit "
-        "(sensor value or load-corrected value) or a custom value",
+        "(sensor value or load-corrected value) or a custom value, which is a trial",
     )
-    threshold: float | None = Field(default=None, description="custom: in the target's units")
+    threshold: float | None = Field(
+        default=None, description="custom: in the target's units, within the range of the tag"
+    )
     direction: Literal["up", "down"] | None = Field(
         default=None,
         description="alarm, trip: the high (up) or low (down) limit, default the one the tag "
@@ -71,7 +74,7 @@ class ForecastIn(BaseModel):
         default=None,
         description="store with this alert of the same model, setting its urgency: the "
         "alert's own forecast (default: the newest alert on the target, if any). A trip limit "
-        "is stored without one while the alarm limit is still ahead",
+        "is stored without one while the alarm limit is still ahead, a custom value always",
     )
 
 
@@ -117,8 +120,8 @@ class ForecastOut(BaseModel):
     onset_at: datetime | None = Field(
         description="when the change began; null: before the window, or no trend"
     )
-    urgency: str = Field(description="Immediate, High, Medium, Low or None")
-    summary: str
+    urgency: str = Field(description="as of now: Immediate, High, Medium, Low or None")
+    summary: str = Field(description="in words, the hours counted from now")
     reference_basis: str | None = Field(
         description="corrected: estimate_median, estimate_p90, or sensor_median for versions "
         "trained before the estimate was stored"
@@ -129,7 +132,8 @@ class ForecastOut(BaseModel):
     created_by: int | None
 
 
-def forecast_out(v: ForecastView, horizon_h: float) -> ForecastOut:
+def forecast_out(v: ForecastView, bands: UrgencyBands) -> ForecastOut:
+    now = datetime.now(UTC)
     return ForecastOut(
         id=v.id,
         model_id=v.model_id,
@@ -152,8 +156,8 @@ def forecast_out(v: ForecastView, horizon_h: float) -> ForecastOut:
         upper_h=v.upper_h,
         crossing_at=v.crossing_at,
         onset_at=v.onset_at,
-        urgency=v.urgency,
-        summary=describe(v, horizon_h=horizon_h),
+        urgency=time_left(v, now, bands).urgency.value,
+        summary=describe(v, horizon_h=bands.medium_h, now=now),
         reference_basis=None if v.reference_basis is None else v.reference_basis.value,
         reference_value=v.reference_value,
         series=[PointOut(ts=ts, value=y) for ts, y in v.series],
@@ -200,7 +204,7 @@ def post_forecast(request: Request, user: User, body: ForecastIn) -> ForecastOut
         with database_of(request).session() as session:
             bands = bands_of(settings_of(request))
             view = run_forecast(session, user.actor, run, bands)
-            return forecast_out(view, bands.medium_h)
+            return forecast_out(view, bands)
     except ForecastError as error:
         raise _problem(error) from None
 
@@ -225,8 +229,8 @@ def get_forecasts(
         views = list_forecasts(
             session, model_id=model_id, alert_id=alert_id, limit=limit, light=not series
         )
-        horizon = bands_of(settings_of(request)).medium_h
-        return [forecast_out(v, horizon) for v in views]
+        bands = bands_of(settings_of(request))
+        return [forecast_out(v, bands) for v in views]
 
 
 @router.get("/forecasts/{forecast_id}", response_model=ForecastOut, summary="One forecast")
@@ -237,4 +241,4 @@ def get_one_forecast(request: Request, user: User, forecast_id: int) -> Forecast
         except ForecastError:
             raise not_found("Forecast") from None
         _visible_model(session, user, view.model_id)
-        return forecast_out(view, bands_of(settings_of(request)).medium_h)
+        return forecast_out(view, bands_of(settings_of(request)))

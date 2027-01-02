@@ -28,11 +28,13 @@ from pmp.prognostics import (
     ThresholdKind,
     forecast_alerts,
     latest_for_alerts,
+    latest_for_models,
     list_forecasts,
     run_forecast,
 )
 from pmp.prognostics import service as prognostics_service
-from pmp.prognostics.automatic import REPEAT_EVERY, request_for
+from pmp.prognostics.automatic import request_for
+from pmp.prognostics.service import REPEAT_EVERY
 from pmp.scoring import latest_cycle
 from pmp.scoring.store import OutputRecord, ScoreRecord
 from tests.integration.stored import forget_scores, store_scores, stored_scores
@@ -97,7 +99,8 @@ def test_a_di_ramp_forecast_is_stored_with_the_open_di_alert(
     assert custom.direction == 1
     assert custom.median_h == pytest.approx(5 * 24, rel=0.15)  # 20 -> 30 at 2 per day
     assert custom.urgency == "High"  # its lower bound is within 7 days
-    assert custom.alert_id == alert_id  # the open DI alert
+    assert custom.alert_id is None  # a trial
+    assert alert_limit.alert_id == alert_id  # the open DI alert
     assert custom.points >= 96
     assert len(custom.series) == custom.points
     assert alert_limit.threshold == 200
@@ -222,7 +225,7 @@ def test_a_version_without_the_stored_estimate_falls_back_to_the_sensor_median(
         result = run_forecast(
             s,
             ACTOR,
-            ForecastRequest(model_id, Target.CORRECTED, tag_id, ThresholdKind.CUSTOM, 500.0),
+            ForecastRequest(model_id, Target.CORRECTED, tag_id, ThresholdKind.CUSTOM, 300.0),
         )
         with pytest.raises(ForecastError, match="P90"):
             run_forecast(
@@ -233,7 +236,7 @@ def test_a_version_without_the_stored_estimate_falls_back_to_the_sensor_median(
                     Target.CORRECTED,
                     tag_id,
                     ThresholdKind.CUSTOM,
-                    500.0,
+                    300.0,
                     reference=Reference.P90,
                 ),
             )
@@ -287,7 +290,7 @@ def test_once_past_the_alarm_the_trip_limit_is_what_counts(
     model_id, _, tag_id, _ = _seed_sensor(deployed)
     with deployed.session() as s:
         now = run_forecast(
-            s, ACTOR, ForecastRequest(model_id, Target.CORRECTED, tag_id, ThresholdKind.CUSTOM, 1e4)
+            s, ACTOR, ForecastRequest(model_id, Target.CORRECTED, tag_id, ThresholdKind.CUSTOM, 400)
         ).series[-1][1]
 
     def ask(alarm: float, trip: float | None, *, kind: ThresholdKind, then: bool) -> ForecastView:
@@ -370,20 +373,46 @@ def test_a_forecast_on_a_sensor_is_stored_with_the_model_s_di_alert(
     alert_id = _raise_one(deployed)  # a DI alert
     model_id, _, tag_id, _ = _seed_sensor(deployed)
     with deployed.session() as s:
+        s.execute(text("UPDATE tag SET alarm_hi = 1000 WHERE id = :t"), {"t": tag_id})
         stored = run_forecast(
             s,
             ACTOR,
             ForecastRequest(
-                model_id,
-                Target.ACTUAL,
-                tag_id,
-                ThresholdKind.CUSTOM,
-                500.0,
-                direction=1,
-                alert_id=alert_id,
+                model_id, Target.ACTUAL, tag_id, ThresholdKind.ALARM, direction=1, alert_id=alert_id
             ),
         )
     assert stored.alert_id == alert_id
+
+
+def test_a_limit_of_one_s_own_is_a_trial_and_answers_for_no_alert(
+    deployed: Database,  # noqa: F811
+) -> None:
+    """An own limit of 99,999 on a range to 1,000 became "not reached within 30 d" for all."""
+    alert_id = _raise_one(deployed)
+    model_id, _, tag_id, name = _seed_sensor(deployed)  # 0 to 400 count
+    with deployed.session() as s:
+        answer = run_forecast(s, ACTOR, ForecastRequest(model_id, alert_id=alert_id))
+        for own in (
+            ForecastRequest(model_id, Target.DI, None, ThresholdKind.CUSTOM, 5000),
+            ForecastRequest(model_id, Target.CORRECTED, tag_id, ThresholdKind.CUSTOM, 380),
+            ForecastRequest(model_id, Target.RESIDUAL, tag_id, ThresholdKind.CUSTOM, 90),
+        ):
+            assert run_forecast(s, ACTOR, replace(own, alert_id=alert_id)).alert_id is None
+        for target, limit in (
+            (Target.ACTUAL, 99_999),
+            (Target.CORRECTED, -1),
+            (Target.RESIDUAL, 401),
+        ):
+            with pytest.raises(ForecastError, match=f"the range of {name}"):
+                run_forecast(
+                    s,
+                    ACTOR,
+                    ForecastRequest(model_id, target, tag_id, ThresholdKind.CUSTOM, limit),
+                )
+        # A trial that an earlier release stored with the alert.
+        s.execute(text("UPDATE forecast SET alert_id = :a WHERE threshold = 5000"), {"a": alert_id})
+        assert latest_for_alerts(s, [alert_id])[alert_id].id == answer.id
+        assert latest_for_models(s, [model_id])[model_id].id == answer.id
 
 
 def test_a_forecast_asked_again_before_a_new_cycle_is_the_stored_one(
@@ -407,28 +436,18 @@ def test_an_open_alert_is_forecast_by_itself_and_again_with_the_same_settings(
     now = datetime.now(UTC)
     assert forecast_alerts(deployed, now) == {alert_id: False}  # too little data yet
     assert forecast_alerts(deployed, now, tried={alert_id: now}) == {}  # and not every minute
-    model_id = seed_di_ramp(deployed)
+    seed_di_ramp(deployed)
     assert forecast_alerts(deployed, now) == {alert_id: True}
     with deployed.session() as s:
         first = latest_for_alerts(s, [alert_id])[alert_id]
     assert (first.target, first.threshold, first.created_by) == (Target.DI, 200, None)
     assert forecast_alerts(deployed, now + timedelta(hours=1)) == {}
 
-    with deployed.session() as s:
-        run_forecast(
-            s,
-            ACTOR,
-            ForecastRequest(
-                model_id, threshold_kind=ThresholdKind.CUSTOM, threshold=30, alert_id=alert_id
-            ),
-        )
     later = now + REPEAT_EVERY + timedelta(minutes=1)
     assert forecast_alerts(deployed, later) == {alert_id: True}
-    with deployed.session() as s:
-        assert latest_for_alerts(s, [alert_id])[alert_id].threshold == 30
 
 
-def test_every_repeat_keeps_the_limit_a_person_chose(
+def test_every_repeat_keeps_the_settings_a_person_chose(
     deployed: Database,  # noqa: F811
 ) -> None:
     """The first repeat was the system's own, so the second went back to the usual limit."""
@@ -441,17 +460,14 @@ def test_every_repeat_keeps_the_limit_a_person_chose(
             s, ACTOR, username="ana", display_name="A", password="correct horse", assignments=role
         )
         actor = dataclasses.replace(ACTOR, user_id=person.id)
-        custom = ForecastRequest(
-            model_id, threshold_kind=ThresholdKind.CUSTOM, threshold=30, alert_id=alert_id
-        )
-        run_forecast(s, actor, custom)
+        run_forecast(s, actor, ForecastRequest(model_id, window_days=3, alert_id=alert_id))
     for _ in range(2):
         with deployed.session() as s:  # six hours pass, and with them the cycle forecast from
             s.execute(text("UPDATE forecast SET at = at - interval '7 h', created_at = '2020-1-1'"))
         assert forecast_alerts(deployed, datetime.now(UTC)) == {alert_id: True}
         with deployed.session() as s:
             last = latest_for_alerts(s, [alert_id])[alert_id]
-        assert (last.threshold, last.created_by) == (30, person.id)
+        assert (last.window_days, last.created_by) == (3, person.id)
 
 
 def test_after_an_escalation_the_passed_limit_is_neither_shown_nor_repeated(
@@ -504,3 +520,62 @@ def test_an_alert_past_its_limit_is_forecast_on_the_sensor_nearing_an_alarm(
         down = request_for(s, of(-4.0))
         assert down is not None
         assert (down.threshold_kind, down.direction) == (ThresholdKind.TRIP, -1)
+
+
+def test_the_forecast_rests_while_the_machine_stands(deployed: Database) -> None:  # noqa: F811
+    """It ran on over the standstill: "limit reached" for a stopped machine, far below it."""
+    alert_id = _raise_one(deployed)  # DI warning 10, alert 200
+    model_id = seed_di_ramp(deployed, start=190)
+    now = datetime.now(UTC)
+    assert forecast_alerts(deployed, now) == {alert_id: True}
+    with deployed.session() as s:
+        running = latest_for_alerts(s, [alert_id])[alert_id]
+        version_id = running.version_id
+    assert running.median_h == pytest.approx(5 * 24, rel=0.15)  # 190 -> 200 at 2 per day
+
+    def stand(band: str, since: datetime, settling_until: datetime | None = None) -> None:
+        with deployed.session() as s:
+            s.execute(
+                text("UPDATE runtime_status SET band = :b, since = :s, settling_until = :u"),
+                {"b": band, "s": since, "u": settling_until},
+            )
+
+    stopped = running.at + timedelta(minutes=5)
+    days = [stopped + timedelta(minutes=5 * i) for i in range(4 * 288)]
+    still = (model_id, version_id)
+    store_scores(
+        deployed,
+        [
+            ScoreRecord(
+                *still, ts, "Not in operating mode", "Not running", None, None, 1.0, None, None, ()
+            )
+            for ts in days
+        ],
+    )
+    stand("Not running", stopped)
+    assert forecast_alerts(deployed, now + REPEAT_EVERY * 2) == {}
+    with deployed.session() as s:
+        assert latest_for_alerts(s, [alert_id]) == {}
+        assert latest_for_models(s, [model_id]) == {}
+        asked = run_forecast(s, ACTOR, ForecastRequest(model_id))  # by a person, all the same
+    assert (asked.at, asked.median_h) == (running.at, running.median_h)
+
+    started = days[-1] + timedelta(minutes=5)
+    stand("Unknown", started, started + timedelta(hours=2))  # it settles
+    assert forecast_alerts(deployed, now + REPEAT_EVERY * 2) == {}
+    stand("Alert", started)
+    with deployed.session() as s:
+        assert latest_for_alerts(s, [alert_id]) == {}  # of before the stand
+    store_scores(
+        deployed,
+        [
+            ScoreRecord(
+                *still, started + timedelta(minutes=5 * i), "Running", "Alert", 190, 9, 1, None,
+                None, (),
+            )
+            for i in range(12)
+        ],
+    )  # fmt: skip
+    assert forecast_alerts(deployed, now) == {alert_id: True}  # due at once
+    with deployed.session() as s:
+        assert latest_for_alerts(s, [alert_id])[alert_id].at > started

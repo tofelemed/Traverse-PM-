@@ -38,6 +38,7 @@ from pmp.modelling import (
     change_status as change_model_status,
 )
 from pmp.registry import RoleSpec, upsert_asset_type, upsert_role
+from tests.integration.stored import give_type
 from tests.integration.test_alerts import _raise_one
 from tests.integration.test_cases import actor, db  # noqa: F401  (db is a fixture)
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -184,6 +185,7 @@ def test_a_true_finding_records_the_dcs_alarm_and_feeds_the_library(
     with db.session() as s:
         upsert_asset_type(s, ACTOR, code="pump", name="Pump")
         upsert_role(s, ACTOR, "pump", RoleSpec("brg_temp", "Bearing temperature", "°C"))
+        give_type(s, "pump")
         mode = save_mode(
             s,
             ACTOR,
