@@ -275,7 +275,7 @@ test.describe("SCR-06 model builder", () => {
     await page.getByRole("button", { name: "Next" }).click();
 
     // 5 Alert limits: tighten the DI alert limit and add a sensor rule
-    await page.getByRole("spinbutton", { name: "DI alert (%)" }).fill("22");
+    await page.getByRole("textbox", { name: "DI alert (%)" }).fill("22");
     await page.getByRole("checkbox", { name: "|z| rule on S0U0E1.TI1.PV" }).check();
     // the false alerts these limits would raise on the hold-out (PHI-001 §7.6)
     await expect(page.getByText("Within the limit of 1 a week.")).toBeVisible();
