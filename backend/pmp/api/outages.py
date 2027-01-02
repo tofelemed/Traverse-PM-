@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from pmp.api.common import can_see, not_found, utc, visible_asset, visible_scopes
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
-from pmp.core import Permission, user_names
+from pmp.core import Permission, authorize, user_names
 from pmp.registry import (
     OutageSpec,
     OutageView,
@@ -86,6 +86,8 @@ def _seen(session: Session, user: SignedIn, views: list[OutageView]) -> list[Out
 
 
 def _visible_outage(session: Session, user: SignedIn, outage_id: int) -> None:
+    """The right comes first, as for maintenance: the answer does not tell which numbers exist."""
+    authorize(user.actor, Permission.PLAN_OUTAGE, what="planned outages", anywhere=True)
     try:
         view = get_outage(session, outage_id)
     except RegistryError:

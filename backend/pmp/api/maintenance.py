@@ -19,7 +19,7 @@ from pmp.api.common import can_see, not_found
 from pmp.api.deps import SignedIn, database_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.cases import case_number
-from pmp.core import user_names
+from pmp.core import Permission, authorize, user_names
 from pmp.modelling import (
     MaintenanceKind,
     MaintenanceSpec,
@@ -88,6 +88,9 @@ def _visible(session: Session, user: SignedIn, asset_id: int) -> None:
 
 
 def _visible_event(session: Session, user: SignedIn, event_id: int) -> None:
+    """The right comes first: who has it nowhere learns nothing of the number, and who has it
+    for a unit gets the same answer for another unit's as for one that does not exist."""
+    authorize(user.actor, Permission.RECORD_MAINTENANCE, what="maintenance", anywhere=True)
     try:
         event = get_maintenance(session, event_id)
     except ModelError:
