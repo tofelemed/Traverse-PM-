@@ -277,21 +277,13 @@ def test_the_migrations_that_change_rows_change_the_right_ones(old_url: str) -> 
     work = f"SELECT case_id, kind, {times} FROM maintenance_event ORDER BY case_id"
     assert _all(old_url, work)[0] == (2, "repair", "01", "06", "06")
 
-    # 0057: work done before the failure did not repair it.
-    assert _all(old_url, work)[1] == (4, "repair", "06", "06", "06")
-    _to(old_url, "0057")
-    assert _all(old_url, work) == [
-        (2, "repair", "01", "06", "06"),
-        (4, "repair", "06", "07", "09"),
-    ]
-
     # 0055: times outside the calendar, which nobody could read a list with, are corrected.
     far = "'0001-01-01T00:00:00+14:00'"
     _to(
         old_url,
         "0054",
         f"""UPDATE "case" SET dcs_alarm_at = {far},"""
-        """ functional_failure_at = '2026-05-08T00:00Z' WHERE id = 2""",
+        """ functional_failure_at = '2026-05-02T00:00Z' WHERE id = 2""",
         "INSERT INTO maintenance_event (asset_id, kind, fault_from, start_at, end_at, created_at)"
         f" VALUES (1, 'repair', {far}, {far}, '2026-05-10T00:00Z', '2026-05-11T00:00Z'),"
         f" (1, 'repair', NULL, {far}, {far}, '2026-05-12T00:00Z'),"
@@ -324,6 +316,15 @@ def test_the_migrations_that_change_rows_change_the_right_ones(old_url: str) -> 
     ) == [
         *(("case", "correct_times", 1), ("maintenance", "correct_times", 3)),
         ("planned_outage", "delete", 1),
+    ]
+
+    # 0057: work done before the failure did not repair it.
+    _to(old_url, "0056")
+    assert _all(old_url, work)[1] == (4, "repair", "06", "06", "06")
+    _to(old_url, "0057")
+    assert _all(old_url, work)[:2] == [
+        (2, "repair", "01", "06", "06"),
+        (4, "repair", "06", "07", "09"),
     ]
 
     run_migrations(old_url)

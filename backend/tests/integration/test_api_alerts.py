@@ -395,22 +395,22 @@ def test_the_ranked_sorts_follow_what_the_list_shows(api: dict[str, Any]) -> Non
                 ),
                 each,
             )
-        for alert_id, target, kind, urgency in (
-            (ids[0], "actual", "alarm", "Low"),
-            (ids[0], "actual", "alarm", "High"),  # the newer one counts
-            (ids[1], "actual", "alarm", "Medium"),
-            (ids[1], "di", "alert", "Immediate"),  # over: the alert is past the model's limit
-            (ids[3], "actual", "alarm", "Immediate"),
+        for alert_id, target, kind, hours in (
+            (ids[0], "actual", "alarm", 1000),
+            (ids[0], "actual", "alarm", 100),  # the newer one counts
+            (ids[1], "actual", "alarm", 500),
+            (ids[1], "di", "alert", 5),  # over: the alert is past the model's limit
+            (ids[3], "actual", "alarm", 5),
         ):
             s.execute(
                 text(
                     "INSERT INTO forecast (model_id, version_id, alert_id, target,"
                     " threshold_kind, threshold, direction, window_days, at, params, points,"
-                    " valid, urgency, series)"
-                    " VALUES (:m, :v, :alert, :target, :kind, 1, 1, 7, :t, '{}', 9, true, :urgency,"
-                    " '{}')"
+                    " valid, lower_h, urgency, series)"
+                    " VALUES (:m, :v, :alert, :target, :kind, 1, 1, 7, now(), '{}', 9, true,"
+                    " :hours, 'Low', '{}')"
                 ),
-                {**given, "alert": alert_id, "target": target, "kind": kind, "urgency": urgency},
+                {**given, "alert": alert_id, "target": target, "kind": kind, "hours": hours},
             )
         for alert_id in (ids[2], ids[0]):
             s.execute(
