@@ -267,7 +267,7 @@ def _load(
     row = session.get(CaseRow, case_id, with_for_update=True)
     if row is None:
         authorize(actor, permission, None, what="cases")
-        raise CaseError(f"Case {case_id} does not exist")
+        raise CaseError(f"Case {case_number(case_id)} does not exist")
     assigned = actor.user_id is not None and (
         row.assignee_id == actor.user_id or (owns is not None and owns(row))
     )
@@ -437,7 +437,7 @@ def _check_unlinked(session: Session, alert_ids: Iterable[int], case_id: int | N
     if taken:
         alert_id, other = taken[0]
         raise CaseConflictError(
-            f"Alert {alert_id} is already in open case {case_number(other)} "
+            f"Alert A-{alert_id} is already in open case {case_number(other)} "
             "(an alert belongs to one open case)"
         )
 
@@ -638,7 +638,7 @@ def create_case(
     except IntegrityError:  # another case took one of the alerts meanwhile
         raise CaseConflictError("An alert is already in another open case") from None
     acknowledge_with_case(session, actor, ids, now, case_number(row.id))
-    listed = ", ".join(f"alert {a.id} ({a.priority or 'out of service'})" for a in alerts)
+    listed = ", ".join(f"alert A-{a.id} ({a.priority or 'out of service'})" for a in alerts)
     _activity(
         session,
         row,
@@ -758,7 +758,7 @@ def link_alerts(
         actor,
         ActivityType.LINK,
         now,
-        "Linked " + ", ".join(f"alert {i}" for i in ids),
+        "Linked " + ", ".join(f"alert A-{i}" for i in ids),
         {"alert_ids": ids, "priority": {"from": before, "to": row.priority}},
     )
     audit_change(
@@ -1558,7 +1558,7 @@ class WorkEffect:
 def work_effect(session: Session, case_id: int, now: datetime | None = None) -> WorkEffect:
     row = session.get(CaseRow, case_id)
     if row is None:
-        raise CaseError(f"Case {case_id} does not exist")
+        raise CaseError(f"Case {case_number(case_id)} does not exist")
     until = row.closed_at or _now(now)
     done = [a.done_at for a in _actions(_activity_rows(session, case_id)) if a.done_at]
     first, last = (min(done), max(done)) if done else (None, None)
@@ -1809,7 +1809,7 @@ def deadlines(
 def get_case(session: Session, case_id: int) -> CaseDetail:
     row = session.get(CaseRow, case_id)
     if row is None:
-        raise CaseError(f"Case {case_id} does not exist")
+        raise CaseError(f"Case {case_number(case_id)} does not exist")
     summary = _summaries(session, [row])[0]
     activities = _activity_rows(session, case_id)
     attachments = session.scalars(

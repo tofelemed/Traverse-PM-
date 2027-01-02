@@ -309,7 +309,7 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
                 s,
                 ACTOR,
                 username=name,
-                display_name=name,
+                display_name=name.capitalize(),
                 password="correct horse battery",
                 assignments=[role],
             )
@@ -335,7 +335,10 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     made = post(unit, body(1, 48))
     assert made.status_code == 201, made.text
     outage = made.json()
-    assert (outage["reason"], outage["planned_by"]) == ("Seal overhaul", "eng")
+    with plant.session() as s:
+        s.execute(text("UPDATE app_user SET display_name = 'Eve Ng' WHERE username = 'eng'"))
+    (listed_one,) = client.get("/api/v1/outages", headers=h["eng"]).json()
+    assert (outage["reason"], listed_one["planned_by"]) == ("Seal overhaul", "Eve Ng")
     one = f"/api/v1/outages/{outage['id']}"
 
     assert post(pump, body(2, 3), "vera").status_code == 403  # a viewer
@@ -344,7 +347,8 @@ def test_planning_through_the_api(api: Any, plant: Database) -> None:  # noqa: F
     assert post(pump, body(2, 3), "olga").status_code == 201
     for asset_id, sent, why in (
         (site, body(1, 2), "area, a unit or an equipment"),
-        (unit, body(2, 3), "already has a planned outage"),
+        (unit, body(2, 3), "Unit 1 already has a planned outage"),
+        (pump, body(2, 3), "EQ-1 already has a planned outage"),
         (pump, body(5, 5 + 24 * 91), "at most 90 days"),
         (pump, body(5, 6, " "), "Give the reason"),
         (pump, {**body(5, 6), "end_at": "2026-06-01T00:00:00"}, ""),  # no time zone

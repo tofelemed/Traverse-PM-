@@ -640,10 +640,12 @@ def active_people(session: Session, user_ids: Iterable[int] | None = None) -> li
 
 
 def user_names(session: Session, user_ids: Iterable[int]) -> dict[int, str]:
-    """Usernames by ID, to say who did what in a history (no permission needed: a name
-    is shown wherever the action it took is)."""
+    """Names of people by ID, to say who did what in a history (no permission needed: a name
+    is shown wherever the action it took is). People who left keep theirs."""
     ids = sorted(set(user_ids))
     if not ids:
         return {}
-    rows = session.execute(select(AppUser.id, AppUser.username).where(AppUser.id.in_(ids))).all()
-    return {row.id: row.username for row in rows}
+    rows = session.execute(
+        select(AppUser.id, AppUser.display_name).where(AppUser.id.in_(ids))
+    ).all()
+    return {row.id: row.display_name for row in rows}

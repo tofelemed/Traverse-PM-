@@ -628,6 +628,18 @@
       ],
       "description": "what the alert turned out to be, once someone said so"
      },
+     "judging_case": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "number of the case whose outcome judges the alert; null: a person does",
+      "title": "Judging Case"
+     },
      "kind": {
       "description": "di or sensor",
       "title": "Kind",
@@ -6147,7 +6159,7 @@
         "type": "null"
        }
       ],
-      "description": "username; null for the system",
+      "description": "name of the person; null for the system",
       "title": "User"
      },
      "user_id": {
@@ -9326,7 +9338,7 @@
         "type": "null"
        }
       ],
-      "description": "username; null: the system",
+      "description": "name of the person; null: the system",
       "title": "Planned By"
      },
      "reason": {

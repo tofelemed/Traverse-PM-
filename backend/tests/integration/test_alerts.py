@@ -546,6 +546,23 @@ def test_an_operator_acknowledges_and_shelves(db: Database) -> None:
     assert {h.user_id for h in history[-2:]} == {42}
 
 
+def test_a_history_is_in_order_of_time_when_a_worker_catches_up(db: Database) -> None:
+    alert_id = _raise_one(db)
+    with db.session() as s:
+        acknowledge(s, ACTOR, [alert_id], LIVE + timedelta(hours=3))
+        s.execute(  # a cycle of before that, scored after it
+            text(
+                "INSERT INTO alert_event (alert_id, ts, action, from_state, to_state, severity, "
+                "priority) SELECT alert_id, :at, 'escalate', from_state, to_state, severity, "
+                "priority FROM alert_event WHERE alert_id = :id AND action = 'raise'"
+            ),
+            {"id": alert_id, "at": LIVE + timedelta(hours=1)},
+        )
+    with db.session() as s:
+        actions = [e.action for e in alert_history(s, alert_id)]
+    assert actions == ["raise", "escalate", "acknowledge"]
+
+
 @pytest.mark.parametrize("change", ["remove", "switch off"])
 def test_an_alert_closes_when_its_rule_is_removed_or_switched_off(
     db: Database, change: str

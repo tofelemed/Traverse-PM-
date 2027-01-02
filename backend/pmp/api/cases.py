@@ -66,7 +66,7 @@ from pmp.cases import (
     update_case,
     work_effect,
 )
-from pmp.core import active_people, plant_day, user_names
+from pmp.core import plant_day, user_names
 from pmp.diagnostics import MAX_LEAD_DAYS
 from pmp.registry import AssetLevel, assets_within, list_subtree
 
@@ -212,15 +212,12 @@ def _summary_fields(
     }
 
 
-def _display_names(session: Session, ids: set[int | None]) -> dict[int, str]:
-    wanted = {i for i in ids if i is not None}
-    people = {p.principal.user_id: p.display_name for p in active_people(session, wanted)}
-    usernames = user_names(session, wanted)
-    return {i: people.get(i) or usernames.get(i, f"user {i}") for i in wanted}
+def _names(session: Session, ids: set[int | None]) -> dict[int, str]:
+    return user_names(session, {i for i in ids if i is not None})
 
 
 def detail_out(session: Session, c: CaseDetail) -> CaseDetailOut:
-    names = _display_names(
+    names = _names(
         session,
         {c.assignee_id, c.created_by}
         | {a.author_id for a in c.activities}
@@ -368,7 +365,7 @@ def get_cases(
             text=q,
         )
         cases, following = page_of_cases(session, query, after, limit)
-        names = _display_names(session, {c.assignee_id for c in cases})
+        names = _names(session, {c.assignee_id for c in cases})
         today = _today(session)
         found = deadlines(session, cases)
         return CasePage(
@@ -454,7 +451,7 @@ def get_actions(
                 if p.action.owner_id == me
                 or (p.action.owner_id is None and p.case.assignee_id == me)
             ]
-        names = _display_names(session, {p.action.owner_id for p in planned})
+        names = _names(session, {p.action.owner_id for p in planned})
         found = deadlines(session, {p.case.id: p.case for p in planned}.values())
         out = []
         for p in planned:

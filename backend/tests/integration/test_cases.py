@@ -200,6 +200,10 @@ def test_detect_diagnose_act_close(db: Database, tmp_path: Path) -> None:
     assert closed.status is CaseStatus.CLOSED
     assert closed.review_requested  # UC-13 2a: the model engineer is asked to review
     assert closed.snapshot == snapshot
+    assert [a.body for a in closed.activities[:2]] == [
+        f"Case created from alert A-{alert_id} (P2). Snapshot attached.",
+        f"Linked alert A-{second}",
+    ]
     assert [a.type.value for a in closed.activities] == [
         "created",
         "link",

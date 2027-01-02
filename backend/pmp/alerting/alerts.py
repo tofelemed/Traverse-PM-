@@ -886,7 +886,7 @@ def _check_all(rows: Sequence[Alert], trigger: Trigger) -> None:
         try:
             transition(AlertState(row.state), trigger)
         except AlertError as error:
-            problems.append(f"alert {row.id}: {error}")
+            problems.append(f"alert A-{row.id}: {error}")
     if problems:
         raise AlertError("; ".join(problems))
 
@@ -929,9 +929,9 @@ def judge(
     _authorize_rows(session, actor, rows)
     for row in rows:
         if row.severity != Severity.ALERT.value:
-            raise AlertError(f"Alert {row.id} is a warning, which needs no judgement")
+            raise AlertError(f"Alert A-{row.id} is a warning, which needs no judgement")
         if row.condition_active:
-            raise AlertError(f"Alert {row.id} is still active: judge it when it has ended")
+            raise AlertError(f"Alert A-{row.id} is still active: judge it when it has ended")
     note = (comment or "").strip()
     return _record_all(session, [_judged(r, actor, judgement, now, note) for r in rows])
 
@@ -1027,7 +1027,7 @@ def unshelve(
     _authorize_rows(session, actor, rows)
     not_shelved = [r.id for r in rows if r.state != AlertState.SHELVED]
     if not_shelved:
-        raise AlertError(f"Not shelved: alert {', '.join(map(str, not_shelved))}")
+        raise AlertError(f"Not shelved: {', '.join(f'A-{i}' for i in not_shelved)}")
     return [_end_shelf(session, r, now, actor, "unshelved") for r in rows]
 
 
@@ -1500,9 +1500,13 @@ def alert_severities(session: Session, alert_ids: Iterable[int]) -> dict[int, Se
 
 
 def alert_history(session: Session, alert_id: int) -> list[AlertEvent]:
+    """What happened to an alert, oldest first. By time, not by the order of writing: a worker
+    that catches up writes cycles that are older than what people did meanwhile."""
     return list(
         session.scalars(
-            select(AlertEvent).where(AlertEvent.alert_id == alert_id).order_by(AlertEvent.id)
+            select(AlertEvent)
+            .where(AlertEvent.alert_id == alert_id)
+            .order_by(AlertEvent.ts, AlertEvent.id)
         ).all()
     )
 
