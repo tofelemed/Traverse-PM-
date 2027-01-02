@@ -282,7 +282,7 @@ export function AlertsPage() {
         <td>
           <Badge>{a.priority ?? "—"}</Badge>
         </td>
-        <td>
+        <td className="nm">
           <Pill tone={st.tone}>{stateText(a)}</Pill>
           {a.held_until && (
             <>
@@ -294,7 +294,7 @@ export function AlertsPage() {
         <td>
           <RecordLink to={`/assets/${a.asset_id}?alert=${a.id}`}>{a.asset_code}</RecordLink>
         </td>
-        <td>
+        <td className="nm">
           {ruleText(a)}
           {rest.length > 0 && !isOpen && <span className="meta"> +{rest.length}</span>}
           {a.kind === "sensor" && chattering(a, inScope) && (
@@ -304,10 +304,10 @@ export function AlertsPage() {
             </>
           )}
         </td>
-        <td className="r num">{a.di === null ? "—" : a.di.toFixed(1)}</td>
+        <td className="r num only-wide">{a.di === null ? "—" : a.di.toFixed(1)}</td>
         <td className="r num">{age(a.raised_at)}</td>
         <td title={urgencyCell(a)}>{urgencyCell(a).split(",")[0]}</td>
-        <td>
+        <td className="only-wide">
           {a.case_id ? <RecordLink to={`/cases/${a.case_id}`}>{a.case_number}</RecordLink> : null}
         </td>
         <td className="r">
@@ -451,7 +451,7 @@ export function AlertsPage() {
               >
                 <FilterSelect
                   label="State"
-                  all="All open"
+                  all="Open"
                   value={filter.states[0] ?? ""}
                   options={STATE_OPTIONS}
                   onChange={(v) => setFilter({ states: v ? [v] : [] })}
@@ -503,10 +503,10 @@ export function AlertsPage() {
                       <th>State</th>
                       <th>Equipment</th>
                       <th>Rule</th>
-                      <th className="r">DI&nbsp;%</th>
+                      <th className="r only-wide">DI&nbsp;%</th>
                       <th className="r">Age</th>
                       <th>Urgency</th>
-                      <th>Case</th>
+                      <th className="only-wide">Case</th>
                       <th>
                         <span className="sr">Details</span>
                       </th>

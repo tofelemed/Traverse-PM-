@@ -90,7 +90,9 @@ export function ModelsPage() {
                 <tr>
                   <th scope="col">Model</th>
                   <th scope="col">In service</th>
-                  <th scope="col">Algorithm</th>
+                  <th scope="col" className="only-wide">
+                    Algorithm
+                  </th>
                   <th scope="col">Runtime</th>
                   <th scope="col">Condition</th>
                   <th scope="col" className="num">
@@ -121,18 +123,18 @@ function Row({ m, runtime }: { m: ModelSummary; runtime: string }) {
   const since = current?.status_changed_at ?? current?.created_at;
   return (
     <tr>
-      <td>
+      <td className="nm">
         <RecordLink to={`/models/${m.id}/versions/${current?.version ?? m.latest.version}`}>
           {m.asset_code} / {m.name}
         </RecordLink>
       </td>
-      <td>
+      <td className="nm">
         {current ? (
           <>
             v{current.version}
             {current.status !== "Deployed" && `, ${current.status.toLowerCase()}`}{" "}
             {since && (
-              <time className="sec" dateTime={since} title={formatIso(new Date(since))}>
+              <time className="sec only-wide" dateTime={since} title={formatIso(new Date(since))}>
                 since {formatDate(new Date(since))}
               </time>
             )}
@@ -141,8 +143,8 @@ function Row({ m, runtime }: { m: ModelSummary; runtime: string }) {
           <span className="sec">None</span>
         )}
       </td>
-      <td>{algorithmName((current ?? m.latest).algorithm)}</td>
-      <td>
+      <td className="only-wide">{algorithmName((current ?? m.latest).algorithm)}</td>
+      <td className="nm">
         <Pill tone={runtime === "Running" ? "info" : "unknown"}>
           {m.runtime?.settling_until && runtime !== "Stopped"
             ? settlingText(m.runtime.settling_until)
@@ -154,7 +156,7 @@ function Row({ m, runtime }: { m: ModelSummary; runtime: string }) {
       <td className="num" title={`${m.alerts_30d} raised in the last 30 days`}>
         {alertRate(m.alerts_30d)}
       </td>
-      <td>
+      <td className="nm">
         <ToDo m={m} />
       </td>
       <td className="r">

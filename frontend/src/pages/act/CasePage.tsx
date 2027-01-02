@@ -20,6 +20,7 @@ import {
   updateCase,
 } from "../../api/cases";
 import { errorMessages } from "../../api/client";
+import { fetchLibrary } from "../../api/diagnostics";
 import { dayText, formatDateTime, formatRecorded, toZoneInput } from "../../app/format";
 import { useCan } from "../../app/permissions";
 import { useMe } from "../../app/session";
@@ -537,6 +538,7 @@ function ActivityPanel({
                 <input
                   className="in"
                   type="date"
+                  style={{ width: 150 }}
                   min={toZoneInput(new Date()).slice(0, 10)}
                   aria-label="Due"
                   value={due}
@@ -593,8 +595,20 @@ function ActionsPanel({ c, caseOpen, open }: { c: CaseDetail; caseOpen: boolean;
   const owns = (a: CaseAction) =>
     caseOpen && a.owner_id !== null && a.owner_id === me?.id && may("work_on_cases", true);
   const done = c.actions.filter((a) => a.status === "done").length;
-  const modes = c.snapshot.models.flatMap((m) =>
+  const likely = c.snapshot.models.flatMap((m) =>
     (m.diagnosis ?? []).filter((d) => d.mode_id && named(d)).slice(0, 2),
+  );
+  const library = useQuery({
+    queryKey: ["library", null],
+    queryFn: ({ signal }) => fetchLibrary(null, false, signal),
+    enabled: open && likely.length > 0,
+  });
+  // The case takes each task once: a mode with none left is not offered.
+  const known = new Set(c.actions.map((a) => a.description));
+  const modes = likely.filter(
+    (d) =>
+      library.isError ||
+      library.data?.find((m) => m.id === d.mode_id)?.tasks.some((t) => !known.has(t.description)),
   );
   return (
     <Panel

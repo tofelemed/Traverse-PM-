@@ -210,7 +210,7 @@ export function CasesPage() {
                     <th>Status</th>
                     <th>Assignee</th>
                     <th>Due</th>
-                    <th>Outcome</th>
+                    <th className="only-wide">Outcome</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -229,8 +229,11 @@ export function CasesPage() {
                       <td>
                         <Pill tone={caseStatusTone(c.status, c.outcome)}>{c.status}</Pill>
                       </td>
-                      <td>{c.assignee ?? <span className="sec">Unassigned</span>}</td>
+                      <td className="nm">
+                        {c.assignee ?? <span className="sec">Unassigned</span>}
+                      </td>
                       <td
+                        className="nm"
                         style={
                           c.overdue
                             ? { color: "var(--traverse-status-danger-fg)", fontWeight: 600 }
@@ -240,7 +243,7 @@ export function CasesPage() {
                         {c.due ? dayText(c.due) : "—"}
                         {c.overdue ? ", overdue" : ""}
                       </td>
-                      <td>{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>
+                      <td className="only-wide">{c.outcome ? OUTCOME_LABEL[c.outcome] : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -175,7 +175,7 @@ export function ActionsPage() {
           </Empty>
         ) : (
           <div className="tw">
-            <table className="tb keep-last">
+            <table className="tb">
               <thead>
                 <tr>
                   <th>Due</th>
@@ -184,8 +184,8 @@ export function ActionsPage() {
                   <th>Case</th>
                   <th>Work order</th>
                   <th style={{ whiteSpace: "nowrap" }}>Act by</th>
-                  <th className="num">Hours</th>
-                  <th>Owner</th>
+                  <th className="num only-wide">Hours</th>
+                  <th className="only-wide">Owner</th>
                   <th>
                     <span className="sr">Actions</span>
                   </th>
@@ -194,7 +194,7 @@ export function ActionsPage() {
               <tbody>
                 {rows.map((a) => (
                   <tr key={a.id}>
-                    <td>
+                    <td className="nm">
                       {a.due ? dayText(a.due) : <span className="sec">No date</span>}{" "}
                       {a.overdue && <Pill tone="danger">Overdue</Pill>}
                     </td>
@@ -211,15 +211,15 @@ export function ActionsPage() {
                     </td>
                     <td>{a.work_order ?? "—"}</td>
                     <td>{a.act_by ? <ActBy of={a} due={a.due} /> : "—"}</td>
-                    <td className="num">{a.hours?.toLocaleString() ?? "—"}</td>
-                    <td>{a.owner ?? <span className="sec">Nobody</span>}</td>
+                    <td className="num only-wide">{a.hours?.toLocaleString() ?? "—"}</td>
+                    <td className="only-wide">{a.owner ?? <span className="sec">Nobody</span>}</td>
                     <td className="r">
                       {a.status === "done" ? (
                         <span className="meta">
                           Done {a.done_at ? formatDay(new Date(a.done_at)) : ""}
                         </span>
                       ) : (
-                        <span className="acts">
+                        <span className="acts stack">
                           {works(a) && (
                             <button
                               className="btn btn-s"

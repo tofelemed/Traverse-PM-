@@ -123,9 +123,9 @@ export function EquipmentRegisterPage() {
             <thead>
               <tr>
                 <th>Equipment</th>
-                <th>Type</th>
+                <th className="only-wide">Type</th>
                 <th>Criticality</th>
-                <th>Location</th>
+                <th className="only-wide">Location</th>
                 <th className="num">Roles mapped</th>
                 <th className="num">History</th>
                 <th>Model</th>
@@ -135,22 +135,24 @@ export function EquipmentRegisterPage() {
             <tbody>
               {shown.map((r) => (
                 <tr key={r.node.id}>
-                  <td>
+                  <td className="nm">
                     <RecordLink to={`/assets/${r.node.id}`}>{r.node.code}</RecordLink>{" "}
                     <span className="sec">{nameBeside(r.node.code, r.node.name)}</span>
                   </td>
-                  <td>{r.type?.name ?? <span className="sec">Not set</span>}</td>
+                  <td className="only-wide">
+                    {r.type?.name ?? <span className="sec">Not set</span>}
+                  </td>
                   <td>
                     <Criticality of={r.node} />
                   </td>
-                  <td className="sec wn">{where.get(r.node.id)}</td>
+                  <td className="sec wn only-wide">{where.get(r.node.id)}</td>
                   <td className="num">
                     <Link to={`/setup/tags?asset=${r.node.id}`}>
                       {r.rolesMapped} of {r.rolesTotal}
                     </Link>
                   </td>
                   <td className="num">{r.historyDays ? `${r.historyDays} days` : "None"}</td>
-                  <td>
+                  <td className="nm">
                     {r.model ? (
                       <Link to={`/models/${r.model.id}/versions/${r.model.latest.version}`}>
                         v{r.model.latest.version} {r.model.latest.status.toLowerCase()}
@@ -159,7 +161,7 @@ export function EquipmentRegisterPage() {
                       "None"
                     )}
                   </td>
-                  <td>
+                  <td className="nm">
                     <Pill tone={READINESS[r.readiness].tone}>{READINESS[r.readiness].label}</Pill>
                   </td>
                 </tr>

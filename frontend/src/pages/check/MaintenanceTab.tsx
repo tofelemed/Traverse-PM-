@@ -69,7 +69,7 @@ export function MaintenanceTab({ assetId, code }: { assetId: number; code: strin
             <tbody>
               {work.data.map((w) => (
                 <tr key={w.id}>
-                  <td>
+                  <td className="w">
                     {MAINTENANCE_LABEL[w.kind]}
                     {w.description && <span className="sec">, {w.description}</span>}
                   </td>

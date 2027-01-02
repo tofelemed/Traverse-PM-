@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { CASE, NO_SCORES, assetPage } from "../../test/answers";
 import { ASSETS, fakeApi, sessionRoutes } from "../../test/fakeApi";
 import { renderApp } from "../../test/renderApp";
+import { NO_DETAILS } from "../../app/work";
 
 const REFUSED = { status: 503, body: { status: 503, title: "The server is restarting" } };
 
@@ -158,6 +159,58 @@ describe("one case", () => {
     expect(within(panel).queryByText("Lesson 5")).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Show more" }));
     expect(within(panel).getByText("Lesson 5")).toBeVisible();
+  });
+
+  it("offers the tasks of a likely mode until the case has them", async () => {
+    const { change, routes, user } = casePage();
+    const mode = {
+      id: 4,
+      asset_type: "centrifugal_compressor",
+      code: "bearing_wear",
+      name: "Bearing wear",
+      version: 1,
+      iso_code: null,
+      description: "",
+      symptoms: [],
+      tasks: [{ ...NO_DETAILS, description: "Inspect the bearing" }],
+      comment: "",
+      updated_at: "2026-10-01T00:00:00Z",
+      updated_by: null,
+      retired_at: null,
+    };
+    routes["GET /library"] = () => ({ status: 200, body: [mode, { ...mode, id: 5, tasks: [] }] });
+    const likely = { name: "Bearing wear", score: 80, insufficient_evidence: false };
+    change({
+      snapshot: {
+        ...CASE.snapshot,
+        models: [
+          {
+            diagnosis: [
+              { ...likely, mode_id: 4 },
+              { ...likely, mode_id: 5, name: "Fouling" }, // has no task to add
+            ],
+          },
+        ],
+      },
+    });
+    const action = {
+      ...NO_DETAILS,
+      id: 1,
+      description: "Inspect the bearing",
+      owner_id: null,
+      owner: null,
+      due: null,
+      status: "open",
+      created_at: "2026-10-20T08:00:00Z",
+      done_at: null,
+    };
+    routes["POST /cases/6/tasks"] = () => change({ actions: [action] });
+    const offer = await screen.findByRole("button", { name: "Add tasks of Bearing wear" });
+    expect(screen.queryByRole("button", { name: "Add tasks of Fouling" })).toBeNull();
+    await user.click(offer);
+    const actions = screen.getByRole("region", { name: "Actions" });
+    expect(await within(actions).findByText(/Inspect the bearing/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Add tasks of/ })).toBeNull();
   });
 
   it("shows a case without an owner and a date in plain words", async () => {

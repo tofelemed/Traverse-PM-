@@ -24,9 +24,13 @@ body {
 .hd .iconbtn {
   text-decoration: none;
 }
+.searchline {
+  flex: 0 1 384px;
+  min-width: 0;
+}
 .search-pop {
   top: 38px;
-  width: 320px;
+  width: 100%;
   gap: 2px;
   padding: 8px;
 }
@@ -34,6 +38,10 @@ body {
   justify-content: flex-start;
   gap: 12px;
   min-height: 36px;
+}
+.search-pop .mono {
+  flex: none;
+  min-width: 96px; /* the texts behind start at one line */
 }
 .sb button.sbi {
   width: 100%;
@@ -137,6 +145,11 @@ body {
 }
 .alw.det {
   grid-template-columns: minmax(0, 1fr) 320px;
+}
+@media (max-width: 1300px) {
+  .alw.det {
+    grid-template-columns: minmax(0, 1fr) 280px;
+  }
 }
 @media (max-width: 1100px) {
   .alw.det {
@@ -978,10 +991,6 @@ textarea.in {
     flex: 1 1 45%;
     min-width: 0;
   }
-  .searchline .search,
-  .search-pop {
-    width: 100%;
-  }
   .search .kbd {
     display: none;
   }
@@ -1000,14 +1009,6 @@ textarea.in {
 @media (max-width: 1100px) {
   .userbtn > span {
     display: none;
-  }
-  /* A table wider than the screen scrolls, but the buttons of its rows stay in reach. */
-  .tb.keep-last th:last-child,
-  .tb.keep-last td:last-child {
-    position: sticky;
-    right: 0;
-    background: var(--traverse-surface-panel);
-    box-shadow: -8px 0 8px -8px rgb(0 0 0 / 25%);
   }
 }
 @media (max-width: 640px) {
@@ -1072,19 +1073,21 @@ textarea.in {
   display: inline-flex;
   align-items: center;
   height: var(--ui-control);
-  flex: 0 1 auto;
-  width: 148px;
-  min-width: 118px;
+  flex: 1 1 104px;
+  min-width: 104px;
+  max-width: 148px;
   border: 1px solid var(--traverse-border-subtle);
   border-radius: 6px;
   background: var(--traverse-surface-panel);
   font-size: 13px;
 }
 .fctl.fmid {
-  width: 205px;
+  flex-basis: 150px;
+  max-width: 205px;
 }
 .fctl.fwide {
-  width: 280px;
+  flex-basis: 180px;
+  max-width: 280px;
 }
 .fctl:hover {
   border-color: var(--traverse-border-strong);
@@ -1113,7 +1116,7 @@ textarea.in {
   height: 100%;
   border: 0;
   outline: 0;
-  padding: 0 6px;
+  padding: 0 2px 0 5px;
   background: transparent;
   color: var(--traverse-text-primary);
   font: inherit;
@@ -1131,7 +1134,8 @@ textarea.in {
   font-weight: 400;
 }
 .fctl.fdate {
-  width: 176px;
+  flex: 0 0 176px;
+  max-width: none;
 }
 .fbar-end {
   margin-left: auto;
