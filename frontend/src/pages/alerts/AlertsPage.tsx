@@ -53,6 +53,7 @@ import {
   closedFilter,
   filterQuery,
   groupByEquipment,
+  soonestLimit,
   isWatchList,
   loadSaved,
   modelText,
@@ -246,6 +247,8 @@ export function AlertsPage() {
     const isOpen = expanded.has(a.asset_id);
     // A closed group is selected as a whole: its other alerts are not in sight.
     const picks = isOpen ? [a] : [a, ...rest];
+    const urgency = urgencyCell(soonestLimit(picks));
+    const inCase = picks.find((p) => p.case_id);
     return (
       <tr key={a.id} className={`${child ? "sub " : ""}${detailId === a.id ? "sel" : ""}`}>
         <td>
@@ -307,9 +310,9 @@ export function AlertsPage() {
         </td>
         <td className="r num only-wide">{a.di === null ? "—" : a.di.toFixed(1)}</td>
         <td className="r num">{age(a.raised_at)}</td>
-        <td title={urgencyCell(a)}>{urgencyCell(a).split(",")[0]}</td>
+        <td title={urgency}>{urgency.split(",")[0]}</td>
         <td className="only-wide">
-          {a.case_id ? <RecordLink to={`/cases/${a.case_id}`}>{a.case_number}</RecordLink> : null}
+          {inCase && <RecordLink to={`/cases/${inCase.case_id}`}>{inCase.case_number}</RecordLink>}
         </td>
         <td className="r">
           <button
@@ -332,9 +335,10 @@ export function AlertsPage() {
         title="Alerts"
         actions={
           <HowTo title="How to read this view">
-            Each row shows the most urgent alert of its equipment, +2 the others under it. Opening
-            an alert does not acknowledge it. Warnings are on the watch list and close by
-            themselves. Judging an alert that has ended tells the false-alert rate what it was.
+            Each row shows the most urgent alert of its equipment, +2 the others under it, with the
+            soonest limit of them all. Opening an alert does not acknowledge it. Warnings are on the
+            watch list and close by themselves. Judging an alert that has ended tells the
+            false-alert rate what it was.
           </HowTo>
         }
       />

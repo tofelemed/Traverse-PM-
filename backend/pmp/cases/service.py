@@ -1174,7 +1174,8 @@ def update_action(
         value = after.get(key)
         if value != action.data.get(key):
             changes[key] = value
-            said.append(f"{key} {'not known' if value is None else value}")
+            shown = f"{value:g}" if isinstance(value, float) else value
+            said.append(f"{key} {'not known' if value is None else shown}")
     if not changes:
         return get_case(session, row.id)
     action.data = {**action.data, **changes}

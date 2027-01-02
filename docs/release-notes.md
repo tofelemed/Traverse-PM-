@@ -75,6 +75,8 @@
   hides, and a button in the details acts on the alert shown there. **Open alerts** clears the filters.
 - **Corrected: charts.** The labels of the value axis have the decimals that their distance needs; they
   repeated ("11, 12, 12, 13") on a narrow range. A value that does not move is drawn in the middle.
+- **Corrected: an equipment in the alert list shows the soonest limit and the case of all its
+  alerts.** The row read "No forecast" while an alert under it had one.
 - **Corrected: whole values on a tablet held upright.** Tables and figures no longer cut their last
   column or digit. The filters of Alerts stay on one line beside the details, and the codes of the
   search stand on one line.

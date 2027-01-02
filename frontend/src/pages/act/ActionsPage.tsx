@@ -195,7 +195,12 @@ export function ActionsPage() {
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <td className="nm">
-                      {a.due ? dayText(a.due) : <span className="sec">No date</span>}{" "}
+                      {/* A pill may take the next line, the day and its month stay together. */}
+                      {a.due ? (
+                        dayText(a.due).replace(" ", "\u00a0")
+                      ) : (
+                        <span className="sec">No date</span>
+                      )}{" "}
                       {a.overdue && <Pill tone="danger">Overdue</Pill>}
                     </td>
                     <td className="w">

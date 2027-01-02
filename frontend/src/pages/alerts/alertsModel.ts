@@ -254,6 +254,20 @@ export function groupByEquipment(rows: readonly Alert[]): { lead: Alert; rest: A
   });
 }
 
+/** The alert whose limit comes first. A closed group shows this one's forecast, so that it does
+ * not read "No forecast" while an alert under it has one. */
+export function soonestLimit(alerts: readonly Alert[]): Alert {
+  const rank = (a: Alert) => {
+    const i = a.held_until ? -1 : URGENCIES.findIndex((u) => u === a.forecast_urgency);
+    return i < 0 ? URGENCIES.length : i;
+  };
+  const hours = (a: Alert) => a.forecast_lower_h ?? Infinity;
+  return alerts.reduce((best, a) => {
+    const by = rank(a) - rank(best);
+    return by < 0 || (by === 0 && hours(a) < hours(best)) ? a : best;
+  });
+}
+
 const PRIORITY_DAYS: Record<string, number> = { P1: 3, P2: 7 };
 
 /** The due date a case is offered, YYYY-MM-DD: by priority, or the latest day to start if that

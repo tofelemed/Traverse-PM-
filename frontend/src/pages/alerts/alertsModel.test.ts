@@ -9,6 +9,7 @@ import {
   applicable,
   byUrgency,
   groupByEquipment,
+  soonestLimit,
   loadSaved,
   modelText,
   ruleText,
@@ -136,6 +137,19 @@ describe("rows and actions", () => {
     ]);
     const urgent = { ...sensor, id: 4, priority: "P1" } as Alert;
     expect([sensor, urgent].sort(byUrgency)[0]).toBe(urgent);
+  });
+
+  it("shows the soonest limit of a closed group", () => {
+    const none = alert({ id: 1, forecast_urgency: null, forecast_lower_h: null });
+    const far = alert({ id: 2, forecast_urgency: "Medium", forecast_lower_h: 200 });
+    const near = alert({ id: 3, forecast_urgency: "Medium", forecast_lower_h: 180 });
+    const held = alert({
+      id: 4,
+      forecast_urgency: "Immediate",
+      held_until: "2027-01-09T00:00:00Z",
+    });
+    expect(soonestLimit([none, far, near, held])).toBe(near);
+    expect(soonestLimit([none])).toBe(none);
   });
 
   it("offers a due date by priority, or before the forecast limit", () => {
