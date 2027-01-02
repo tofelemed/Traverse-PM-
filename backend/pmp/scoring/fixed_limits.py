@@ -22,7 +22,7 @@ from types import MappingProxyType
 from pmp.alerting import LimitCheck, Source
 from pmp.dataquality import Rule, SensorReading
 from pmp.modelling import LoadedModel, RunningSignal, Settling
-from pmp.registry import TagLimits
+from pmp.registry import TagLimits, TagView
 
 DEADBAND = 0.10  # under the lowest zone limit before it counts as cleared, as for the model
 ALARM_DEADBAND = 0.01  # of the instrument range
@@ -78,34 +78,35 @@ def stands(signals: Collection[RunningSignal], readings: Mapping[int, SensorRead
     found = []
     for signal in [s for s in signals if s.drive] or signals:
         reading = readings.get(signal.tag_id)
-        value = _value(reading, Rule.FLATLINE)
-        if value is not None:
-            found.append(abs(value) <= signal.level)
+        if reading is None or reading.value is None or not math.isfinite(reading.value):
+            continue
+        if reading.state.usable or reading.state.rule is Rule.FLATLINE:
+            found.append(abs(reading.value) <= signal.level)
     return bool(found) and all(found)
 
 
-def _value(reading: SensorReading | None, *also: Rule) -> float | None:
-    """The value of a usable reading, or of one that only these rules set aside."""
-    if reading is None or reading.value is None or not math.isfinite(reading.value):
-        return None
-    return reading.value if reading.state.usable or reading.state.rule in also else None
-
-
 def zone_value(
-    tag: TagLimits, reading: SensorReading | None, *, starting: bool = False
+    tag: TagLimits | TagView,
+    value: float | None,
+    rule: Rule,
+    usable: bool,
+    *,
+    starting: bool = False,
 ) -> float | None:
-    """What the zones of a tag are judged by: the magnitude (ISO 20816).
+    """What the zones of a tag are judged by: the magnitude (ISO 20816), of a value with this
+    data quality. None: it tells nothing.
 
     A value that does not move counts, as a steady machine sends it; that the transmitter may be
     frozen is for its data-quality status to say. So does one above the instrument range, as the
     top of it: the vibration is at least that high. From the failure signal of NAMUR NE 43 on it
     is the transmitter that failed. `starting`: see start_value."""
-    told = (Rule.FLATLINE, Rule.SPIKE) if starting else (Rule.FLATLINE,)
-    value = _value(reading, *told)
-    if value is None and (above := _value(reading, Rule.OUT_OF_RANGE)) is not None:
-        failed = tag.range_lo + FAILURE_SIGNAL * tag.span
-        return tag.range_hi if tag.range_hi < above < failed else None
-    return value
+    if value is None or not math.isfinite(value):
+        return None
+    if usable or rule is Rule.FLATLINE or (starting and rule is Rule.SPIKE):
+        return value
+    failed = tag.range_lo + FAILURE_SIGNAL * (tag.range_hi - tag.range_lo)
+    above = rule is Rule.OUT_OF_RANGE and tag.range_hi < value < failed
+    return tag.range_hi if above else None
 
 
 type Usual = tuple[float, float] | None

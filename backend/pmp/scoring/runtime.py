@@ -889,12 +889,12 @@ def limits_now(
         settling = None  # not started yet: it is outside the operating mode
     told = _usable_value if settling is None else start_value
     values = {t: told(readings.get(t)) for t in model.tag_ids.values()}
-    zoned = {
-        t.tag_id: None
-        if still
-        else zone_value(t, readings.get(t.tag_id), starting=settling is not None)
-        for t in tags.zones
-    }
+    zoned: dict[int, float | None] = dict.fromkeys(t.tag_id for t in tags.zones)
+    for tag in () if still else tags.zones:
+        if r := readings.get(tag.tag_id):
+            zoned[tag.tag_id] = zone_value(
+                tag, r.value, r.state.rule, r.state.usable, starting=settling is not None
+            )
     checks = limit_checks(model, tags, values, zoned, at, settling, at_start)
     known = {t for some in (values, zoned) for t, value in some.items() if value is not None}
     return LimitsNow(tags, checks, known, zoned)

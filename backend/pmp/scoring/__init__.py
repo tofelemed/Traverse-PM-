@@ -10,6 +10,7 @@ what this file exports, never the module's internal files.
 from pmp.core import EVENT_CHANNEL
 from pmp.modelling import RANGE_FLOOR, SIGMA_FLOOR, ScaleError, SensorScale, scale_with_floors
 from pmp.scoring.drift import DRIFT_JOB, check_drift, make_drift_handler
+from pmp.scoring.fixed_limits import zone_value
 from pmp.scoring.outputs import (
     WORST_FIRST,
     Band,
@@ -175,4 +176,5 @@ __all__ = [
     "unused_periods",
     "worst_band",
     "z_history",
+    "zone_value",
 ]

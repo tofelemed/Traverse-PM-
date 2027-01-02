@@ -170,7 +170,8 @@ def test_an_equipment_stands_when_its_drive_does(
     ],
 )
 def test_what_the_zones_are_judged_by(value: float, rule: Rule, judged: float | None) -> None:
-    assert zone_value(_tag(zones=ZONES), _reading(value, rule)) == judged
+    usable = state_for(rule, RuleParams()).usable
+    assert zone_value(_tag(zones=ZONES), value, rule, usable) == judged
 
 
 def test_what_is_judged_changes_with_the_settling_time() -> None:
