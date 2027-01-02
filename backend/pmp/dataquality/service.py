@@ -67,6 +67,7 @@ from pmp.registry import (
 )
 
 _NS = 1_000_000_000
+MAX_COMMENT = 2000
 
 
 # ------------------------------------------------------------------ scopes and rule sets
@@ -229,6 +230,8 @@ def save_rule_set(
     overrides for the scope (it inherits again), as a new version.
     """
     authorize_rule_change(session, actor, scope)
+    if len(comment) > MAX_COMMENT:
+        raise DataQualityError(f"The comment has at most {MAX_COMMENT} characters")
     parsed = parse_overrides(overrides)
     current = get_rule_set(session, scope)
     if current.version and current.overrides == parsed:

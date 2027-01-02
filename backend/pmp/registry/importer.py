@@ -50,6 +50,7 @@ from pmp.registry.domain import (
     check_code,
     check_criticality,
     check_criticality_reason,
+    check_description,
     check_name,
     check_parent_level,
 )
@@ -549,7 +550,9 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
                 Problem(row.sheet, row.line, "code", f"source {code!r} is registered as {known!r}")
             )
         elif known is None:
-            plan_sources.append((row, code, name, _optional(row, "description", "")))
+            description = _optional(row, "description", "")
+            _try(row, "description", problems, check_description, description)
+            plan_sources.append((row, code, name, description))
             registered[source_key(code)] = code
 
     # Equipment types and roles: the library's, as the database holds them (G14).
@@ -588,6 +591,7 @@ def validate(session: Session, sheets: Mapping[str, list[Row]]) -> tuple[_Plan, 
         asset_type = _optional(row, "asset_type", str(kept.get("asset_type", ""))) or None
         parent = _optional(row, "parent", str(kept.get("parent", ""))) or None
         description = _optional(row, "description", str(kept.get("description", "")))
+        _try(row, "description", problems, check_description, description)
         basis = _basis(row, kept, problems)
         # A reason belongs to the class it was given for: another class needs its own.
         same_class = (criticality or "") == kept.get("criticality", "")

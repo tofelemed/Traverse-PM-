@@ -14,6 +14,7 @@ from sqlalchemy import text
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
 from pmp.ingestion.rollup import refresh_rollup
+from pmp.registry import sync_library
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
     ACTOR,
     LIVE,
@@ -249,6 +250,59 @@ def test_a_time_that_could_not_be_read_back_is_refused(
         assert "before 1970" in answer.text or "outside the calendar" in answer.text
     for url in ("/api/v1/cases", "/api/v1/outages", works, "/api/v1/reports/open-risk"):
         assert client.get(url, headers=h["vera"]).status_code == 200, url
+
+
+def test_no_text_is_kept_without_a_limit(
+    api: Any,
+    deployed: Database,  # noqa: F811
+) -> None:
+    """Each change keeps the text before and after it in the audit log, for seven years."""
+    client, h = api
+    with deployed.session() as s:
+        sync_library(s)
+        pump, tag, source = s.execute(
+            text("SELECT a.id, t.id, t.source FROM tag t JOIN asset a ON a.id = t.asset_id LIMIT 1")
+        ).one()
+        kind, role = s.execute(
+            text(
+                "SELECT a.code, r.code FROM type_role tr JOIN asset_type a ON a.id = asset_type_id"
+                " JOIN role r ON r.id = role_id WHERE r.quantity = 'temperature' LIMIT 1"
+            )
+        ).one()
+    long = "x" * 2001
+    site = {"code": "SITE-Q", "name": "Q", "level": "site"}
+    mode = {
+        "asset_type": kind,
+        "code": "wear",
+        "name": "Wear",
+        "symptoms": [{"role": role, "direction": "up", "weight": 1}],
+    }
+    profile = {"name": "DCS", "source": source}
+    assert client.put("/api/v1/library", json=mode, headers=h["eng"]).status_code == 200
+    for method, path, body in (
+        ("POST", "assets", {**site, "description": long}),
+        ("PATCH", f"assets/{pump}", {"description": long}),
+        ("PATCH", f"tags/{tag}", {"description": long}),
+        ("POST", "gateway-sources", {"code": "gw-q-01", "name": "Q", "description": long}),
+        ("PATCH", f"gateway-sources/{source}", {"name": "Q", "description": long}),
+        ("PUT", "library", {**mode, "name": long}),
+        ("PUT", "library", {**mode, "description": long}),
+        ("PUT", "library", {**mode, "comment": long}),
+        ("PUT", "library", {**mode, "tasks": [long]}),
+        ("PUT", "library", {**mode, "tasks": [{"description": long}]}),
+        ("PUT", "dq/rules", {"scope": "global", "overrides": {}, "comment": long, "confirm": True}),
+        ("POST", "import-profiles", {**profile, "description": long}),
+        ("POST", "import-profiles", {**profile, "settings": {"ts_column": long}}),
+        ("POST", "import-profiles", {**profile, "settings": {"ts_format": f"%d{long}"}}),
+        ("POST", "import-profiles", {**profile, "aliases": {long: "EQ1.T1"}}),
+        ("POST", "models", _eq1(name="long", description=long)),
+        ("POST", "models", _eq1(name="long", params={"note": long * 50})),
+    ):
+        answer = client.request(method, f"/api/v1/{path}", json=body, headers=h["root"])
+        if answer.status_code == 403:
+            answer = client.request(method, f"/api/v1/{path}", json=body, headers=h["eng"])
+        assert answer.status_code == 400, f"{method} {path}: {answer.text[:300]}"
+        assert " characters" in answer.text or "too long" in answer.text, answer.text[:300]
 
 
 def test_every_response_carries_the_security_headers(api: Any) -> None:

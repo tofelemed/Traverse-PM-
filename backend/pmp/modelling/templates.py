@@ -12,6 +12,7 @@ training at once (UC-07 step 3).
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -24,7 +25,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from pmp.core import Actor, Base, Permission, audit_change, authorize
-from pmp.modelling.definitions import MIN_SENSORS, ModelError, definition_from_dict
+from pmp.modelling.definitions import (
+    MAX_DESCRIPTION,
+    MAX_PARAMS,
+    MIN_SENSORS,
+    ModelError,
+    definition_from_dict,
+)
 from pmp.modelling.maintenance_periods import usable_periods
 from pmp.modelling.service import find_model, model_of_version, save_draft, start_training
 from pmp.registry import (
@@ -235,6 +242,8 @@ def save_template(
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", model_name):
         raise ModelError("The model name has 1 to 64 letters, digits, '.', '_' or '-'")
     content = _check(definition, [r.code for r in type_view.roles])
+    if len(description) > MAX_DESCRIPTION or len(json.dumps(content)) > MAX_PARAMS:
+        raise ModelError("The description or the definition is too long")
     angles = {r.code for r in type_view.roles if r.quantity == ANGLE}
     if refused := [s["role"] for s in content["sensors"] if s["role"] in angles]:
         raise ModelError(f"An angle cannot be a model input: {', '.join(refused)}")

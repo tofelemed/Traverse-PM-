@@ -23,6 +23,7 @@ from pmp.alerting import RuleKind, list_alert_rules
 from pmp.core import Actor, Permission, audit_change, authorize
 from pmp.diagnostics.domain import (
     DEFAULT_Z_REF,
+    MAX_TEXT,
     Direction,
     LibraryError,
     LikelyCause,
@@ -203,6 +204,8 @@ def save_mode(
         for i, s in enumerate(spec.symptoms, start=1)
         if s.role in angles
     ]
+    if len(comment) > MAX_TEXT:
+        problems.append(f"The comment has at most {MAX_TEXT} characters")
     if problems:
         raise LibraryError("; ".join(problems))
     content = _content(spec)

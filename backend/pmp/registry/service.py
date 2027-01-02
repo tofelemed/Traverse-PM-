@@ -34,6 +34,7 @@ from pmp.registry.domain import (
     check_code,
     check_criticality,
     check_criticality_reason,
+    check_description,
     check_name,
     check_parent_level,
     check_role_code,
@@ -490,7 +491,7 @@ def upsert_asset_type(
     authorize(actor, Permission.REGISTRY, what="asset types")
     code = check_code(code, "Asset type code")
     name = check_name(name, "Asset type name")
-    description = description.strip()
+    description = check_description(description)
     iso = require_iso_class(iso_class)
     existing = _find_type(session, code)
     if existing is not None:
@@ -597,13 +598,12 @@ def create_role(
     name = check_name(name, "Role name")
     quantity = require_quantity(quantity)
     found = require_unit(unit, "Default unit")
+    description = check_description(description)
     if not measures(found, quantity):
         raise RegistryError(f"{found.symbol} does not measure {quantity.replace('_', ' ')}")
     if _find_role(session, code) is not None:
         raise RegistryError(f"Role {code!r} is already in the catalogue")
-    role = Role(
-        code=code, name=name, quantity=quantity, unit=found.symbol, description=description.strip()
-    )
+    role = Role(code=code, name=name, quantity=quantity, unit=found.symbol, description=description)
     session.add(role)
     session.flush()
     audit_change(
@@ -756,7 +756,7 @@ def upsert_asset(session: Session, actor: Actor, spec: AssetSpec) -> Change:
         **{c: v.value if v else None for c, v in spec.basis.consequences.items()},
         "spare_installed": spec.basis.spare_installed,
         "criticality_reason": reason,
-        "description": spec.description.strip(),
+        "description": check_description(spec.description),
     }
 
     existing = _find_asset(session, code)
@@ -1390,7 +1390,7 @@ def update_role(
     if name is not None:
         role.name = check_name(name, "Role name")
     if description is not None:
-        role.description = description.strip()
+        role.description = check_description(description)
     after = {
         "code": role.code,
         "name": role.name,
@@ -1431,7 +1431,7 @@ def update_source(
     if row is None or row.code == CALCULATED_SOURCE:
         raise RegistryError(f"Gateway source {code!r} is not registered")
     before = {"name": row.name, "description": row.description}
-    row.name, row.description = check_name(name, "Source name"), description.strip()
+    row.name, row.description = check_name(name, "Source name"), check_description(description)
     after = {"name": row.name, "description": row.description}
     if after != before:
         session.flush()
@@ -1497,7 +1497,7 @@ def register_source(
             raise RegistryError(
                 f"Source {code!r} is already registered as {other.code!r}; use that code"
             )
-    row = GatewaySource(code=code, name=name, description=description.strip())
+    row = GatewaySource(code=code, name=name, description=check_description(description))
     session.add(row)
     session.flush()
     audit_change(

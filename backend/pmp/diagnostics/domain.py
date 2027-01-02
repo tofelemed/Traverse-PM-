@@ -42,6 +42,7 @@ NAMED_FROM = 3.0  # |z| in sigma from which one symptom supports naming its mode
 COUNTS_FROM = 0.5  # |z| / z_ref from which a sensor's deviation needs explaining
 MATCH_AT, MAX_TASKS, MAX_SYMPTOMS = 0.5, 20, 30
 MAX_PARTS, MAX_HOURS = 200, 1000
+MAX_NAME, MAX_TEXT = 200, 2000
 _CODE = re.compile(r"[a-z0-9][a-z0-9_]{0,63}")
 
 
@@ -187,6 +188,13 @@ def check_mode(spec: ModeSpec, roles: Sequence[str]) -> None:
         )
     if not spec.name.strip():
         problems.append("The name is required")
+    texts = [("name", spec.name, MAX_NAME), ("description", spec.description, MAX_TEXT)]
+    texts += [(f"task {i}", t.description, MAX_TEXT) for i, t in enumerate(spec.tasks, start=1)]
+    problems += [
+        f"The {what} has at most {most} characters"
+        for what, text, most in texts
+        if len(text.strip()) > most
+    ]
     if not spec.symptoms:
         problems.append("Give at least one symptom")
     elif all(s.need is Need.EXTRA for s in spec.symptoms):

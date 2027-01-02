@@ -8,6 +8,7 @@ version is trained (3.2); once Validated a version never changes (ARC §6.2).
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
@@ -92,6 +93,8 @@ MIN_CYCLE_S = 10  # FR-RUN-01: default 60 s, minimum 10 s
 # A multivariate model needs related signals (PHI-001 §3.2): one or two sensors cannot
 # estimate each other.
 MIN_SENSORS = 3
+MAX_DESCRIPTION = 2000
+MAX_PARAMS = 100_000  # characters as JSON, far above 500 duty sensors: the audit log keeps them
 
 
 def check_definition(
@@ -107,6 +110,10 @@ def check_definition(
     problems: list[str] = []
     if not _NAME.fullmatch(definition.name.strip()):
         problems.append("Model name must be 1 to 100 letters, digits, spaces, '.', '_' or '-'")
+    if len(definition.description) > MAX_DESCRIPTION:
+        problems.append(f"The description has at most {MAX_DESCRIPTION} characters")
+    if len(json.dumps(dict(definition.params), default=str)) > MAX_PARAMS:
+        problems.append("The parameters are too long")
     if definition.algorithm and definition.algorithm not in algorithms:
         problems.append(f"Unknown or refused algorithm {definition.algorithm!r}")
 
