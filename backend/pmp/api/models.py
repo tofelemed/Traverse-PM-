@@ -40,7 +40,7 @@ from pmp.api.common import asset_for, can_see, not_found, utc
 from pmp.api.deps import SignedIn, database_of, settings_of, signed_in
 from pmp.api.problems import ProblemError
 from pmp.core import Permission, audit_change, user_names
-from pmp.dataquality import read_sensors
+from pmp.dataquality import Rule, read_sensors
 from pmp.modelling import (
     MAX_FALSE_PER_WEEK,
     MIN_SENSORS,
@@ -65,7 +65,7 @@ from pmp.modelling import (
     save_draft,
     start_training,
 )
-from pmp.registry import find_asset, get_tags, list_subtree, list_tags
+from pmp.registry import TagView, find_asset, get_tags, list_subtree, list_tags
 from pmp.scoring import (
     MAX_PX,
     SHADOW_DAYS,
@@ -84,6 +84,7 @@ from pmp.scoring import (
     shadow_report,
     status_periods,
     unused_periods,
+    zone_value,
 )
 
 logger = logging.getLogger(__name__)
@@ -853,29 +854,35 @@ def get_latest(
                 zone_ab=tag.zones.ab if tag else None,
                 zone_bc=tag.zones.bc if tag else None,
                 zone_cd=tag.zones.cd if tag else None,
-                zone=tag.zones.zone(row.actual)
-                if tag and row and row.used and row.actual is not None
+                zone=_zone(tag, row.actual, Rule(row.dq_rule or Rule.NONE), bool(row.used))
+                if tag and row
                 else None,
             )
         )
     zoned = []
     for tag in others:
-        reading = read.get(tag.id)
-        value = reading.value if reading is not None and reading.state.usable else None
+        r = read.get(tag.id)
+        zone = _zone(tag, r.value, r.state.rule, r.state.usable) if r is not None else None
         zoned.append(
             ZonedOut(
                 tag_id=tag.id,
                 source_name=tag.source_name,
                 description=tag.description,
                 unit=tag.unit,
-                actual=value,
+                actual=r.value if r is not None and zone is not None else None,
                 zone_ab=tag.zones.ab,
                 zone_bc=tag.zones.bc,
                 zone_cd=tag.zones.cd,
-                zone=tag.zones.zone(value) if value is not None else None,
+                zone=zone,
             )
         )
     return LatestOut(version_id=chosen, version=view.version, ts=ts, sensors=out, zoned=zoned)
+
+
+def _zone(tag: TagView, value: float | None, rule: Rule, usable: bool) -> str | None:
+    """As the alerts judge it."""
+    judged = zone_value(tag, value, rule, usable)
+    return tag.zones.zone(judged) if judged is not None else None
 
 
 # ------------------------------------------------------------------ changes (UC-05, UC-06)

@@ -32,7 +32,7 @@ from pmp.calculated.domain import (
 )
 from pmp.calculated.formulas import get_formula
 from pmp.calculated.models import CalculatedInput, CalculatedTodo, CalculatedValue
-from pmp.calculated.series import Calculation, grid, learn_references, over
+from pmp.calculated.series import NOT_LEARNT, Calculation, grid, learn_references, over
 from pmp.core import (
     Actor,
     JobStatusView,
@@ -218,7 +218,7 @@ class Stored:
     calculation: Calculation
     revision: int
     computed_until: datetime
-    job_id: int | None
+    learn_at: datetime | None
 
     @property
     def second(self) -> bool:
@@ -250,13 +250,14 @@ def load(session: Session, tag_ids: Iterable[int] | None = None) -> dict[int, St
                 tags[tag_id].interval_s,
                 {
                     i.input_tag_id: Reference(i.normal_range, i.normal_std, i.normal_scatter)
+                    if row.learn_at is None and i.normal_range is not None
+                    else NOT_LEARNT
                     for i in inputs[tag_id]
-                    if i.normal_range is not None
                 },
             ),
             row.revision,
             row.computed_until,
-            row.job_id,
+            row.learn_at,
         )
     return out
 
@@ -303,9 +304,9 @@ def preview(session: Session, actor: Actor, spec: CalculatedSpec, *, now: dateti
     checked = _check(session, actor, spec)
     c = checked.calculation
     start = now - PREVIEW
-    references = learn_references(session, c, start, now)
+    learnt = learn_references(session, c, start, now, least=timedelta())
     times = grid(start, now, c.interval_s)
-    outcome = over(session, _with(c, references), times)
+    outcome = over(session, _with(c, learnt.references), times)
     has = np.isfinite(outcome.values)
     return Preview(
         start,
@@ -355,7 +356,7 @@ def proposed_range(values: np.ndarray[Any, Any]) -> tuple[float, float]:
 # ---------------------------------------------------------------- changing
 
 
-def _begin(session: Session, c: Calculation, now: datetime) -> datetime | None:
+def history_begin(session: Session, c: Calculation, now: datetime) -> datetime | None:
     """Where the stored samples of every required input begin, within HISTORY."""
     needed = {c.inputs[i.key].id for i in c.formula.inputs if i.key in c.inputs}
     first = first_sample_times(session, needed)
@@ -514,7 +515,8 @@ def _write_inputs(session: Session, tag_id: int, c: Calculation) -> None:
 
 
 def _queue_past(session: Session, row: CalculatedValue, c: Calculation, now: datetime) -> None:
-    row.history_from = _begin(session, c, now)
+    row.learn_at = row.computed_until
+    row.history_from = history_begin(session, c, now)
     if row.history_from is not None and row.history_from <= row.computed_until:
         session.add(
             CalculatedTodo(

@@ -1,4 +1,4 @@
-"""Tables of the calculated values (migration 0053)."""
+"""Tables of the calculated values (migrations 0053 and 0056)."""
 
 from __future__ import annotations
 
@@ -39,6 +39,8 @@ class CalculatedValue(Base):
     # kept here by the scheduler so that ingestion can tell a late sample.
     grace_s: Mapped[int] = mapped_column(Integer, default=3)
     history_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the normal range of the inputs is learnt next. None: it is learnt.
+    learn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     job_id: Mapped[int | None] = mapped_column(BigInteger)  # the last one that did its past
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[int | None] = mapped_column(Integer)

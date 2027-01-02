@@ -89,6 +89,7 @@ from pmp.ingestion.profiles import (
 )
 from pmp.ingestion.rollup import keep_rollup
 from pmp.ingestion.service import (
+    CLOCK_SLACK,
     MAX_GRACE_S,
     IngestError,
     IngestResult,
@@ -131,6 +132,7 @@ from pmp.ingestion.units import UnitError, conversion, known_units, normalise_un
 
 __all__ = [
     "BACKFILL_JOB",
+    "CLOCK_SLACK",
     "HISTORY_JOB",
     "KAFKA_TRANSPORT",
     "MAX_BODY_BYTES",

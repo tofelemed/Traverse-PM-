@@ -32,8 +32,6 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from pmp.alerting.domain import (
-    DEFAULT_SENSOR_ALERT,
-    DEFAULT_SENSOR_WARNING,
     JUDGEMENT_TEXT,
     AlertRuleSpec,
     AlertRuleView,
@@ -51,6 +49,7 @@ from pmp.alerting.engine import (
     StepResult,
     Trigger,
     clearing,
+    limit_spec,
     step,
     step_level,
     transition,
@@ -704,14 +703,7 @@ def _limit_steps(
         ):
             continue
         rule = rule_of.get(tag_id)
-        spec = (
-            rule.spec
-            if rule is not None
-            else AlertRuleSpec(
-                RuleKind.SENSOR, DEFAULT_SENSOR_WARNING, DEFAULT_SENSOR_ALERT, tag_id=tag_id
-            )
-        )
-        spec = replace(spec, on_delay_s=max(spec.on_delay_s, check.on_delay_s))
+        spec = limit_spec(rule.spec if rule is not None else None, check)
         stored = memories.get((model_id, tag_id, source))
         anew = [t for t in (check.since, outage_ended) if t is not None]
         known = stored is not None and all(stored.last_cycle >= t for t in anew)
@@ -1486,22 +1478,56 @@ def alert_reached(session: Session, alert_ids: Iterable[int]) -> dict[int, datet
     return {int(a): t for a, t in rows}
 
 
+# Alerts that the model's own rules raised or hold. The others say that a fixed limit is passed,
+# whatever the model finds.
+_OF_THE_MODEL = or_(
+    Alert.conditions.is_(None),
+    Alert.conditions.has_key(Source.MODEL.value),
+    Alert.trace.has_key("rule"),
+)
+
+
 def alerts_raised_between(session: Session, model_id: int, start: datetime, end: datetime) -> int:
-    """How many alerts a model raised in [start, end)."""
+    """How many alerts a model itself raised in [start, end), not a limit beside it."""
     count = session.scalar(
         select(func.count())
         .select_from(Alert)
-        .where(Alert.model_id == model_id, Alert.raised_at >= start, Alert.raised_at < end)
+        .where(
+            Alert.model_id == model_id,
+            Alert.raised_at >= start,
+            Alert.raised_at < end,
+            _OF_THE_MODEL,
+        )
     )
     return int(count or 0)
 
 
-def open_alerts_by_model(session: Session, *, warnings: bool = False) -> dict[int, int]:
+def zone_alert_models(session: Session) -> dict[int, int]:
+    """For each tag whose vibration zone holds an open alert, the model that has the alert."""
+    rows = session.execute(
+        select(Alert.tag_id, Alert.model_id)
+        .where(
+            Alert.state.in_(_OPEN),
+            Alert.state != AlertState.OUT_OF_SERVICE.value,
+            Alert.condition_active,
+            Alert.conditions.has_key(Source.ZONE.value),
+        )
+        .order_by(Alert.id.desc())  # of two, the older one stays
+    )
+    return {int(tag_id): model_id for tag_id, model_id in rows if tag_id is not None}
+
+
+def open_alerts_by_model(
+    session: Session, *, warnings: bool = False, of_the_model: bool = False
+) -> dict[int, int]:
     """Open alerts per model, out of service left out (active-alert counts, SCR-01); with
-    `warnings` those on the watch list too."""
+    `warnings` those on the watch list too, with `of_the_model` without those that only a
+    limit beside it holds."""
     query = select(Alert.model_id, func.count()).where(
         Alert.state.in_(_OPEN), Alert.state != AlertState.OUT_OF_SERVICE.value
     )
+    if of_the_model:
+        query = query.where(_OF_THE_MODEL)
     if not warnings:
         query = query.where(Alert.severity == Severity.ALERT.value)
     rows = session.execute(query.group_by(Alert.model_id)).all()

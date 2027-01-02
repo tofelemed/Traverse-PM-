@@ -1,8 +1,9 @@
 """The limits judged beside the model in a cycle (ISO 20816: a vibration is judged by its
 magnitude as well as by its change).
 
-- The zones of a tag, whenever the equipment runs: also while the model settles, lacks data
-  or has no such sensor. A machine that always ran rough is normal to its model, not to these.
+- The zones of a tag, unless the equipment is known to stand: also while the model settles,
+  lacks data, is outside its operating mode or has no such sensor. A machine that always ran
+  rough is normal to its model, not to these, and at part load it may well run at its worst.
 - In the settling time after a start, when the model is not scored: the DCS alarm limits of
   its sensors, and the band of its earlier starts (pmp.modelling.startup). What those starts
   did themselves at that time, such as an oil pressure that is still building up, is no alarm.
@@ -12,18 +13,21 @@ Pure: no database. The alert engine counts the persistence (pmp.alerting.evaluat
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from types import MappingProxyType
 
 from pmp.alerting import LimitCheck, Source
-from pmp.modelling import LoadedModel, Settling
-from pmp.registry import TagLimits
+from pmp.dataquality import Rule, SensorReading
+from pmp.modelling import LoadedModel, RunningSignal, Settling
+from pmp.registry import TagLimits, TagView
 
 DEADBAND = 0.10  # under the lowest zone limit before it counts as cleared, as for the model
 ALARM_DEADBAND = 0.01  # of the instrument range
 SUSTAINED_S = 900  # how long a sensor must be outside its usual start-up range
+FAILURE_SIGNAL = (21 - 4) / 16  # of the instrument range: 21 mA (NAMUR NE 43)
 
 
 @dataclass(frozen=True)
@@ -39,28 +43,70 @@ class Watched:
 
 
 def watched(
-    models: Sequence[LoadedModel], asset_of: Mapping[int, int], limits: Iterable[TagLimits]
+    models: Sequence[LoadedModel],
+    limits: Iterable[TagLimits],
+    holding: Mapping[int, int] = MappingProxyType({}),
 ) -> dict[int, Watched]:
-    """What to judge with each model, by version. A zoned tag goes with one model of its
-    equipment, or it would alert once for each: the first that has it as a sensor, else the
-    first that knows whether the equipment runs."""
+    """What to judge with each model, by version. `models`: all in service of the equipment,
+    whether or not they are scored in this cycle. So a zoned tag always goes with the same one,
+    or it would alert once for each: the one that holds its alert (`holding`: tag to model),
+    else one that has it as a sensor, else one with an operating mode; of several, the one that
+    is scored most often."""
     zones: dict[int, list[TagLimits]] = {m.version_id: [] for m in models}
     alarms: dict[int, list[TagLimits]] = {m.version_id: [] for m in models}
     by_asset: dict[int, list[LoadedModel]] = {}
-    for m in models:
-        by_asset.setdefault(asset_of[m.version_id], []).append(m)
+    for m in sorted(models, key=lambda m: (m.cycle_s, m.model_id)):
+        by_asset.setdefault(m.asset_id, []).append(m)
     for tag in limits:
         of_asset = by_asset.get(tag.asset_id, [])
         using = [m for m in of_asset if tag.tag_id in m.tag_ids.values()]
-        if tag.zones.bc is not None or tag.zones.cd is not None:
-            best = [*using, *(m for m in of_asset if m.mode_filters), *of_asset]
-            if best:
-                zones[best[0].version_id].append(tag)
+        if of_asset and (tag.zones.bc is not None or tag.zones.cd is not None):
+            holder = [m for m in of_asset if m.model_id == holding.get(tag.tag_id)]
+            best = [*holder, *using, *(m for m in of_asset if m.mode_filters), *of_asset][0]
+            zones[best.version_id].append(tag)
         if tag.alarm_lo is not None or tag.alarm_hi is not None:
             for model in using:
                 if model.settle_s:
                     alarms[model.version_id].append(tag)
     return {v: Watched(tuple(zones[v]), tuple(alarms[v])) for v in zones}
+
+
+def stands(signals: Collection[RunningSignal], readings: Mapping[int, SensorReading]) -> bool:
+    """Whether the signals of an equipment, from the filters of all its models, say that it
+    stands. Those of its drive decide if there are any. A flatlined value tells too: the current
+    of a stopped motor does not move. Without a value nothing is known, and it may run."""
+    found = []
+    for signal in [s for s in signals if s.drive] or signals:
+        reading = readings.get(signal.tag_id)
+        if reading is None or reading.value is None or not math.isfinite(reading.value):
+            continue
+        if reading.state.usable or reading.state.rule is Rule.FLATLINE:
+            found.append(abs(reading.value) <= signal.level)
+    return bool(found) and all(found)
+
+
+def zone_value(
+    tag: TagLimits | TagView,
+    value: float | None,
+    rule: Rule,
+    usable: bool,
+    *,
+    starting: bool = False,
+) -> float | None:
+    """What the zones of a tag are judged by: the magnitude (ISO 20816), of a value with this
+    data quality. None: it tells nothing.
+
+    A value that does not move counts, as a steady machine sends it; that the transmitter may be
+    frozen is for its data-quality status to say. So does one above the instrument range, as the
+    top of it: the vibration is at least that high. From the failure signal of NAMUR NE 43 on it
+    is the transmitter that failed. `starting`: see start_value."""
+    if value is None or not math.isfinite(value):
+        return None
+    if usable or rule is Rule.FLATLINE or (starting and rule is Rule.SPIKE):
+        return value
+    failed = tag.range_lo + FAILURE_SIGNAL * (tag.range_hi - tag.range_lo)
+    above = rule is Rule.OUT_OF_RANGE and tag.range_hi < value < failed
+    return tag.range_hi if above else None
 
 
 type Usual = tuple[float, float] | None
@@ -144,11 +190,12 @@ def limit_checks(
     model: LoadedModel,
     tags: Watched,
     values: Mapping[int, float | None],  # of the usable readings
+    zoned: Mapping[int, float | None],  # of the tags with zones: see zone_value
     cycle: datetime,
     settling: Settling | None,
     at_start: Mapping[int, float] = MappingProxyType({}),
 ) -> list[LimitCheck]:
-    """The checks of a cycle in which the equipment runs. `at_start`: the values of its
+    """The checks of a cycle in which the equipment runs, or may run. `at_start`: the values of its
     sensors at the start, for the start-up band."""
     band = model.startup if settling is not None else None
     since = settling.began if settling is not None else None
@@ -159,7 +206,7 @@ def limit_checks(
         name = names.get(tag_id)
         return band.usual(name, elapsed) if band is not None and name is not None else None
 
-    checks = [check_zone(t, values.get(t.tag_id), usual(t.tag_id), since) for t in tags.zones] + [
+    checks = [check_zone(t, zoned.get(t.tag_id), usual(t.tag_id), since) for t in tags.zones] + [
         # Once settled, the model judges; an alarm raised before lasts until the limit is met.
         check_alarm(
             t, values.get(t.tag_id), usual(t.tag_id), raises=settling is not None, since=since

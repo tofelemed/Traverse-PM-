@@ -29,6 +29,7 @@ from pmp.dataquality import (
     Reference,
     Rule,
     SensorReading,
+    SeriesAssessment,
     assess_series,
     cycle_grid,
 )
@@ -42,6 +43,9 @@ NO_VALUE = 3  # as a grade: worse than Bad
 _STALE_INTERVALS = 3  # a bad sample is held no longer than a good one
 _RANGE_FLOOR = 0.01  # of the instrument range, as for a trained model (UCS §6.2)
 _NS = 1_000_000_000
+# An input whose normal range is not learnt yet: spikes are judged on its instrument range, and
+# a steady signal is not taken for a flatlined one, as a pressure at constant load would be.
+NOT_LEARNT = Reference(range=None, std=0.0)
 
 
 @dataclass(frozen=True)
@@ -155,27 +159,47 @@ def _held(
     return {t: Held(a.values, a.rules, a.usable, a.held_ns) for t, a in found.items()}
 
 
+@dataclass(frozen=True)
+class Learnt:
+    """What is normal for the inputs, and how long the machine ran with all of them there."""
+
+    references: Mapping[int, Reference]  # by input tag
+    running: timedelta
+
+
 def learn_references(
-    session: Session, c: Calculation, start: datetime, end: datetime
-) -> dict[int, Reference]:
+    session: Session, c: Calculation, start: datetime, end: datetime, *, least: timedelta
+) -> Learnt:
     """The range and spread of each input while the machine ran in [start, end), as training
     takes them for the sensors of a model: a period with standstill in it would make steady
-    running look flatlined. Inputs without samples there are left out."""
+    running look flatlined. Inputs without samples there are left out. Nothing is learnt from
+    less than `least` of running."""
     times = grid(start, end, c.interval_s)
+    step = timedelta(seconds=c.interval_s)
     if not len(times):
-        return {}
+        return Learnt({}, timedelta())
     gate = c.inputs[c.formula.runs_on].id
     first = assess_series(session, [gate], times)
     if gate not in first:
-        return {}
+        return Learnt({}, timedelta())
+    running = runs(c.formula, c.constants, {c.formula.runs_on: first[gate].values})
+    running &= _there(first[gate])
+    if int(running.sum()) * step < least:
+        return Learnt({}, int(running.sum()) * step)
     found = assess_series(
-        session,
-        c.tag_ids,
-        times,
-        reference_cycles=runs(c.formula, c.constants, {c.formula.runs_on: first[gate].values}),
-        range_floor=_RANGE_FLOOR,
+        session, c.tag_ids, times, reference_cycles=running, range_floor=_RANGE_FLOOR
     )
-    return {t: a.reference for t, a in found.items() if a.reference is not None}
+    together = running.copy()
+    for tag_id in c.tag_ids:
+        together &= _there(found[tag_id])
+    return Learnt(
+        {t: a.reference for t, a in found.items() if a.reference is not None},
+        int(together.sum()) * step,
+    )
+
+
+def _there(a: SeriesAssessment) -> npt.NDArray[np.bool_]:
+    return np.asarray(np.isfinite(a.values) & (a.rules != RULE_ORDER.index(Rule.STALE)))
 
 
 def held_from_readings(

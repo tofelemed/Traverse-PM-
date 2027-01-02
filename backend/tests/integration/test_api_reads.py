@@ -17,7 +17,16 @@ from sqlalchemy import text
 
 from pmp.api import create_app
 from pmp.core import Database, Role, RoleAssignment, Settings, create_user
-from pmp.registry import AssetLevel, AssetSpec, TagSpec, find_asset, upsert_asset, upsert_tag
+from pmp.ingestion import Quality, SampleRow, write_samples
+from pmp.registry import (
+    AssetLevel,
+    AssetSpec,
+    TagSpec,
+    find_asset,
+    find_tag,
+    upsert_asset,
+    upsert_tag,
+)
 from pmp.scoring import Scheduler
 from tests.integration.stored import change_scores, stored_scores
 from tests.integration.test_scoring_cycle import (  # noqa: F401  (deployed is a fixture)
@@ -371,6 +380,24 @@ def test_latest_cycle_per_sensor(api: dict[str, Any]) -> None:
     assert first["sigma"] > 0
     assert (first["warning"], first["alert"]) == (3.0, 5.0)  # no sensor rule: the defaults
     assert get(api, f"/api/v1/models/{model['id']}/latest", version=7).status_code == 404
+
+
+def test_the_zone_of_a_reading_is_the_one_its_alert_is_judged_by(api: dict[str, Any]) -> None:
+    """Also of a signal that does not move, and of one just above its range."""
+    (model,) = get(api, "/api/v1/models").json()
+    path = f"/api/v1/models/{model['id']}/latest"
+    ts = _t(get(api, path).json()["ts"])
+    given = {"EQ1.STEADY": 118.0, "EQ1.HIGH": 405.0, "EQ1.BROKEN": 430.0}
+    with api["db"].session() as s:
+        for name, value in given.items():
+            upsert_tag(s, ACTOR, TagSpec("gw-1", name, "EQ-1", "count", 0.0, 400.0, 60))
+            tag = find_tag(s, "gw-1", name)
+            assert tag is not None
+            s.execute(text("UPDATE tag SET zone_cd = 115 WHERE id = :t"), {"t": tag.id})
+            times = [ts - timedelta(minutes=i) for i in range(40)]
+            write_samples(s, [SampleRow(tag.id, t, value, Quality.GOOD, None) for t in times])
+    zoned = {z["source_name"]: (z["actual"], z["zone"]) for z in get(api, path).json()["zoned"]}
+    assert zoned == {"EQ1.STEADY": (118, "D"), "EQ1.HIGH": (405, "D"), "EQ1.BROKEN": (None, None)}
 
 
 def test_sensor_output_trends(api: dict[str, Any]) -> None:

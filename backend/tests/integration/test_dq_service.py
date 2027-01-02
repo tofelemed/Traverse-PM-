@@ -9,10 +9,12 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import numpy as np
 import pytest
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
 
 from pmp.core import Actor, AuditLog, Database, EventBus
 from pmp.dataquality import (
@@ -37,8 +39,9 @@ from pmp.dataquality import (
     read_sensors,
     read_sensors_over,
     save_rule_set,
+    service,
 )
-from pmp.ingestion import Quality, SampleRow, write_samples
+from pmp.ingestion import Quality, SampleRow, read_last_samples_side_by_side, write_samples
 from pmp.registry import (
     AssetLevel,
     AssetSpec,
@@ -228,6 +231,30 @@ def test_manual_exclusions_are_read_until_they_expire_or_are_cleared(clean_dq: D
     assert rules_at(40) == {flow: Rule.MANUAL_EXCLUSION, temp: Rule.MANUAL_EXCLUSION}
     assert rules_at(50) == {flow: Rule.MANUAL_EXCLUSION, temp: Rule.NONE}  # temp cleared
     assert rules_at(61) == {flow: Rule.NONE, temp: Rule.NONE}  # flow expired
+
+
+def test_the_long_window_of_one_sensor_is_read_for_that_one_alone(
+    clean_dq: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also one saved before it had a maximum, which no store could answer."""
+    flow, temp = _plant(clean_dq)
+    with clean_dq.session() as s:
+        save_rule_set(s, ACTOR, RuleScope.tag(temp), {"flatline_window": 900})
+        s.execute(text("""UPDATE dq_rule SET params = '{"flatline_window": 2000000000}'"""))
+    for tag_id in (flow, temp):
+        _write(clean_dq, tag_id, _healthy(T0, 40))
+    asked: dict[int, int] = {}
+
+    def spy(s: Session, ids: Iterable[int], at: datetime, limit: int) -> Any:
+        ids = list(ids)
+        asked.update(dict.fromkeys(ids, limit))
+        return read_last_samples_side_by_side(s, ids, at, limit)
+
+    monkeypatch.setattr(service, "read_last_samples_side_by_side", spy)
+    with clean_dq.session() as s:
+        readings = read_sensors(s, T0 + timedelta(minutes=39), [flow, temp])
+    assert asked == {flow: 30, temp: 1000}
+    assert {t: r.state.rule for t, r in readings.items()} == {flow: Rule.NONE, temp: Rule.NONE}
 
 
 def test_reading_a_period_at_once_equals_reading_each_cycle(clean_dq: Database) -> None:

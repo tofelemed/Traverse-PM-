@@ -72,9 +72,9 @@ def db(request: pytest.FixtureRequest) -> Database:
     return database
 
 
-def _rules(db: Database, *rules: AlertRuleSpec) -> None:
+def _rules(db: Database, *rules: AlertRuleSpec, name: str = "main") -> None:
     with db.session() as s:
-        set_alert_rules(s, ACTOR, get_model(s, "EQ-1", "main").id, list(rules))
+        set_alert_rules(s, ACTOR, get_model(s, "EQ-1", name).id, list(rules))
 
 
 def _t1(db: Database) -> int:

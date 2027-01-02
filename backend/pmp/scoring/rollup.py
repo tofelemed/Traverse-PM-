@@ -10,7 +10,8 @@ stopped spare says nothing about the unit its sister keeps running.
 
 A model counts as Unknown, with its reason, while its status is Insufficient data, Paused,
 Error or not scored yet, and while it runs but cannot be judged: settling after a start, or at
-a duty it was not trained on (UCS §6.5). Outside its operating mode it is Not running. A
+a duty it was not trained on (UCS §6.5). Outside its operating mode it is Not running, unless
+a vibration zone has an alert: that machine runs. A
 retired model (Out of service) counts as Unknown only while its asset has no other model in
 service, so a decommissioned model never greys out an asset that is monitored by another
 (decision 4.4). During a planned outage every model on what it covers is Not running, from the

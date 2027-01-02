@@ -145,7 +145,7 @@ def starts_in(
     if len(grid) < 2:
         return []
     step = int(grid[1] - grid[0])
-    before, after = _standstill_cycles(step), settle_s * _NS // step
+    before, after = standstill_cycles(step), settle_s * _NS // step
     stopped = np.concatenate([[0], np.cumsum(outside)])
     found = []
     for i in np.flatnonzero(inside[1:] & outside[:-1]) + 1:
@@ -162,7 +162,7 @@ def stands_still(outside: int, cycles: int) -> bool:
     return outside >= 0.9 * cycles
 
 
-def _standstill_cycles(step_ns: int) -> int:
+def standstill_cycles(step_ns: int) -> int:
     return max(1, math.ceil(STANDSTILL.total_seconds() * _NS / step_ns))
 
 
@@ -233,7 +233,7 @@ def stood_still(
 ) -> bool:
     """Whether the start after `last_stop` is one from standstill, which a band is for."""
     step = cycle_s * _NS
-    cycles = _standstill_cycles(step)
+    cycles = standstill_cycles(step)
     end = int(last_stop.timestamp()) * _NS
     grid = np.arange(end - (cycles - 1) * step, end + 1, step, dtype=np.int64)
     return stands_still(int(mode_states(session, filters, tag_ids, grid).outside.sum()), cycles)

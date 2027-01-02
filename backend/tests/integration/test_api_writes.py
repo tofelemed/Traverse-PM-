@@ -89,6 +89,13 @@ def test_data_quality_changes_need_confirmation_when_much_is_excluded(api: Any) 
     harsh = {"scope": "global", "overrides": {"spike_pct": 0.001}, "days": 30}
     preview = client.post("/api/v1/dq/rules/preview", json=harsh, headers=h["eng"]).json()
     assert preview["warning"] is True
+    wide = {"scope": "global", "overrides": {"flatline_window": 100_000}}
+    for answer in (
+        client.post("/api/v1/dq/rules/preview", json=wide, headers=h["eng"]),
+        client.put("/api/v1/dq/rules", json=wide, headers=h["eng"]),
+    ):
+        assert answer.status_code == 400
+        assert "at most 1000 samples" in answer.json()["detail"]
     viewer = client.put("/api/v1/dq/rules", json=harsh, headers=h["vera"])
     assert viewer.status_code == 403  # refused before any preview is shown (plan 6.7)
     refused = client.put("/api/v1/dq/rules", json=harsh, headers=h["eng"])

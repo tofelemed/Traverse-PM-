@@ -10,8 +10,10 @@ Over the last week of cycles in the operating mode, a model has drifted when
   normal has moved since the training.
 
 A fault can cause all three, so every request asks to rule one out first. The last two count
-only when no alert was raised, since an alert is already being looked into. Nothing is
-retrained by itself: a model trained on a developing fault would learn it as normal.
+only when the model raised no alert, since that is already being looked into. An alert that
+only a limit beside the model holds, such as a vibration zone, does not count: it stands for as
+long as the machine is rough. Nothing is retrained by itself: a model trained on a developing
+fault would learn it as normal.
 
 One request is open per model at a time, and none follows for 30 days after an engineer has
 closed one.
@@ -134,7 +136,7 @@ def check_drift(database: Database, now: datetime) -> dict[str, int]:
     """Check every model in service and ask for the retraining of those that drifted."""
     with database.session() as session:
         versions = [v for v in list_active_versions(session) if v.status is VersionStatus.DEPLOYED]
-        open_alerts = open_alerts_by_model(session, warnings=True)
+        open_alerts = open_alerts_by_model(session, warnings=True, of_the_model=True)
     counts = {"checked": 0, "requested": 0, "failed": 0}
     for version in versions:
         try:
@@ -171,7 +173,7 @@ def queue_drift_check(session: Session, now: datetime) -> bool:
     """Queue the daily check if it is due. It is recorded when queued, so a leader that
     restarts does not queue it again."""
     last = read_state(session, DRIFT_STATE)
-    if last is not None and now - last.updated_at < DRIFT_EVERY:
+    if last is not None and abs(now - last.updated_at) < DRIFT_EVERY:
         return False
     record_state(session, DRIFT_STATE, {}, now)
     enqueue(session, DRIFT_JOB, {}, max_attempts=1)

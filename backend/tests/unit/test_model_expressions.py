@@ -22,6 +22,28 @@ def test_the_spec_example_parses_and_evaluates() -> None:
     assert str(expression) == f"{CURRENT} > 120"
 
 
+@pytest.mark.parametrize("value", ["12345.67", "1000000.5", "0.1234567", "-3", "1e-07"])
+def test_the_text_of_an_expression_says_the_very_number_it_judges_by(value: str) -> None:
+    assert str(parse_expression(f"a > {value}")) == f"a > {value}"
+
+
+@pytest.mark.parametrize(
+    ("text", "levels", "alternatives"),
+    [
+        ("a > 120 and b < 9", {"a": 120}, False),
+        ("a >= 5 or not b <= 3", {"a": 5, "b": 3}, True),
+        ("not (a <= 2 or b <= 3)", {"a": 2, "b": 3}, False),
+        ("a != 0 and b == 1 and c > 0", {"a": 0, "b": 1, "c": 0}, False),
+        ("a < 1.5 and b == 0 and c > -5", {}, False),  # what stands meets these as well
+    ],
+)
+def test_which_tags_a_filter_wants_above_zero(
+    text: str, levels: dict[str, float], alternatives: bool
+) -> None:
+    expression = parse_expression(text)
+    assert (expression.levels, expression.has_alternatives) == (levels, alternatives)
+
+
 @pytest.mark.parametrize(
     ("text", "values", "expected"),
     [
