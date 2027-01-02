@@ -132,6 +132,12 @@ describe("chart events", () => {
     expect(events[2]!.detail).toBe("after 24 h");
   });
 
+  it("names a sensor as the pages do", () => {
+    const sensor = { ...alert, kind: "sensor", tag: "K101.TI1012.PV" } as Alert;
+    const now = Date.parse("2026-11-22T00:00:00Z");
+    expect(chartEvents({ alerts: [sensor], now })[0]!.title).toBe("A-7 TI-1012");
+  });
+
   it("runs an alert that has not cleared up to now", () => {
     const now = Date.parse("2026-11-22T00:00:00Z");
     const open = { ...alert, ack_at: null, cleared_at: null } as Alert;

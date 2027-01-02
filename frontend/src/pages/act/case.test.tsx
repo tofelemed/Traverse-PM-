@@ -283,6 +283,26 @@ describe("one case", () => {
     await waitFor(() => expect(refreshed).toHaveBeenCalledWith({ queryKey: ["maintenance"] }));
   });
 
+  it("says it plainly when the machine has hardly run since the work", async () => {
+    const { routes, user } = casePage();
+    routes["GET /cases/6/effect"] = () => ({
+      status: 200,
+      body: {
+        first_done: "2026-10-24T08:00:00Z",
+        last_done: "2026-10-24T08:00:00Z",
+        until: "2026-10-24T08:20:00Z",
+        models: [{ model_id: 3, model: "K-101", before: 23.44, after: null, running_h: 0.3 }],
+        active_alerts: [],
+        watch_h: 24,
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Close case" }));
+    const dialog = await screen.findByRole("dialog", { name: "Close case C-0006" });
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(
+      /^Less than 1 running hour since the last action; 24 show whether the work held\.$/,
+    );
+  });
+
   it("closes a reported failure as a finding, with the time it was reported", async () => {
     const { change, routes, user, calls } = casePage();
     change({ alert_ids: [], functional_failure_at: "2026-10-20T07:30:12Z" });

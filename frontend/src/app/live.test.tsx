@@ -1,12 +1,17 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { fakeApi, sessionRoutes } from "../test/fakeApi";
+import { assetPage } from "../test/answers";
+import { ASSETS, fakeApi, sessionRoutes } from "../test/fakeApi";
 import { FakeEventSource } from "../test/fakeEventSource";
 import { renderApp } from "../test/renderApp";
 
 async function signedInApp(path = "/fleet") {
-  const api = fakeApi(sessionRoutes(true));
+  const api = fakeApi({
+    ...sessionRoutes(true),
+    "GET /assets/6": () => ({ status: 200, body: assetPage(ASSETS.find((a) => a.id === 6)!) }),
+    "GET /assets/6/loops": () => ({ status: 200, body: { loops: [], instruments: [] } }),
+  });
   const view = renderApp(path);
   await screen.findByRole("navigation", { name: "Predictive Maintenance" });
   const stream = FakeEventSource.latest();
@@ -57,6 +62,16 @@ describe("live events (ARC §7.4, PDS §6)", () => {
       await new Promise((done) => setTimeout(done, 200));
     }
     expect(lists()).toBeGreaterThan(before);
+  });
+
+  it("reads the maintenance again when a case closes, which may leave an entry", async () => {
+    const { stream, calls } = await signedInApp("/assets/6?tab=maintenance");
+    act(() => stream.open());
+    const reads = () => calls.filter((c) => c.path === "/assets/6/maintenance").length;
+    await waitFor(() => expect(reads()).toBeGreaterThan(0));
+    const before = reads();
+    act(() => stream.emit("case.changed", { type: "case.changed", case_id: 6 }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before), { timeout: 3000 });
   });
 
   it("reads nothing while nobody sees the page, and catches up when it is seen", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Alert } from "../../api/types";
-import { alertText } from "../../app/words";
+import { alertText, plainReason } from "../../app/words";
 import { ALERTS } from "../../test/fakeApi";
 import {
   applicable,
@@ -182,5 +182,16 @@ describe("an alert that a fixed limit raised", () => {
     const model = { ...zone, conditions: [...zone.conditions!].reverse() };
     expect(ruleText(model)).toBe("VI-1012, model v3");
     expect(alertText(model)).toMatch(/^VI-1012 residual above/);
+  });
+});
+
+describe("why there is no state", () => {
+  it("is said without the figures of the check", () => {
+    expect(plainReason("Insufficient data: Coverage 0% (needs 70%)")).toBe(
+      "Too few usable sensors",
+    );
+    expect(plainReason("Insufficient data: Required sensor not usable: TI-1012")).toBe(
+      "Required sensor not usable",
+    );
   });
 });

@@ -49,7 +49,7 @@ function casesPage(path = "/cases") {
   routes["GET /cases/8"] = () => ({ status: 404, body: { status: 404, title: "Not found" } });
   routes["GET /cases/8/people"] = () => ({ status: 200, body: [] });
   const api = fakeApi(routes);
-  return { ...api, user: userEvent.setup(), ...renderApp(path) };
+  return { ...api, routes, user: userEvent.setup(), ...renderApp(path) };
 }
 
 const asked = (calls: { path: string; query: URLSearchParams }[]) =>
@@ -92,6 +92,16 @@ describe("the case list", () => {
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(asked(calls).at(-1)!.has("status")).toBe(false));
     expect(router.state.location.search).toBe("");
+  });
+
+  it("writes the due day as the rest of the application does", async () => {
+    const { routes, client } = casesPage();
+    routes["GET /cases"] = () => ({
+      status: 200,
+      body: { items: [{ ...one(1), due: "2026-12-04" }], next_cursor: null, total: 1 },
+    });
+    await client.invalidateQueries({ queryKey: ["cases"] });
+    expect(await screen.findByRole("cell", { name: "4 Dec" })).toBeVisible();
   });
 
   it("takes a failure that no alert announced", async () => {
