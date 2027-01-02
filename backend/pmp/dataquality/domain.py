@@ -43,6 +43,9 @@ MIN_COVERAGE = 0.70  # UCS §6.1 model coverage rule
 SPIKE_NEIGHBOURS = 5  # a value is a spike against the median of this many before it
 SPIKE_SCATTER = 6.0  # and only beyond this many times the signal's normal scatter
 MAX_SPIKE_PCT = 1000.0
+# Every cycle reads that many samples of the sensor: sixteen hours of one a minute.
+MAX_FLATLINE_WINDOW = 1000
+STD_AT_ONCE = 4_000_000  # numbers, of 8 bytes
 MIN_SAMPLES = 12  # what the spike rule needs to have recovered from an earlier step
 PREVIEW_WARN_SHARE = 0.20  # UC-04 3a
 
@@ -185,6 +188,8 @@ def parse_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
             value = _parse_number(name, raw)
             if value != int(value) or value < 2:
                 raise DataQualityError(f"{name} must be a whole number of at least 2")
+            if value > MAX_FLATLINE_WINDOW:
+                raise DataQualityError(f"{name} must be at most {MAX_FLATLINE_WINDOW} samples")
             parsed[name] = int(value)
         else:
             value = _parse_number(name, raw)
@@ -217,9 +222,13 @@ def _parse_number(name: str, raw: Any) -> float:
 
 
 def resolve_params(*layers: Mapping[str, Any]) -> RuleParams:
-    """Defaults, then each override layer in turn (global, role, tag)."""
+    """Defaults, then each override layer in turn (global, role, tag). A window saved before
+    it had a maximum counts as the maximum."""
     params = DEFAULTS
     for layer in layers:
+        window = layer.get("flatline_window")
+        if isinstance(window, int) and window > MAX_FLATLINE_WINDOW:
+            layer = {**layer, "flatline_window": MAX_FLATLINE_WINDOW}
         params = params.with_overrides(layer)
     return params
 
@@ -375,11 +384,7 @@ def _evaluate(
     stale = has & (age_ns > params.stale_factor * config.interval_s * _NS)
     out = has & ((value < config.range_lo) | (value > config.range_hi))
 
-    window = params.flatline_window
-    rolling_std = np.full(len(samples.value), np.nan)
-    if len(samples.value) >= window:  # std of each window of `window` samples ending here
-        windows = np.lib.stride_tricks.sliding_window_view(samples.value, window)
-        rolling_std[window - 1 :] = windows.std(axis=1)
+    rolling_std = _rolling_std(samples.value, params.flatline_window)
     guard_ok = (
         config.training_std is None or config.training_std > params.flatline_guard_pct / 100 * width
     )
@@ -400,6 +405,18 @@ def _evaluate(
     ]
     choices = list(range(len(conditions)))
     return np.select(conditions, choices, default=RULE_ORDER.index(Rule.NONE)).astype(np.int8)
+
+
+def _rolling_std(values: npt.NDArray[np.float64], window: int) -> npt.NDArray[np.float64]:
+    """The std of each `window` samples, at the last of them; no number before there are so
+    many. In parts, because numpy copies every window to work it out."""
+    found = np.full(len(values), np.nan)
+    if len(values) >= window:
+        windows = np.lib.stride_tricks.sliding_window_view(values, window)
+        part = max(1, STD_AT_ONCE // window)
+        for at in range(0, len(windows), part):
+            found[window - 1 + at :][:part] = windows[at : at + part].std(axis=1)
+    return found
 
 
 def normal_scatter(values: npt.NDArray[np.float64]) -> float | None:

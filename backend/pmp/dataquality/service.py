@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from pmp.core import Actor, EventBus, Permission, audit_change, authorize
 from pmp.dataquality.domain import (
+    DEFAULTS,
     MIN_SAMPLES,
     PREVIEW_WARN_SHARE,
     QUALITY_BAD,
@@ -416,7 +417,29 @@ def read_sensors(
     if not tags:
         return {}
     params = _params_of(tags, _current_rows(session))
-    refs = references or {}
+    exclusions = _exclusions(session, [t.id for t in tags], at, at)
+    # A long window of one sensor is no reason to read as much of all the others.
+    long = [p.samples_needed > DEFAULTS.samples_needed for p in params]
+    readings: dict[int, SensorReading] = {}
+    for needs_more in set(long):
+        part = [(t, p) for t, p, more in zip(tags, params, long, strict=True) if more is needs_more]
+        readings |= _read_latest(session, at, part, references or {}, exclusions)
+    events = _store_statuses(session, at, tags, readings) if store else []
+    if bus is not None:
+        for event in events:
+            bus.publish(event)
+    return readings
+
+
+def _read_latest(
+    session: Session,
+    at: datetime,
+    sensors: Sequence[tuple[TagView, RuleParams]],
+    references: Mapping[int, Reference],
+    exclusions: Mapping[int, Sequence[tuple[datetime, datetime, ExclusionKind]]],
+) -> dict[int, SensorReading]:
+    """The sensors judged together, from as many samples as one of them needs."""
+    tags, params = [t for t, _ in sensors], [p for _, p in sensors]
     window = max(p.samples_needed for p in params)
     recent = read_last_samples_side_by_side(session, (t.id for t in tags), at, window)
     order = np.array([recent.row_of[t.id] for t in tags])
@@ -429,18 +452,18 @@ def read_sensors(
         count=recent.count[order],
     )
     excluded, overridden = np.zeros((2, len(tags)), dtype=bool)
-    for tag_id, periods in _exclusions(session, recent.row_of, at, at).items():
+    for tag_id in exclusions.keys() & recent.row_of.keys():
         row = recent.row_of[tag_id]
-        (excluded[row],), (overridden[row],) = _masks(to_ns(at), periods)
+        (excluded[row],), (overridden[row],) = _masks(to_ns(at), exclusions[tag_id])
     codes = evaluate_latest(
-        recent, [_config(t, refs.get(t.id)) for t in tags], params, at, excluded, overridden
+        recent, [_config(t, references.get(t.id)) for t in tags], params, at, excluded, overridden
     )
     state_of = {
         (code, used): state_for(rule, RuleParams(flatline_used=used))
         for code, rule in enumerate(RULE_ORDER)
         for used in (True, False)
     }
-    readings = {
+    return {
         tag.id: SensorReading(value, state_of[(code, p.flatline_used)], moment_of(ns))
         if n
         else SensorReading(None, state_of[(code, p.flatline_used)])
@@ -454,11 +477,6 @@ def read_sensors(
             strict=True,
         )
     }
-    events = _store_statuses(session, at, tags, readings) if store else []
-    if bus is not None:
-        for event in events:
-            bus.publish(event)
-    return readings
 
 
 def _store_statuses(
