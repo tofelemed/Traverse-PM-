@@ -9,13 +9,20 @@ import type { Alert, ModelDetail, ModelSummary, ZonedTag } from "../../api/types
 import { type Deadline, deadlineOf } from "../../app/actBy";
 import { formatDateTime } from "../../app/format";
 import { useCan } from "../../app/permissions";
-import { alertState, alertText, causeName, settlingText, shortTag } from "../../app/words";
+import {
+  alertState,
+  alertText,
+  causeName,
+  settlingText,
+  shortTag,
+  upperFirst,
+} from "../../app/words";
 import type { Band } from "../../components/status";
 import { BandPill } from "../../components/ui";
 import { ActBy } from "../../components/ActBy";
 import { known } from "../../components/readState";
 import { needsAck } from "../alerts/alertsModel";
-import { forecastLine } from "../diagnostics/forecastModel";
+import { forecastLine, oldForecast } from "../diagnostics/forecastModel";
 
 function Answer({
   label,
@@ -72,6 +79,7 @@ export function Conclusion({
   closedAlert,
   stoppedAt,
   openCase,
+  otherCase,
   forecast,
   forecastUnit,
   vibration = [],
@@ -94,7 +102,10 @@ export function Conclusion({
   closedAlert?: Alert;
   /** When the equipment stopped, if it is not running. */
   stoppedAt?: string | null;
+  /** The open case of the alert; of the equipment while it has no alert. */
   openCase: CaseSummary | undefined;
+  /** An open case of the equipment that does not hold the alert. */
+  otherCase?: CaseSummary;
   forecast: Forecast | undefined;
   forecastUnit?: string | null;
   /** The readings now; those with vibration zones are named with the worst zone. */
@@ -141,7 +152,11 @@ export function Conclusion({
     if (blind && !settlingUntil) return "Restore the readings the model needs";
     return deviates && !returned ? "Check the readings" : "Nothing needed";
   };
-  const ahead = held ? undefined : forecast;
+  // Nor while it stands for another reason, or has just started.
+  const standing = band === "Not running";
+  const ahead = held || standing || settlingUntil ? undefined : forecast;
+  const old = ahead?.valid && oldForecast(ahead.at);
+  const unknown = standing ? "stopped" : why;
   const deadline: Deadline = openCase ?? deadlineOf(ahead, repair?.lead_days);
   const inHand = openCase && `${openCase.number}, ${openCase.status.toLowerCase()}`;
   const waiting = loading || (diagnosed && diagnosis.isPending);
@@ -246,13 +261,14 @@ export function Conclusion({
               ? together(forecastLine(ahead, forecastUnit))
               : loading
                 ? "Loading…"
-                : why
-                  ? NOT_ASSESSED[why]
+                : unknown
+                  ? NOT_ASSESSED[unknown]
                   : deviates
                     ? "No forecast to a plant limit"
                     : "No limit ahead"
           }
         >
+          {old && <p className="s13">{upperFirst(old)}</p>}
           {deadline.lead_days != null && (
             <p className="s13">
               <ActBy of={deadline} due={openCase?.due} sentence />
@@ -265,6 +281,11 @@ export function Conclusion({
               <Link to={`/models/${inPreparation.id}/versions/${inPreparation.latest.version}`}>
                 v{inPreparation.latest.version}, {inPreparation.latest.status.toLowerCase()}
               </Link>
+            </p>
+          )}
+          {otherCase && (
+            <p className="s13">
+              <Link to={`/cases/${otherCase.id}`}>{otherCase.number}</Link> is for another alert
             </p>
           )}
           {cause && !returned && tasks.length > 0 && (

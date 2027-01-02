@@ -2,6 +2,7 @@
 
 import type { AlertFilter } from "../../api/alerts";
 import type { Alert } from "../../api/types";
+import { latestStart } from "../../app/actBy";
 import { lowerFirst } from "../../app/words";
 
 export const STATES = [
@@ -258,22 +259,18 @@ export function groupByEquipment(rows: readonly Alert[]): { lead: Alert; rest: A
 
 const PRIORITY_DAYS: Record<string, number> = { P1: 3, P2: 7 };
 
-/** The due date a case is offered: by priority, or earlier when the forecast reaches a limit
- * before that, less the days for parts and crew; today at the earliest. */
+/** The due date a case is offered, YYYY-MM-DD: by priority, or the latest day to start if that
+ * is earlier ("Act by" of the case); today at the earliest. */
 export function proposedDue(
   alerts: readonly Alert[],
   priority: string,
   now = Date.now(),
   leadDays = 0,
-): Date {
-  const hours = alerts
-    .map((a) => (a.forecast_urgency && a.forecast_urgency !== "None" ? a.forecast_lower_h : null))
-    .filter((h): h is number => h != null);
-  return new Date(
-    now +
-      Math.min(
-        (PRIORITY_DAYS[priority] ?? 14) * 86_400_000,
-        ...hours.map((h) => Math.max(0, h * 3_600_000 - leadDays * 86_400_000)),
-      ),
+): string {
+  const starts = alerts.flatMap((a) =>
+    a.limit_at ? [latestStart(Date.parse(a.limit_at), leadDays)] : [],
   );
+  const days = [latestStart(now, -(PRIORITY_DAYS[priority] ?? 14)), ...starts].sort();
+  const today = latestStart(now, 0);
+  return days[0]! < today ? today : days[0]!;
 }

@@ -229,7 +229,8 @@ model in service, under the asset if given (404 if the code is unknown):
 
 `band` is Healthy, Watch, Alert or Unknown; `status` the runtime status (null while a
 deployed model has not been scored yet); `health` and `di` are null when the band is
-Unknown; `urgency` is the most urgent forecast of the model's open alerts, or null.
+Unknown; `urgency` is the most urgent forecast of the model's open alerts as of `ts`, or null, also
+while the equipment does not run.
 Recommended: one call a minute, after the cycle (for example 10 s past the minute).
 
 The same key may also read the alerts: `GET /api/v1/alerts?state=active` returns the

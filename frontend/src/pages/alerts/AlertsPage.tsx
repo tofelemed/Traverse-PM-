@@ -41,7 +41,7 @@ import {
   Tabs,
 } from "../../components/ui";
 import { Count, FilterBar, FilterCheck, FilterSelect } from "../../components/filters";
-import { urgencyText } from "../diagnostics/forecastModel";
+import { oldForecast, urgencyText } from "../diagnostics/forecastModel";
 import { AckDialog, CaseDialog, JudgeDialog, ShelveDialog } from "./AlertDialogs";
 import { ToJudge } from "./ToJudge";
 import {
@@ -88,14 +88,15 @@ function stateText(a: Alert): string {
 
 function urgencyCell(a: Alert): string {
   if (a.held_until) return "—"; // no limit comes nearer while the equipment is out
-  if (!a.forecast_urgency) return "Not run";
+  if (!a.forecast_urgency) return "No forecast";
   if (a.forecast_urgency === "None") return "No crossing";
-  return urgencyText(
+  const left = urgencyText(
     a.forecast_urgency,
     a.forecast_lower_h,
     a.forecast_upper_h,
     a.forecast_median_h,
   );
+  return [left, oldForecast(a.forecast_at)].filter(Boolean).join(", ");
 }
 
 /** A sensor alert that re-raised three or more times in a day is chattering (ISA-18.2). */

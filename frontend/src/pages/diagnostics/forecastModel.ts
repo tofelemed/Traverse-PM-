@@ -1,7 +1,9 @@
 import type { Forecast, Urgency } from "../../api/forecasts";
 import type { Point, TrendData } from "../../components/trendOptions";
 import type { Alert, SensorNow } from "../../api/types";
-import { formatLimit } from "../../app/format";
+import { HORIZON_H, timeLeft } from "../../app/actBy";
+import { formatDateTime, formatEntered, formatLimit } from "../../app/format";
+import { upperFirst } from "../../app/words";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -17,14 +19,14 @@ export function medianText(hours: number): string {
   return `${days < 10 ? days.toFixed(1) : Math.round(days)} d`;
 }
 
-/** PHI-001 §12.2: forecasts look 30 days ahead. */
-export const HORIZON_H = 720;
-
-/** "4–9 d", "6–30 h", "18 h to beyond 30 d": an 80 % interval (wireframes 02 and 04). */
-export function intervalText(lower: number, upper: number | null): string {
+/** "4–9 d", "6–30 h", "18 h to beyond 30 d": an 80 % interval in hours from now (wireframes 02
+ * and 04). */
+export function intervalText(from: number, upper: number | null): string {
+  const lower = Math.max(from, 0);
   if (upper === null || upper > HORIZON_H)
     return `${medianText(lower)} to beyond ${medianText(HORIZON_H)}`;
   if (upper === 0) return "limit passed";
+  if (upper < 0) return "expected by now";
   if (upper < 1) return "under 1 h";
   if (upper < 48)
     return Math.round(lower) === Math.round(upper)
@@ -33,7 +35,8 @@ export function intervalText(lower: number, upper: number | null): string {
   return `${Math.floor(lower / 24)}–${Math.ceil(upper / 24)} d`;
 }
 
-/** The alert list's "Forecast urgency" ("High, 4–9 d"); "—" without a forecast. */
+/** The alert list's "Forecast urgency" ("High, 4–9 d"), hours from now; "—" without a
+ * forecast. */
 export function urgencyText(
   urgency: Urgency | null | undefined,
   lower: number | null | undefined,
@@ -65,6 +68,15 @@ export function fitValue(fit: Forecast["fit"], t: number): number {
   // stored before the change was located
   if (fit.method === "exponential") return p.c! + p.a! * Math.exp(p.b! * t);
   return p.a! + p.b! * t;
+}
+
+/** When the limit may be reached: "between 2 Jan 04:24 and 2 Jan 13:45". */
+export function crossingText(f: Forecast): string | undefined {
+  const when = (h: number) => formatDateTime(new Date(Date.parse(f.at) + h * HOUR));
+  if (f.lower_h === null) return undefined;
+  return f.upper_h === null
+    ? `${when(f.lower_h)} at the earliest`
+    : `between ${when(f.lower_h)} and ${when(f.upper_h)}`;
 }
 
 /** "exponential fit, 7-day window, R² 0.91" (PDS §4.4). */
@@ -180,30 +192,28 @@ export function forecastAlertId(
   return target === "di" || (top && target === String(top.tag_id)) ? alert.id : null;
 }
 
-/** A forecast's hours count from its time: an older one no longer describes the machine. */
+/** Forecasts are repeated every 6 h: an older one is no longer of the machine as it is. */
 const FRESH_MS = 12 * HOUR;
 
+/** "forecast of 31 Dec 23:45" where the newest there is has grown old; else nothing. */
+export function oldForecast(at: string | null | undefined, now = Date.now()): string | null {
+  if (!at || now - Date.parse(at) < FRESH_MS) return null;
+  return `forecast of ${formatDateTime(new Date(at))}`;
+}
+
 /**
- * The forecast a page may state. For an alert: the newest one made for it, but not one
- * against the model's own limit once the alert is past that limit. Without an alert: a recent
- * one of the Deviation Index against its alert limit. Any other is somebody's trial and stays
- * on the Time to limit tab.
+ * The forecast a page may state. For an alert: the one the server gives with it. Without an
+ * alert: a recent one of the Deviation Index against its alert limit. Any other is somebody's
+ * trial and stays on the Time to limit tab.
  */
 export function statedForecast(
   forecasts: readonly Forecast[],
   alert: Alert | undefined,
   now = Date.now(),
 ): Forecast | undefined {
-  const ownLimit = (f: Forecast) => f.target === "di" && f.threshold_kind !== "custom";
-  if (alert)
-    return forecasts.find(
-      (f) => f.alert_id === alert.id && !(alert.severity === "Alert" && ownLimit(f)),
-    );
+  if (alert) return forecasts.find((f) => f.id === alert.forecast_id);
   return forecasts.find(
-    (f) =>
-      f.target === "di" &&
-      f.threshold_kind === "alert" &&
-      now - Date.parse(f.created_at) < FRESH_MS,
+    (f) => f.target === "di" && f.threshold_kind === "alert" && now - Date.parse(f.at) < FRESH_MS,
   );
 }
 
@@ -218,17 +228,23 @@ export function limitName(f: Forecast, unit?: string | null): string {
     custom: "limit",
   }[f.threshold_kind];
   const u = f.target === "di" ? "%" : (unit ?? "");
-  return `${kind} ${formatLimit(f.threshold)}${u ? ` ${u}` : ""}`;
+  const calculated = f.threshold_kind === "alert" || f.threshold_kind === "warning";
+  const value = calculated ? formatLimit(f.threshold) : formatEntered(f.threshold);
+  return `${kind} ${value}${u ? ` ${u}` : ""}`;
 }
 
-/** "High, 4–9 d to alarm 95 °C", or why there is no time to give. */
-export function forecastLine(f: Forecast, unit?: string | null): string {
+/** "High, 4–9 d to alarm 95 °C" from now, or why there is no time to give. */
+export function forecastLine(f: Forecast, unit?: string | null, now = Date.now()): string {
   const limit = limitName(f, unit);
+  const { lower, median, upper } = timeLeft(f, now);
   if (!f.valid) return `No trend towards ${limit}`;
-  if (f.lower_h === null || f.lower_h > HORIZON_H)
+  if (lower === null || lower > HORIZON_H)
     return `${f.urgency}, ${limit} not reached within ${medianText(HORIZON_H)}`;
-  if (f.median_h === null || f.median_h > HORIZON_H)
-    return `${f.urgency}, ${medianText(f.lower_h)} to ${limit} at the earliest`;
-  if (f.upper_h === 0) return `${limit.charAt(0).toUpperCase()}${limit.slice(1)} already passed`;
-  return `${f.urgency}, ${intervalText(f.lower_h, f.upper_h)} to ${limit}`;
+  if (median === null || median > HORIZON_H)
+    return lower < 1
+      ? `${f.urgency}, ${limit} possible from now on`
+      : `${f.urgency}, ${medianText(lower)} to ${limit} at the earliest`;
+  if (upper === 0) return `${upperFirst(limit)} already passed`;
+  if (upper !== null && upper < 0) return `${f.urgency}, ${limit} expected by now`;
+  return `${f.urgency}, ${intervalText(lower, upper)} to ${limit}`;
 }

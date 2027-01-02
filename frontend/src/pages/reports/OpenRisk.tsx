@@ -6,6 +6,7 @@ import { ActBy } from "../../components/ActBy";
 import { useFirstRows } from "../../components/useFirstRows";
 import { Criticality } from "../../components/Criticality";
 import { Empty, HowTo, Panel, Pill, RecordLink } from "../../components/ui";
+import { oldForecast } from "../diagnostics/forecastModel";
 import { type RiskTime, riskLevels, riskTime, riskTimes } from "./reportsModel";
 
 type Cell = { level: string; time: RiskTime } | null;
@@ -103,8 +104,12 @@ export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
                       {r.held_until
                         ? `Outage until ${formatDay(new Date(r.held_until))}`
                         : r.limit_at
-                          ? formatDay(new Date(r.limit_at))
-                          : "—"}
+                          ? [formatDay(new Date(r.limit_at)), oldForecast(r.forecast_at)]
+                              .filter(Boolean)
+                              .join(", ")
+                          : r.forecast_at
+                            ? "Not within 30 days"
+                            : "No forecast"}
                     </td>
                     <td>{r.act_by ? <ActBy of={r} /> : "—"}</td>
                     <td>
@@ -114,6 +119,14 @@ export function OpenRiskPanel({ risks }: { risks: readonly OpenRisk[] }) {
                         <Pill tone="warning">No case</Pill>
                       ) : (
                         "No case"
+                      )}
+                      {r.other_case_id && (
+                        <div className="s13">
+                          <RecordLink to={`/cases/${r.other_case_id}`}>
+                            {r.other_case_number}
+                          </RecordLink>{" "}
+                          is for another alert
+                        </div>
                       )}
                     </td>
                   </tr>

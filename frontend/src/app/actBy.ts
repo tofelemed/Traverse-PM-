@@ -1,7 +1,19 @@
 import type { Forecast } from "../api/forecasts";
 import { dayText, formatDay, toZoneInput } from "./format";
 
-const HORIZON_H = 720; // PHI-001 §12.2
+/** PHI-001 §12.2: forecasts look 30 days ahead. */
+export const HORIZON_H = 720;
+
+/** The hours of a forecast, counted from `now` instead of from its own time. Below 0 they have
+ * gone by; they are all 0 when the limit was passed at the forecast already. */
+export function timeLeft(
+  f: Pick<Forecast, "at" | "lower_h" | "median_h" | "upper_h">,
+  now = Date.now(),
+): { lower: number | null; median: number | null; upper: number | null } {
+  const gone = f.upper_h === 0 ? 0 : (now - Date.parse(f.at)) / 3_600_000;
+  const left = (h: number | null) => (h === null ? null : h - gone);
+  return { lower: left(f.lower_h), median: left(f.median_h), upper: left(f.upper_h) };
+}
 
 /** When the work must start at the latest, as the server gives it with a case and an action. */
 export interface Deadline {
@@ -10,19 +22,33 @@ export interface Deadline {
   lead_days?: number | null;
 }
 
+const dayOf = (at: number) => toZoneInput(new Date(at)).slice(0, 10);
+
+/** The day the work must start to be done before a limit. In days of the calendar at the plant:
+ * the day the clocks change has 23 or 25 hours. */
+export function latestStart(limitAt: number, leadDays: number | null | undefined): string {
+  const day = Date.parse(`${dayOf(limitAt)}T00:00:00Z`) - (leadDays ?? 0) * 86_400_000;
+  return new Date(day).toISOString().slice(0, 10);
+}
+
 /** The same rule for a forecast without a case: the earliest end of its range, less the days
  * for parts and crew. */
-export function deadlineOf(f: Forecast | undefined, leadDays: number | null | undefined): Deadline {
-  if (!f?.valid || f.lower_h === null || f.lower_h > HORIZON_H) return {};
-  const limit = Date.parse(f.at) + f.lower_h * 3_600_000;
+export function deadlineOf(
+  f: Forecast | undefined,
+  leadDays: number | null | undefined,
+  now = Date.now(),
+): Deadline {
+  const lower = f?.valid ? timeLeft(f, now).lower : null;
+  if (!f || lower === null || lower > HORIZON_H) return {};
+  const limit = Date.parse(f.at) + f.lower_h! * 3_600_000;
   return {
-    act_by: toZoneInput(new Date(limit - (leadDays ?? 0) * 86_400_000)).slice(0, 10),
+    act_by: latestStart(limit, leadDays),
     limit_at: new Date(limit).toISOString(),
     lead_days: leadDays ?? null,
   };
 }
 
-const today = () => toZoneInput(new Date()).slice(0, 10);
+const today = () => dayOf(Date.now());
 
 /** "28 Dec", or "Now" once that day has come. */
 export function actByText(d: Deadline): string | null {

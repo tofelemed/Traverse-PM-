@@ -86,8 +86,9 @@ open the new pages.
 ## 4. Checking equipment (the equipment page)
 
 - **Conclusion** stands first: the state, the likely cause, the time to limit and what to do,
-  with the open alert and case. The tabs below hold the evidence. When the model
-  cannot score, it says so and why, instead of naming a cause. "No clear match" means that no
+  with the open alert and its case. An open case that is for another alert is named as such. The
+  tabs below hold the evidence. When the model cannot score, it says so and why, instead of naming
+  a cause. "No clear match" means that no
   failure mode has a symptom that deviates clearly (3 sigma) in the expected direction; the
   sensor that deviates most is named instead. "Possibly" stands before a cause whose symptoms
   are mostly not measured, and "or" between causes that the readings support equally well. If several models score the
@@ -117,7 +118,8 @@ open the new pages.
   each sensor's value, prediction, deviation and data quality.
 - **Diagnosis** ranks likely failure modes by how well the symptoms match, and by how much of
   the equipment's whole deviation those symptoms explain, and lists their
-  recommended tasks. The score is a ranking, not a probability.
+  recommended tasks. A mode with too little measured comes behind one that accounts for what is
+  seen. The score is a ranking, not a probability.
 - **Similar past cases** appear while an alert is active: closed cases in which its likely cause
   was confirmed, on this equipment first and then on others of its type, with what was learnt.
 - Every open alert is **forecast by itself** when it is raised and every 6 hours after: a
@@ -125,7 +127,10 @@ open the new pages.
   limit. When a warning grows into an alert, the forecast moves on to the alarm limit,
   and past the alarm limit to the trip limit, if the tag has one. If you
   run a forecast for the alert with other settings, the repeats keep yours. A forecast on
-  another target is a trial: it is shown on this tab only.
+  another target, or to a value you enter, is a trial: it is shown on this tab only. While the
+  equipment stands or settles after a start there is no forecast.
+- The hours and the urgency **count from now**, on every page. A forecast older than 12 hours says
+  of when it is.
 - **Time to limit** forecasts when the DI, or a sensor, reaches its limit. It opens on the
   sensor that matters most: an alert's own sensor, else the one contributing most to the
   deviation. A sensor is trended **load-corrected** by default, at a reference load (the
@@ -136,10 +141,10 @@ open the new pages.
   by how well each explains the data. The range is where the crossing falls with 80 %
   probability if the change goes on in the same way; early in a fault it is wide. "At the
   earliest" means that the limit is more likely not reached within 30 days. The limit is the tag's DCS alarm or trip limit
-  (high for a rising value, low for a falling one), vibration zone D, or a value you enter. A forecast to the trip
-  limit is a trial while the alarm limit is still ahead. Forecasts look 30 days ahead; beyond
-  that they read "not reached within 30 d". Run with an alert open, the forecast is stored
-  with that alert, whichever of its model's targets it is on, and sets its urgency
+  (high for a rising value, low for a falling one), vibration zone D, or a value you enter,
+  within the range of the tag. A forecast to the trip limit is a trial while the alarm limit is still ahead. Forecasts look 30 days ahead; beyond
+  that they read "not reached within 30 d". Run with an alert open, a forecast of
+  the DI or of the sensor the tab opens on is stored with the alert and sets its urgency
   (Immediate, High, Medium, Low) from the earliest end of the range.
 - **Start-up** compares a start with the earlier ones, sensor by sensor, over the time since the
   start. The shaded range holds the middle 90 % of the starts the model learnt from. A sensor
@@ -210,7 +215,8 @@ sensor puts it in Function check, out of every model, until the end you set.
 2. Assign it, set the priority and due date, and add the likely failure mode. The date offered
    follows the priority (3, 7 or 14 days), or the latest date to act if that is earlier.
    **Days for parts and crew** says how long the work takes to prepare; **Act by** is the earliest
-   the limit may be reached, less these days. It turns red when the day has come, and amber when
+   the limit may be reached, less these days. Of several failure modes whose tasks you copy, the
+   longest days count, unless you set them yourself. It turns red when the day has come, and amber when
    the due date lies after it.
    If someone else changed the case while you were editing it, the page says what changed and keeps
    your entry; save again to apply it.
@@ -251,8 +257,9 @@ no hours yet. **Plan** sets the owner, the date and these details;
 
 **Performance** opens with the value of the findings, the avoided events, the failures announced
 and the open risks. **Open risk** lists the equipment with an active alert by criticality and by how
-soon a limit may be reached; choose a figure to list only that equipment. A limit ahead without a
-case is marked.
+soon a limit may be reached, or without a forecast; choose a figure to list only that equipment.
+**Act by** and the case are those of the alert with the nearest limit. A limit ahead without a case
+is marked, also when another alert of the equipment has one.
 
 **Alert quality** shows which alerts help nobody, with the equipment of each. **Frequent** lists the
 sources of more than one alert in the window; **Come and go** those that were back 3 times or more within

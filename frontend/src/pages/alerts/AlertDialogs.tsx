@@ -339,7 +339,7 @@ export function CaseDialog({
   const [opened] = useState(() => Date.now());
   const [ownDue, setDue] = useState<string | null>(null); // follows the case until it is set
   const offered = proposedDue(alerts, priority, opened, tasks ? (repair?.lead_days ?? 0) : 0);
-  const due = ownDue ?? toZoneInput(offered).slice(0, 10);
+  const due = ownDue ?? offered;
   const shownTitle =
     title ||
     (cause ? `${assetLabel.split(" ")[0]} ${causeName(cause).toLowerCase()} suspected` : "");
